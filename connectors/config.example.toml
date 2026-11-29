@@ -9,6 +9,7 @@ human = "owner"
 
 [kanban]
 # board = "default"      # optional Hermes board slug
+# events_db = "/srv/hermes/kanban.db"  # optional: read card events from the Hermes SQLite file (read-only)
 
 [kanban.tenants]         # Hermes tenant -> Loopboard project key
 demo = "DEMO"

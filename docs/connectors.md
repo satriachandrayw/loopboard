@@ -182,7 +182,7 @@ the run exits 3 with ingest rejected (HTTP 422).
 ## CLI
 
 ```
-loopboard sync kanban --config PATH [--board SLUG] [--cli-replay DIR] [--dry-run]
+loopboard sync kanban --config PATH [--board SLUG] [--events-db PATH] [--cli-replay DIR] [--dry-run]
 loopboard sync github --config PATH [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
 ```
@@ -191,6 +191,8 @@ It prints one JSON summary line, for example
 `{"connector":"kanban","collected":8,"accepted":8,"created":8,"updated":0,"skipped_older":0,"unknown_epic":0,"linked_task":0,"auto_tasks":0,"unknown_task":0,"ask_tasks":0,"posts":1,"dry_run":false}`.
 `--cli-replay DIR` reads `list.json` and `show-<id>.json` from DIR instead of calling `hermes`.
 `--dry-run` collects and maps but posts nothing and needs no token.
+`--events-db PATH` reads card events from the Hermes Kanban SQLite file (see `[kanban] events_db`);
+it wins over the config key and cannot be combined with `--cli-replay`.
 
 | Exit | Meaning |
 | --- | --- |
@@ -205,6 +207,14 @@ It prints one JSON summary line, for example
 - `[loopboard] token_env`: name of the environment variable holding the bearer token.
 - `[general] human`: name used in `human:<human>` (for example `owner`).
 - `[kanban] board`: optional Hermes board slug.
+- `[kanban] events_db`: optional absolute path of the Hermes Kanban SQLite file, for example
+  `events_db = "/srv/hermes/kanban.db"`. When set, the connector still runs `hermes kanban list --json`
+  once, then reads every listed card's events from the `task_events` table (`task_id`, `kind`,
+  `payload`, `created_at`) in one query on a read-only connection, instead of running
+  `hermes kanban show` once per card. `payload` is read only for `blocked` events, and only its
+  `kind`. A missing file, a missing table or column, or a locked or unreadable database fails the
+  run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
+  file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
 - `[asks] file`: path of the asks file; a relative path is relative to the config file.
 - `[asks] source`: ingest source name (default `asks`).

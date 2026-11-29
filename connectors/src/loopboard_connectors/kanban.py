@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -89,16 +90,77 @@ def _parse(text: str):
         raise SourceError("unparseable hermes output") from None
 
 
+def open_events_db(path) -> sqlite3.Connection:
+    """Open the Hermes Kanban SQLite file read-only. Any failure is a SourceError."""
+    p = Path(path)
+    if not p.is_file():
+        raise SourceError("events_db not found")
+    try:
+        return sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        raise SourceError("events_db unreadable") from None
+
+
+# Payload is selected only for blocked events; every other event's payload stays in the DB.
+_EVENTS_SQL = (
+    "SELECT task_id, kind, CASE WHEN kind = 'blocked' THEN payload END, created_at "
+    "FROM task_events WHERE task_id IN (SELECT value FROM json_each(?))"
+)
+
+
+def _blocked_payload(raw) -> dict:
+    """Only the payload's `kind` is kept, as `_block_kind` reads nothing else."""
+    if raw is None:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError):
+        raise SourceError("malformed blocked event payload") from None
+    if not isinstance(payload, dict):
+        raise SourceError("malformed blocked event payload")
+    return {"kind": payload["kind"]} if "kind" in payload else {}
+
+
+def read_events(path, task_ids: list) -> dict[str, dict]:
+    """Every listed task's events in one read-only query, keyed by str(task id), in the
+    `{"events": [...]}` shape `hermes kanban show --json` returns."""
+    conn = open_events_db(path)
+    try:
+        rows = conn.execute(_EVENTS_SQL, (json.dumps(task_ids),)).fetchall()
+    except sqlite3.OperationalError as e:
+        msg = str(e)
+        if msg.startswith("no such table") or msg.startswith("no such column"):
+            raise SourceError("events_db schema mismatch") from None
+        if "locked" in msg or "busy" in msg:
+            raise SourceError("events_db locked") from None
+        raise SourceError("events_db unreadable") from None
+    except sqlite3.Error:
+        raise SourceError("events_db unreadable") from None
+    finally:
+        conn.close()
+    shows: dict[str, dict] = {str(t): {"events": []} for t in task_ids}
+    for task_id, kind, payload, created_at in rows:
+        event = {"kind": kind,
+                 "payload": _blocked_payload(payload) if kind == "blocked" else {},
+                 "created_at": created_at}
+        shows.setdefault(str(task_id), {"events": []})["events"].append(event)
+    return shows
+
+
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
-            board: str | None) -> list[Item]:
+            board: str | None, events_db=None) -> list[Item]:
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--json"]))
     if not isinstance(tasks, list):
         raise SourceError("unexpected list shape")
+    shows = read_events(events_db, [_need(t, "id") for t in tasks]) if events_db else None
     items = []
     for t in tasks:
         tid = _need(t, "id")
-        show = _parse(run_cli(base + ["show", str(tid), "--json"]))
+        if shows is not None:
+            show = shows[str(tid)]
+        else:
+            show = _parse(run_cli(base + ["show", str(tid), "--json"]))
         try:
             items.append(map_task(t, show, human=human, tenants=tenants))
         except SourceError:

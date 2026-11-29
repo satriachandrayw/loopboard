@@ -26,6 +26,13 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        if args.cli_replay and args.events_db:
+            raise ConfigError("--events-db and --cli-replay cannot be combined")
+        # Replay mode reads events from the replay files, so [kanban] events_db does not apply there.
+        events_db = None if args.cli_replay else (
+            args.events_db or cfg.get("kanban", {}).get("events_db") or None)
+        if events_db is not None and not isinstance(events_db, str):
+            raise ConfigError("[kanban] events_db must be a path string")
     except ConfigError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 2
@@ -42,7 +49,8 @@ def _sync_kanban(args, env, post, run_cli) -> int:
     human = cfg.get("general", {}).get("human", "owner")
     try:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
-                               board=args.board or kcfg.get("board") or None)
+                               board=args.board or kcfg.get("board") or None,
+                               events_db=events_db)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -191,6 +199,7 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     k.add_argument("--config", required=True)
     k.add_argument("--board")
     k.add_argument("--cli-replay", metavar="DIR")
+    k.add_argument("--events-db", metavar="PATH")
     k.add_argument("--dry-run", action="store_true")
     g = sp.add_parser("github")
     g.add_argument("--config", required=True)
