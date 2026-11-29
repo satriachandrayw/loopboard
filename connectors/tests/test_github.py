@@ -138,7 +138,7 @@ class Poster:
 def run(tmp_path, capsys, *extra, fetch=fake_fetch, post=None, env=None):
     e = {"LB_TOKEN": TOKEN, "GH_TOKEN": GH_TOKEN} if env is None else env
     code = cli.main(["sync", "github", "--config", str(cfg(tmp_path)), *extra],
-                    env=e, post=post, fetch_json=fetch)
+                    env=e, post=post, fetch_json=fetch, now=NOW)
     o = capsys.readouterr()
     return code, o.out, o.err
 
