@@ -54,6 +54,14 @@ def test_ready_and_unassigned_todo():
     assert (it.status_category, it.waiting_on, it.owner) == ("todo", "source:kanban", None)
 
 
+def test_scheduled_is_todo_waiting_on_kanban():
+    # A scheduled card is parked until a time or event; the Kanban waker un-parks it.
+    t, s = mk("scheduled")
+    it = kanban.map_task(t, s, human="owner", tenants=TENANTS)
+    assert (it.status_category, it.waiting_on, it.owner) == ("todo", "source:kanban", "agent:builder")
+    assert it.raw_status == "scheduled" and it.blocked_reason is None
+
+
 def test_unknown_status_is_source_error():
     t, s = mk("weird")
     with pytest.raises(SourceError):

@@ -14,7 +14,7 @@ from pathlib import Path
 from .contract import Item, SourceError, split_key_prefix
 
 CATEGORY = {
-    "triage": "todo", "todo": "todo", "ready": "todo", "running": "in_progress",
+    "triage": "todo", "todo": "todo", "ready": "todo", "scheduled": "todo", "running": "in_progress",
     "review": "review", "blocked": "blocked", "done": "done", "archived": "canceled",
 }
 
@@ -61,6 +61,8 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str]) -> 
         waiting = f"human:{human}"
     elif status in ("todo", "ready"):
         waiting = agent or "source:kanban"
+    elif status == "scheduled":
+        waiting = "source:kanban"  # parked until a time or event; the Kanban waker un-parks it
     elif status == "running":
         waiting = agent or "source:kanban"
     elif status == "blocked":
