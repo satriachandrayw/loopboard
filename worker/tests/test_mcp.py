@@ -1,6 +1,9 @@
 import json
 
 from tests.test_auth import add_token, bearer
+from tests.test_reads import H
+from tests.test_reads import ask, mk_item, mk_task
+from tests.test_reads import mk_epic as seed_epic
 from tests.test_writes import NOW, mk_epic, mk_project, req, setup
 
 
@@ -47,6 +50,9 @@ async def test_mcp_needs_read_scope(make_app, client_for):
     assert r.status_code == 200 and r.json() == {"jsonrpc": "2.0", "id": 1, "result": {}}
     assert r.headers["x-content-type-options"] == "nosniff" and "mcp-session-id" not in r.headers
     assert r.headers["content-type"].startswith("application/json")
+    async with client_for(app) as c:
+        assert (await c.post("/api/mcp", content="{")).status_code == 401
+        assert (await c.post("/api/mcp", content="{", headers=ing)).status_code == 403
 
 
 async def test_mcp_initialize_version(make_app, client_for):
@@ -83,27 +89,64 @@ async def test_mcp_tools_list(make_app, client_for):
     assert by["get_project_tasks"]["required"] == ["project"]
 
 
+async def seed_rich_board(repo):
+    """Two projects; every tool returns data and every filter changes it."""
+    for key in ("DEMO", "SAMPLE"):
+        e = await seed_epic(repo, key=f"{key}-E1", project=key, waiting_on="human:owner", last=NOW - 200 * H)
+        await mk_task(repo, epic_id=e, summary="ask", waiting_on="human:owner", last=NOW - 200 * H)
+        await ask(repo, f"{key}-1", question="Ship it?", answer_how="Reply yes.", ask_kind="decide",
+                  reply_code="yes")
+        pid = (await repo.first("select id from projects where key=?", (key,)))["id"]
+        await mk_item(repo, f"u-{key}", None, "todo", project_id=pid, last=NOW - H)
+    await seed_epic(repo, key="DEMO-E2", project="DEMO", waiting_on="agent:a", last=NOW)
+    pid = (await repo.first("select id from projects where key='DEMO'"))["id"]
+    await mk_task(repo, project_id=pid, summary="idle", waiting_on="agent:a", last=NOW - 200 * H)
+
+
+def has_data(tool, data):
+    if tool == "get_board":
+        return any(c["cards"] for c in data["columns"])
+    return bool(data)
+
+
 async def test_mcp_tools_match_rest(make_app, client_for):
-    app, repo, _ = await seeded_board(make_app, client_for)
+    app, repo = make_app(clock=lambda: NOW)
+    await seed_rich_board(repo)
     h = await reader(repo)
-    cases = [
+    unfiltered = [
         ("list_projects", {}, "/api/projects"),
-        ("get_board", {"project": "DEMO"}, "/api/board?project=DEMO"),
-        ("get_board", {"waiting_on": "agent"}, "/api/board?waiting_on=agent"),
-        ("get_needs_you", {"project": "DEMO"}, "/api/needs-you?project=DEMO"),
-        ("get_stalled", {"project": "DEMO"}, "/api/stalled?project=DEMO"),
-        ("get_unfiled", {"project": "DEMO"}, "/api/unfiled?project=DEMO"),
+        ("get_board", {}, "/api/board"),
+        ("get_needs_you", {}, "/api/needs-you"),
+        ("get_stalled", {}, "/api/stalled"),
+        ("get_unfiled", {}, "/api/unfiled"),
         ("get_epic", {"key": "DEMO-E1"}, "/api/epics/DEMO-E1"),
         ("get_task", {"key": "DEMO-1"}, "/api/tasks/DEMO-1"),
         ("get_project_tasks", {"project": "DEMO"}, "/api/projects/DEMO/tasks"),
     ]
-    for tool, args, path in cases:
+    filtered = [
+        ("get_board", {"project": "DEMO"}, "/api/board?project=DEMO", "/api/board"),
+        ("get_needs_you", {"project": "DEMO"}, "/api/needs-you?project=DEMO", "/api/needs-you"),
+        ("get_stalled", {"project": "DEMO"}, "/api/stalled?project=DEMO", "/api/stalled"),
+        ("get_unfiled", {"project": "DEMO"}, "/api/unfiled?project=DEMO", "/api/unfiled"),
+        ("get_board", {"waiting_on": "human"}, "/api/board?waiting_on=human", "/api/board"),
+        ("get_stalled", {"waiting_on": "human"}, "/api/stalled?waiting_on=human", "/api/stalled"),
+    ]
+
+    async def both(tool, args, path):
         rest = await req(client_for, app, h, "GET", path)
         assert rest.status_code == 200, path
         res = (await call(client_for, app, h, tool, args))["result"]
         assert res["isError"] is False, tool
-        assert res["structuredContent"] == {"result": rest.json()}, tool
-        assert json.loads(res["content"][0]["text"]) == rest.json(), tool
+        assert res["structuredContent"] == {"result": rest.json()}, (tool, args)
+        assert json.loads(res["content"][0]["text"]) == rest.json(), (tool, args)
+        assert has_data(tool, rest.json()), (tool, args)
+        return rest.json()
+
+    base = {}
+    for tool, args, path in unfiltered:
+        base[path] = await both(tool, args, path)
+    for tool, args, path, base_path in filtered:
+        assert await both(tool, args, path) != base[base_path], (tool, args)
 
 
 async def test_mcp_not_found_is_tool_error(make_app, client_for):
@@ -166,6 +209,21 @@ async def test_mcp_jsonrpc_errors(make_app, client_for):
         r = await post(client_for, app, h, rpc("tools/call", {"name": name, "arguments": args}))
         err = r.json()["error"]
         assert err["code"] == -32602 and err["message"].startswith("invalid arguments: "), name
+
+    r = await raw("[" * 100000)
+    assert r.status_code == 200 and r.json()["error"]["code"] == -32700
+
+    r = await raw(r'{"jsonrpc":"2.0","id":"\ud800","method":"tools/call","params":{"name":"\ud800"}}')
+    assert r.status_code == 200 and r.json()["error"]["code"] == -32602
+
+    for body in ({"jsonrpc": "2.0", "id": 3, "result": {}},
+                 {"jsonrpc": "2.0", "id": 3, "error": {"code": -1, "message": "x"}}):
+        r = await post(client_for, app, h, body)
+        assert r.status_code == 202 and r.content == b""
+    for body in ({"jsonrpc": "2.0", "id": 3}, {"jsonrpc": "2.0", "result": {}},
+                 {"jsonrpc": "1.0", "id": 3, "result": {}}):
+        r = await post(client_for, app, h, body)
+        assert r.status_code == 200 and r.json()["error"]["code"] == -32600
 
     r = await req(client_for, app, h, "GET", "/api/mcp")
     assert r.status_code == 405

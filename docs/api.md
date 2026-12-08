@@ -209,7 +209,8 @@ runs before the body is parsed (401 without credentials, 403 without `read`). `G
 
 Methods: `initialize` (echoes the client's `protocolVersion` when it is `2025-11-25`, `2025-06-18` or
 `2025-03-26`, else `2025-06-18`), `ping`, `tools/list`, `tools/call`. A message without `id` is a
-notification: 202, empty body. Errors are HTTP 200 with a JSON-RPC `error`: `-32700` parse error,
+notification: 202, empty body. So is a client's JSON-RPC response (an object with `id` and
+`result` or `error` but no `method`). Errors are HTTP 200 with a JSON-RPC `error`: `-32700` parse error,
 `-32600` invalid request, `-32601` method not found, `-32602` unknown tool or invalid arguments.
 
 A tool result is `{"content": [{"type": "text", "text": "<json>"}], "structuredContent":

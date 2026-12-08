@@ -3,7 +3,6 @@ import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from loopboard import reads
@@ -97,12 +96,17 @@ _MODELS = {
 }
 
 
+def _reply(payload):
+    # ensure_ascii=True: an echoed id or tool name with a lone surrogate must still encode.
+    return Response(json.dumps(payload, ensure_ascii=True), media_type="application/json")
+
+
 def _ok(id_, result):
-    return JSONResponse({"jsonrpc": "2.0", "id": id_, "result": result})
+    return _reply({"jsonrpc": "2.0", "id": id_, "result": result})
 
 
 def _err(id_, code, message):
-    return JSONResponse({"jsonrpc": "2.0", "id": id_, "error": {"code": code, "message": message}})
+    return _reply({"jsonrpc": "2.0", "id": id_, "error": {"code": code, "message": message}})
 
 
 def _tool_error(text):
@@ -143,12 +147,15 @@ async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get
               now: int = Depends(get_now)):
     try:
         msg = json.loads(await request.body())
-    except ValueError:  # includes bad UTF-8
+    except (ValueError, RecursionError):  # ValueError includes bad UTF-8; RecursionError is deep nesting
         return _err(None, -32700, "parse error")
     if not isinstance(msg, dict):
         return _err(None, -32600, "invalid request")
     id_ = msg.get("id")
     method = msg.get("method")
+    if (msg.get("jsonrpc") == "2.0" and "method" not in msg and "id" in msg
+            and ("result" in msg or "error" in msg)):
+        return Response(status_code=202)  # a client's reply to a server request: accepted, no body
     if msg.get("jsonrpc") != "2.0" or not isinstance(method, str):
         return _err(id_, -32600, "invalid request")
     if "id" not in msg:
