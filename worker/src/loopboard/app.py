@@ -54,6 +54,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import reads as reads_routes
 
     app.include_router(reads_routes.router)
+    from loopboard.routes import mcp as mcp_routes
+
+    app.include_router(mcp_routes.router)
     return app
 
 

@@ -300,6 +300,10 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*")"
 [ "$code" = 200 ] && ok "7 scheduled handler -> 200" || fail "7 scheduled handler -> $code"
 
+r="$(curl -s -X POST -H "Authorization: Bearer $RW" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_board","arguments":{}}}' "$BASE/api/mcp" || true)"
+case "$r" in *'"isError":false'*|*'"isError": false'*) ok "8 POST /api/mcp get_board -> isError false";; *) fail "8 POST /api/mcp get_board: $r";; esac
+
 t="$(curl -s -o /dev/null -w '%{time_total}' -H "Authorization: Bearer $RW" "$BASE/api/board")"
 echo "     warm /api/board: ${t}s (informational; cold start and D1 free-tier usage unmeasured)"
 

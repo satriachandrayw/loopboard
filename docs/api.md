@@ -198,6 +198,42 @@ auto-task (one created from a linked item) with at least one non-ignored link, a
 source, is `canceled` with reason `Its work was closed at the source.`; its epic still sees the
 manual status.
 
+## MCP (scope `read`)
+
+### POST /api/mcp
+
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint: stateless JSON-RPC 2.0
+over `POST`, one JSON reply per request, no sessions and no streaming. It needs scope `read`; auth
+runs before the body is parsed (401 without credentials, 403 without `read`). `GET` and `DELETE` are
+405. One message per request; a JSON array is refused.
+
+Methods: `initialize` (echoes the client's `protocolVersion` when it is `2025-11-25`, `2025-06-18` or
+`2025-03-26`, else `2025-06-18`), `ping`, `tools/list`, `tools/call`. A message without `id` is a
+notification: 202, empty body. Errors are HTTP 200 with a JSON-RPC `error`: `-32700` parse error,
+`-32600` invalid request, `-32601` method not found, `-32602` unknown tool or invalid arguments.
+
+A tool result is `{"content": [{"type": "text", "text": "<json>"}], "structuredContent":
+{"result": <data>}, "isError": false}`, where `<data>` is what the matching REST route returns. A
+missing epic, task or project is a tool result with `isError: true` and the REST 404 wording
+(`epic DEMO-E9 not found`), not a JSON-RPC error.
+
+| Tool | Arguments | Same as |
+|---|---|---|
+| `list_projects` | none | `GET /api/projects` |
+| `get_board` | `project?`, `waiting_on?` (agent\|human\|source) | `GET /api/board` |
+| `get_needs_you` | `project?` | `GET /api/needs-you` |
+| `get_stalled` | `project?`, `waiting_on?` | `GET /api/stalled` |
+| `get_unfiled` | `project?` | `GET /api/unfiled` |
+| `get_epic` | `key` | `GET /api/epics/{key}` |
+| `get_task` | `key` | `GET /api/tasks/{key}` |
+| `get_project_tasks` | `project` | `GET /api/projects/{project_key}/tasks` |
+
+```
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_board","arguments":{"project":"DEMO"}}}' \
+  https://loopboard.example/api/mcp
+```
+
 ## Writes (scope `write`)
 
 Create, patch and confirm-done on an epic return the epic card as `GET /api/epics/{key}` shows it
