@@ -21,6 +21,10 @@ async def call(client_for, app, h, name, args=None):
     return r.json()
 
 
+async def reader(repo):
+    return bearer(await add_token(repo, name="ro", scopes="read"))
+
+
 async def seeded_board(make_app, client_for):
     app, repo, h = await setup(make_app)
     await mk_project(client_for, app, h)
@@ -46,7 +50,8 @@ async def test_mcp_needs_read_scope(make_app, client_for):
 
 
 async def test_mcp_initialize_version(make_app, client_for):
-    app, repo, h = await setup(make_app)
+    app, repo, _ = await setup(make_app)
+    h = await reader(repo)
     for asked, want in (("2025-11-25", "2025-11-25"), ("2025-03-26", "2025-03-26"),
                         ("2025-06-18", "2025-06-18"), ("1999-01-01", "2025-06-18")):
         r = await post(client_for, app, h, rpc("initialize", {"protocolVersion": asked}))
@@ -60,7 +65,8 @@ async def test_mcp_initialize_version(make_app, client_for):
 
 
 async def test_mcp_tools_list(make_app, client_for):
-    app, repo, h = await setup(make_app)
+    app, repo, _ = await setup(make_app)
+    h = await reader(repo)
     r = await post(client_for, app, h, rpc("tools/list"))
     res = r.json()["result"]
     assert "nextCursor" not in res
@@ -78,7 +84,8 @@ async def test_mcp_tools_list(make_app, client_for):
 
 
 async def test_mcp_tools_match_rest(make_app, client_for):
-    app, repo, h = await seeded_board(make_app, client_for)
+    app, repo, _ = await seeded_board(make_app, client_for)
+    h = await reader(repo)
     cases = [
         ("list_projects", {}, "/api/projects"),
         ("get_board", {"project": "DEMO"}, "/api/board?project=DEMO"),
@@ -100,7 +107,8 @@ async def test_mcp_tools_match_rest(make_app, client_for):
 
 
 async def test_mcp_not_found_is_tool_error(make_app, client_for):
-    app, repo, h = await seeded_board(make_app, client_for)
+    app, repo, _ = await seeded_board(make_app, client_for)
+    h = await reader(repo)
     for tool, args, text in (
         ("get_epic", {"key": "DEMO-E9"}, "epic DEMO-E9 not found"),
         ("get_task", {"key": "DEMO-99"}, "task DEMO-99 not found"),
@@ -111,7 +119,8 @@ async def test_mcp_not_found_is_tool_error(make_app, client_for):
 
 
 async def test_mcp_tools_do_not_write(make_app, client_for):
-    app, repo, h = await seeded_board(make_app, client_for)
+    app, repo, _ = await seeded_board(make_app, client_for)
+    h = await reader(repo)
     before = await repo.first("select count(*) as n from events")
     for tool, args in (
         ("list_projects", {}), ("get_board", {}), ("get_needs_you", {}), ("get_stalled", {}),
@@ -124,7 +133,8 @@ async def test_mcp_tools_do_not_write(make_app, client_for):
 
 
 async def test_mcp_jsonrpc_errors(make_app, client_for):
-    app, repo, h = await setup(make_app)
+    app, repo, _ = await setup(make_app)
+    h = await reader(repo)
 
     async def raw(body):
         async with client_for(app) as c:
