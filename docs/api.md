@@ -205,7 +205,8 @@ manual status.
 A read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint: stateless JSON-RPC 2.0
 over `POST`, one JSON reply per request, no sessions and no streaming. It needs scope `read`; auth
 runs before the body is parsed (401 without credentials, 403 without `read`). `GET` and `DELETE` are
-405. One message per request; a JSON array is refused.
+405. One message per request: JSON-RPC batches (arrays) are refused with -32600; MCP clients send
+single messages.
 
 Methods: `initialize` (echoes the client's `protocolVersion` when it is `2025-11-25`, `2025-06-18` or
 `2025-03-26`, else `2025-06-18`), `ping`, `tools/list`, `tools/call`. A message without `id` is a

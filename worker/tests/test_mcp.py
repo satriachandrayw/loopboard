@@ -161,18 +161,25 @@ async def test_mcp_not_found_is_tool_error(make_app, client_for):
         assert res == {"content": [{"type": "text", "text": text}], "isError": True}
 
 
+async def snapshot(repo):
+    names = [r["name"] for r in await repo.query(
+        "select name from sqlite_master where type = 'table' order by name")
+        if not r["name"].startswith(("sqlite_", "_cf_"))]
+    return {n: await repo.query(f"select * from {n} order by rowid") for n in names}
+
+
 async def test_mcp_tools_do_not_write(make_app, client_for):
     app, repo, _ = await seeded_board(make_app, client_for)
     h = await reader(repo)
-    before = await repo.first("select count(*) as n from events")
+    before = await snapshot(repo)
+    assert before["events"] and before["tasks"]
     for tool, args in (
         ("list_projects", {}), ("get_board", {}), ("get_needs_you", {}), ("get_stalled", {}),
         ("get_unfiled", {}), ("get_epic", {"key": "DEMO-E1"}), ("get_task", {"key": "DEMO-1"}),
         ("get_project_tasks", {"project": "DEMO"}),
     ):
         assert (await call(client_for, app, h, tool, args))["result"]["isError"] is False
-    after = await repo.first("select count(*) as n from events")
-    assert before["n"] == after["n"]
+    assert await snapshot(repo) == before
 
 
 async def test_mcp_jsonrpc_errors(make_app, client_for):
@@ -209,6 +216,18 @@ async def test_mcp_jsonrpc_errors(make_app, client_for):
         r = await post(client_for, app, h, rpc("tools/call", {"name": name, "arguments": args}))
         err = r.json()["error"]
         assert err["code"] == -32602 and err["message"].startswith("invalid arguments: "), name
+
+    r = await raw(r'{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_epic",'
+                  r'"arguments":{"key":"\ud800"}}}')
+    assert r.status_code == 200 and r.json()["error"]["code"] == -32602
+    assert r.json()["error"]["message"].startswith("invalid arguments: ")
+
+    for bad_id in ({}, [], True):
+        r = await post(client_for, app, h, {"jsonrpc": "2.0", "id": bad_id, "method": "ping"})
+        assert r.status_code == 200 and r.json()["id"] is None
+        assert r.json()["error"] == {"code": -32600, "message": "invalid request"}
+    r = await raw('{"jsonrpc":"2.0","id":NaN,"method":"ping"}')
+    assert r.status_code == 200 and r.json()["id"] is None and r.json()["error"]["code"] == -32600
 
     r = await raw("[" * 100000)
     assert r.status_code == 200 and r.json()["error"]["code"] == -32700

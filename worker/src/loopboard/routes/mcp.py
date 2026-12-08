@@ -1,9 +1,10 @@
 """Read-only MCP endpoint: stateless JSON-RPC 2.0 over POST, one JSON reply per request."""
 import json
+import math
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from loopboard import reads
 from loopboard.app import get_now, get_repo
@@ -23,6 +24,16 @@ Group = Literal["agent", "human", "source"]
 
 class _Args(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*")
+    @classmethod
+    def _encodable(cls, v):
+        if isinstance(v, str):
+            try:
+                v.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("string is not valid text") from None
+        return v
 
 
 class NoArgs(_Args):
@@ -96,9 +107,17 @@ _MODELS = {
 }
 
 
+def _valid_id(v):
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, (str, int)):
+        return True
+    return isinstance(v, float) and math.isfinite(v)
+
+
 def _reply(payload):
     # ensure_ascii=True: an echoed id or tool name with a lone surrogate must still encode.
-    return Response(json.dumps(payload, ensure_ascii=True), media_type="application/json")
+    return Response(json.dumps(payload, ensure_ascii=True, allow_nan=False), media_type="application/json")
 
 
 def _ok(id_, result):
@@ -152,6 +171,8 @@ async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get
     if not isinstance(msg, dict):
         return _err(None, -32600, "invalid request")
     id_ = msg.get("id")
+    if "id" in msg and not _valid_id(id_):
+        return _err(None, -32600, "invalid request")
     method = msg.get("method")
     if (msg.get("jsonrpc") == "2.0" and "method" not in msg and "id" in msg
             and ("result" in msg or "error" in msg)):
