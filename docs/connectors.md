@@ -208,7 +208,7 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[general] human`: name used in `human:<human>` (for example `owner`).
 - `[kanban] board`: optional Hermes board slug.
 - `[kanban] events_db`: optional absolute path of the Hermes Kanban SQLite file, for example
-  `events_db = "/srv/hermes/kanban.db"`. When set, the connector still runs `hermes kanban list --json`
+  `events_db = "/srv/hermes/kanban.db"`. When set, the connector still runs `hermes kanban list --archived --json`
   once, then reads every listed card's events from the `task_events` table (`task_id`, `kind`,
   `payload`, `created_at`) in one query on a read-only connection, instead of running
   `hermes kanban show` once per card. `payload` is read only for `blocked` events, and only its

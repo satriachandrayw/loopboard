@@ -144,8 +144,21 @@ def test_board_flag_and_argv():
         return base(argv)
 
     kanban.collect(run, human="owner", tenants=TENANTS, board="b1")
-    assert seen[0] == ["hermes", "kanban", "--board", "b1", "list", "--json"]
+    assert seen[0] == ["hermes", "kanban", "--board", "b1", "list", "--archived", "--json"]
     assert seen[1][:5] == ["hermes", "kanban", "--board", "b1", "show"]
+
+
+def test_collect_includes_archived_cards():
+    task, show = mk("archived")
+    seen = []
+
+    def run(argv):
+        seen.append(argv)
+        return json.dumps([task] if "list" in argv else show)
+
+    items = kanban.collect(run, human="owner", tenants=TENANTS, board=None)
+    assert "--archived" in seen[0]
+    assert [i.status_category for i in items] == ["canceled"]
 
 
 def test_replay_missing_file(tmp_path):

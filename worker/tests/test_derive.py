@@ -80,6 +80,16 @@ def test_task_all_links_canceled_falls_back_to_manual():
     assert (d.links_done, d.links_total) == (0, 0)
 
 
+def test_auto_task_with_all_links_canceled_is_canceled():
+    auto = {**tk("todo"), "origin_item_id": 5}
+    d = derive_task(auto, [it("canceled"), it("canceled")])
+    assert (d.status, d.reason) == ("canceled", "Its work was closed at the source.")
+    d = derive_task(auto, [it("canceled"), it("review")])
+    assert d.status == "review"
+    d = derive_task(auto, [it("canceled"), it("in_progress", filing="ignored")])
+    assert d.status == "canceled"
+
+
 def test_task_without_links_uses_manual_status():
     for s in ("todo", "in_progress", "review"):
         assert derive_task(tk(s), []).status == s

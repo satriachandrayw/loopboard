@@ -116,9 +116,9 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
    `Reply to your agent:`, reply `push <id>`;
-8. otherwise → `decide`, `No question recorded yet.`, `Ask your agent about this task:`, reply
-   `<KEY>?`, `missing_question: true`. A task whose only open work is merged-not-live links gets
-   no rule 8 row: the Release row covers it.
+8. otherwise: a task waiting on a human with nothing above gets no Needs you row (it still shows
+   on the board and in Stalled); the agent fills in its question. (Epic rows still show `decide`,
+   `No question recorded yet.`, `Ask your agent about this task:`, `missing_question: true`.)
 
 Release rows: one per project with merged-not-live links on open tasks; `id` is the project id,
 `ref` `release:<PROJECT_KEY>`, title `<Project name>: 1 change merged, not live` or

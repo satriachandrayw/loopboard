@@ -211,9 +211,24 @@ async def test_rule_card_in_review_asks_approve(repo):
 
 async def test_rule_no_question_recorded(repo):
     await mk_task(repo, summary="ask me", waiting_on="human:owner")
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_needs_you_skips_tasks_without_a_question(repo):
+    await mk_task(repo, summary="ask me", waiting_on="human:owner")
+    assert await reads.needs_you(repo, now=NOW) == []
+    await ask(repo, "DEMO-1", question="Which plan?", answer_how="Reply:")
     [r] = await reads.needs_you(repo, now=NOW)
-    assert pick(r, *ASK) == ("decide", "No question recorded yet.", "Ask your agent about this task:", "DEMO-1?",
-                             True, True)
+    assert pick(r, "ref", "ask_kind", "question", "missing_question") == ("DEMO-1", "decide", "Which plan?", False)
+
+
+async def test_planned_task_with_all_links_canceled_has_no_needs_you_row(repo):
+    t = await mk_task(repo, summary="planned", status="todo", waiting_on="human:owner")
+    await mk_item(repo, "owner/sample#9", None, "canceled", source="github", waiting_on="human:owner",
+                  task_id=t, filing="standalone", project_id=1)
+    row = next(r for r in await reads.load_tasks(repo) if r["task"]["id"] == t)
+    assert (row["derived"].status, row["derived"].reason) == ("todo", "Moved by hand")
+    assert await reads.needs_you(repo, now=NOW) == []
 
 
 async def test_stored_question_wins(repo):
@@ -238,7 +253,7 @@ async def test_not_before_moves_to_later(repo):
         ("DEMO-2", "decide", "Now?"), ("DEMO-1", "later", "Go?")]
     await ask(repo, "DEMO-1", question=None, answer_how=None)
     rows = await reads.needs_you(repo, now=NOW)
-    assert pick(rows[-1], "ask_kind", "question", "missing_question") == ("later", "No question recorded yet.", True)
+    assert [r["ref"] for r in rows] == ["DEMO-2"]
 
 
 async def test_release_row_folds_merged_not_live(repo):

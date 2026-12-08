@@ -28,6 +28,7 @@ def _human(w) -> bool:
 
 REASONS = {
     "canceled": "Canceled",
+    "closed_at_source": "Its work was closed at the source.",
     "manual": "Moved by hand",
     "awaiting_confirmation": "Done by an agent; waiting for a human to confirm",
     "in_progress": "In progress: a linked item is running",
@@ -70,6 +71,10 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
         d.reason = f"Merged into {merged_into_key}" if merged_into_key else REASONS["canceled"]
         return d
     if not links:
+        counted = [i for i in items if i.get("filing") != "ignored"]
+        if task.get("origin_item_id") and counted and all(i["status_category"] == "canceled" for i in counted):
+            d.status, d.reason = "canceled", REASONS["closed_at_source"]
+            return d
         if task["status"] == "done" and not task.get("done_confirmed_at"):
             d.status, d.flags, d.reason = "review", ["awaiting_confirmation"], REASONS["awaiting_confirmation"]
         else:

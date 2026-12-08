@@ -360,7 +360,7 @@ async def needs_you(repo, *, now, project_key=None) -> list[dict]:
         if not reasons:
             continue
         a = resolve_ask(t, row["items"], d.flags, now)
-        if a is None:
+        if a is None or a["missing_question"]:
             continue
         v = _view(row, now, th)
         rows.append({"kind": "task", "id": t["id"], "ref": t["key"], "title": t["summary"],

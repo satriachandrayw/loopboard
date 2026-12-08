@@ -152,7 +152,7 @@ def read_events(path, task_ids: list) -> dict[str, dict]:
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
             board: str | None, events_db=None) -> list[Item]:
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
-    tasks = _parse(run_cli(base + ["list", "--json"]))
+    tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
     if not isinstance(tasks, list):
         raise SourceError("unexpected list shape")
     shows = read_events(events_db, [_need(t, "id") for t in tasks]) if events_db else None
