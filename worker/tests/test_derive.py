@@ -88,6 +88,17 @@ def test_auto_task_with_all_links_canceled_is_canceled():
     assert d.status == "review"
     d = derive_task(auto, [it("canceled"), it("in_progress", filing="ignored")])
     assert d.status == "canceled"
+    stored = {**tk("canceled"), "origin_item_id": 5}
+    d = derive_task(stored, [it("canceled")])
+    assert (d.status, d.reason) == ("canceled", "Its work was closed at the source.")
+
+
+def test_closed_auto_task_keeps_its_manual_status_for_the_epic():
+    auto = {**tk("todo"), "origin_item_id": 5}
+    t = derive_task(auto, [it("canceled")])
+    assert t.status == "canceled"
+    done = derive_task(tk("done", confirmed=1), [])
+    assert derive_epic(ep(), [done, t], NOW).board_column == "todo"
 
 
 def test_task_without_links_uses_manual_status():

@@ -1,5 +1,5 @@
 """Derived task status, epic column, flags and progress (D5-D8, tasks design)."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .model import DONE_HIDE_SECONDS, OPEN_CATEGORIES
 
@@ -49,6 +49,10 @@ class TaskDerived:
     links_done: int
     links_total: int
     waiting_on: str | None = None  # the task's own waiting_on, for the epic's review owner
+    # An auto-task closed at the source shows canceled, but its epic keeps seeing the manual
+    # status and flags it had before (the epic rules are unchanged).
+    epic_status: str | None = None
+    epic_flags: list[str] | None = None
 
 
 def live_links(items: list[dict]) -> list[dict]:
@@ -66,19 +70,24 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     cats = [effective_category(i) for i in links]
     d = TaskDerived("todo", [], "", bool(links), sum(1 for c in cats if c == "done"), len(links),
                     task.get("waiting_on"))
+    counted = [i for i in items if i.get("filing") != "ignored"]
+    closed = bool(task.get("origin_item_id") and counted
+                  and all(i["status_category"] == "canceled" for i in counted))
     if task["status"] == "canceled":
         d.status = "canceled"
-        d.reason = f"Merged into {merged_into_key}" if merged_into_key else REASONS["canceled"]
+        if merged_into_key:
+            d.reason = f"Merged into {merged_into_key}"
+        else:
+            d.reason = REASONS["closed_at_source" if closed else "canceled"]
         return d
     if not links:
-        counted = [i for i in items if i.get("filing") != "ignored"]
-        if task.get("origin_item_id") and counted and all(i["status_category"] == "canceled" for i in counted):
-            d.status, d.reason = "canceled", REASONS["closed_at_source"]
-            return d
         if task["status"] == "done" and not task.get("done_confirmed_at"):
             d.status, d.flags, d.reason = "review", ["awaiting_confirmation"], REASONS["awaiting_confirmation"]
         else:
             d.status, d.reason = task["status"], REASONS["manual"]
+        if closed:
+            d.epic_status, d.epic_flags = d.status, list(d.flags)
+            d.status, d.flags, d.reason = "canceled", [], REASONS["closed_at_source"]
         return d
     blocked = [i for i, c in zip(links, cats) if c == "blocked"]
     if blocked:
@@ -103,6 +112,8 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
 
 def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
     """The epic column over its derived tasks (spec "Epics on top of tasks")."""
+    tasks = [replace(t, status=t.epic_status, flags=t.epic_flags or []) if t.epic_status else t
+             for t in tasks]
     live = [t for t in tasks if t.status != "canceled"]
     stats = [t.status for t in live]
     d = Derived("todo", done=stats.count("done"), total=len(live))

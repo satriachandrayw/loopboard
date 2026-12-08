@@ -102,13 +102,13 @@ def test_task_without_events_gets_empty_list(tmp_path):
 def test_events_db_runs_list_only(fixture_db):
     run = list_only()
     kanban.collect(run, human="owner", tenants=TENANTS, board=None, events_db=str(fixture_db))
-    assert run.calls == [["hermes", "kanban", "list", "--json"]]
+    assert run.calls == [["hermes", "kanban", "list", "--archived", "--json"]]
 
 
 def test_events_db_keeps_board_on_list(fixture_db):
     run = list_only()
     kanban.collect(run, human="owner", tenants=TENANTS, board="b1", events_db=str(fixture_db))
-    assert run.calls == [["hermes", "kanban", "--board", "b1", "list", "--json"]]
+    assert run.calls == [["hermes", "kanban", "--board", "b1", "list", "--archived", "--json"]]
 
 
 # Read-only
@@ -249,7 +249,7 @@ def test_cli_flag_reads_events_db(tmp_path, capsys, fixture_db):
                              run_cli=run)
     assert code == 0
     assert last_line(out)["collected"] == 8
-    assert run.calls == [["hermes", "kanban", "list", "--json"]]
+    assert run.calls == [["hermes", "kanban", "list", "--archived", "--json"]]
 
 
 def test_cli_config_key_reads_events_db(tmp_path, capsys, fixture_db):

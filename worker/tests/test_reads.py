@@ -231,6 +231,19 @@ async def test_planned_task_with_all_links_canceled_has_no_needs_you_row(repo):
     assert await reads.needs_you(repo, now=NOW) == []
 
 
+async def test_needs_you_keeps_epic_ask_after_child_closes(repo):
+    e = await mk_epic(repo, waiting_on="human:owner")
+    await repo.execute("update epics set question='Approve the spec?', answer_how='Reply:', reply_code='ok' "
+                       "where id=?", (e,))
+    await mk_task(repo, epic_id=e, summary="finished", status="done", confirmed=NOW - 5)
+    t = await mk_task(repo, epic_id=e, summary="auto", status="todo", waiting_on="human:owner")
+    i = await mk_item(repo, "owner/sample#9", None, "canceled", source="github", waiting_on="human:owner",
+                      task_id=t, filing="standalone", project_id=1)
+    await repo.execute("update tasks set origin_item_id = ? where id = ?", (i, t))
+    rows = await reads.needs_you(repo, now=NOW)
+    assert [(r["kind"], r["ref"], r["question"]) for r in rows] == [("epic", "DEMO-E1", "Approve the spec?")]
+
+
 async def test_stored_question_wins(repo):
     t = await mk_task(repo, summary="pr", waiting_on="human:owner")
     await mk_item(repo, "owner/sample#7", None, "review", source="github", waiting_on="human:owner", task_id=t,
@@ -397,6 +410,7 @@ async def test_needs_you_includes_no_epic_task_waiting_on_human(repo):
 async def test_needs_you_lists_tasks_waiting_on_human(repo):
     e = await mk_epic(repo, waiting_on="agent:a")
     t1 = await mk_task(repo, epic_id=e, summary="sign off", waiting_on="human:owner", last=NOW - 50)
+    await repo.execute("update tasks set question=?, answer_how=? where id=?", ("Sign off?", "Reply in chat.", t1))
     await mk_task(repo, epic_id=e, summary="agent work", waiting_on="agent:a")
     t3 = await mk_task(repo, epic_id=e, summary="agent says done", status="done", last=NOW - 20)
     await mk_task(repo, epic_id=e, summary="dropped", status="canceled", waiting_on="human:owner")
@@ -411,9 +425,11 @@ async def test_needs_you_lists_tasks_waiting_on_human(repo):
 
 async def test_needs_you_hides_tasks_of_canceled_epics(repo):
     e = await mk_epic(repo, manual="canceled", board="canceled", waiting_on="agent:a")
-    await mk_task(repo, epic_id=e, summary="left behind", waiting_on="human:owner")
+    t0 = await mk_task(repo, epic_id=e, summary="left behind", waiting_on="human:owner")
+    await repo.execute("update tasks set question=?, answer_how=? where id=?", ("Left?", "Reply.", t0))
     live = await mk_epic(repo, "DEMO-E2", waiting_on="agent:a")
     t = await mk_task(repo, epic_id=live, summary="still open", waiting_on="human:owner")
+    await repo.execute("update tasks set question=?, answer_how=? where id=?", ("Open?", "Reply.", t))
     rows = await reads.needs_you(repo, now=NOW)
     assert [r["id"] for r in rows if r["kind"] == "task"] == [t]
 

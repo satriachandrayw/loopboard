@@ -181,7 +181,9 @@ A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `epic_next_step`
 (the epic's next step, or null), `ask` (the task's own Needs you ask as its row shows it:
 `{ask_kind, question, answer_how, reply_code, auto, missing_question}`; a task with no own row whose
-merged-not-live work folds gets its project's Release ask; null when nothing waits on the human),
+merged-not-live work folds gets its project's Release ask; null when nothing waits on the human;
+a task with no stored question can still carry the `missing_question` fallback here although the
+Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
 owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled`) and the
 newest 50 `events` of the task and its linked items. 200, 404 unknown task.
@@ -191,7 +193,10 @@ Task status (`status`, with a one-line `reason`): a canceled task is `canceled` 
 them: any in progress → `in_progress`; else any in review → `review` (flag `merged_not_live` when a
 linked PR is merged but not live); else all done → `done`; else any blocked → `in_progress` with
 the `blocked` flag; else `todo`. Without live links the manual status counts (`Moved by hand`); a
-manual `done` no human confirmed shows as `review` with flag `awaiting_confirmation`.
+manual `done` no human confirmed shows as `review` with flag `awaiting_confirmation`. Exception: an
+auto-task (one created from a linked item) with at least one non-ignored link, all canceled at the
+source, is `canceled` with reason `Its work was closed at the source.`; its epic still sees the
+manual status.
 
 ## Writes (scope `write`)
 
