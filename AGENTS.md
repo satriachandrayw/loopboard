@@ -1,0 +1,68 @@
+# Loopboard: notes for coding agents
+
+Loopboard is an open-source tracker for work AI agents do: items from agent tools (Kanban cards,
+GitHub PRs) grouped into Projects → Epics → Tasks on a five-column board. It records and shows
+work and who it waits on; it never dispatches or runs work, so keep that logic out of the Worker.
+
+## Stack
+- One Cloudflare Worker: Python 3.13 + FastAPI on Python Workers (`pywrangler`), D1 for storage.
+- Web: React 19, Vite 8, TypeScript 7, Tailwind 4, shadcn/ui (Radix), lucide; vitest + jsdom; oxlint.
+- Connectors: a dependency-free Python CLI (`loopboard`) that runs on the owner's machine and
+  pushes to `/api/ingest`. Python tooling is uv ≥ 0.13.4; uv fetches Python 3.13.
+
+## Layout
+- `worker/src/loopboard/` app (`app.py`, `routes/`, `ingest.py`, `reads.py`, `writes.py`, `derive.py`),
+  `worker/migrations/` numbered D1 SQL, `worker/tests/` (fake D1 in `tests/fakes/`),
+  `worker/scripts/make_token.py` (API tokens), `worker/wrangler.jsonc` (public, placeholder D1 id).
+- `web/src/` (`screens/`, `components/`, tests next to the code). `npm run build` writes to
+  `worker/public/` (git-ignored), which the Worker serves as assets.
+- `connectors/src/loopboard_connectors/` (`kanban.py`, `github.py`, `asks.py`), `connectors/tests/`.
+- `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
+- `scripts/test.sh` (full gate, what CI runs) and `scripts/acceptance-local.sh` (local stack check).
+
+## Commands
+- `bash scripts/test.sh`: worker and connector pytest, web `npm ci` + vitest + build, built `_headers` check.
+- `bash scripts/acceptance-local.sh`: local D1 + `pywrangler dev` on port 8799; must print `ACCEPTANCE PASS`.
+- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`).
+- `cd web && npm ci`, then `npx vitest run`, `npm run lint`, `npm run build`, `npm run dev` (Vite only;
+  the API runs in the Worker, see `scripts/acceptance-local.sh` for the local `pywrangler dev` call).
+- Tokens: `cd worker && uv run python scripts/make_token.py --name <n> --scopes read`; see `docs/install.md`.
+
+## Branches, merges, deploys
+- Integration branch `main`. Work on a branch in a worktree under `.worktrees/<branch>/` (git-ignored).
+- No pull requests: the owner fast-forwards `main` after reviewing. Never push to `main`; ask before
+  the first push of any branch. Conventional Commits, with the card key in parentheses when there is
+  one, e.g. `feat: ... (LOOPBOARD-E11)`.
+- Merge to `main` is not a deploy of the Worker, but the owner's sync runs the connectors from `main`,
+  so a connector change is live once merged.
+- Deploy is a manual step, only on the owner's OK each time: the full gate chained with `&&` to the deploy
+  command, using a private wrangler config kept outside the repo (never commit it). Apply a new D1
+  migration remotely before deploying code that reads it, each on its own OK. Agents never deploy or
+  run remote migrations.
+
+## Public repo
+- Everything here is public: no hostnames, account or database IDs, emails, tokens or private paths
+  in code, docs, plans or commit messages. Run gitleaks and check `git log --format=%ae` before a push.
+- Keep the repo-local git author email as configured.
+
+## Gotchas
+- A new `/api/*` route needs a `### METHOD /path` line in `docs/api.md`, or `worker/tests/test_api_doc.py` fails.
+- `worker/tests/test_ingest.py` caps a 100-item ingest at 10 D1 calls: a query added to a shared loader
+  must be opt-in, or the ingest callers must opt out.
+- Older `test_migration_*` tests stop at `apply_migrations(upto=...)`; if reads start using a new table,
+  call `db.apply_migrations()` before those reads.
+- TypeScript 7 removed `baseUrl`; `paths` (`@/*`) works without it. Setup guides that add it break the build.
+- Vitest stubs CSS as empty. A test that reads a stylesheet via `?raw` needs that file in
+  `test.css.include` in `web/vite.config.ts`.
+- jsdom has no pointer capture: call `setPointerCapture?.(...)`. Vitest "unhandled errors" make
+  `scripts/test.sh` exit 1 even when every test passes; read the `Errors` line.
+- The same text rendered twice (header and properties panel) breaks `getByText`; scope queries to a region.
+- Web tests flake under heavy host load (`NeedsYou.test.tsx > test_copy_copies_reply_code` is timer-based;
+  the New epic/task form tests can hit the 5 s timeout): rerun the file alone, then the whole gate.
+  Only a green full run counts.
+- Port 8799 is used by `acceptance-local.sh`; a leftover `wrangler dev`/`workerd` on it fails acceptance.
+- Every Python HTTP client of Loopboard sends a real `User-Agent` (see `USER_AGENT` in
+  `connectors/src/loopboard_connectors/client.py`) with a test; Cloudflare blocks the urllib default.
+- UI widths in explicit px (`w-[240px]`), not Tailwind spacing steps; the app's spacing scale isn't 16 px.
+- `scripts/test.sh` installs uv with `pip` when the system uv is older than 0.13.4; with no pip it fails,
+  so put uv ≥ 0.13.4 on `PATH` first.
