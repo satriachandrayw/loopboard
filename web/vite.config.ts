@@ -9,5 +9,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: { outDir: '../worker/public', emptyOutDir: true },
-  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] },
+  // css.include: let the board-card test read index.css via ?raw (vitest stubs CSS otherwise).
+  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], css: { include: [/index\.css/] } },
 })
