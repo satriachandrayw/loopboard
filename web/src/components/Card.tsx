@@ -16,7 +16,7 @@ interface Props {
 
 function Waiting({ card, nowSeconds }: { card: CardT; nowSeconds: number }) {
   const age = ageSince(card.waiting_since, nowSeconds)
-  if (card.column === 'backlog') return <span className="wait-parked">{parkedText(card.waiting_since, nowSeconds)}</span>
+  if (card.column === 'backlog') return <span className="wait-parked">{card.waiting_since == null ? 'parked' : parkedText(card.waiting_since, nowSeconds)}</span>
   if (card.column === 'done') return age ? <span className="wait-done">{`done ${age}`}</span> : null
   const kind = waitKind(card.waiting_on)
   if (!kind) return null

@@ -35,7 +35,7 @@ it('test_sidebar_nav_order_and_no_epics_tasks_links', async () => {
   const nav = screen.getByRole('navigation', { name: 'Main' })
   const links = within(nav).getAllByRole('link')
   expect(links.map((l) => l.getAttribute('href'))).toEqual(['#/inbox', '#/board', '#/stalled'])
-  expect(links.map((l) => l.textContent?.replace(/\d+$/, ''))).toEqual(['Inbox', 'All work', 'Stalled'])
+  expect(links.map((l) => l.textContent?.replace(/\d+$/, '').trim())).toEqual(['Inbox', 'All work', 'Stalled'])
   expect(links[1].getAttribute('aria-current')).toBe('page')
   expect(screen.queryByRole('link', { name: 'Epics' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Tasks' })).toBeNull()

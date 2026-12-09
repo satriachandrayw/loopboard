@@ -59,7 +59,7 @@ function Actions({ rows, epics, projects, busy, run }: ActionsProps) {
           items={(projects ?? []).map((p) => ({
             label: p.name,
             group: 'Choose a project',
-            onSelect: () => run(rows, (r) => (r.project_key ? { filing: 'standalone' } : { filing: 'standalone', project_key: p.key })),
+            onSelect: () => run(rows, (r): Body => (r.project_key ? { filing: 'standalone' } : { filing: 'standalone', project_key: p.key })),
           }))} />
       ) : (
         <button type="button" className="btn g" disabled={busy}

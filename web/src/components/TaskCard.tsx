@@ -22,7 +22,7 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
   }
-  if (task.parked) return <span className="wait-parked">{parkedText(task.waiting_since, nowSeconds)}</span>
+  if (task.parked) return <span className="wait-parked">{task.waiting_since == null ? 'parked' : parkedText(task.waiting_since, nowSeconds)}</span>
   const age = ageSince(task.waiting_since, nowSeconds)
   const kind = waitKind(task.waiting_on)
   if (!kind) return null

@@ -60,7 +60,7 @@ it('test_theme_toggle_has_three_options', async () => {
 it('test_tree_groups_parked_and_done_epics', async () => {
   localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
   render(<Sidebar nav={NAV} route={route()} />)
-  expect(screen.getByRole('link', { name: /Epic 1/ }).getAttribute('href')).toBe('#/board?project=DEMO&epic=DEMO-E1')
+  expect(within(document.querySelector('aside')!).getByRole('link', { name: /Epic 1/ }).getAttribute('href')).toBe('#/board?project=DEMO&epic=DEMO-E1')
   await userEvent.click(screen.getByRole('button', { name: 'Backlog 1' }))
   expect(screen.getByRole('link', { name: /Epic 2/ }).getAttribute('href')).toBe('#/epic/DEMO-E2')
 })
@@ -99,7 +99,7 @@ it('test_epic_row_click_shows_that_epics_tasks', async () => {
   app()
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: 'Expand Demo' }))
-  await userEvent.click(await screen.findByRole('link', { name: /Epic 1/ }))
+  await userEvent.click(await within(document.querySelector('aside')!).findByRole('link', { name: /Epic 1/ }))
   expect(window.location.hash).toBe('#/board?project=DEMO&epic=DEMO-E1')
   expect(await screen.findByText('Task 1')).toBeTruthy()
   expect(screen.queryByText('Task 2')).toBeNull()

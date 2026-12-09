@@ -28,7 +28,7 @@ async def recompute_epics(repo, epic_ids, *, actor: str, via: str, now: int) -> 
     for part in chunks(ids):
         for e in await repo.query(f"select * from epics where id in ({_qs(len(part))})", part):
             epics[e["id"]] = e
-    for t in await load_tasks(repo, epic_ids=ids):
+    for t in await load_tasks(repo, epic_ids=ids, with_parked=False):
         by_epic[t["task"]["epic_id"]].append(t["derived"])
     out, stmts = {}, []
     for eid in ids:
