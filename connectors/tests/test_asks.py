@@ -302,3 +302,26 @@ def test_old_shape_file_still_parses_and_fixture_loads(tmp_path):
     f = Path(__file__).parent / "fixtures" / "asks" / "decision-demo.json"
     i = asks.collect(f, source="asks", human="owner", projects=PROJECTS, default_project="INBOX")[0]
     assert i.decision == {"status": "open", "task": "DEMO-1", "options": ["a) yes", "b) no"], "target": "thread"}
+
+
+def test_closed_ask_with_unknown_project_has_no_project_key():
+    i = m(a(project="nobody", status="answered", decision_status="answered"))
+    assert (i.project_key, i.status_category) == (None, "done")
+    assert i.to_payload()["project_key"] is None
+
+
+def test_open_ask_with_unknown_project_keeps_default():
+    assert m(a(project="nobody")).project_key == "INBOX"
+    assert m(a(project="nobody", decision_status="open")).project_key == "INBOX"
+
+
+def test_closed_ask_without_decision_keeps_default_project():
+    assert m(a(project="nobody", status="answered")).project_key == "INBOX"
+
+
+def test_closed_ask_with_known_project_keeps_it():
+    assert m(a(status="answered", decision_status="answered")).project_key == "DEMO"
+
+
+def test_open_decision_on_a_closed_ask_keeps_default_project():
+    assert m(a(project="nobody", status="answered", decision_status="open")).project_key == "INBOX"

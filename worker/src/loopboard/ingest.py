@@ -156,6 +156,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     for it in items:
         ts = parse_ts(it.last_activity_at)
         stored = state.get(it.external_id)
+        if stored is None and it.closed_ask_without_project:
+            continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
             out["skipped_older"] += 1
             continue
@@ -344,12 +346,18 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
 
     prep: dict[int, dict] = {}  # id(item) -> cleaned fields
     news: dict[str, dict] = {}  # code -> link candidates of the first item that creates it
+    links: dict[str, tuple] = {}  # code -> (task or epic row | item, link_how)
     for it in todo:
         code, raw = it.reply_code.strip(), it.decision.model_dump()
         fields, dropped = dec.clean(raw)
         out["decision_fields_dropped"] += dropped
         prep[id(it)] = {"f": fields, "raw": raw}
-        if code in state or code in news:
+        if code in state or code in news or code in links:
+            continue
+        if it.project_key is None:  # a closed ask with no project is Unsorted: nothing to link to
+            if raw["task"] is not None:
+                out["unknown_decision_task"] += 1
+            links[code] = (None, None, "none")
             continue
         task_arg = raw["task"]
         if task_arg is not None and not dec.TASK_ARG_RE.fullmatch(task_arg):
@@ -370,7 +378,6 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
                 "where key in (select value from json_each(?)) and manual_column != 'canceled'",
                 (_json_list(keys), _json_list(keys))):
             known.setdefault(r["project_id"], {})[r["key"]] = r
-    links: dict[str, tuple] = {}  # code -> (task or epic row | item, link_how)
     unresolved = []
     for code, n in news.items():
         proj_keys = known.get(n["project_id"], {})
@@ -412,7 +419,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
         status = raw["status"]
         # A history row (already decided, with its answer time) keeps that time as its own.
         at = raw["answered_at"] if status != "open" and raw["answered_at"] is not None else now
-        row = {"project_id": projects[it.project_key]["id"], "task_id": task_id, "epic_id": epic_id,
+        project_id = projects[it.project_key]["id"] if it.project_key else None
+        row = {"project_id": project_id, "task_id": task_id, "epic_id": epic_id,
                "question": it.question, "answer_how": it.answer_how, "options": json.dumps(f["options"]),
                "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],
                "answered_via": raw["answered_via"], "answered_at": raw["answered_at"], "target": target,

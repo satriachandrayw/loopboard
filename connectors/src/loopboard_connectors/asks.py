@@ -177,9 +177,12 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
                             or not url.startswith(("http://", "https://"))):
         raise SourceError(f"ask {code}: url must be http(s)")
     names = {normalise(k): v for k, v in projects.items()}
-    key = names.get(normalise(project or "")) or default_project
     decision = _decision(ask, stats)
     is_open = status == "open"
+    # A closed ask (ask and decision both closed) whose project is unmapped goes with no project: the Worker
+    # files its decision Unsorted. An open ask keeps the default project, because its Needs you task needs one.
+    closed = not is_open and decision is not None and decision["status"] != "open"
+    key = names.get(normalise(project or "")) or (None if closed else default_project)
     return Item(
         source=source, external_id=code, title=question, url=url,
         status_category="todo" if is_open else "done", raw_status=status, owner=None,

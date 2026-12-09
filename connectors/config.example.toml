@@ -30,7 +30,7 @@ builder-bot = "builder"
 [asks]
 file = "asks.json"           # asks file written by your assistant; relative paths are from this config
 # source = "asks"            # ingest source name (bind the ingest token to it)
-default_project = "DEMO"     # project key for asks whose project is empty or not in [asks.projects]
+default_project = "DEMO"     # project key for open asks whose project is empty or not in [asks.projects]; a closed decision gets none (Unsorted)
 
 [asks.projects]              # project name -> Loopboard project key; names match ignoring case, spaces, - and _
 "demo app" = "DEMO"

@@ -185,12 +185,12 @@ connector prints `decision_fields_dropped: <n>` on stderr. History files from th
 | `raw_status` | `status` |
 | `owner`, `next_step`, `epic_key`, `task_key` | null / unset |
 | `url` | `url` |
-| `project_key` | from `[asks.projects]` (below), else `[asks] default_project` |
+| `project_key` | from `[asks.projects]` (below), else `[asks] default_project`; a closed ask (see below) with no mapped project has none, and Loopboard files it Unsorted |
 | `last_activity_at` | `updated_at` as ISO 8601 `Z` |
 
 Project map: `[asks.projects]` maps a project name to a project key. Names are compared after
 normalising both sides: lowercase, with spaces, `-` and `_` removed, so `"Cek Mitra"` matches
-`cekmitra`. An empty or unmatched name gets `[asks] default_project` (required).
+`cekmitra`. An empty or unmatched name gets `[asks] default_project` (required), except for a closed ask: its `status` is not `open` and its `decision_status` is not `open`. That ask is sent with no `project_key`, and Loopboard files its decision Unsorted. An open ask always takes the default, because its Needs you task needs a project.
 
 Ingest gives each new open ask its own standalone task, which shows on Needs you as a `decide` row
 with the question and reply code; when the ask closes, its task derives `done` and the row goes.
@@ -240,7 +240,7 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
 - `[asks] file`: path of the asks file; a relative path is relative to the config file.
 - `[asks] source`: ingest source name (default `asks`).
-- `[asks] default_project`: project key for asks whose project is empty or unmapped (required).
+- `[asks] default_project`: project key for open asks whose project is empty or unmapped, and for closed asks with no decision keys (required). A closed decision with an unmapped project is sent with no project (Unsorted).
 - `[asks.projects]`: project name to project key (for example `"demo app" = "DEMO"`).
 
 `config.toml` is git-ignored; copy `connectors/config.example.toml`.

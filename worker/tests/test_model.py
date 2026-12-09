@@ -143,3 +143,23 @@ def test_ask_fields_limits_and_blanks():
             EpicPatch(**{field: bad})
     with pytest.raises(ValueError):
         EpicIn(title="T", goal="g", waiting_on="agent:a", ask_kind="decide")
+
+
+def test_item_question_needs_a_project_unless_closed():
+    from pydantic import ValidationError as PydanticError
+
+    from loopboard.model import ItemIn
+
+    ask = dict(external_id="D-1", title="Ship it?", question="Ship it?", reply_code="D-1",
+               last_activity_at="2026-11-12T00:00:00Z")
+    closed = dict(ask, status_category="done", decision={"status": "answered"})
+    assert ItemIn(**closed).project_key is None
+    assert ItemIn(**closed, project_key="DEMO").project_key == "DEMO"
+    for bad in (
+            dict(ask, status_category="todo", waiting_on="human:owner"),  # open, no project, no decision
+            dict(ask, status_category="todo", waiting_on="human:owner", decision={"status": "answered"}),
+            dict(ask, status_category="done", decision={"status": "open"}),
+            dict(ask, status_category="done"),  # closed item, no decision
+    ):
+        with pytest.raises(PydanticError):
+            ItemIn(**bad)

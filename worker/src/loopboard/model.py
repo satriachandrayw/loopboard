@@ -111,11 +111,17 @@ class ItemIn(BaseModel):
             parse_ts(v)
         return v
 
+    @property
+    def closed_ask_without_project(self) -> bool:
+        """A closed ask may omit project_key: its decision is filed Unsorted (docs/api.md, Decisions)."""
+        return (self.question is not None and not self.project_key and self.decision is not None
+                and self.decision.status != "open" and self.status_category not in OPEN_CATEGORIES)
+
     @model_validator(mode="after")
     def _waiting(self):
         if self.status_category in OPEN_CATEGORIES and not self.waiting_on:
             raise ValidationError("waiting_on is required on open items")
-        if self.question is not None and not self.project_key:
+        if self.question is not None and not self.project_key and not self.closed_ask_without_project:
             raise ValidationError("an item with a question needs a project_key")
         if self.decision is not None and (self.question is None or not (self.reply_code or "").strip()):
             raise ValidationError("a decision needs an item with a question and a reply_code")

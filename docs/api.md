@@ -30,7 +30,7 @@ Body: `{"source": "kanban", "items": [Item, ...]}`, at most 100 items. `source` 
 required on open items), `blocked_reason` (`needs_input|other`), `next_step`, `project_key`,
 `epic_key`, `task_key` (`^[A-Z][A-Z0-9]{1,9}-[0-9]+$`), `merged_at`, `live_at`, `question`
 (1–300 chars), `answer_how` (≤ 200) and `reply_code` (≤ 40). Absent keys leave the item's filing
-unchanged. An item with `question` must have a `project_key`, otherwise the request is 422.
+unchanged. An item with a `question` must have a `project_key`, otherwise the request is 422, unless it is a closed ask (its `decision` status is not `open` and its category is `done` or `canceled`; see [Decisions](#decisions)).
 
 Only a new item or one stored as `unfiled` is linked to a task, in this order: `task_key` names a
 task (a merged-away task resolves to its survivor); else a ref of an open task of the item's
@@ -245,6 +245,14 @@ matching a `github` item of the project (`pr`); one tracker key such as `ABC-123
 of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match.
 `link_how` is one of `task, text, card_id, pr, tracker_key, project, manual, none`; `manual` is set by
 filing. The default `target` is the linked task's single open kanban or GitHub link, else `thread`.
+
+A closed ask with no `project_key` is Unsorted. Closed means the item is in a closed category (`done` or
+`canceled`) and its `decision` status is not `open`. Ingest stores the decision with `project_id`, `task_id`
+and `epic_id` all null and `link_how` `none`: the link rule is skipped (a `task` key is counted as unknown),
+and no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
+open ask with no `project_key` is still 422. Ingest never moves a decision that already has a project; filing
+(below) is how an Unsorted decision gets one.
+
 Events: `decision.created, decision.linked, decision.answered, decision.updated, decision.follow_up,
 decision.rejected, decision.corrected`.
 

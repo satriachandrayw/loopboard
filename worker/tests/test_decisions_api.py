@@ -201,3 +201,19 @@ def test_docs_have_a_heading_per_decision_route():
     for heading in ("### GET /api/decisions", "### PUT /api/decisions/{reply_code}/link",
                     "### GET /api/projects/{project_key}/decisions"):
         assert heading in lines
+
+
+async def test_closed_ask_without_project_is_listed_as_unsorted(make_app, client_for):
+    from tests.test_ingest import post, setup
+    from tests.test_ingest_decisions import ask_item
+
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None,
+                                                 dec={"status": "dropped"})])
+    assert r.status_code == 200, r.text
+    h = await reader(repo)  # one read token per test: reader() names its token "ro"
+    rows = (await get(client_for, app, h, "/api/decisions?unsorted=1")).json()["decisions"]
+    assert [(d["reply_code"], d["status"], d["project_key"], d["task_key"]) for d in rows] == [
+        ("c-1", "dropped", None, None)]
+    mirror = (await get(client_for, app, h, "/api/decisions")).json()
+    assert [d["reply_code"] for d in mirror["decisions"]] == ["c-1"] and mirror["cursor"] > 0

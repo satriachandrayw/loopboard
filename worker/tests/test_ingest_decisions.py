@@ -321,3 +321,40 @@ async def test_100_decision_ingest_uses_bounded_d1_calls(client_for):
     r = await post(client_for, app, t, batch(100, True, "d"))
     assert (r.json()["decisions_created"], r.json()["decisions_updated"]) == (0, 0)
     assert counter.calls <= plain + 3, (counter.calls, plain)
+
+
+async def test_closed_ask_without_project_is_unsorted_with_no_task_or_item(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    r = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None, dec={
+        "status": "answered", "answer": "yes", "answered_by": "human:owner", "answered_via": "loopboard",
+        "answered_at": PAST})])
+    assert r.status_code == 200, r.text
+    assert (r.json()["decisions_created"], r.json()["created"], r.json()["ask_tasks"]) == (1, 0, 0)
+    d = await decision(repo)
+    assert (d["project_id"], d["task_id"], d["epic_id"], d["link_how"], d["status"]) == (
+        None, None, None, "none", "answered")
+    assert (await repo.first("select count(*) as n from items where external_id = 'ask-c-1'"))["n"] == 0
+    assert (await repo.first("select count(*) as n from tasks where question is not null"))["n"] == 0
+
+
+async def test_open_ask_without_project_is_still_refused(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    for dec in (None, {"status": "open"}):
+        r = await post(client_for, app, t, [ask_item(project_key=None, dec=dec)])
+        assert r.status_code == 422, dec
+    assert (await repo.first("select count(*) as n from decisions"))["n"] == 0
+    assert (await repo.first("select count(*) as n from items where external_id = 'ask-c-1'"))["n"] == 0
+
+
+async def test_closed_ask_never_moves_a_decision_that_has_a_project(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    tid = await seed_project(repo)
+    assert (await post(client_for, app, t, [ask_item(dec={"task": "DEMO-1"})])).status_code == 200
+    r = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None, dec={
+        "status": "answered", "answer": "yes", "answered_by": "human:owner", "answered_via": "loopboard",
+        "answered_at": NOW})])
+    assert r.status_code == 200, r.text
+    d = await decision(repo)
+    assert (d["task_id"], d["status"], d["project_id"] is not None) == (tid, "answered", True)
