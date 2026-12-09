@@ -5,6 +5,7 @@ import AnswerBox, { KIND_LABEL, KindLabel, Question } from '../components/Answer
 import ProjectChips from '../components/ProjectChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
+import { navHref } from '../nav'
 import { useProject, useProjects, withProject } from '../project'
 import { useApi } from '../useApi'
 import { useWide } from '../useNarrow'
@@ -13,7 +14,7 @@ import type { NeedsYouRow } from '../types'
 
 const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
 
-export const needsYouHref = (ref: string) => `#/needs-you/${encodeURIComponent(ref)}`
+export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
   if (r.kind === 'task') return taskHref(r.ref)

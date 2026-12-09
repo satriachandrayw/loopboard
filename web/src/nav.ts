@@ -1,0 +1,95 @@
+// Hash routes and the filters kept in them.
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task'
+
+export interface Route {
+  screen: Screen
+  key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>
+  project: string // '' = all projects
+  epic: string // '' unless screen is 'board'
+  tab: 'needs' | 'unfiled'
+  sel: string | null
+}
+
+const BOARD = '#/board'
+
+// Query values, decoded; null when any escape is malformed.
+function parseQuery(q: string): Record<string, string> | null {
+  const out: Record<string, string> = {}
+  try {
+    for (const part of q.split('&')) {
+      if (!part) continue
+      const i = part.indexOf('=')
+      const k = decodeURIComponent(i < 0 ? part : part.slice(0, i))
+      if (!(k in out)) out[k] = i < 0 ? '' : decodeURIComponent(part.slice(i + 1))
+    }
+  } catch {
+    return null
+  }
+  return out
+}
+
+interface Split {
+  path: string[]
+  query: Record<string, string>
+}
+
+// `#/a/b?x=1` -> { path: ['a','b'], query: {x:'1'} }; null on a malformed escape.
+function split(hash: string): Split | null {
+  const h = hash.startsWith('#') ? hash.slice(1) : hash
+  const qi = h.indexOf('?')
+  const query = parseQuery(qi < 0 ? '' : h.slice(qi + 1))
+  if (query === null) return null
+  const path = (qi < 0 ? h : h.slice(0, qi)).split('/').filter((s) => s !== '')
+  try {
+    return { path: path.map((s) => decodeURIComponent(s)), query }
+  } catch {
+    return null
+  }
+}
+
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task']
+
+const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
+
+export function parseRoute(hash: string, stored: string): Route {
+  const s = split(hash)
+  if (!s) return { ...FALLBACK, project: stored }
+  const name = s.path[0] as Screen | undefined
+  const screen: Screen = name && SCREENS.includes(name) ? name : 'board'
+  const key = (screen === 'epic' || screen === 'task') && s.path[1] ? s.path[1] : null
+  if ((screen === 'epic' || screen === 'task') && !key) return { ...FALLBACK, project: stored }
+  const q = s.query
+  const project = screen === 'epic' || screen === 'task' ? '' : q.project || (screen === 'board' ? stored : '')
+  return {
+    screen,
+    key,
+    project,
+    epic: screen === 'board' ? (q.epic ?? '') : '',
+    tab: screen === 'inbox' && q.tab === 'unfiled' ? 'unfiled' : 'needs',
+    sel: screen === 'inbox' ? q.sel || null : null,
+  }
+}
+
+export function navHref(r: Partial<Route> & { screen: Screen }): string {
+  const enc = encodeURIComponent
+  if (r.screen === 'epic' || r.screen === 'task') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
+  const params: [string, string | null | undefined][] =
+    r.screen === 'board' ? [['project', r.project], ['epic', r.epic]]
+    : r.screen === 'stalled' ? [['project', r.project]]
+    : [['project', r.project], ['tab', r.tab], ['sel', r.sel]]
+  const qs = params.filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
+  return `#/${r.screen}${qs ? `?${qs}` : ''}`
+}
+
+// The canonical hash to replace the current one with, or null when it is already canonical.
+export function redirectFor(hash: string): string | null {
+  const s = split(hash)
+  if (!s) return BOARD
+  const [head, arg] = s.path
+  if (head === 'needs-you') return navHref({ screen: 'inbox', tab: 'needs', sel: arg })
+  if (head === 'unfiled') return navHref({ screen: 'inbox', tab: 'unfiled' })
+  if (head === 'tasks') return navHref({ screen: 'board', project: s.query.project, epic: s.query.epic })
+  if (head === 'epic' || head === 'task') return arg ? null : BOARD
+  if (head === 'inbox' || head === 'board' || head === 'stalled') return null
+  return BOARD
+}
