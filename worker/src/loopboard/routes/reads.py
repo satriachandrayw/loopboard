@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from loopboard import reads
 from loopboard.app import get_now, get_repo
@@ -58,9 +58,11 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
 
 
 @router.get("/api/tasks/{key}")
-async def task_detail(key: str, p: Principal = require("read"), repo=Depends(get_repo),
-                      now: int = Depends(get_now)):
-    out = await reads.task_detail(repo, key=key, now=now)
+async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
+                      activity_offset: int = Query(0, ge=0), p: Principal = require("read"),
+                      repo=Depends(get_repo), now: int = Depends(get_now)):
+    out = await reads.task_detail(repo, key=key, now=now, activity_limit=activity_limit,
+                                  activity_offset=activity_offset)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
     return out

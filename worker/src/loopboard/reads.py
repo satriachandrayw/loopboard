@@ -2,7 +2,7 @@
 import json
 
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
-from .model import DONE_HIDE_SECONDS, REVIEW_WARN_AT
+from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, REVIEW_WARN_AT
 from .recompute import _qs, chunks
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 
@@ -14,7 +14,9 @@ OPEN_TASK = ("todo", "in_progress", "review")
 # Links summary: the most advanced state among a source's live links wins.
 LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done", "live")
 
-TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key "
+TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key, "
+             "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
+             "where tl.task_id = t.id) as label_names "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into")
 # A decision as REST shows it (the `events` list is added).
@@ -174,11 +176,28 @@ def task_activity(task, items) -> int:
     return max([task["last_activity_at"]] + [i["last_activity_at"] for i in live_links(items)])
 
 
+def acceptance_criteria(done_when) -> list[str]:
+    """done_when as a list: one item per non-empty line, a leading `- ` or `* ` dropped; the
+    boilerplate the worker writes for auto-tasks gives none."""
+    if not done_when or done_when.strip() == AUTO_DONE_WHEN:
+        return []
+    out = []
+    for line in done_when.splitlines():
+        line = line.strip()
+        if line[:2] in ("- ", "* "):
+            line = line[2:].strip()
+        if line and line not in ("-", "*"):
+            out.append(line)
+    return out
+
+
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0) -> dict:
     open_links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled")]
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
+        "acceptance_criteria": acceptance_criteria(task["done_when"]),
+        "goal": task["goal"], "labels": sorted(json.loads(task["label_names"] or "[]")),
         "project_key": project_key, "epic_key": epic_key,
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
         "priority": task["priority"], "owner": task["owner"], "waiting_on": task["waiting_on"],
@@ -566,7 +585,7 @@ async def epic_detail(repo, *, key, now):
             "decisions": decisions, "activity": _activity(events, decisions)}
 
 
-async def task_detail(repo, *, key, now):
+async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0):
     rows = await load_tasks(repo, keys=[key])
     if not rows:
         return None
@@ -585,10 +604,13 @@ async def task_detail(repo, *, key, now):
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "
         "or (subject_type='item' and subject_id in (select id from items where task_id = ?)) "
-        "order by at desc, id desc limit 50", (t["id"], t["id"]))
-    out["events"] = _events(events)
+        "order by at desc, id desc", (t["id"], t["id"]))
+    events = _events(events)
+    out["events"] = events[:50]
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
-    out["activity"] = _activity(out["events"], out["decisions"])
+    activity = _activity(events, out["decisions"])
+    out["activity_total"] = len(activity)
+    out["activity"] = activity[activity_offset:activity_offset + activity_limit]
     return out
 
 

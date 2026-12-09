@@ -177,14 +177,22 @@ The Tasks board of one project: `{"project", "columns": ["todo","in_progress","r
 "lanes": [{"epic": {key, title, progress} | null, "tasks": {<column>: [task card...]}}]}`. One lane
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
-A task card has `id, key, type, summary, description, done_when, project_key, epic_key, status,
+A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
 flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
 links_summary, last_activity_at`. `parked` (boolean) is `true` when the task's epic is in Backlog
 (its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
 most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
 project.
 
+`goal` is the task's written goal (1-100 characters) or null; it is never derived from the
+description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
+`done_when` split into lines: one item per non-empty line with a leading `- ` or `* ` removed; the
+auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unchanged. `priority`
+(`high|medium|low`) and `type` (`task|bug`) are returned as stored.
+
 ### GET /api/tasks/{key}
+
+Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`.
 
 A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`, `updated_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `epic_next_step`
@@ -196,8 +204,11 @@ Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
 owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled`) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
-each decision linked to the task, newest first) and `activity` (its events and decisions
-interleaved, newest first; each row has `type`, `event` or `decision`, and `at`). 200, 404 unknown task.
+each decision linked to the task, newest first) and `activity` (one page of its events and
+decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`).
+`activity_total` is the count of the whole merged list, so a client pages until
+`activity_offset + activity_limit >= activity_total`. 200, 404 unknown task, 422 for a bad
+`activity_limit` or `activity_offset`.
 A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
 that count is above 0.
 
@@ -411,7 +422,8 @@ touches.
 
 ### POST /api/projects/{project_key}/tasks
 
-Body: `{"summary" (1-300), "description" (max 2000), "done_when" (max 300), "owner" (max 100),
+Body: `{"summary" (1-300), "description" (max 2000), "done_when" (max 300), "goal"? (1-100, stripped), "labels"? (up to 10 lowercase slugs
+of `a-z 0-9 -`, 1-32 characters each; duplicates are merged), "owner" (max 100),
 "waiting_on", "type"? (task|bug, default task), "priority"? (high|medium|low, default medium),
 "epic_key"?, "refs"? (up to 10 keys like `OPS-8001`), "item_id"?, "question"? (max 300),
 "answer_how"? (max 200), "reply_code"? (max 80, the exact text the Copy button copies), "ask_kind"?
@@ -426,11 +438,13 @@ caller. 201, 404 unknown project or item, 409 if a concurrent create took the ke
 
 ### PATCH /api/tasks/{key}
 
-Body: any of `summary, description, done_when, owner, waiting_on, type, priority, refs, epic_key`
+Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key`
 and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
-task with both (422 with the message above); other patches to older tasks still work. Null is 422 for fields that
-cannot be null; `waiting_on` cannot be null while the task is open; an empty body is 422.
+task with both (422 with the message above); other patches to older tasks still work. `goal: null`
+clears the goal. `labels` replaces the task's whole label set (labels are per project and created on
+first use); omit it to leave the set unchanged, `[]` empties it, null is 422. A label change writes a
+`task.updated` event carrying `labels`. Null is 422 for fields that cannot be null; `waiting_on` cannot be null while the task is open; an empty body is 422.
 200, 404 unknown task or epic.
 
 ### POST /api/tasks/{key}/status

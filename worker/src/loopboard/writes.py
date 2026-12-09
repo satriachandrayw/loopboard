@@ -1,7 +1,8 @@
 """Write API logic (D1: state change + event in one batch)."""
 import json
 
-from .model import MERGE_DEPTH, EpicIn, EpicPatch, FilingIn, RelationIn, TaskIn, TaskPatch, ValidationError
+from .model import (AUTO_DONE_WHEN, MERGE_DEPTH, EpicIn, EpicPatch, FilingIn, RelationIn, TaskIn, TaskPatch,
+                    ValidationError)
 from .recompute import recompute_epic, recompute_epics
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -260,11 +261,10 @@ async def put_source(repo, *, name, stall_hours, actor, now):
 
 # --- tasks ---
 
-TASK_FIELDS = ("summary", "description", "done_when", "owner", "waiting_on", "type", "priority", "refs",
+TASK_FIELDS = ("summary", "description", "done_when", "goal", "owner", "waiting_on", "type", "priority", "refs",
                "question", "answer_how", "reply_code", "ask_kind", "not_before")
 TASK_NOT_NULL = ("summary", "description", "done_when", "owner", "type", "priority", "refs")
 TASK_BY_KEY = "(select id from tasks where key = ?)"
-AUTO_DONE_WHEN = "The linked work is live."
 OPEN_STATUSES = ("todo", "in_progress", "review")
 
 
@@ -342,6 +342,29 @@ async def _resolve_epic(repo, epic_key, project_id):
     return epic
 
 
+def _label_stmts(project_id, task_sql, task_args, names, now) -> list:
+    """Make `names` the task's whole label set: upsert per project, link, unlink the rest."""
+    names = list(names)
+    marks = ", ".join("?" * len(names))
+    stmts = [("insert or ignore into labels(project_id, name, created_at) values (?, ?, ?)", (project_id, n, now))
+             for n in names]
+    keep = f"select id from labels where project_id = ? and name in ({marks})"
+    if names:
+        stmts.append((f"delete from task_labels where task_id = {task_sql} and label_id not in ({keep})",
+                      (*task_args, project_id, *names)))
+        stmts.append((f"insert or ignore into task_labels(task_id, label_id) select {task_sql}, id from labels "
+                      f"where project_id = ? and name in ({marks})", (*task_args, project_id, *names)))
+    else:
+        stmts.append((f"delete from task_labels where task_id = {task_sql}", tuple(task_args)))
+    return stmts
+
+
+async def _labels_of(repo, task_id) -> list[str]:
+    rows = await repo.query("select l.name from task_labels tl join labels l on l.id = tl.label_id "
+                            "where tl.task_id = ? order by l.name", (task_id,))
+    return [r["name"] for r in rows]
+
+
 async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     if _waits_without_ask(body.model_dump()):
         raise ValidationError(TASK_ASK_RULE)
@@ -351,6 +374,7 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     item = await _item(repo, body.item_id) if body.item_id is not None else None
     seq = await _next_seq(repo, project["id"])
     key = f"{project_key}-{seq}"
+    labels = body.labels or []
     fields = {k: getattr(body, k) for k in TASK_FIELDS}
     fields["refs"] = json.dumps(body.refs)
     cols = ["project_id", "epic_id", "seq", "key", *fields, "status", "reporter", "last_activity_at",
@@ -362,6 +386,7 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
         (EVENT_BY_SQL.format(table="tasks", where="key = ?"),
          (now, actor, "task", "task.created", json.dumps(payload), key)),
         *_touch_epic(epic_id, now),
+        *(_label_stmts(project["id"], TASK_BY_KEY, (key,), labels, now) if labels else []),
     ]
     if item is not None:
         stmts += _link_stmts(item, task_sql=TASK_BY_KEY, task_args=(key,), epic_id=epic_id,
@@ -404,20 +429,24 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     new_epic = await _resolve_epic(repo, given.pop("epic_key", None), task["project_id"]) if move else None
     if "refs" in given:
         given["refs"] = json.dumps(given["refs"])
+    labels = given.pop("labels", None)
     changed = {k: v for k, v in given.items() if task[k] != v}
+    labels_changed = labels is not None and labels != await _labels_of(repo, task["id"])
+    payload = {**_payload(changed), **({"labels": sorted(labels)} if labels_changed else {})}
     new_epic_id = new_epic["id"] if new_epic else None
-    if changed:
-        sets = ", ".join(f"{k} = ?" for k in changed)
+    moving = move and new_epic_id != task["epic_id"]
+    if changed or labels_changed:
+        sets = "".join(f"{k} = ?, " for k in changed)
         await repo.batch([
-            (f"update tasks set {sets}, last_activity_at = ?, updated_at = ? where id = ?",
+            (f"update tasks set {sets}last_activity_at = ?, updated_at = ? where id = ?",
              [*changed.values(), now, now, task["id"]]),
-            *([] if move and new_epic_id != task["epic_id"] else
-              [_ev(now, actor, "task", task["id"], "task.updated", _payload(changed))]),
+            *(_label_stmts(task["project_id"], "?", (task["id"],), labels, now) if labels_changed else []),
+            *([] if moving else [_ev(now, actor, "task", task["id"], "task.updated", payload)]),
             *_touch_epic(task["epic_id"], now),
         ])
-    if move and new_epic_id != task["epic_id"]:
-        await _move_task(repo, task, new_epic_id, actor=actor, now=now, extra=_payload(changed))
-    elif changed:
+    if moving:
+        await _move_task(repo, task, new_epic_id, actor=actor, now=now, extra=payload)
+    elif changed or labels_changed:
         await recompute_epics(repo, {task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, key)
 

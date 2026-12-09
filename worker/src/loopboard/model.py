@@ -19,6 +19,10 @@ TASK_STATUSES = ("todo", "in_progress", "review", "done", "canceled")
 PRIORITIES = ("high", "medium", "low")
 TASK_KEY = r"^[A-Z][A-Z0-9]{1,9}-[0-9]+$"
 EPIC_KEY = r"^[A-Z][A-Z0-9]{1,9}-E[0-9]+$"
+LABEL_SLUG = r"^[a-z0-9-]{1,32}$"
+LABELS_MAX = 10
+# The done_when the worker writes for a task made from a linked item; reads show it as no criteria.
+AUTO_DONE_WHEN = "The linked work is live."
 
 
 # How many merged_into hops a merged-away task key is followed to its survivor.
@@ -249,6 +253,19 @@ def _refs(v):
     return out
 
 
+def _labels(v):
+    """A lowercase slug each, duplicates merged in order; null is refused."""
+    if v is None:
+        raise ValueError("labels cannot be null")
+    out = []
+    for name in v:
+        if not isinstance(name, str) or not re.fullmatch(LABEL_SLUG, name):
+            raise ValueError("a label is a lowercase slug of 1-32 characters: a-z, 0-9, -")
+        if name not in out:
+            out.append(name)
+    return out
+
+
 class TaskIn(BaseModel):
     """A new task. Strings are stripped first, so a blank field fails its min_length (422)."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -256,6 +273,8 @@ class TaskIn(BaseModel):
     summary: str = Field(min_length=1, max_length=300)
     description: str = Field(min_length=1, max_length=2000)
     done_when: str = Field(min_length=1, max_length=300)
+    goal: str | None = Field(default=None, min_length=1, max_length=100)
+    labels: list[str] | None = Field(default=None, max_length=LABELS_MAX)
     owner: str = Field(min_length=1, max_length=100)
     waiting_on: str = Field(pattern=_WAITING)
     type: Literal[TASK_TYPES] = "task"  # type: ignore[valid-type]
@@ -270,6 +289,7 @@ class TaskIn(BaseModel):
     not_before: int | None = Field(default=None, ge=0)
 
     _refs = field_validator("refs")(_refs)
+    _labels = field_validator("labels")(_labels)
     _ask = field_validator(*_ASK_TEXT, mode="before")(_ask_text)
 
     @model_validator(mode="after")
@@ -287,6 +307,8 @@ class TaskPatch(BaseModel):
     summary: str | None = Field(default=None, min_length=1, max_length=300)
     description: str | None = Field(default=None, min_length=1, max_length=2000)
     done_when: str | None = Field(default=None, min_length=1, max_length=300)
+    goal: str | None = Field(default=None, min_length=1, max_length=100)
+    labels: list[str] | None = Field(default=None, max_length=LABELS_MAX)
     owner: str | None = Field(default=None, min_length=1, max_length=100)
     waiting_on: str | None = Field(default=None, pattern=_WAITING)
     type: Literal[TASK_TYPES] | None = None  # type: ignore[valid-type]
@@ -300,6 +322,7 @@ class TaskPatch(BaseModel):
     not_before: int | None = Field(default=None, ge=0)
 
     _refs = field_validator("refs")(_refs)
+    _labels = field_validator("labels")(_labels)
     _ask = field_validator(*_ASK_TEXT, mode="before")(_ask_text)
 
 
