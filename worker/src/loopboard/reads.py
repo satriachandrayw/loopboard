@@ -237,7 +237,9 @@ async def decision_counts(repo) -> dict:
     return {"tasks": tasks, "epics": epics}
 
 
-async def decision_views(repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0) -> list[dict]:
+async def decision_views(
+    repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
+) -> list[dict]:
     """Decisions as REST shows them (DECISION_FIELDS plus `asked_at` and `events`, the newest 20), in `order`. Two
     selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"

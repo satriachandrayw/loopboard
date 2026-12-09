@@ -53,7 +53,8 @@ export default function DecisionFile({ decision: d, projects, onFiled, onAuth }:
       await apiPut(`/api/decisions/${encodeURIComponent(d.reply_code)}/link`, task ? { project_key: project, task_key: task } : { project_key: project })
       onFiled(d.reply_code)
     } catch (e) {
-      if (e instanceof AuthError || (e instanceof ApiError && e.status === 403)) onAuth()
+      if (e instanceof AuthError) onAuth()
+      else if (e instanceof ApiError && e.status === 403) setError('Filing needs a signed-in session. Nothing changed.')
       else setError('Nothing changed.')
       setBusy(false)
     }

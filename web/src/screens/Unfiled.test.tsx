@@ -303,7 +303,7 @@ it('File sends PUT with project_key, and task_key when chosen', async () => {
   expect(puts(f)[1]).toEqual({ url: '/api/decisions/d-002/link', body: { project_key: 'DEMO', task_key: 'DEMO-7' } })
 })
 
-it('a refused File says nothing changed, and a 403 asks for sign-in', async () => {
+it('a refused File says nothing changed', async () => {
   stubApi(routes({ '/api/decisions': decisionRoute([dec(1)]), 'PUT /api/decisions/d-001/link': json({}, 500) }))
   render(<Unfiled />)
   await screen.findByText('Decisions to file · 1')
@@ -311,4 +311,31 @@ it('a refused File says nothing changed, and a 403 asks for sign-in', async () =
   await userEvent.click(screen.getByRole('button', { name: 'File' }))
   expect((await screen.findByRole('alert')).textContent).toBe('Nothing changed.')
   expect(screen.getByText('Question 1?')).toBeTruthy()
+})
+
+it('a 403 on File says filing needs a signed-in session, and keeps the rows', async () => {
+  const f = stubApi(routes({ '/api/decisions': decisionRoute([dec(1)]), 'PUT /api/decisions/d-001/link': json({}, 403) }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 1')
+  await userEvent.selectOptions(screen.getByLabelText('Project'), 'DEMO')
+  await userEvent.click(screen.getByRole('button', { name: 'File' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('signed-in session')
+  expect(screen.getByText('Question 1?')).toBeTruthy()
+  expect(screen.getByText('Open one')).toBeTruthy()
+  expect(screen.queryByText('Enter your Loopboard token to continue.')).toBeNull()
+  expect(puts(f)).toHaveLength(1)
+})
+
+it('saving a token after a 401 loads the decisions group too', async () => {
+  let signedIn = false
+  stubApi(routes({
+    '/api/unfiled': () => (signedIn ? ROWS : json({}, 401)),
+    '/api/decisions': (u: string) => (signedIn ? decisionRoute(ALL_DECS)(u) : json({}, 401)),
+  }))
+  render(<Unfiled />)
+  await screen.findByText('Enter your Loopboard token to continue.')
+  signedIn = true
+  await userEvent.type(screen.getByLabelText('Token'), 'tok')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Decisions to file · 45')).toBeTruthy()
 })

@@ -36,9 +36,10 @@ function useUnsortedDecisions(onAuth: () => void) {
       return null
     }
   }, [onAuth])
-  useEffect(() => {
-    void read(DECISION_PAGE, 0).then((p) => { if (p) { setRows(p.decisions); setTotal(p.total) } })
-  }, [read])
+  const reload = useCallback(
+    () => read(DECISION_PAGE, 0).then((p) => { if (p) { setRows(p.decisions); setTotal(p.total) } }),
+    [read])
+  useEffect(() => { void reload() }, [reload])
   const more = async () => {
     const p = await read(DECISION_PAGE, rows.length)
     if (!p) return
@@ -49,13 +50,13 @@ function useUnsortedDecisions(onAuth: () => void) {
     setTotal(p.total)
   }
   const filed = async (code: string) => {
-    const window = Math.min(DECISION_MAX, Math.max(DECISION_PAGE, rows.length - 1))
+    const span = Math.min(DECISION_MAX, Math.max(DECISION_PAGE, rows.length - 1))
     setRows((cur) => cur.filter((d) => d.reply_code !== code))
     setTotal((t) => Math.max(0, t - 1))
-    const p = await read(window, 0)
+    const p = await read(span, 0)
     if (p) { setRows(p.decisions); setTotal(p.total) }
   }
-  return { rows, total, more, filed }
+  return { rows, total, more, filed, reload }
 }
 
 // Open epics (not Backlog) per project key; ALL is every project, for rows with no project.
@@ -171,7 +172,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
+  if (needsAuth) return <TokenPrompt onSaved={() => { void load(); void decisions.reload() }} />
 
   const toggle = (id: number) =>
     setSelected((s) => {
