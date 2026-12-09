@@ -30,7 +30,7 @@ it('test_source_wait_class', () => {
   expect(container.querySelector('.wait-source')!.textContent).toBe('CI · 3h')
 })
 
-it('test_backlog_shows_parked_age_muted', () => {
+it('test_backlog_epic_card_parked_text', () => {
   const { container } = show({ column: 'backlog', waiting_on: 'human:owner', progress: { done: 0, total: 0 } })
   expect(container.querySelector('.wait-parked')!.textContent).toBe('parked <1 d')
   expect(container.querySelector('.wait-human')).toBeNull()
