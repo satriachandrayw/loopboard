@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { apiGet } from './api'
+import { isOpenItem, nowSeconds, REFRESH_EVENT, UNFILED_WINDOW } from './format'
+import type { BoardResponse, NeedsYouRow, Project, StalledRow, UnfiledRow } from './types'
+
+export interface NavEpic { key: string; title: string; column: string }
+export interface NavProject {
+  key: string
+  name: string
+  open: number // board cards in todo, in_progress, review
+  parked: number // board cards in backlog
+  done: number // board cards in done (the board hides Done older than 7 days)
+  epics: NavEpic[] // open epics in board order, then parked, then done
+}
+export interface Nav {
+  needs: number | null // /api/needs-you rows with ask_kind !== 'later'
+  unfiled: number | null // /api/unfiled rows that are open and active within 14 days
+  inbox: number | null // needs + unfiled; null when either is null
+  stalled: number | null // /api/stalled rows
+  projects: NavProject[] | null
+}
+
+const OPEN = ['todo', 'in_progress', 'review']
+const EMPTY: Nav = { needs: null, unfiled: null, inbox: null, stalled: null, projects: null }
+
+// One read; any failure (auth, network, a non-list body) is null, so only what it feeds is hidden.
+async function read<T>(path: string): Promise<T | null> {
+  try {
+    const v = await apiGet<T>(path)
+    return v ?? null
+  } catch {
+    return null
+  }
+}
+
+const rows = <T,>(v: T[] | null): T[] | null => (Array.isArray(v) ? v : null)
+
+function buildProjects(projects: Project[] | null, board: BoardResponse | null): NavProject[] | null {
+  if (!projects || !board || !Array.isArray(board.columns)) return null
+  const by = new Map<string, NavProject>(
+    projects.map((p) => [p.key, { key: p.key, name: p.name, open: 0, parked: 0, done: 0, epics: [] }]),
+  )
+  const order = [...OPEN, 'backlog', 'done']
+  for (const col of order) {
+    const c = board.columns.find((x) => x.column === col)
+    for (const card of c?.cards ?? []) {
+      const p = by.get(card.project_key)
+      if (!p) continue
+      if (OPEN.includes(col)) p.open++
+      else if (col === 'backlog') p.parked++
+      else p.done++
+      p.epics.push({ key: card.key, title: card.title, column: col })
+    }
+  }
+  return [...by.values()]
+}
+
+export function useNav(): Nav {
+  const [nav, setNav] = useState<Nav>(EMPTY)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const h = () => setTick((t) => t + 1)
+    window.addEventListener('hashchange', h)
+    window.addEventListener(REFRESH_EVENT, h)
+    return () => {
+      window.removeEventListener('hashchange', h)
+      window.removeEventListener(REFRESH_EVENT, h)
+    }
+  }, [])
+  useEffect(() => {
+    let live = true
+    void Promise.all([
+      read<Project[]>('/api/projects'),
+      read<BoardResponse>('/api/board'),
+      read<NeedsYouRow[]>('/api/needs-you'),
+      read<UnfiledRow[]>('/api/unfiled'),
+      read<StalledRow[]>('/api/stalled'),
+    ]).then(([projects, board, needsRows, unfiledRows, stalledRows]) => {
+      if (!live) return
+      const now = nowSeconds()
+      const nr = rows(needsRows)
+      const ur = rows(unfiledRows)
+      const sr = rows(stalledRows)
+      const needs = nr ? nr.filter((r) => r.ask_kind !== 'later').length : null
+      const unfiled = ur ? ur.filter((r) => isOpenItem(r) && now - r.last_activity_at <= UNFILED_WINDOW).length : null
+      setNav({
+        needs,
+        unfiled,
+        inbox: needs === null || unfiled === null ? null : needs + unfiled,
+        stalled: sr ? sr.length : null,
+        projects: buildProjects(rows(projects), board),
+      })
+    })
+    return () => { live = false }
+  }, [tick])
+  return nav
+}

@@ -15,6 +15,9 @@ export function parkedText(sinceSeconds: number, now = nowSeconds()): string {
   return days < 1 ? 'parked <1 d' : `parked ${days} d`
 }
 
+// Unfiled items active within this window are listed by default and counted in the Inbox.
+export const UNFILED_WINDOW = 14 * 86400
+
 export const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 export const ageSince = (since: number | null | undefined, now = nowSeconds()) =>
