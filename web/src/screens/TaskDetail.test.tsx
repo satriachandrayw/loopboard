@@ -35,7 +35,7 @@ it('test_task_detail_shows_reason_and_links', async () => {
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByText('Pin the runtime')
   expect(screen.getByText('DEMO-41')).toBeTruthy()
-  expect(screen.getByText('Review', { selector: '.status' })).toBeTruthy()
+  expect(screen.getByText('Review', { selector: '.td-head .status' })).toBeTruthy()
   const side = document.querySelector('.td-side')!
   expect(side.querySelector('.wait-human')!.textContent).toBe('you')
   expect(within(side as HTMLElement).getByText('coder')).toBeTruthy()
@@ -74,7 +74,7 @@ it('test_status_menu_hidden_for_linked_task', async () => {
   expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['In progress', 'Review', 'Done'])
   await userEvent.click(screen.getByRole('menuitem', { name: 'In progress' }))
   await waitFor(() => expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/status', body: { status: 'in_progress' } }]))
-  await waitFor(() => expect(screen.getByText('In progress', { selector: '.status' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('In progress', { selector: '.td-head .status' })).toBeTruthy())
 })
 
 it('test_confirm_done_button_only_when_awaiting', async () => {
@@ -157,9 +157,11 @@ it('test_task_detail_lists_decisions_read_only', async () => {
   expect(document.querySelectorAll('.decisions button, .decisions input, .decisions textarea')).toHaveLength(0)
 })
 
-it('test_task_detail_without_decisions_has_no_section', async () => {
+it('test_task_detail_without_decisions_shows_empty_state', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail() })
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByText('Pin the runtime')
-  expect(screen.queryByRole('heading', { name: 'Decisions' })).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Decisions' })).toBeTruthy()
+  expect(screen.getByText('No decisions linked.')).toBeTruthy()
+  expect(document.querySelectorAll('.decisions button')).toHaveLength(0)
 })
