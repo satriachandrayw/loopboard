@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { ageSince, epicHref, FLAG_TEXT, RED_FLAGS, waitKind, who } from '../format'
+import { ageSince, epicHref, FLAG_TEXT, parkedText, RED_FLAGS, waitKind, who } from '../format'
 import type { Card as CardT } from '../types'
 import Menu from './Menu'
 
@@ -16,12 +16,12 @@ interface Props {
 
 function Waiting({ card, nowSeconds }: { card: CardT; nowSeconds: number }) {
   const age = ageSince(card.waiting_since, nowSeconds)
-  if (card.column === 'backlog') return age ? <span className="wait-parked">{`parked ${age}`}</span> : null
+  if (card.column === 'backlog') return <span className="wait-parked">{parkedText(card.waiting_since, nowSeconds)}</span>
   if (card.column === 'done') return age ? <span className="wait-done">{`done ${age}`}</span> : null
   const kind = waitKind(card.waiting_on)
   if (!kind) return null
   return (
-    <span className={`wait-${kind}`}>
+    <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>
       {`${who(card.waiting_on)}${age ? ' · ' : ''}`}
       {age && (card.stalled ? <span className="stl">{age}</span> : age)}
     </span>

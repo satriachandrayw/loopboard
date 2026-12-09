@@ -9,6 +9,12 @@ export function formatAge(seconds: number): string {
   return `${Math.floor(s / 86400)}d`
 }
 
+// How long a Backlog epic or task has been parked: whole days, or `parked <1 d`.
+export function parkedText(sinceSeconds: number, now = nowSeconds()): string {
+  const days = Math.floor((now - sinceSeconds) / 86400)
+  return days < 1 ? 'parked <1 d' : `parked ${days} d`
+}
+
 export const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 export const ageSince = (since: number | null | undefined, now = nowSeconds()) =>

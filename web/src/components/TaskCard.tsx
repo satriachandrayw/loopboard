@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { ageSince, FLAG_TEXT, linksText, RED_FLAGS, taskHref, waitKind, who } from '../format'
+import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import type { TaskView } from '../types'
 
 interface Props {
@@ -19,13 +19,14 @@ function Waiting({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
   }
+  if (task.parked) return <span className="wait-parked">{parkedText(task.waiting_since, nowSeconds)}</span>
   const age = ageSince(task.waiting_since, nowSeconds)
   const kind = waitKind(task.waiting_on)
   if (!kind) return null
   return (
-    <span className={`wait-${kind}`}>
+    <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>
       {`${who(task.waiting_on)}${age ? ' · ' : ''}`}
-      {age && (task.stalled ? <span className="stl">{age}</span> : age)}
+      {age && (task.stalled && !task.parked ? <span className="stl">{age}</span> : age)}
     </span>
   )
 }
@@ -38,7 +39,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
   }
   return (
     <article
-      className={`card task-card${task.stalled ? ' stalled' : ''}${task.status === 'done' ? ' done' : ''}`}
+      className={`card task-card${task.stalled && !task.parked ? ' stalled' : ''}${task.status === 'done' ? ' done' : ''}`}
       draggable={draggable}
       onClick={open}
       onDragStart={(e) => {
