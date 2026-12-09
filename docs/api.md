@@ -8,7 +8,7 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `human`) and may be bound to one `source`. `human` goes with
+  (`ingest`, `read`, `write`, `human`, `decision:ack`) and may be bound to one `source`. `human` goes with
   `read`/`write` (never `ingest`) and marks the token as a person's.
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
@@ -308,6 +308,46 @@ opaque. Every insert and every change to a row moves its sequence up, so rows th
 project and no task, newest first by `created_at`, no `cursor`, `since` ignored). `total` counts every
 unsorted row, whatever the page. Page with `limit` (1 to 200, default 200) and `offset` (0 or more, default 0);
 the next page is `offset + limit`.
+
+### GET /api/decisions/{reply_code}
+
+One decision with its whole history. Scope `read` (or an Access session); an ingest-only token is 403.
+Returns the decision view (see [the mirror](#get-apidecisions) for the fields, plus `question`, `options`
+and `pick`) with `events` replaced by every event of the decision, oldest first, as
+`{at, actor, via, kind, payload}` (`payload` decoded from JSON). Writes nothing. 404 for an unknown code.
+
+### POST /api/decisions/{reply_code}/events
+
+Records delivery progress for an answered decision. Token only, scope `decision:ack`: a token without
+it is 403 whatever its other scopes (`read`, `write`, `ingest`, `human`), and a signed-in Access session
+is refused with 403 even though it holds every scope. Why: the router (Hermes) records delivery with its
+own token. A router write under an owner's login would look like an owner action, and an owner login must
+never be needed to fake a delivery. Only the owner answers.
+
+Body `{"kind", "evidence"?, "target_status"?}`, no other fields (422). `evidence` is trimmed, blank
+becomes null, at most 500 characters. `target_status`, when given, must be the status the kind implies.
+
+| kind | status change | needs | `target_status` |
+| --- | --- | --- | --- |
+| `decision.delivered` | none (an event only) | status `answered` or `picked_up` | not allowed |
+| `decision.picked_up` | `answered` to `picked_up` | status `answered` | `picked_up` |
+| `decision.done` | `answered` or `picked_up` to `done` | `evidence` (stored as `outcome_evidence`) | `done` |
+| `decision.failed` | `answered` or `picked_up` to `failed` | `evidence` (stored as `outcome_evidence`) | `failed` |
+
+`decision.delivered` is idempotent: when an event of that kind with the same payload (`{"evidence": ...}`)
+exists, the route returns 200 with the current view and writes nothing. Every other accepted write is
+one batch: a compare-and-set on the decision's `seq` and status, then one event (actor the token's name,
+via `api`, payload `{"evidence": ...}`). Each accepted write, a delivered event included, moves `seq` above
+every other row so [the mirror](#get-apidecisions) shows the row again. The route never writes `answer`,
+`pick`, `answered_by`, `answered_at` or `answered_via`; it only updates `status`, `status_at`,
+`updated_at`, `outcome_evidence` and `seq`, and it cannot answer, re-open or drop a decision.
+
+Status codes: 200 the decision view; 403 not a token, or no `decision:ack`; 404 unknown code; 409
+`{"error": "not_answered", "decision": view}` when the decision is `open` (every kind, nothing written), or
+`{"error": "stale_seq", "seq": <int>, "decision": view}` when the row changed under the write (nothing
+written); 422 bad body, unknown kind, `target_status` that does not match the kind, evidence over 500
+characters, missing evidence for `done`/`failed`, or any move not in the table (a repeated `picked_up`, or
+anything on a `done`, `failed` or other final decision).
 
 ### PUT /api/decisions/{reply_code}/link
 

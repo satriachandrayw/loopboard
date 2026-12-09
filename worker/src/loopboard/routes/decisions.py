@@ -1,13 +1,14 @@
 import json
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from loopboard import reads
 from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
-from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, option_index
+from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, option_index, transition
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
@@ -27,6 +28,30 @@ class DecisionAnswerIn(BaseModel):
     option: str | None = None
     text: str | None = None
     expected_seq: int = Field(ge=0)
+
+
+ACK_STATUS = {"decision.picked_up": "picked_up", "decision.done": "done", "decision.failed": "failed"}
+
+
+class DecisionEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["decision.delivered", "decision.picked_up", "decision.done", "decision.failed"]
+    evidence: str | None = Field(default=None, max_length=500)
+    target_status: Literal["picked_up", "done", "failed"] | None = None
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
+    @model_validator(mode="after")
+    def _target_matches_kind(self):
+        if self.target_status is not None and self.target_status != ACK_STATUS.get(self.kind):
+            raise ValueError("target_status does not match kind")
+        return self
 
 
 async def answer_gate(request: Request):
@@ -96,6 +121,73 @@ async def mirror(since: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=2
         return await reads.decisions_unsorted(repo, limit=limit, offset=offset)
     rows, cursor = await reads.decision_mirror(repo, since=since, limit=limit)
     return {"decisions": rows, "cursor": cursor}
+
+
+@router.get("/api/decisions/{reply_code}")
+async def get_one(reply_code: str, p: Principal = require("read"), repo=Depends(get_repo)):
+    d = await repo.first("select id from decisions where reply_code = ?", (reply_code,))
+    if d is None:
+        raise HTTPException(404, f"decision {reply_code} not found")
+    [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
+    rows = await repo.query("select at, actor, via, kind, payload from decision_events where decision_id = ? "
+                            "order by at, id", (d["id"],))
+    out["events"] = [{**r, "payload": json.loads(r["payload"])} for r in rows]
+    return out
+
+
+@router.post("/api/decisions/{reply_code}/events")
+async def decision_event(reply_code: str, body: DecisionEventIn, p: Principal = require("decision:ack"),
+                         repo=Depends(get_repo), now: int = Depends(get_now)):
+    # Delivery progress is a router's record, never an owner's act: a token only, whatever an Access session holds.
+    if p.kind != "token":
+        raise HTTPException(403, "delivery events need a decision:ack token")
+    d = await repo.first("select id, status, status_at, seq from decisions where reply_code = ?", (reply_code,))
+    if d is None:
+        raise HTTPException(404, f"decision {reply_code} not found")
+
+    async def view():
+        [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
+        return out
+
+    if d["status"] == "open":
+        return _conflict("not_answered", await view())
+    if d["status"] not in ("answered", "picked_up"):
+        raise HTTPException(422, f"decision is {d['status']}")
+    payload = json.dumps({"evidence": body.evidence}, sort_keys=True)
+    if body.kind == "decision.delivered":
+        new_status, status_at, evidence = d["status"], d["status_at"], None
+        seen = await repo.first("select id from decision_events where decision_id = ? "
+                                "and kind = 'decision.delivered' and payload = ?", (d["id"], payload))
+        if seen is not None:
+            return await view()
+    else:
+        new_status, status_at = ACK_STATUS[body.kind], now
+        ok, why = transition(d["status"], new_status)
+        if not ok or why == "unchanged":
+            raise HTTPException(422, f"decision is {d['status']}, cannot record {body.kind}")
+        if new_status == "picked_up":
+            evidence = None
+        else:
+            evidence = body.evidence
+            if evidence is None:
+                raise HTTPException(422, f"{body.kind} needs evidence")
+    res = await repo.batch([
+        ("update decisions set status = ?, status_at = ?, updated_at = ?, "
+         "outcome_evidence = coalesce(?, outcome_evidence), "
+         "seq = (select coalesce(max(seq), 0) + 1 from decisions) where id = ? and seq = ? and status = ?",
+         (new_status, status_at, now, evidence, d["id"], d["seq"], d["status"])),
+        ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
+         "select ?, ?, ?, 'api', ?, ? where changes() > 0",
+         (d["id"], now, p.name, body.kind, payload)),
+    ])
+    cur = await repo.first("select seq, status from decisions where id = ?", (d["id"],))
+    if res and res[0] is not None:
+        won = res[0] == 1
+    else:  # the binding gave no change count: did the row's seq move on to this request's state?
+        won = cur["seq"] != d["seq"] and cur["status"] == new_status
+    if not won:
+        return JSONResponse({"error": "stale_seq", "seq": cur["seq"], "decision": await view()}, status_code=409)
+    return await view()
 
 
 @router.put("/api/decisions/{reply_code}/link")
