@@ -58,11 +58,16 @@ to that task.
   not rewritten. When it later arrives `done`, its task derives `done` from the link and leaves
   Needs you.
 
+An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
+`question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
+says. A payload without `decision` is handled as before.
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
 Response 200: `{"accepted","created","updated","skipped_older","unknown_epic","linked_task",
-"auto_tasks","unknown_task","ask_tasks"}`. `unknown_epic` / `unknown_task` count the items whose key was
+"auto_tasks","unknown_task","ask_tasks","decisions_created","decisions_updated",
+"unknown_decision_task","decision_rejected","decision_fields_dropped"}`. `unknown_epic` / `unknown_task` count the items whose key was
 unknown or canceled, `linked_task` the items linked by key or ref, `auto_tasks` the tasks made
 from epic keys, `ask_tasks` the tasks made for new open asks (each 0 when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.
@@ -157,7 +162,10 @@ live review item counts as `done`), `merged_at, live_at`. 200.
 
 Epic card (its `column` is the derived board column, the only column field) plus links, `tasks`
 (the epic's non-canceled tasks as task cards, by key), `relations` and the newest 50 `events`
-(of the epic, its tasks and their linked items). 200, or 404 if the epic does not exist.
+(of the epic, its tasks and their linked items), `decisions` (decisions linked to the epic, or to
+one of its non-canceled tasks) and `activity` (events and decisions interleaved, newest first, as on
+a task). An epic card gains `decisions_open` (its own open decisions plus its tasks', a canceled task's
+left out) when that count is above 0. 200, or 404 if the epic does not exist.
 
 The epic column is derived from its tasks: any task in progress → in_progress; else any in review
 → review; all done → done; no tasks → the manual column (done if a human confirmed it).
@@ -187,7 +195,11 @@ a task with no stored question can still carry the `missing_question` fallback h
 Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
 owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled`) and the
-newest 50 `events` of the task and its linked items. 200, 404 unknown task.
+newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
+each decision linked to the task, newest first) and `activity` (its events and decisions
+interleaved, newest first; each row has `type`, `event` or `decision`, and `at`). 200, 404 unknown task.
+A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
+that count is above 0.
 
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows
@@ -198,6 +210,73 @@ manual `done` no human confirmed shows as `review` with flag `awaiting_confirmat
 auto-task (one created from a linked item) with at least one non-ignored link, all canceled at the
 source, is `canceled` with reason `Its work was closed at the source.`; its epic still sees the
 manual status.
+
+## Decisions
+
+A decision record is the ADR-style record of one ask: question, options, pick, answer, who answered
+and how, status and outcome. Its code is the ask item's `reply_code`; one row per code.
+
+Ingest: an item with `question` and `reply_code` may carry `decision`, an object with keys `task`
+(`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
+expired, dropped`; default `open`), `answer`, `answered_by`, `answered_via` (`loopboard` or
+`telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused) and
+`outcome_evidence`. Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
+Content is lenient and never an error: `options` are stripped, blanks dropped, each cut to 80
+characters, the first 6 kept; `pick` is kept when it is one of the options or an option letter
+(`^[a-z]{1,2}$`), else dropped; `answer` and `outcome_evidence` are cut to 300 characters;
+`answered_by` is `human` or `agent`, alone or with `:` and a name, 100 characters or fewer, else
+dropped; a `target` outside the grammar (`thread`, `kanban:<id>`, `paperclip:<id>`,
+`github:<owner>/<repo>#<n>`) is dropped. Each dropped or cut value adds one to
+`decision_fields_dropped`. A `task` outside the key pattern counts as an unknown task.
+
+Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
+yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs
+`outcome_evidence`) or `failed` (needs a reason in `outcome_evidence`). A terminal row (`done, failed,
+moot, expired, dropped`) is never edited. Answering an answered row with other text writes
+`decision.follow_up` and keeps the answer. Any other move changes nothing: `decision_rejected` goes
+up and one `decision.rejected` event is stored (the same refusal once). Replaying an identical
+payload writes no event. A decision first seen already decided with `answered_at` keeps that time
+as its `created_at` and `status_at`.
+
+Link rule, on creation, stopping at the first step that gives exactly one task: the `task` key when it
+names a task or epic of the item's project; one known Loopboard key in the question or options
+(`text`); one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
+matching a `github` item of the project (`pr`); one tracker key such as `ABC-123` in the title of one item
+of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match.
+`link_how` is one of `task, text, card_id, pr, tracker_key, project, manual, none`; `manual` is set by
+filing. The default `target` is the linked task's single open kanban or GitHub link, else `thread`.
+Events: `decision.created, decision.linked, decision.answered, decision.updated, decision.follow_up,
+decision.rejected, decision.corrected`.
+
+Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
+answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
+epic_key, events` (the newest 20 as `{at, kind, actor, via, payload}`).
+
+### GET /api/decisions
+
+Scope `read`. The mirror: `?since=<int>` (default 0), `?limit=` (1 to 200, default 200). Returns
+`{"decisions": [row...], "cursor": <int>}`, rows with a change sequence above `since`, oldest change
+first, every stored status included. A row is `reply_code, status, status_at, task_key, epic_key,
+link_how, target, answer, answered_by, answered_via, outcome_evidence, updated_at`. `cursor` is the
+sequence of the last row returned, or `since` when none; send it back as `since`, and treat it as
+opaque. Every insert and every change to a row moves its sequence up, so rows that share an
+`updated_at` are never skipped. `?unsorted=1` returns `{"decisions": [view...]}` instead (decisions with no
+project and no task, newest first, no `cursor`, `since` ignored).
+
+### PUT /api/decisions/{reply_code}/link
+
+Files a decision. A signed-in Access session only: a token, whatever its scopes, is 403. Body
+`{"project_key", "task_key"?}` (`task_key` may be a task or an epic of the project). Sets the
+project, the task or epic and `link_how` `manual`, and writes one `decision.linked` event
+(`from`, `to`, `who`); filing to the same target again writes none. The question, options, answer and
+outcome are never edited. Returns the decision view. 404 unknown code, 422 unknown project or task.
+
+### GET /api/projects/{project_key}/decisions
+
+Scope `read`. The decision log of a project, newest first (by `status_at`). Query: `status`
+(`decided` = answered, done, failed; `unanswered` = open, expired, dropped; or one exact status),
+`q` (text in the question or answer), `before` (epoch, on `status_at`), `limit` (1 to 200, default
+50). Returns `{"decisions": [view...]}`. 404 unknown project, 422 unknown status.
 
 ## MCP (scope `read`)
 
@@ -230,6 +309,7 @@ missing epic, task or project is a tool result with `isError: true` and the REST
 | `get_epic` | `key` | `GET /api/epics/{key}` |
 | `get_task` | `key` | `GET /api/tasks/{key}` |
 | `get_project_tasks` | `project` | `GET /api/projects/{project_key}/tasks` |
+| `list_decisions` | `project?`, `task?`, `status?`, `q?`, `limit?` | `GET /api/projects/{project_key}/decisions` (`task` narrows it; with no `project` it spans every project) |
 
 ```
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \

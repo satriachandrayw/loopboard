@@ -16,6 +16,8 @@ carrying the question, a new closed one is filed `ignored`, and a known one is o
 import json
 import re
 
+from . import decisions as dec
+from .derive import effective_category, live_links
 from .model import MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .writes import auto_task_stmts
@@ -37,6 +39,7 @@ async def _by_key(repo, sql: str, keys) -> dict:
 
 
 RACES = ("UNIQUE constraint failed: items.source, items.external_id",
+         "UNIQUE constraint failed: decisions.reply_code",
          "UNIQUE constraint failed: tasks.project_id, tasks.seq", "UNIQUE constraint failed: tasks.key")
 
 
@@ -144,7 +147,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     out = {"accepted": len(items), "created": 0, "updated": 0, "skipped_older": 0,
            "unknown_epic": sum(1 for it in items if it.epic_key and it.epic_key not in epics),
            "linked_task": 0, "auto_tasks": 0, "ask_tasks": 0,
-           "unknown_task": sum(1 for it in items if it.task_key and it.task_key not in tasks)}
+           "unknown_task": sum(1 for it in items if it.task_key and it.task_key not in tasks),
+           "decisions_created": 0, "decisions_updated": 0, "unknown_decision_task": 0,
+           "decision_rejected": 0, "decision_fields_dropped": 0}
     touched: set[int] = set()
     stmts: list = []
     guarded: list[int] = []  # indexes of conditional update statements in stmts
@@ -262,6 +267,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             if eid:
                 touched.add(eid)
 
+    # Outside the skipped_older gate above: a decision-only change with an unchanged
+    # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
+    await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out,
+                            source=source, actor=actor, via=via, now=now)
     if stmts:
         changes = await repo.batch(stmts)
         for i in guarded:
@@ -270,3 +279,211 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     return out
+
+
+DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
+DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "options", "pick", "status",
+                 "answer", "answered_by", "answered_via", "answered_at", "target", "outcome_evidence",
+                 "link_how")
+SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
+CANDIDATES_SQL = (
+    "select i.source, i.external_id, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
+    "t.project_id as task_project_id, t.status as task_status from items i join tasks t on t.id = i.task_id "
+    "where i.task_id in (select i2.task_id from items i2 join tasks t2 on t2.id = i2.task_id "
+    "where t2.project_id in (select value from json_each(?)) and ("
+    "(i2.source = 'kanban' and i2.external_id in (select value from json_each(?))) "
+    "or (i2.source = 'github' and exists (select 1 from json_each(?) j where i2.external_id like '%#' || j.value)) "
+    "or exists (select 1 from json_each(?) j where i2.title like '%' || j.value || '%')) "
+    "union select value from json_each(?))")
+
+
+def _decision_event(kind, payload, code, *, actor, via, now, once=False) -> tuple:
+    """One decision_events insert. `once`: not when the same event is already stored, so a replay of
+    a refused or follow-up payload does not pile up events."""
+    body = json.dumps(payload, sort_keys=True)
+    if not once:
+        return (DECISION_EVENT + "select id, ?, ?, ?, ?, ? from decisions where reply_code = ?",
+                (now, actor, via, kind, body, code))
+    return (DECISION_EVENT + "select id, ?, ?, ?, ?, ? from decisions where reply_code = ? and not exists "
+            "(select 1 from decision_events e where e.decision_id = decisions.id and e.kind = ? "
+            "and e.payload = ?)", (now, actor, via, kind, body, code, kind, body))
+
+
+def _json_list(values) -> str:
+    return json.dumps(sorted(values))
+
+
+def _by_items(n: dict, items: list[dict]):
+    """Steps 3 to 5 of the link rule against the loaded items of the decision's project; the first
+    step with exactly one matching item wins. Returns (item, link_how) or None."""
+    mine = [i for i in items if i["task_project_id"] == n["project_id"] and i["task_status"] != "canceled"]
+    cards = [i for i in mine if i["source"] == "kanban" and i["external_id"] in n["card_ids"]]
+    if len(cards) == 1:
+        return cards[0], "card_id"
+    prs = [i for i in mine if i["source"] == "github" and any(i["external_id"].endswith("#" + x) for x in n["prs"])]
+    if len(prs) == 1:
+        return prs[0], "pr"
+    if len(n["tracker_keys"]) == 1:
+        hits = [i for i in mine if n["tracker_keys"][0] in dec.keys_in(i["title"])]
+        if len(hits) == 1:
+            return hits[0], "tracker_key"
+    return None
+
+
+async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor, via, now):
+    """Upsert the `decision` of each item that has one, in payload order, appending its statements to
+    `stmts` (written by reply code, so they need no ids). At most three selects over an ingest without
+    decisions: the stored decisions by code, the known task/epic keys, and the candidate items. The
+    link rule runs once per new decision."""
+    todo = [it for it in items if it.decision is not None]
+    if not todo:
+        return
+    state = {r["reply_code"]: r for r in await repo.query(
+        "select * from decisions where reply_code in (select value from json_each(?))",
+        (_json_list({it.reply_code.strip() for it in todo}),))}
+
+    prep: dict[int, dict] = {}  # id(item) -> cleaned fields
+    news: dict[str, dict] = {}  # code -> link candidates of the first item that creates it
+    for it in todo:
+        code, raw = it.reply_code.strip(), it.decision.model_dump()
+        fields, dropped = dec.clean(raw)
+        out["decision_fields_dropped"] += dropped
+        prep[id(it)] = {"f": fields, "raw": raw}
+        if code in state or code in news:
+            continue
+        task_arg = raw["task"]
+        if task_arg is not None and not dec.TASK_ARG_RE.fullmatch(task_arg):
+            out["unknown_decision_task"] += 1  # outside the key pattern: an unknown task
+            task_arg = None
+        text = " ".join([it.question, *fields["options"]])
+        news[code] = {"it": it, "project_id": projects[it.project_key]["id"], "text": text, "task_arg": task_arg,
+                      "tracker_keys": dec.keys_in(text), "card_ids": dec.card_ids_in(text),
+                      "prs": dec.pr_numbers_in(text), "needs_target": fields["target"] is None}
+
+    known: dict[int, dict] = {}  # project id -> key -> task or epic row
+    keys = {k for n in news.values() for k in (*dec.keys_in(n["text"]), *([n["task_arg"]] if n["task_arg"] else []))}
+    if keys:
+        for r in await repo.query(
+                "select 'task' as kind, key, id, project_id from tasks "
+                "where key in (select value from json_each(?)) and status != 'canceled' "
+                "union all select 'epic', key, id, project_id from epics "
+                "where key in (select value from json_each(?)) and manual_column != 'canceled'",
+                (_json_list(keys), _json_list(keys))):
+            known.setdefault(r["project_id"], {})[r["key"]] = r
+    links: dict[str, tuple] = {}  # code -> (task or epic row | item, link_how)
+    unresolved = []
+    for code, n in news.items():
+        proj_keys = known.get(n["project_id"], {})
+        key, how = dec.link_for(n["task_arg"], n["text"], proj_keys)
+        if n["task_arg"] is not None and key != n["task_arg"]:
+            out["unknown_decision_task"] += 1
+        if key is not None:
+            links[code] = (proj_keys[key]["kind"], proj_keys[key]["id"], how)
+        else:
+            unresolved.append(n)
+    task_ids = {i for k, i, _ in links.values() if k == "task"}
+    loaded: list[dict] = []
+    if unresolved or any(n["needs_target"] for c, n in news.items() if c in links):
+        loaded = await repo.query(CANDIDATES_SQL, (
+            _json_list({n["project_id"] for n in unresolved}),
+            _json_list({c for n in unresolved for c in n["card_ids"]}),
+            _json_list({x for n in unresolved for x in n["prs"]}),
+            _json_list({n["tracker_keys"][0] for n in unresolved if len(n["tracker_keys"]) == 1}),
+            _json_list(task_ids)))
+    by_task: dict[int, list[dict]] = {}
+    for i in loaded:
+        by_task.setdefault(i["task_id"], []).append(i)
+    for code, n in news.items():
+        if code not in links:
+            hit = _by_items(n, loaded)
+            links[code] = ("task", hit[0]["task_id"], hit[1]) if hit else (None, None, "project")
+
+    for it in todo:
+        code, p = it.reply_code.strip(), prep[id(it)]
+        f, raw = p["f"], p["raw"]
+        cur = state.get(code)
+        if cur is not None:
+            _update_decision(cur, it, f, raw, stmts, out, source=source, actor=actor, via=via, now=now)
+            continue
+        kind, linked_id, how = links[code]
+        task_id, epic_id = (linked_id if kind == "task" else None), (linked_id if kind == "epic" else None)
+        open_links = [i for i in live_links(by_task.get(task_id, [])) if effective_category(i) not in ("done", "canceled")]
+        target = f["target"] or dec.default_target(open_links)
+        status = raw["status"]
+        # A history row (already decided, with its answer time) keeps that time as its own.
+        at = raw["answered_at"] if status != "open" and raw["answered_at"] is not None else now
+        row = {"project_id": projects[it.project_key]["id"], "task_id": task_id, "epic_id": epic_id,
+               "question": it.question, "answer_how": it.answer_how, "options": json.dumps(f["options"]),
+               "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],
+               "answered_via": raw["answered_via"], "answered_at": raw["answered_at"], "target": target,
+               "outcome_evidence": f["outcome_evidence"], "link_how": how}
+        cols = [*DECISION_COLS, "source", "external_id", "created_at", "updated_at", "status_at"]
+        stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
+                      f"(?, {', '.join('?' * len(cols))}, {SEQ})",
+                      [code, *row.values(), source, it.external_id, at, now, at]))
+        stmts.append(_decision_event("decision.created", {"status": status, "link_how": how, "target": target},
+                                     code, actor=actor, via=via, now=now))
+        state[code] = {**row, "reply_code": code, "source": source, "external_id": it.external_id}
+        out["decisions_created"] += 1
+
+
+def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
+    """One existing decision. A refused move changes nothing but its counter and one rejected event."""
+    code = cur["reply_code"]
+
+    def ev(kind, payload, once=False):
+        return _decision_event(kind, payload, code, actor=actor, via=via, now=now, once=once)
+
+    def refuse(reason):
+        out["decision_rejected"] += 1
+        stmts.append(ev("decision.rejected", {"status": raw["status"], "reason": reason}, once=True))
+
+    if cur["source"] != source:
+        return refuse("reply_code belongs to another source")
+    old, new = cur["status"], raw["status"]
+    if old == "picked_up" and new == "answered":
+        new = old  # the wire cannot say picked_up: its writer still reports the row as answered
+    ok, why = dec.transition(old, new)
+    if not ok:
+        return refuse(why)
+    if old in dec.TERMINAL:
+        return  # a final row is never edited
+    changes: dict = {}
+    kind = "decision.updated"
+    if new != old:
+        if new in ("done", "failed") and not (f["outcome_evidence"] or cur["outcome_evidence"]):
+            return refuse("done needs outcome_evidence" if new == "done"
+                          else "failed needs a reason in outcome_evidence")
+        changes = {"status": new, "status_at": now}
+        if new == "answered":
+            kind = "decision.answered"
+            changes.update(answer=f["answer"], answered_by=f["answered_by"], answered_via=raw["answered_via"],
+                           answered_at=raw["answered_at"] or now, status_at=raw["answered_at"] or now)
+            if f["pick"] is not None:
+                changes["pick"] = f["pick"]
+        if f["outcome_evidence"] is not None:
+            changes["outcome_evidence"] = f["outcome_evidence"]
+    elif old == "open":
+        for k, v in (("question", it.question), ("answer_how", it.answer_how), ("pick", f["pick"]),
+                     ("target", f["target"]), ("options", json.dumps(f["options"]) if f["options"] else None)):
+            if v is not None and v != cur[k]:
+                changes[k] = v
+    elif f["answer"] is not None and cur["answer"] is not None and f["answer"] != cur["answer"]:
+        # Answered again with other text: the answer stands, the new one is only recorded.
+        stmts.append(ev("decision.follow_up", {"answer": f["answer"], "answered_by": f["answered_by"],
+                                               "via": raw["answered_via"]}, once=True))
+        return
+    else:  # answered or picked_up, same status: fill what is still empty
+        for k, v in (("answer", f["answer"]), ("answered_by", f["answered_by"]), ("pick", f["pick"]),
+                     ("answered_via", raw["answered_via"]), ("answered_at", raw["answered_at"]),
+                     ("outcome_evidence", f["outcome_evidence"])):
+            if v is not None and cur[k] is None:
+                changes[k] = v
+    if not changes:
+        return
+    sets = ", ".join(f"{k} = ?" for k in changes)
+    stmts.append((f"update decisions set {sets}, updated_at = ?, seq = {SEQ} where reply_code = ?",
+                  [*changes.values(), now, code]))
+    stmts.append(ev(kind, {"from": old, **changes}))
+    cur.update(changes)
+    out["decisions_updated"] += 1

@@ -17,6 +17,16 @@ LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done",
 TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into")
+# A decision as REST shows it (the `events` list is added).
+DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "status", "answer", "answered_by",
+                   "answered_via", "answered_at", "target", "link_how", "outcome_evidence", "status_at",
+                   "project_key", "task_key", "epic_key")
+OPEN_DECISIONS = ("open", "answered", "picked_up")
+DECISION_EVENTS_SHOWN = 20
+DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key "
+                 "from decisions d left join projects p on p.id = d.project_id "
+                 "left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
+                 "left join epics e on e.id = d.epic_id")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
 
 
@@ -119,8 +129,15 @@ def _waiting_since(epic, items, tasks) -> int:
                                              if t["derived"].status in OPEN_TASK_STATUSES])
 
 
-def _card(e, items, tasks, d, now, th) -> dict:
-    return {
+def _marker(out: dict, n) -> dict:
+    """The decisions_open marker; absent when there is none, so a card without decisions is unchanged."""
+    if n:
+        out["decisions_open"] = n
+    return out
+
+
+def _card(e, items, tasks, d, now, th, dc=None) -> dict:
+    return _marker({
         "id": e["id"], "key": e["key"], "title": e["title"], "goal": e["goal"],
         "project_key": e["project_key"],
         "column": d.board_column, "stage": e["stage"],
@@ -129,7 +146,7 @@ def _card(e, items, tasks, d, now, th) -> dict:
         "waiting_since": _waiting_since(e, items, tasks),
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
-    }
+    }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
 def link_state(i: dict) -> str:
@@ -157,9 +174,9 @@ def task_activity(task, items) -> int:
     return max([task["last_activity_at"]] + [i["last_activity_at"] for i in live_links(items)])
 
 
-def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False) -> dict:
+def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0) -> dict:
     open_links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled")]
-    return {
+    return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
         "project_key": project_key, "epic_key": epic_key,
@@ -171,17 +188,18 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "last_activity_at": task_activity(task, items),
-    }
+    }, decisions_open)
 
 
-def _view(row, now, th) -> dict:
+def _view(row, now, th, dc=None) -> dict:
     t = row["task"]
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
-                     now=now, th=th, parked=row["parked"])
+                     now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0))
 
 
 async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
     th = await thresholds(repo)
+    dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
     for row in await load_epics(repo, project_key=project_key):
         e, items = row["epic"], row["items"]
@@ -190,13 +208,61 @@ async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
             continue
         if waiting_on and group_of(e["waiting_on"]) != waiting_on:
             continue
-        cols[d.board_column].append(_card(e, items, row["tasks"], d, now, th))
+        cols[d.board_column].append(_card(e, items, row["tasks"], d, now, th, dc))
     out = []
     for c, label in COLUMNS:
         cards = sorted(cols[c], key=lambda x: x["id"])
         warn = c == "review" and len(cards) > REVIEW_WARN_AT
         out.append({"column": c, "label": label, "count": len(cards), "warn": warn, "cards": cards})
     return {"columns": out}
+
+
+async def decision_counts(repo) -> dict:
+    """Open decisions (open, answered, picked_up) per task id and per epic id. An epic counts its own
+    plus its tasks'; a canceled task's decision does not count on its epic."""
+    tasks: dict[int, int] = {}
+    epics: dict[int, int] = {}
+    for r in await repo.query(
+            "select d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n "
+            "from decisions d left join tasks t on t.id = d.task_id "
+            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status",
+            OPEN_DECISIONS):
+        if r["task_id"] is not None:
+            tasks[r["task_id"]] = tasks.get(r["task_id"], 0) + r["n"]
+            eid = r["task_epic"] if r["task_status"] != "canceled" else None
+        else:
+            eid = r["epic_id"]
+        if eid is not None:
+            epics[eid] = epics.get(eid, 0) + r["n"]
+    return {"tasks": tasks, "epics": epics}
+
+
+async def decision_views(repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None) -> list[dict]:
+    """Decisions as REST shows them (DECISION_FIELDS plus `events`, the newest 20), in `order`. Two
+    selects: the decisions, then the events of all of them."""
+    sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
+    if limit is not None:
+        sql += f" limit {int(limit)}"
+    rows = await repo.query(sql, args)
+    events: dict[int, list] = {}
+    if rows:
+        for ev in await repo.query(
+                "select decision_id, at, actor, via, kind, payload from ("
+                "select e.*, row_number() over (partition by decision_id order by at desc, id desc) as rn "
+                "from decision_events e where decision_id in (select value from json_each(?))) "
+                "where rn <= ? order by decision_id, at desc, id desc",
+                (json.dumps([r["id"] for r in rows]), DECISION_EVENTS_SHOWN)):
+            events.setdefault(ev.pop("decision_id"), []).append({**ev, "payload": json.loads(ev["payload"])})
+    return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
+             "events": events.get(r["id"], [])} for r in rows]
+
+
+def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:
+    """Events and decisions interleaved, newest first; `type` is `event` or `decision` (a decision
+    sits at its status_at)."""
+    rows = [{"type": "event", **e} for e in events] + [{"type": "decision", "at": d["status_at"], **d}
+                                                      for d in decisions]
+    return sorted(rows, key=lambda r: -r["at"])  # stable: events first, then decisions, at a tie
 
 
 def _human(w) -> bool:
@@ -474,9 +540,10 @@ async def epic_detail(repo, *, key, now):
     th = await thresholds(repo)
     row = _epic_row(e, await load_tasks(repo, epic_ids=[e["id"]]))
     d = _derive(row, now)
-    card = _card(e, row["items"], row["tasks"], d, now, th)
+    dc = await decision_counts(repo)
+    card = _card(e, row["items"], row["tasks"], d, now, th, dc)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    tasks = [_view(t, now, th) for t in row["tasks"] if t["derived"].status != "canceled"]
+    tasks = [_view(t, now, th, dc) for t in row["tasks"] if t["derived"].status != "canceled"]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -489,7 +556,12 @@ async def epic_detail(repo, *, key, now):
         f"or (subject_type='task' and subject_id in ({tsub})) "
         f"or (subject_type='item' and subject_id in ({isub})) order by at desc, id desc limit 50",
         (e["id"],) * 3)
-    return {"epic": card, "tasks": tasks, "relations": relations, "events": _events(events)}
+    decisions = await decision_views(
+        repo, f"(d.task_id is null and d.epic_id = ?) or d.task_id in ({tsub} and status != 'canceled')",
+        (e["id"], e["id"]), order="d.status_at desc, d.id desc")
+    events = _events(events)
+    return {"epic": card, "tasks": tasks, "relations": relations, "events": events,
+            "decisions": decisions, "activity": _activity(events, decisions)}
 
 
 async def task_detail(repo, *, key, now):
@@ -499,7 +571,7 @@ async def task_detail(repo, *, key, now):
     row = rows[0]
     th = await thresholds(repo)
     t = row["task"]
-    out = _view(row, now, th)
+    out = _view(row, now, th, await decision_counts(repo))
     out["merged_into"] = t["merged_into_key"]
     out["created_at"], out["updated_at"] = t["created_at"], t["updated_at"]
     out["done_confirmed_at"] = t["done_confirmed_at"]
@@ -513,6 +585,8 @@ async def task_detail(repo, *, key, now):
         "or (subject_type='item' and subject_id in (select id from items where task_id = ?)) "
         "order by at desc, id desc limit 50", (t["id"], t["id"]))
     out["events"] = _events(events)
+    out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
+    out["activity"] = _activity(out["events"], out["decisions"])
     return out
 
 
@@ -532,7 +606,7 @@ async def _detail_ask(repo, row, now):
 async def task_card(repo, *, key, now):
     """The task as the boards show it (task_view), or None."""
     rows = await load_tasks(repo, keys=[key])
-    return _view(rows[0], now, await thresholds(repo)) if rows else None
+    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo)) if rows else None
 
 
 async def tasks_board(repo, *, project_key, now):
@@ -541,6 +615,7 @@ async def tasks_board(repo, *, project_key, now):
     if p is None:
         return None
     th = await thresholds(repo)
+    dc = await decision_counts(repo)
     order = [c for c, _ in COLUMNS]
     epic_rows = []
     for row in await load_epics(repo, project_key=project_key):
@@ -566,5 +641,61 @@ async def tasks_board(repo, *, project_key, now):
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue
-        lane["tasks"][d.status].append(_view(row, now, th))
+        lane["tasks"][d.status].append(_view(row, now, th, dc))
     return {"project": project_key, "columns": list(TASK_COLUMNS), "lanes": lanes}
+
+
+STATUS_GROUPS = {"decided": ("answered", "done", "failed"), "unanswered": ("open", "expired", "dropped")}
+
+
+def _like(text: str) -> str:
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+async def decision_log(repo, *, project_key=None, task_key=None, status=None, q=None, before=None,
+                       limit=50):
+    """The decision log, newest first (by status_at): of one project, and of one task of it when
+    `task_key` is given. `status` is `decided`, `unanswered` or one exact status. None for an unknown
+    project or task."""
+    where, args = [], []
+    if project_key is not None:
+        p = await repo.first("select id from projects where key = ?", (project_key,))
+        if p is None:
+            return None
+        where.append("d.project_id = ?")
+        args.append(p["id"])
+    if task_key is not None:
+        t = await repo.first("select id from tasks where key = ?", (task_key,))
+        if t is None:
+            return None
+        where.append("d.task_id = ?")
+        args.append(t["id"])
+    if status is not None:
+        wanted = STATUS_GROUPS.get(status, (status,))
+        where.append(f"d.status in ({_qs(len(wanted))})")
+        args += wanted
+    if q:
+        where.append("(d.question like ? escape '\\' or d.answer like ? escape '\\')")
+        args += [_like(q), _like(q)]
+    if before is not None:
+        where.append("d.status_at < ?")
+        args.append(before)
+    return await decision_views(repo, " and ".join(where), args, order="d.status_at desc, d.id desc", limit=limit)
+
+
+async def decision_mirror(repo, *, since, limit):
+    """Rows changed after `since` (the change sequence), oldest change first, and the sequence of the
+    last one (or `since` when none): the cursor."""
+    rows = await repo.query(
+        "select d.reply_code, d.status, d.status_at, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
+        "d.link_how, d.target, d.answer, d.answered_by, d.answered_via, d.outcome_evidence, d.updated_at, d.seq "
+        "from decisions d left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
+        "left join epics e on e.id = d.epic_id where d.seq > ? order by d.seq limit ?", (since, limit))
+    cursor = rows[-1]["seq"] if rows else since
+    return [{k: v for k, v in r.items() if k != "seq"} for r in rows], cursor
+
+
+async def decisions_unsorted(repo, *, limit=200):
+    """Decisions with no project and no task, newest first."""
+    return await decision_views(repo, "d.project_id is null and d.task_id is null",
+                                order="d.created_at desc, d.id desc", limit=limit)
