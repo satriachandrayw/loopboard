@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import Sidebar from './components/Sidebar'
+import SidebarResizer from './components/SidebarResizer'
 import { redirectFor } from './nav'
 import { useHash, useRoute } from './project'
 import Board from './screens/Board'
@@ -8,6 +10,7 @@ import EpicDetail from './screens/EpicDetail'
 import Inbox from './screens/Inbox'
 import Stalled from './screens/Stalled'
 import TaskDetail from './screens/TaskDetail'
+import { useSidebarWidth } from './sidebarWidth'
 import { useNarrow } from './useNarrow'
 import { useNav } from './useNav'
 
@@ -25,6 +28,7 @@ export default function App() {
   const route = useRoute()
   const narrow = useNarrow()
   const nav = useNav()
+  const sidebar = useSidebarWidth()
   const [drawer, setDrawer] = useState(false)
   let screen
   if (route.screen === 'inbox') screen = <Inbox nav={nav} />
@@ -40,10 +44,11 @@ export default function App() {
           <a className="logo" href="#/board">◎ loopboard</a>
         </header>
       )}
-      <div className="shell">
+      <div className="shell" style={{ '--sidebar-w': `${sidebar.width}px` } as CSSProperties}>
         {!narrow && (
-          <aside className="side w-[240px] shrink-0 border-r bg-card">
+          <aside className="side shrink-0 border-r bg-card">
             <Sidebar nav={nav} route={route} />
+            <SidebarResizer width={sidebar.width} onChange={sidebar.setWidth} onReset={sidebar.reset} />
           </aside>
         )}
         <div className="main-col">{screen}</div>

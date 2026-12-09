@@ -1,6 +1,6 @@
 /* Task page: header, a main column and a ~296 px properties panel. Chips, badge and icon
    styles come from index.css (.task-detail selectors). Amber stays on waiting-on-you only. */
-.task-detail .td-head { padding: 16px 20px 8px; max-width: 1100px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.task-detail .td-head { padding: 16px 20px 8px; width: 100%; box-sizing: border-box; }
 .td-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .td-top .key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }
 .td-head .typ { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
@@ -8,11 +8,11 @@
 .td-title { font-size: 22px; font-weight: 650; line-height: 1.3; margin: 8px 0 0; }
 .td-epic { text-decoration: none; display: inline-flex; max-width: 100%; }
 .td-cols { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 24px; align-items: start;
-  max-width: 1100px; margin: 0 auto; padding: 8px 20px 24px; width: 100%; box-sizing: border-box; }
+  padding: 8px 20px 24px; width: 100%; box-sizing: border-box; }
 .td-main { min-width: 0; }
 .td-sec { margin-bottom: 18px; }
 .td-h { color: var(--mute); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
-.td-text { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.td-text { max-width: 80ch; margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .td-muted, .td-none { color: var(--mute); }
 .td-none { margin: 0; font-size: 13px; }
 .td-crit { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
