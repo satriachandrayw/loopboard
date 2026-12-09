@@ -206,3 +206,11 @@ it('test_desktop_split_has_one_main', async () => {
   expect(document.querySelectorAll('main')).toHaveLength(1)
   expect(document.querySelector('.split .r > section.task-detail')).toBeTruthy()
 })
+
+it('test_loading_text_before_data', async () => {
+  stubApi({ '/api/needs-you': () => new Promise(() => {}) })
+  render(<NeedsYou />)
+  expect(screen.queryByText('0 items waiting on you · oldest first')).toBeNull()
+  expect(await screen.findByText('Loading…')).toBeTruthy()
+  expect(screen.queryByText('0 items waiting on you · oldest first')).toBeNull()
+})

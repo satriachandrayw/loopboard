@@ -146,7 +146,9 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
       <div className="top">
         {!embedded && <h1 className="t">Needs you</h1>}
         <p className="s">
-          {rows.length === 0
+          {data == null
+            ? 'Loading…'
+            : rows.length === 0
             ? '0 items waiting on you · oldest first'
             : `${nowCount} to answer now · ${later.length} later · oldest first in each group`}
         </p>
