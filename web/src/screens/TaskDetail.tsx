@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
 import ActivityLog from '../components/ActivityLog'
 import AnswerBox from '../components/AnswerBox'
+import DecisionRow from '../components/DecisionRow'
 import Menu from '../components/Menu'
 import TokenPrompt from '../components/TokenPrompt'
+import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, epicHref, FLAG_TEXT, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
 import { useApi } from '../useApi'
 import type { TaskDetailResponse, TaskLink } from '../types'
@@ -145,6 +147,12 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
                 )}
               </div>
+            )}
+            {(t.decisions ?? []).length > 0 && (
+              <section className="card box decisions">
+                <h2 className="bh">{DECISIONS_HEADING}</h2>
+                {t.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
+              </section>
             )}
             <ActivityLog events={t.events} />
           </div>

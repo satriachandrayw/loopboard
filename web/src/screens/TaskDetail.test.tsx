@@ -147,3 +147,19 @@ it('test_confirm_done_needs_the_flag_not_the_kind', async () => {
   expect(screen.queryByRole('button', { name: 'Confirm done' })).toBeNull()
   expect(screen.getByRole('region', { name: 'Your answer' }).querySelector('.code')!.textContent).toBe('ok DEMO-41')
 })
+
+it('test_task_detail_lists_decisions_read_only', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail({ decisions: [{ id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }] }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  expect(screen.getByRole('heading', { name: 'Decisions' })).toBeTruthy()
+  expect(screen.getByText('Ship the demo on Friday?')).toBeTruthy()
+  expect(document.querySelectorAll('.decisions button, .decisions input, .decisions textarea')).toHaveLength(0)
+})
+
+it('test_task_detail_without_decisions_has_no_section', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail() })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  expect(screen.queryByRole('heading', { name: 'Decisions' })).toBeNull()
+})

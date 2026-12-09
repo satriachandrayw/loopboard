@@ -243,3 +243,62 @@ def test_cli_rejected_ingest(tmp_path, capsys):
         raise IngestRejected(422, "nope")
     code, s = run(tmp_path, capsys, {"asks": [a()]}, post=post)
     assert code == 3 and "422" in s["error"]
+
+
+# --- decisions ---
+
+def test_decision_maps_into_payload():
+    i = m(a(decision_status="answered", task="DEMO-1", options=[" a) yes ", "b) no"], pick="a",
+            target="github:owner/repo#12", answer="Yes, ship it.", answered_by="human:owner",
+            answered_via="telegram", answered_at=1763700100, outcome_evidence="PR merged"))
+    assert i.to_payload()["decision"] == {
+        "status": "answered", "task": "DEMO-1", "options": ["a) yes", "b) no"], "pick": "a",
+        "target": "github:owner/repo#12", "answer": "Yes, ship it.", "answered_by": "human:owner",
+        "answered_via": "telegram", "answered_at": 1763700100, "outcome_evidence": "PR merged"}
+
+
+def test_bad_pick_is_dropped_not_fatal():
+    stats = {}
+    i = m(a(decision_status="open", options=["a) yes", "b) no"], pick="maybe so"), stats=stats)
+    assert "pick" not in i.decision and i.decision["options"] == ["a) yes", "b) no"]
+    assert stats["decision_fields_dropped"] == 1
+
+
+def test_option_letter_pick_is_kept():
+    assert m(a(decision_status="answered", options=["a) yes", "b) no"], pick="a")).decision["pick"] == "a"
+    assert m(a(decision_status="answered", options=["yes", "no"], pick="no")).decision["pick"] == "no"
+
+
+def test_unknown_decision_status_fails_the_run(tmp_path):
+    with pytest.raises(SourceError):
+        m(a(decision_status="maybe"))
+    with pytest.raises(SourceError):
+        m(a(decision_status="open", answered_via="carrier pigeon"))
+    with pytest.raises(SourceError):
+        m(a(task="DEMO-1"))  # decision keys without decision_status
+
+
+def test_payload_without_decision_has_no_key():
+    assert "decision" not in m().to_payload()
+    assert m().decision is None
+
+
+def test_decision_content_is_lenient():
+    stats = {}
+    i = m(a(decision_status="open", task="bad key", target="nowhere", answer="x" * 400,
+            answered_by="robot", answered_at=True,
+            options=["", "  ", "o" * 100] + [f"opt {n}" for n in range(8)]), stats=stats)
+    d = i.decision
+    assert "task" not in d and "target" not in d and "answered_by" not in d and "answered_at" not in d
+    assert len(d["answer"]) == 300
+    assert len(d["options"]) == 6 and len(d["options"][0]) == 80
+    assert stats["decision_fields_dropped"] >= 8
+
+
+def test_old_shape_file_still_parses_and_fixture_loads(tmp_path):
+    p = write(tmp_path, {"asks": [a()]})
+    assert asks.collect(p, source="asks", human="owner", projects=PROJECTS, default_project="INBOX")[0].decision is None
+    from pathlib import Path
+    f = Path(__file__).parent / "fixtures" / "asks" / "decision-demo.json"
+    i = asks.collect(f, source="asks", human="owner", projects=PROJECTS, default_project="INBOX")[0]
+    assert i.decision == {"status": "open", "task": "DEMO-1", "options": ["a) yes", "b) no"], "target": "thread"}

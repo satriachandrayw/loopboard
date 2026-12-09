@@ -47,3 +47,13 @@ it('test_parked_task_card_has_no_stall_style', () => {
   expect(container.querySelector('.stl')).toBeNull()
   expect(screen.getByText('parked 21 d')).toBeTruthy()
 })
+
+it('test_task_card_shows_the_open_decision_marker', () => {
+  const one = show({ decisions_open: 1 })
+  expect(one.container.querySelector('.decisions-open')!.textContent).toBe('1 decision open')
+  cleanup()
+  const two = show({ decisions_open: 2 })
+  expect(two.container.querySelector('.decisions-open')!.textContent).toBe('2 decisions open')
+  cleanup()
+  expect(show({}).container.querySelector('.decisions-open')).toBeNull()
+})

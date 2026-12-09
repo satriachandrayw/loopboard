@@ -98,3 +98,13 @@ it('test_parked_text_pinned', () => {
   expect(parkedText(0, 21 * 86400)).toBe('parked 21 d')
   expect(parkedText(0, 86400)).toBe('parked 1 d')
 })
+
+it('test_card_shows_the_open_decision_marker', () => {
+  const one = show({ decisions_open: 1 })
+  expect(one.container.querySelector('.decisions-open')!.textContent).toBe('1 decision open')
+  cleanup()
+  const two = show({ decisions_open: 2 })
+  expect(two.container.querySelector('.decisions-open')!.textContent).toBe('2 decisions open')
+  cleanup()
+  expect(show({ decisions_open: 0 }).container.querySelector('.decisions-open')).toBeNull()
+})

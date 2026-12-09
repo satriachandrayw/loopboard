@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { apiPost, AuthError } from '../api'
 import ActivityLog from '../components/ActivityLog'
+import DecisionRow from '../components/DecisionRow'
 import NewTaskForm from '../components/NewTaskForm'
 import TokenPrompt from '../components/TokenPrompt'
+import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, FLAG_TEXT, linkChips, RED_FLAGS, STATUS_TEXT, taskHref, waitKind, who } from '../format'
 import { useProjects } from '../project'
 import { useApi } from '../useApi'
@@ -157,6 +159,12 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
+              </section>
+            )}
+            {(data.decisions ?? []).length > 0 && (
+              <section className="card box decisions">
+                <h2 className="bh">{DECISIONS_HEADING}</h2>
+                {data.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
               </section>
             )}
             <ActivityLog events={data.events} />

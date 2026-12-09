@@ -152,6 +152,28 @@ chat; Loopboard only shows it. The connector never writes the file.
 
 A missing field, a bad type or status, or an unparseable file fails the whole run and posts nothing.
 
+Optional decision keys (written by the asks writer). A `decision` object is sent with the item only
+when `decision_status` is present; the key is omitted otherwise. Other decision keys without
+`decision_status` fail the run.
+
+| File key | `decision` key | Rule |
+|---|---|---|
+| `decision_status` | `status` | `open`, `answered`, `done`, `failed`, `moot`, `expired` or `dropped`; unknown fails the run |
+| `task` | `task` | `KEY-n` or `KEY-En`; otherwise dropped (the Worker counts an unknown task) |
+| `options` | `options` | each stripped, blanks dropped, cut to 80 characters, first 6 kept |
+| `pick` | `pick` | kept when it equals an option or is an option letter (`^[a-z]{1,2}$`); otherwise dropped |
+| `target` | `target` | `thread`, `kanban:<id>`, `paperclip:<id>` or `github:<owner>/<repo>#<n>`; otherwise dropped |
+| `answer` | `answer` | cut to 300 characters |
+| `answered_by` | `answered_by` | `human` or `agent`, optionally `:<name>`, at most 100 characters; otherwise dropped |
+| `answered_via` | `answered_via` | `loopboard` or `telegram`; unknown fails the run |
+| `answered_at` | `answered_at` | integer epoch seconds (not a boolean, not ISO 8601); otherwise dropped |
+| `outcome_evidence` | `outcome_evidence` | cut to 300 characters |
+
+Content is lenient so one old row never stalls a sync: every dropped or cut value is counted, and the
+connector prints `decision_fields_dropped: <n>` on stderr. History files from the asks writer
+(`{"asks": [...]}`, 200 per file) are synced one by one with `loopboard sync asks` and each file as
+`[asks] file`; the runner splits them into requests of 100.
+
 | Item field | Value |
 |---|---|
 | `source` | `[asks] source` (default `asks`) |

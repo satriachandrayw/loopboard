@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { ageSince, epicHref, FLAG_TEXT, parkedText, RED_FLAGS, waitKind, who } from '../format'
 import type { Card as CardT } from '../types'
 import Menu from './Menu'
@@ -64,6 +65,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
         <span>{card.column === 'backlog' && total === 0 ? '—' : `${done}/${total}`}</span>
         <Waiting card={card} nowSeconds={nowSeconds} />
       </div>
+      {(card.decisions_open ?? 0) > 0 && <p className="decisions-open">{card.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(card.decisions_open))}</p>}
       {(pills.length > 0 || moves.length > 0) && (
         <div className="foot">
           {pills.map((p) => (
