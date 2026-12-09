@@ -43,7 +43,9 @@ async def test_open_ask_tasks_each_yield_one_decision():
         ("DEMO-1", "c-1", "Ship it?"), ("DEMO-2", "c-2", "Ship it?"), ("DEMO-3", "c-3", "Ship it?")]
     for n, r in enumerate(rows, 1):
         assert (r["status"], r["target"], r["link_how"], r["seq"], r["options"]) == ("open", "thread", "task", n, "[]")
-        assert r["answer_how"] == "Reply yes." and r["project_id"] == 1 and r["source"] == "kanban"
+        origin = await repo.first("select i.source from tasks t join items i on i.id = t.origin_item_id "
+                                  "where t.id = ?", (r["task_id"],))
+        assert r["answer_how"] == "Reply yes." and r["project_id"] == 1 and r["source"] == origin["source"]
     assert rows[0]["external_id"] == "1" and rows[0]["epic_id"] == 1  # item 1 is the origin of DEMO-1
     events = await repo.query("select * from decision_events order by id")
     assert [(e["decision_id"], e["kind"], e["actor"], e["via"]) for e in events] == [

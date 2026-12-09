@@ -112,6 +112,7 @@ async def test_0002_backfill_keeps_board_unchanged():
               "in_progress": [], "review": [("DEMO-E1", 0, 2, ("merged_not_live",))], "done": []}
     db, repo = await seeded_0001()
     migrate(db)
+    db.apply_migrations()  # the board reads the current schema (later migrations add tables it joins)
     assert board_shape(await reads.board(repo, now=NOW)) == before
     # after the migration the board reads tasks: removing the items' filing must not move it
     await repo.execute("update items set filing = 'unfiled', epic_id = null")
@@ -138,6 +139,7 @@ async def test_0002_board_changes_only_by_lifecycle_rules():
     # (b) only done Kanban cards, no code: was Review awaiting confirmation, now Done.
     await _add_epic_with_items(repo, 4, "DEMO-E4", "todo", ["done", "done"])
     migrate(db)
+    db.apply_migrations()  # the board reads the current schema (later migrations add tables it joins)
     after = board_shape(await reads.board(repo, now=NOW))
     cards = {k: (col, d, t, flags) for col, xs in after.items() for (k, d, t, flags) in xs}
     assert cards["DEMO-E3"] == ("in_progress", 0, 1, ("blocked",))
