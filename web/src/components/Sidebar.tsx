@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Clock, Inbox, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, Clock, Inbox, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -24,12 +25,26 @@ function readOpen(): string[] {
   }
 }
 
-const row = 'flex h-7 items-center gap-2 rounded-md px-2 text-sm hover:bg-accent hover:no-underline'
+const row = 'flex h-[32px] items-center gap-2.5 rounded-md px-2 text-[13px] hover:bg-accent hover:no-underline'
 const on = 'bg-accent font-medium text-accent-foreground'
+
+// Project letter badges: a fixed palette, picked by the project key.
+const BADGE = ['#6366f1', '#f59e0b', '#14b8a6', '#ef4444', '#a855f7', '#22c55e', '#64748b', '#0ea5e9']
+const badgeColor = (key: string) => BADGE[[...key].reduce((n, c) => n + c.charCodeAt(0), 0) % BADGE.length]
+// Status icon per epic column.
+const EPIC_ICON: Record<string, LucideIcon> = { todo: Circle, in_progress: CircleDashed, review: CircleDot, done: CircleCheck, backlog: Circle }
+// `DEMO-E1` shows as `E1` under its project; the full key stays in `title` and the accessible name.
+const shortKey = (key: string, project: string) => (key.startsWith(`${project}-`) ? key.slice(project.length + 1) : key)
+type NavEpic = NavProject['epics'][number]
 
 function Count({ n, you }: { n: number | null; you?: boolean }) {
   if (n === null) return null
-  return <span className={cn('ml-auto text-xs tabular-nums text-muted-foreground', you && n > 0 && 'text-you')}>{n}</span>
+  const pill = Boolean(you && n > 0)
+  return (
+    <span className={cn('ml-auto text-xs tabular-nums text-muted-foreground', pill && 'rounded-full bg-you px-1.5 font-semibold text-background')}>
+      {n}
+    </span>
+  )
 }
 
 function Epics({ p, route }: { p: NavProject; route: Route }) {
@@ -38,15 +53,19 @@ function Epics({ p, route }: { p: NavProject; route: Route }) {
   const parked = p.epics.filter((e) => e.column === 'backlog')
   const done = p.epics.filter((e) => e.column === 'done')
   const toggle = (g: 'parked' | 'done') => setGroup(group === g ? null : g)
-  const epicLink = (key: string, title: string, href: string, current: boolean) => (
-    <li key={key}>
-      <a href={href} className={cn(row, 'h-7 pl-6', current && on)} aria-current={current ? 'page' : undefined}
-        onClick={() => setProject(p.key)}>
-        <span className="font-mono text-[11px] text-muted-foreground">{key}</span>{' '}
-        <span className="min-w-0 truncate">{title}</span>
-      </a>
-    </li>
-  )
+  const epicLink = (e: NavEpic, href: string, current: boolean) => {
+    const Icon = EPIC_ICON[e.column] ?? Circle
+    return (
+      <li key={e.key}>
+        <a href={href} className={cn(row, 'pl-6', current && on)} aria-current={current ? 'page' : undefined}
+          aria-label={`${e.key} ${e.title}`} title={e.key} onClick={() => setProject(p.key)}>
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground">{shortKey(e.key, p.key)}</span>
+          <span className="min-w-0 truncate">{e.title}</span>
+        </a>
+      </li>
+    )
+  }
   const groupButton = (g: 'parked' | 'done', label: string, n: number) =>
     n > 0 && (
       <li>
@@ -61,20 +80,20 @@ function Epics({ p, route }: { p: NavProject; route: Route }) {
     <ul className="mb-1">
       {p.open === 0 && <li className="px-2 pl-6 text-xs text-muted-foreground">No open epics.</li>}
       {open.slice(0, SHOWN).map((e) =>
-        epicLink(e.key, e.title, navHref({ screen: 'board', project: p.key, epic: e.key }),
+        epicLink(e, navHref({ screen: 'board', project: p.key, epic: e.key }),
           route.screen === 'board' && route.epic === e.key))}
       {open.length > SHOWN && (
         <li>
-          <a href={navHref({ screen: 'board', project: p.key })} className={cn(row, 'pl-6 text-muted-foreground')}
+          <a href={navHref({ screen: 'board', project: p.key })} className={cn(row, 'pl-6 text-xs text-muted-foreground')}
             onClick={() => setProject(p.key)}>
-            {`+ ${open.length - SHOWN} more`}
+            {`${open.length - SHOWN} more open · Done ${p.done}`}
           </a>
         </li>
       )}
       {groupButton('parked', 'Backlog', p.parked)}
-      {group === 'parked' && parked.map((e) => epicLink(e.key, e.title, epicHref(e.key), route.screen === 'epic' && route.key === e.key))}
+      {group === 'parked' && parked.map((e) => epicLink(e, epicHref(e.key), route.screen === 'epic' && route.key === e.key))}
       {groupButton('done', 'Done (7 d)', p.done)}
-      {group === 'done' && done.map((e) => epicLink(e.key, e.title, epicHref(e.key), route.screen === 'epic' && route.key === e.key))}
+      {group === 'done' && done.map((e) => epicLink(e, epicHref(e.key), route.screen === 'epic' && route.key === e.key))}
     </ul>
   )
 }
@@ -109,6 +128,8 @@ function Tree({ projects, route }: { projects: NavProject[]; route: Route }) {
                   setProject(p.key)
                   if (!expanded) save([...open, p.key])
                 }}>
+                <span className="flex size-4 shrink-0 items-center justify-center rounded text-[10px] font-bold text-white"
+                  style={{ background: badgeColor(p.key) }} aria-hidden="true">{p.name[0]}</span>
                 <span className="min-w-0 truncate">{p.name}</span>{' '}
                 <Count n={p.open} />
               </a>
@@ -170,7 +191,7 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
         {link('stalled', navHref({ screen: 'stalled' }), 'Stalled', Clock, nav.stalled, route.screen === 'stalled')}
       </nav>
       <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
-        <h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">Projects</h2>
+        <h2 className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Projects</h2>
         {nav.projects && <Tree projects={nav.projects} route={route} />}
       </nav>
       <ThemeToggle />

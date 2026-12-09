@@ -388,6 +388,7 @@ table.t a { color: var(--text); }
 .split .card.ask { cursor: pointer; }
 .card.sel { border-color: var(--you-line); box-shadow: 0 0 0 1px var(--you-line) inset; }
 .split .r .top { border-bottom: 0; }
+.split .r .top, .split .r .body { max-width: none; margin-left: 0; margin-right: 0; width: auto; }
 .split .r .tcols { display: flex; gap: 14px; }
 .split .r .tcols > div { flex: 1 1 0; min-width: 0; }
 
@@ -414,7 +415,7 @@ table.t a { color: var(--text); }
 .epic-strip .pbx { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .epic-strip .pbx i { display: block; height: 100%; background: var(--green); }
 .shell { flex: 1; display: flex; min-height: 0; }
-.side { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.side { position: sticky; top: 0; align-self: flex-start; flex: none; height: 100vh; overflow-y: auto; }
 .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .main-col > .screen, .main-col > div { flex: 1; }
 .bar .menu-btn { font-size: 18px; line-height: 1; background: transparent; border: 0; cursor: pointer; padding: 2px 6px; }
@@ -423,3 +424,22 @@ table.t a { color: var(--text); }
 /* Inbox: title, tabs and lists share the left edge (the desktop split starts at the left). */
 .inbox > .top, .inbox > .filters { max-width: none; margin-left: 0; margin-right: 0; }
 .inbox .list .top, .inbox .list .filters, .inbox .list .body { margin-left: 0; margin-right: 0; }
+
+/* Desktop sizes (>= 768 px), Paperclip's sizing system. Phone (<= 640 px) keeps its rules above. */
+@media (min-width: 768px) {
+  .screen > .top { padding-left: 24px; padding-right: 24px; min-height: 48px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+  .top .t, .t { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; }
+  .columns { gap: 12px; padding: 16px 24px; overflow-x: auto; }
+  .column { flex: 1 1 0; min-width: 260px; padding: 8px; border-radius: 8px; min-height: 600px; }
+  .colh { font-size: 12px; font-weight: 600; letter-spacing: .06em; margin: 4px 8px 8px; }
+  .colh .count { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .rule { font-size: 11px; margin: 0 8px 8px; }
+  .card { padding: 10px; border-radius: 8px; margin-bottom: 4px; }
+  .key { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .card .ti { font-size: 14px; font-weight: 500; line-height: 1.375; margin: 6px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .w { font-size: 12px; }
+  .list .card { padding: 12px 14px; }
+  .q { font-size: 14px; }
+  .ctx { font-size: 13px; }
+  .split .r { position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; }
+}

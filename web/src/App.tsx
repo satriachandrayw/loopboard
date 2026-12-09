@@ -42,7 +42,7 @@ export default function App() {
       )}
       <div className="shell">
         {!narrow && (
-          <aside className="side w-[248px] shrink-0 border-r bg-card">
+          <aside className="side w-[240px] shrink-0 border-r bg-card">
             <Sidebar nav={nav} route={route} />
           </aside>
         )}

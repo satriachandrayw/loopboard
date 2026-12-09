@@ -168,3 +168,33 @@ it('test_tasks_lane_filter_by_epic_empty_message', async () => {
   expect(await screen.findByText('No tasks in this epic yet.')).toBeTruthy()
   await waitFor(() => expect(screen.queryByText('Task 1')).toBeNull())
 })
+
+it('test_epic_key_is_short_and_never_wraps', () => {
+  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
+  try {
+    render(<Sidebar nav={NAV} route={route()} />)
+    const link = screen.getByRole('link', { name: /Epic 1/ })
+    expect(link.getAttribute('title')).toBe('DEMO-E1')
+    const key = within(link).getByText('E1')
+    expect(key.className).toContain('whitespace-nowrap')
+    expect(key.className).toContain('shrink-0')
+  } finally {
+    localStorage.removeItem('loopboard.nav.open')
+  }
+})
+
+it('test_project_overflow_footer', () => {
+  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
+  try {
+    const epics = Array.from({ length: 7 }, (_, i) => ({ key: `DEMO-E${i + 1}`, title: `Epic ${i + 1}`, column: 'todo' }))
+    render(<Sidebar nav={{ ...NAV, projects: [{ key: 'DEMO', name: 'Demo', open: 7, parked: 0, done: 2, epics }] }} route={route()} />)
+    expect(screen.getByRole('link', { name: '2 more open · Done 2' })).toBeTruthy()
+  } finally {
+    localStorage.removeItem('loopboard.nav.open')
+  }
+})
+
+it('test_no_root_zoom', () => {
+  render(<Sidebar nav={NAV} route={route()} />)
+  expect(document.documentElement.style.zoom).toBe('')
+})
