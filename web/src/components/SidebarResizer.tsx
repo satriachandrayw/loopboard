@@ -14,7 +14,7 @@ export default function SidebarResizer({ width, onChange, onReset }: Props) {
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     drag.current = { x: e.clientX, w: width }
-    e.currentTarget.setPointerCapture(e.pointerId)
+    e.currentTarget.setPointerCapture?.(e.pointerId)
     e.preventDefault()
   }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
