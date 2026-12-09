@@ -2,8 +2,11 @@ import type { MouseEvent } from 'react'
 import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import type { TaskView } from '../types'
 
+// `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
+type ParkedTask = TaskView & { parked?: boolean }
+
 interface Props {
-  task: TaskView
+  task: ParkedTask
   nowSeconds: number
   draggable: boolean
 }
@@ -14,7 +17,7 @@ function linksLine(task: TaskView): string {
   return task.refs.length ? `${base} · ref ${task.refs.join(', ')}` : base
 }
 
-function Waiting({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
+function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
   if (task.status === 'done') {
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null

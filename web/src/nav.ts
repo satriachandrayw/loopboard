@@ -73,11 +73,11 @@ export function parseRoute(hash: string, stored: string): Route {
 export function navHref(r: Partial<Route> & { screen: Screen }): string {
   const enc = encodeURIComponent
   if (r.screen === 'epic' || r.screen === 'task') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
-  const params: [string, string | null | undefined][] =
-    r.screen === 'board' ? [['project', r.project], ['epic', r.epic]]
-    : r.screen === 'stalled' ? [['project', r.project]]
-    : [['project', r.project], ['tab', r.tab], ['sel', r.sel]]
-  const qs = params.filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
+  const params: Record<string, string | null | undefined> =
+    r.screen === 'board' ? { project: r.project, epic: r.epic }
+    : r.screen === 'stalled' ? { project: r.project }
+    : { project: r.project, tab: r.tab, sel: r.sel }
+  const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
   return `#/${r.screen}${qs ? `?${qs}` : ''}`
 }
 

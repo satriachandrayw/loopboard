@@ -157,7 +157,6 @@ export interface TaskView {
   waiting_on: string | null
   waiting_since: number | null
   stalled: boolean
-  parked?: boolean
   refs: string[]
   reporter: string
   links_summary: Record<string, LinkSummary>
