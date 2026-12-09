@@ -1,0 +1,36 @@
+import { expect, it } from 'vitest'
+import { navHref, parseRoute, redirectFor } from './nav'
+
+it('test_old_routes_redirect_to_inbox_tabs', () => {
+  expect(redirectFor('#/needs-you')).toBe('#/inbox?tab=needs')
+  expect(redirectFor('#/needs-you/DEMO-3')).toBe('#/inbox?tab=needs&sel=DEMO-3')
+  expect(redirectFor('#/unfiled')).toBe('#/inbox?tab=unfiled')
+  expect(redirectFor('#/inbox?tab=unfiled')).toBeNull()
+  expect(redirectFor('#/tasks?project=DEMO&epic=DEMO-E1&view=tasks')).toBe('#/board?project=DEMO&epic=DEMO-E1')
+})
+
+it('test_unknown_or_empty_hash_goes_to_board', () => {
+  expect(redirectFor('')).toBe('#/board')
+  expect(redirectFor('#/nope')).toBe('#/board')
+})
+
+it('test_filters_round_trip_through_url', () => {
+  const href = navHref({ screen: 'board', project: 'DEMO', epic: 'DEMO-E1' })
+  expect(href).toBe('#/board?project=DEMO&epic=DEMO-E1')
+  expect(parseRoute(href, '')).toMatchObject({ screen: 'board', project: 'DEMO', epic: 'DEMO-E1' })
+})
+
+it('test_epic_param_only_on_board_route', () => {
+  expect(parseRoute('#/stalled?project=DEMO&epic=DEMO-E1', '').epic).toBe('')
+})
+
+it('test_stored_project_fills_only_when_url_has_none', () => {
+  expect(parseRoute('#/board', 'DEMO').project).toBe('DEMO')
+  expect(parseRoute('#/board?project=SAMPLE', 'DEMO').project).toBe('SAMPLE')
+  expect(parseRoute('#/stalled', 'DEMO').project).toBe('')
+})
+
+it('test_malformed_escape_falls_back_to_board', () => {
+  expect(parseRoute('#/epic/%E0%A4%A', '').screen).toBe('board')
+  expect(redirectFor('#/board?project=%E0%A4%A')).toBe('#/board')
+})

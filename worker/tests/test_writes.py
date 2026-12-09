@@ -456,3 +456,35 @@ async def test_patch_epic_to_human_needs_question(make_app, client_for):
     await repo.execute("update epics set question = null where key = 'DEMO-E1'")
     r = await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"title": "Renamed"})
     assert r.status_code == 200
+
+
+async def _idle_tasks(repo):
+    from tests.test_reads import mk_task
+
+    eid = (await epic(repo))["id"]
+    old = NOW - 30 * 86400
+    open_t = await mk_task(repo, epic_id=eid, summary="open", last=old)
+    done_t = await mk_task(repo, epic_id=eid, summary="done", status="done", last=old)
+    return open_t, done_t, old
+
+
+async def _last(repo, tid):
+    return (await repo.first("select last_activity_at from tasks where id=?", (tid,)))["last_activity_at"]
+
+
+async def test_leaving_backlog_restarts_open_task_clock(make_app, client_for):
+    app, repo, h = await seeded(make_app, client_for)
+    open_t, done_t, old = await _idle_tasks(repo)
+    r = await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
+    assert r.status_code == 200
+    assert await _last(repo, open_t) == NOW
+    assert await _last(repo, done_t) == old
+
+
+async def test_staying_in_backlog_does_not_touch_tasks(make_app, client_for):
+    app, repo, h = await seeded(make_app, client_for)
+    open_t, done_t, old = await _idle_tasks(repo)
+    r = await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1",
+                  {"manual_column": "backlog", "title": "Renamed"})
+    assert r.status_code == 200
+    assert await _last(repo, open_t) == old and await _last(repo, done_t) == old

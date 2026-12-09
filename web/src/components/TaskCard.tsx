@@ -1,9 +1,12 @@
 import type { MouseEvent } from 'react'
-import { ageSince, FLAG_TEXT, linksText, RED_FLAGS, taskHref, waitKind, who } from '../format'
+import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import type { TaskView } from '../types'
 
+// `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
+type ParkedTask = TaskView & { parked?: boolean }
+
 interface Props {
-  task: TaskView
+  task: ParkedTask
   nowSeconds: number
   draggable: boolean
 }
@@ -14,18 +17,19 @@ function linksLine(task: TaskView): string {
   return task.refs.length ? `${base} · ref ${task.refs.join(', ')}` : base
 }
 
-function Waiting({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
+function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
   if (task.status === 'done') {
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
   }
+  if (task.parked) return <span className="wait-parked">{task.waiting_since == null ? 'parked' : parkedText(task.waiting_since, nowSeconds)}</span>
   const age = ageSince(task.waiting_since, nowSeconds)
   const kind = waitKind(task.waiting_on)
   if (!kind) return null
   return (
-    <span className={`wait-${kind}`}>
+    <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>
       {`${who(task.waiting_on)}${age ? ' · ' : ''}`}
-      {age && (task.stalled ? <span className="stl">{age}</span> : age)}
+      {age && (task.stalled && !task.parked ? <span className="stl">{age}</span> : age)}
     </span>
   )
 }
@@ -38,7 +42,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
   }
   return (
     <article
-      className={`card task-card${task.stalled ? ' stalled' : ''}${task.status === 'done' ? ' done' : ''}`}
+      className={`card task-card${task.stalled && !task.parked ? ' stalled' : ''}${task.status === 'done' ? ' done' : ''}`}
       draggable={draggable}
       onClick={open}
       onDragStart={(e) => {

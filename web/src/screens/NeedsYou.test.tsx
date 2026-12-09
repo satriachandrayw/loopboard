@@ -149,7 +149,7 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
   expect(within(pane as HTMLElement).getByText('Write the plan.')).toBeTruthy()
   const sel = document.querySelector('.split .l .card.sel')!
   expect(sel.textContent).toContain('Title DEMO-3')
-  expect(screen.getAllByText('Title DEMO-1')[0].closest('a')!.getAttribute('href')).toBe('#/needs-you/DEMO-1')
+  expect(screen.getAllByText('Title DEMO-1')[0].closest('a')!.getAttribute('href')).toBe('#/inbox?tab=needs&sel=DEMO-1')
   expect(document.querySelector('.collapsed')!.textContent).toBe('▸ 2 not due yet')
 })
 

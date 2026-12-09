@@ -11,10 +11,11 @@ interface Props {
   items: MenuItem[]
   className?: string
   disabled?: boolean
+  empty?: string // shown in the open menu when there are no items
 }
 
 // A button that opens a short list of actions; closes on choice, outside click or Escape.
-export default function Menu({ label, items, className = 'btn', disabled }: Props) {
+export default function Menu({ label, items, className = 'btn', disabled, empty }: Props) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -37,6 +38,7 @@ export default function Menu({ label, items, className = 'btn', disabled }: Prop
       </button>
       {open && (
         <ul role="menu">
+          {items.length === 0 && empty && <li role="presentation" className="mh">{empty}</li>}
           {items.map((m, i) => (
             <Fragment key={m.label}>
               {m.group !== undefined && m.group !== items[i - 1]?.group && (

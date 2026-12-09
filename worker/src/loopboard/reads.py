@@ -34,9 +34,10 @@ async def thresholds(repo) -> dict:
     return {r["name"]: r["stall_hours"] for r in rows}
 
 
-async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None) -> list[dict]:
+async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
-    (per 99 epic ids or keys), never one query per task."""
+    (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
+    derived board column is backlog (one epics select per 99 epic ids)."""
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
         parts = [(f" where {col} in ({_qs(len(p))})", p) for p in chunks(vals)]
@@ -51,8 +52,30 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None) -> list
     by_task: dict[int, list[dict]] = {}
     for i in items:
         by_task.setdefault(i["task_id"], []).append(i)
-    return [{"task": t, "items": by_task.get(t["id"], []),
+    rows = [{"task": t, "items": by_task.get(t["id"], []),
              "derived": derive_task(t, by_task.get(t["id"], []), t.get("merged_into_key"))} for t in tasks]
+    parked_epics = await _parked_epics(repo, rows, partial=keys is not None) if with_parked else set()
+    for r in rows:
+        r["parked"] = r["task"]["epic_id"] in parked_epics
+    return rows
+
+
+async def _parked_epics(repo, rows, *, partial) -> set:
+    """Ids of the epics, among those the rows belong to, whose derived board column is backlog.
+    derive_epic reads every task of the epic, so a partial load fetches the full lists first."""
+    ids = sorted({r["task"]["epic_id"] for r in rows if r["task"]["epic_id"] is not None})
+    if not ids:
+        return set()
+    full = await load_tasks(repo, epic_ids=ids, with_parked=False) if partial else rows
+    derived: dict[int, list] = {}
+    for r in full:
+        derived.setdefault(r["task"]["epic_id"], []).append(r["derived"])
+    out = set()
+    for part in chunks(ids):
+        for e in await repo.query(f"select * from epics where id in ({_qs(len(part))})", part):
+            if derive_epic(e, derived.get(e["id"], []), 0).board_column == "backlog":
+                out.add(e["id"])
+    return out
 
 
 async def load_epics(repo, *, project_key=None) -> list[dict]:
@@ -134,7 +157,7 @@ def task_activity(task, items) -> int:
     return max([task["last_activity_at"]] + [i["last_activity_at"] for i in live_links(items)])
 
 
-def task_view(task, items, derived, *, project_key, epic_key, now, th) -> dict:
+def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False) -> dict:
     open_links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled")]
     return {
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
@@ -143,7 +166,8 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th) -> dict:
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
         "priority": task["priority"], "owner": task["owner"], "waiting_on": task["waiting_on"],
         "waiting_since": max([task["last_activity_at"]] + [i["last_activity_at"] for i in open_links]),
-        "stalled": task_stalled(task, items, derived, now, th),
+        "stalled": task_stalled(task, items, derived, now, th, parked),
+        "parked": parked,
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "last_activity_at": task_activity(task, items),
@@ -153,7 +177,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th) -> dict:
 def _view(row, now, th) -> dict:
     t = row["task"]
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
-                     now=now, th=th)
+                     now=now, th=th, parked=row["parked"])
 
 
 async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
@@ -397,7 +421,7 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
     pid = await _project_id(repo, project_key)
     for row in await load_tasks(repo, project_id=pid) if pid is not None else await load_tasks(repo):
         t = row["task"]
-        if t["epic_id"] in canceled or not task_stalled(t, row["items"], row["derived"], now, th):
+        if row["parked"] or t["epic_id"] in canceled or not task_stalled(t, row["items"], row["derived"], now, th):
             continue
         add("task", t["id"], t["key"], t["summary"], t["waiting_on"], task_activity(t, row["items"]),
             {"epic_key": t["epic_key"]})
@@ -422,7 +446,7 @@ async def projects(repo) -> list[dict]:
     return await repo.query("select id, key, name, created_at from projects order by key")
 
 
-def _link_entry(i, now, th) -> dict:
+def _link_entry(i, now, th, parked=False) -> dict:
     cat = effective_category(i)
     if cat == "backlog":
         cat = "todo"
@@ -432,7 +456,7 @@ def _link_entry(i, now, th) -> dict:
         "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
-        "stalled": item_stalled(i, now, th)}
+        "stalled": item_stalled(i, now, th, parked)}
 
 
 def _events(rows):
@@ -483,7 +507,7 @@ async def task_detail(repo, *, key, now):
     epic = await repo.first("select next_step from epics where id = ?", (t["epic_id"],)) if t["epic_id"] else None
     out["epic_next_step"] = epic and epic["next_step"]
     out["ask"] = await _detail_ask(repo, row, now)
-    out["links"] = [_link_entry(i, now, th) for i in row["items"]]
+    out["links"] = [_link_entry(i, now, th, row["parked"]) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "
         "or (subject_type='item' and subject_id in (select id from items where task_id = ?)) "

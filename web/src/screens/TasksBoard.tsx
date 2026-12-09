@@ -2,15 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import NewTaskForm from '../components/NewTaskForm'
-import ProjectChips from '../components/ProjectChips'
+import Breadcrumb from '../components/Breadcrumb'
 import TaskCard from '../components/TaskCard'
 import TokenPrompt from '../components/TokenPrompt'
-import ViewSwitch from '../components/ViewSwitch'
 import { announceChange, nowSeconds, TASK_COLUMNS, taskHref, waitKind } from '../format'
-import { useProject, useProjects } from '../project'
+import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
 
+const OPEN_STATUS = ['todo', 'in_progress', 'review']
 const laneId = (lane: TaskLane) => lane.epic?.key ?? 'none'
 const foldKey = (project: string) => `loopboard.lanes.${project}`
 
@@ -53,7 +53,10 @@ function LaneHead({ lane, folded, onToggle }: { lane: TaskLane; folded: boolean;
 }
 
 export default function TasksBoard() {
-  const [project] = useProject()
+  const route = useRoute()
+  const epic = route.epic
+  // A bare epic key (DEMO-E1) names its project.
+  const project = route.project || epic.replace(/-E\d+$/, '')
   const projects = useProjects()
   const narrow = useNarrow()
   const [waiting, setWaiting] = useState('')
@@ -116,8 +119,13 @@ export default function TasksBoard() {
 
   const now = nowSeconds()
   const keep = (t: TaskView) => !waiting || waitKind(t.waiting_on) === waiting
-  const lanes = data && Array.isArray(data.lanes) ? data.lanes : []
   const cell = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
+  const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
+  const lanes = epic ? allLanes.filter((l) => l.epic?.key === epic) : allLanes
+  const epicLane = epic ? lanes[0] : undefined
+  const waitingOnYou = epicLane
+    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => waitKind(t.waiting_on) === 'human').length
+    : 0
   const card = (t: TaskView) => (
     <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} />
   )
@@ -126,8 +134,6 @@ export default function TasksBoard() {
     <main className="screen board tasks-board">
       {narrow && <div className="top"><h1 className="t">{project ? `${project} tasks` : 'Tasks'}</h1></div>}
       <div className="filters">
-        <ViewSwitch view="tasks" />
-        <ProjectChips projects={projects} />
         <label className="chip select">
           <span>Waiting on:</span>
           <select aria-label="Waiting on" value={waiting} onChange={(e) => setWaiting(e.target.value)}>
@@ -139,7 +145,18 @@ export default function TasksBoard() {
         </label>
         {project && <button type="button" className="btn add-task" onClick={() => setAdding(true)}>+ Task</button>}
       </div>
+      <Breadcrumb screen="board" project={project} epic={epic} epicTitle={allLanes.find((l) => l.epic?.key === epic)?.epic?.title} projects={projects} />
+      {epicLane?.epic && (
+        <div className="epic-strip">
+          <span>{`${epicLane.epic.progress.done} of ${epicLane.epic.progress.total} tasks done`}</span>
+          {waitingOnYou > 0 && <span className="text-you">{`${waitingOnYou} waiting on you`}</span>}
+          <span className="pbx" aria-hidden="true">
+            <i style={{ width: epicLane.epic.progress.total ? `${Math.round((100 * epicLane.epic.progress.done) / epicLane.epic.progress.total)}%` : '0%' }} />
+          </span>
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
+      {epic && data != null && !epicLane && <p className="s none">No tasks in this epic yet.</p>}
       {!project ? (
         <section className="empty panel">
           <h1 className="t">Pick a project to see its tasks</h1>

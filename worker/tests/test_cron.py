@@ -74,3 +74,12 @@ async def test_cron_epic_with_only_a_planned_task_uses_planned_threshold(repo):
     assert await cron.run_stall_transitions(repo, now=NOW + 139 * H) == {"started": 2, "cleared": 0}
     ev = await repo.query("select subject_type from events where kind='stall.started'")
     assert sorted(r["subject_type"] for r in ev) == ["epic", "task"]
+
+
+async def test_cron_clears_stall_of_parked_task(repo):
+    e = await mk_epic(repo, key="DEMO-E2", manual="backlog", board="backlog")
+    await mk_task(repo, epic_id=e, summary="parked", last=NOW - 200 * H)
+    await repo.execute("update tasks set stalled_since=?", (NOW - H,))
+    assert await cron.run_stall_transitions(repo, now=NOW) == {"started": 0, "cleared": 1}
+    assert (await repo.first("select stalled_since from tasks"))["stalled_since"] is None
+    assert "stall.cleared" in await kinds(repo)

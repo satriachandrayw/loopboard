@@ -294,6 +294,46 @@ SUMMARY="$(sync_asks)"
 check "10 GET /api/needs-you no longer has the ask row" needs_ask 0
 set -e
 
+# 11: work of a Backlog epic never stalls; the same work under a Todo epic does.
+set +e
+mk_epic11() { # mk_epic11 <label> <manual_column> -> prints the epic key ("" on failure)
+  local r
+  r="$(api POST /api/projects/DEMO/epics "{\"title\":\"$1 epic\",\"goal\":\"Acceptance goal.\",\"manual_column\":\"$2\",\"waiting_on\":\"agent:builder\"}")"
+  if [ "${r##*$'\n'}" != 201 ]; then fail "11 create $1 epic -> ${r##*$'\n'}"; return; fi
+  printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null
+}
+PARKED_KEY="$(mk_epic11 acceptance-parked backlog)"   # acceptance-parked
+CONTROL_KEY="$(mk_epic11 acceptance-control todo)"   # acceptance-control
+[ -n "$PARKED_KEY" ] && [ -n "$CONTROL_KEY" ] && ok "11 created epics $PARKED_KEY (backlog) and $CONTROL_KEY (todo)" \
+  || fail "11 epic keys: '$PARKED_KEY' '$CONTROL_KEY'"
+ing11() { # ing11 <label> <epic key> -> ingest response
+  local body
+  body="$(python3 -c "import json,sys; print(json.dumps({'source':'kanban','items':[{'external_id':sys.argv[1],'title':sys.argv[1],'status_category':'todo','waiting_on':'agent:builder','project_key':'DEMO','epic_key':sys.argv[2],'last_activity_at':sys.argv[3]}]}))" "$1" "$2" "$(ts_ago 4320)")"
+  curl -s -X POST -H "Authorization: Bearer $LB_INGEST_TOKEN" -H 'Content-Type: application/json' -d "$body" "$BASE/api/ingest"
+}
+r="$(ing11 acceptance-parked-item "$PARKED_KEY")"
+[ "$(printf '%s' "$r" | jget "d['created']" 2>/dev/null)" = 1 ] && ok "11 ingest item under backlog epic" || fail "11 ingest parked item -> $r"
+r="$(ing11 acceptance-control-item "$CONTROL_KEY")"
+[ "$(printf '%s' "$r" | jget "d['created']" 2>/dev/null)" = 1 ] && ok "11 ingest item under todo epic" || fail "11 ingest control item -> $r"
+api GET /api/stalled | sed '$d' >"$TMP/stalled11.json"
+python3 - "$TMP/stalled11.json" "$PARKED_KEY" "$CONTROL_KEY" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1]))
+parked, control = sys.argv[2], sys.argv[3]
+assert any(r["kind"] == "task" and r.get("epic_key") == control for r in rows), rows
+assert not any(parked in (r.get("epic_key"), r["ref"]) for r in rows), rows
+PY
+[ $? = 0 ] && ok "11 /api/stalled lists the control task and nothing of the backlog epic" \
+  || fail "11 /api/stalled parked/control check"
+api GET "/api/epics/$PARKED_KEY" | sed '$d' >"$TMP/parked11.json"
+python3 - "$TMP/parked11.json" <<'PY'
+import json, sys
+tasks = json.load(open(sys.argv[1]))["tasks"]
+assert tasks and all(t["parked"] is True and t["stalled"] is False for t in tasks), tasks
+PY
+[ $? = 0 ] && ok "11 backlog epic task has parked true, stalled false" || fail "11 parked task flags"
+set -e
+
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
 [ "$code" = 401 ] && ok "6 /api/board without token -> 401" || fail "6 /api/board without token -> $code"
 

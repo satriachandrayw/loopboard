@@ -170,8 +170,9 @@ The Tasks board of one project: `{"project", "columns": ["todo","in_progress","r
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
 A task card has `id, key, type, summary, description, done_when, project_key, epic_key, status,
-flags, reason, priority, owner, waiting_on, waiting_since, stalled, refs, reporter, links_summary,
-last_activity_at`. `links_summary` maps each source of the live links to `{count, state}` with the
+flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
+links_summary, last_activity_at`. `parked` (boolean) is `true` when the task's epic is in Backlog
+(its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
 most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
 project.
 
@@ -266,7 +267,9 @@ body is 422. `goal` cannot be set to null, empty or whitespace-only (422); a giv
 `waiting_on` cannot be set to null, and a canceled epic cannot be reopened without
 one, unless the epic stays canceled (422). A patch that sets `waiting_on` to a human or touches
 `question`/`answer_how` must leave a human-waiting epic with both (422 with the message above);
-other patches to older epics without a question still work. 200, 404 unknown epic. Agents never set a column other than backlog, todo or canceled.
+other patches to older epics without a question still work. Moving an epic out of Backlog restarts
+the clock of its open tasks (their `last_activity_at` becomes now), so they do not all turn stalled
+at once. 200, 404 unknown epic. Agents never set a column other than backlog, todo or canceled.
 
 ### POST /api/epics/{key}/confirm-done
 

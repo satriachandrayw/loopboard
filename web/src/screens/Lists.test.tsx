@@ -1,5 +1,4 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou from './NeedsYou'
 import Stalled from './Stalled'
@@ -8,7 +7,7 @@ import { needsRow, PROJECTS, stubApi, urls } from '../test/api'
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 beforeEach(() => clearToken())
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = '' })
 
 it('test_stalled_groups_by_waiting_group', async () => {
   const row = (id: number, g: string, title: string) => ({ kind: 'item', id, ref: `k:${id}`, title, waiting_on: null, waiting_group: g, waiting_since: 1, stalled_for_hours: 5, url: null })
@@ -22,16 +21,18 @@ it('test_stalled_groups_by_waiting_group', async () => {
   expect(agent.textContent).not.toContain('H1')
 })
 
-it('test_needs_you_and_stalled_apply_the_project_chip', async () => {
+it('test_needs_you_and_stalled_apply_the_project_from_the_url', async () => {
+  window.location.hash = '#/inbox?tab=needs&project=DEMO'
   const f = stubApi({ '/api/projects': PROJECTS })
   const r = render(<NeedsYou />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Demo' }))
   await waitFor(() => expect(urls(f)).toContain('/api/needs-you?project=DEMO'))
   r.unmount()
+  window.location.hash = '#/stalled?project=DEMO'
   const g = stubApi({ '/api/projects': PROJECTS })
   render(<Stalled />)
   await waitFor(() => expect(urls(g)).toContain('/api/stalled?project=DEMO'))
   expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+  expect(screen.queryByRole('group', { name: 'Project' })).toBeNull()
 })
 
 it('test_stalled_pill_names_who_and_age', async () => {

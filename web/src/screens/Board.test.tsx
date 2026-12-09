@@ -33,42 +33,40 @@ it('test_review_limit_shown_and_coloured_only_when_over', async () => {
   expect((await screen.findByText('4 / 3 limit')).classList.contains('warn')).toBe(true)
 })
 
-it('test_project_chips_render_with_all_projects_default', async () => {
-  stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
+it('test_project_filter_comes_from_the_url', async () => {
+  window.location.hash = '#/board?project=SAMPLE'
+  const f = stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
   render(<Board />)
-  const all = await screen.findByRole('button', { name: 'All projects' })
-  expect(all.getAttribute('aria-pressed')).toBe('true')
-  expect(screen.getByRole('button', { name: 'Demo' }).getAttribute('aria-pressed')).toBe('false')
-  expect(screen.getByRole('button', { name: 'Sample' })).toBeTruthy()
+  await waitFor(() => expect(urls(f)).toContain('/api/board?project=SAMPLE'))
+  expect(urls(f).filter((u) => u.startsWith('/api/board'))).toEqual(['/api/board?project=SAMPLE'])
+  expect(await screen.findByText('Sample')).toBeTruthy() // the breadcrumb
 })
 
-it('test_clicking_a_chip_requests_project_and_persists_across_reloads', async () => {
+it('test_stored_project_is_only_a_fallback_on_the_board_route', async () => {
+  localStorage.setItem('loopboard.project', 'SAMPLE')
   const f = stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
   const r = render(<Board />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Sample' }))
   await waitFor(() => expect(urls(f)).toContain('/api/board?project=SAMPLE'))
-  expect(screen.getByRole('button', { name: 'Sample' }).getAttribute('aria-pressed')).toBe('true')
   r.unmount()
+  window.location.hash = '#/board?project=DEMO'
   const g = stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
   render(<Board />)
-  await waitFor(() => expect(urls(g)).toContain('/api/board?project=SAMPLE'))
-  expect(urls(g).filter((u) => u.startsWith('/api/board'))).toEqual(['/api/board?project=SAMPLE'])
-  await userEvent.click(await screen.findByRole('button', { name: 'All projects' }))
-  await waitFor(() => expect(urls(g)).toContain('/api/board'))
+  await waitFor(() => expect(urls(g)).toContain('/api/board?project=DEMO'))
+  expect(urls(g)).not.toContain('/api/board?project=SAMPLE')
 })
 
 it('test_unknown_stored_project_falls_back_to_all', async () => {
   localStorage.setItem('loopboard.project', 'GONE')
   const f = stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
   render(<Board />)
-  await waitFor(() => expect(screen.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true'))
   await waitFor(() => expect(urls(f)).toContain('/api/board'))
+  expect(localStorage.getItem('loopboard.project')).toBeNull()
 })
 
 it('test_no_free_text_project_input', async () => {
   stubApi({ '/api/board': oneCard(), '/api/projects': PROJECTS })
   render(<Board />)
-  await screen.findByRole('button', { name: 'Demo' })
+  await screen.findByText('Epic 1')
   expect(screen.queryByRole('textbox', { name: /project/i })).toBeNull()
   expect(screen.queryAllByRole('textbox')).toHaveLength(0)
 })
@@ -91,7 +89,7 @@ it('test_empty_state_with_open_unfiled_count', async () => {
   render(<Board />)
   await screen.findByText('No epics yet')
   expect(await screen.findByText(/2 open unfiled items/)).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'File them →' }).getAttribute('href')).toBe('#/unfiled')
+  expect(screen.getByRole('link', { name: 'File them →' }).getAttribute('href')).toBe('#/inbox?tab=unfiled')
   const panel = screen.getByText('No epics yet').closest('section')!
   expect(within(panel).getByRole('button', { name: '+ New epic' })).toBeTruthy()
   expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0)

@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import Card from './Card'
-import { formatAge } from '../format'
+import { formatAge, parkedText } from '../format'
 import type { Card as CardT } from '../types'
 
 const base: CardT = {
@@ -30,9 +30,9 @@ it('test_source_wait_class', () => {
   expect(container.querySelector('.wait-source')!.textContent).toBe('CI · 3h')
 })
 
-it('test_backlog_shows_parked_age_muted', () => {
+it('test_backlog_epic_card_parked_text', () => {
   const { container } = show({ column: 'backlog', waiting_on: 'human:owner', progress: { done: 0, total: 0 } })
-  expect(container.querySelector('.wait-parked')!.textContent).toBe('parked 3h')
+  expect(container.querySelector('.wait-parked')!.textContent).toBe('parked <1 d')
   expect(container.querySelector('.wait-human')).toBeNull()
   expect(container.querySelector('.pb')).toBeNull()
 })
@@ -91,4 +91,10 @@ it('test_card_without_goal_has_no_description', () => {
   const { container } = show({ goal: null })
   expect(container.querySelector('.desc')).toBeNull()
   expect(container.textContent).not.toContain('null')
+})
+
+it('test_parked_text_pinned', () => {
+  expect(parkedText(0, 3 * 3600)).toBe('parked <1 d')
+  expect(parkedText(0, 21 * 86400)).toBe('parked 21 d')
+  expect(parkedText(0, 86400)).toBe('parked 1 d')
 })

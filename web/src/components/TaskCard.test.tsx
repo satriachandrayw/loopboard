@@ -40,3 +40,10 @@ it('test_task_card_without_links_bug_and_stalled', () => {
   expect(t.container.querySelector('.links')!.textContent).toBe('no links yet')
   expect(t.container.querySelector('.wait-agent')!.textContent).toContain('coder')
 })
+
+it('test_parked_task_card_has_no_stall_style', () => {
+  const { container } = show({ parked: true, stalled: false, waiting_since: NOW - 21 * 86400 })
+  expect(container.querySelector('.card.stalled')).toBeNull()
+  expect(container.querySelector('.stl')).toBeNull()
+  expect(screen.getByText('parked 21 d')).toBeTruthy()
+})
