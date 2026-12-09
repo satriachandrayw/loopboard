@@ -4,11 +4,12 @@ import math
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from loopboard import reads
 from loopboard.app import get_now, get_repo
 from loopboard.auth import Principal, require
+from loopboard.decisions import DECISION_STATUSES
 
 router = APIRouter()
 
@@ -57,6 +58,17 @@ class RequiredProjectArgs(_Args):
     project: str
 
 
+DecisionFilter = Literal["decided", "unanswered", *DECISION_STATUSES]
+
+
+class DecisionArgs(_Args):
+    project: str | None = None
+    task: str | None = None
+    status: DecisionFilter | None = None  # type: ignore[valid-type]
+    q: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
 _PROJECT = {"type": "string", "description": "Project key, for example DEMO."}
 _WAITING = {"type": "string", "enum": ["agent", "human", "source"], "description": "Who the work waits on."}
 _KEY = {"type": "string", "description": "Key, for example DEMO-1."}
@@ -93,6 +105,14 @@ TOOLS = [
     _tool("get_epic", "One epic with its tasks, links and status, by key.", _schema({"key": _KEY}, ["key"])),
     _tool("get_task", "One task with its links, ask and status, by key.", _schema({"key": _KEY}, ["key"])),
     _tool("get_project_tasks", "The task board of one project.", _schema({"project": _PROJECT}, ["project"])),
+    _tool("list_decisions",
+          "Decision records, newest first: question, options, answer and outcome. Filter by project, task, "
+          "status or text.",
+          _schema({"project": _PROJECT, "task": _KEY,
+                   "status": {"type": "string", "enum": ["decided", "unanswered", *DECISION_STATUSES],
+                              "description": "decided = answered, done, failed; unanswered = open, expired, dropped."},
+                   "q": {"type": "string", "description": "Text to find in the question or answer."},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50."}})),
 ]
 
 _MODELS = {
@@ -104,6 +124,7 @@ _MODELS = {
     "get_epic": KeyArgs,
     "get_task": KeyArgs,
     "get_project_tasks": RequiredProjectArgs,
+    "list_decisions": DecisionArgs,
 }
 
 
@@ -157,6 +178,12 @@ async def _run(name, a, repo, now):
     if name == "get_task":
         out = await reads.task_detail(repo, key=a.key, now=now)
         return _tool_result(out) if out is not None else _tool_error(f"task {a.key} not found")
+    if name == "list_decisions":
+        out = await reads.decision_log(repo, project_key=a.project, task_key=a.task, status=a.status, q=a.q,
+                                       limit=a.limit)
+        if out is None:
+            return _tool_error(f"project {a.project} or task {a.task} not found")
+        return _tool_result({"decisions": out})
     out = await reads.tasks_board(repo, project_key=a.project, now=now)
     return _tool_result(out) if out is not None else _tool_error(f"project {a.project} not found")
 

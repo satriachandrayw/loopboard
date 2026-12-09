@@ -79,7 +79,7 @@ async def test_mcp_tools_list(make_app, client_for):
     tools = res["tools"]
     assert [t["name"] for t in tools] == [
         "list_projects", "get_board", "get_needs_you", "get_stalled", "get_unfiled",
-        "get_epic", "get_task", "get_project_tasks"]
+        "get_epic", "get_task", "get_project_tasks", "list_decisions"]
     for t in tools:
         assert t["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
         assert t["inputSchema"]["type"] == "object" and t["inputSchema"]["additionalProperties"] is False
@@ -100,6 +100,11 @@ async def seed_rich_board(repo):
         await mk_item(repo, f"u-{key}", None, "todo", project_id=pid, last=NOW - H)
     await seed_epic(repo, key="DEMO-E2", project="DEMO", waiting_on="agent:a", last=NOW)
     pid = (await repo.first("select id from projects where key='DEMO'"))["id"]
+    tid = (await repo.first("select id from tasks where key='DEMO-1'"))["id"]
+    await repo.execute(
+        "insert into decisions(reply_code, project_id, task_id, question, options, status, link_how, source, "
+        "external_id, created_at, updated_at, status_at, seq) "
+        "values('D-1', ?, ?, 'Ship it?', '[\"yes\", \"no\"]', 'open', 'task', 'kanban', 'x', 5, 5, 5, 1)", (pid, tid))
     await mk_task(repo, project_id=pid, summary="idle", waiting_on="agent:a", last=NOW - 200 * H)
 
 
@@ -122,6 +127,7 @@ async def test_mcp_tools_match_rest(make_app, client_for):
         ("get_epic", {"key": "DEMO-E1"}, "/api/epics/DEMO-E1"),
         ("get_task", {"key": "DEMO-1"}, "/api/tasks/DEMO-1"),
         ("get_project_tasks", {"project": "DEMO"}, "/api/projects/DEMO/tasks"),
+        ("list_decisions", {"project": "DEMO"}, "/api/projects/DEMO/decisions"),
     ]
     filtered = [
         ("get_board", {"project": "DEMO"}, "/api/board?project=DEMO", "/api/board"),
@@ -130,6 +136,8 @@ async def test_mcp_tools_match_rest(make_app, client_for):
         ("get_unfiled", {"project": "DEMO"}, "/api/unfiled?project=DEMO", "/api/unfiled"),
         ("get_board", {"waiting_on": "human"}, "/api/board?waiting_on=human", "/api/board"),
         ("get_stalled", {"waiting_on": "human"}, "/api/stalled?waiting_on=human", "/api/stalled"),
+        ("list_decisions", {"project": "SAMPLE"}, "/api/projects/SAMPLE/decisions",
+         "/api/projects/DEMO/decisions"),
     ]
 
     async def both(tool, args, path):

@@ -1,0 +1,134 @@
+"""Decision records: constants, cleaning of wire values, transitions, the link rule, the default target.
+
+Pure Python, no D1. A decision is an ADR-style record of one question put to the owner; its code is
+the ask item's reply_code. docs/api.md has the wire contract.
+"""
+import re
+
+OPTIONS_MAX = 6
+OPTION_MAX = 80
+TEXT_MAX = 300
+BY_MAX = 100
+
+DECISION_STATUSES = ("open", "answered", "picked_up", "done", "failed", "moot", "expired", "dropped")
+INGEST_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
+TERMINAL = ("done", "failed", "moot", "expired", "dropped")
+ANSWERED_VIA = ("loopboard", "telegram")
+LINK_HOW = ("task", "text", "card_id", "pr", "tracker_key", "project", "manual", "none")
+EVENT_KINDS = ("decision.created", "decision.linked", "decision.answered", "decision.updated",
+               "decision.follow_up", "decision.rejected", "decision.corrected")
+
+TARGET_RE = re.compile(
+    r"thread|kanban:[A-Za-z0-9_.-]{1,64}|paperclip:[A-Za-z0-9_.-]{1,64}|github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+")
+TASK_ARG_RE = re.compile(r"[A-Z][A-Z0-9]{1,9}-E?\d{1,6}")
+PICK_LETTER_RE = re.compile(r"[a-z]{1,2}")
+ANSWERED_BY_RE = re.compile(r"(human|agent)(:.+)?", re.DOTALL)
+
+KEY_RE = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]{1,9}-E?\d{1,6})(?![A-Za-z0-9_-])")
+CARD_RE = re.compile(r"(?<![A-Za-z0-9_])(t_[0-9a-f]{8})(?![A-Za-z0-9_])")
+PR_RE = re.compile(r"(?:PR\s*)?#(\d{1,7})(?!\d)")
+
+_TRANSITIONS = {
+    "open": ("answered", "moot", "expired", "dropped"),
+    "answered": ("done", "failed", "picked_up"),
+    "picked_up": ("done", "failed"),
+}
+
+
+def valid_target(v) -> bool:
+    return isinstance(v, str) and TARGET_RE.fullmatch(v) is not None
+
+
+def transition(current: str, new: str) -> tuple[bool, str]:
+    """May a decision move from `current` to `new`? Staying put is fine for a live row; a terminal
+    row is never edited (a later fix is a decision.corrected event)."""
+    if current not in DECISION_STATUSES or new not in DECISION_STATUSES:
+        return False, "unknown status"
+    if current in TERMINAL:
+        return (True, "unchanged") if new == current else (False, f"{current} is final")
+    if new == current:
+        return True, "unchanged"
+    if new in _TRANSITIONS.get(current, ()):
+        return True, "ok"
+    return False, f"{current} cannot move to {new}"
+
+
+def _cut(text, limit):
+    """(text cut to `limit`, whether it was cut); blank is None."""
+    if not isinstance(text, str):
+        return None, False
+    text = text.strip()
+    if not text:
+        return None, False
+    return text[:limit], len(text) > limit
+
+
+def clean(raw: dict) -> tuple[dict, int]:
+    """Lenient wire values: cut or drop, never an error. Returns the cleaned fields (options, pick,
+    target, answer, answered_by, outcome_evidence; a dropped one is None, options an empty list) and
+    how many values were dropped or cut."""
+    dropped = 0
+    options = []
+    for o in raw.get("options") or []:
+        text, cut = _cut(o, OPTION_MAX)
+        if text is None or len(options) >= OPTIONS_MAX:
+            dropped += 1
+            continue
+        dropped += cut
+        options.append(text)
+    pick = raw.get("pick")
+    if isinstance(pick, str):
+        pick = pick.strip() or None
+    if pick is not None and not (pick in options or PICK_LETTER_RE.fullmatch(pick)):
+        pick, dropped = None, dropped + 1
+    target = raw.get("target")
+    if target is not None and not valid_target(target):
+        target, dropped = None, dropped + 1
+    out = {"options": options, "pick": pick, "target": target}
+    for k in ("answer", "outcome_evidence"):
+        out[k], cut = _cut(raw.get(k), TEXT_MAX)
+        dropped += cut
+    by = raw.get("answered_by")
+    if by is not None and not (len(by) <= BY_MAX and ANSWERED_BY_RE.fullmatch(by)):
+        by, dropped = None, dropped + 1
+    out["answered_by"] = by
+    return out, dropped
+
+
+def keys_in(text: str) -> list[str]:
+    """Loopboard-shaped keys (KEY-n or KEY-En) in the text, once each, in order."""
+    return list(dict.fromkeys(KEY_RE.findall(text or "")))
+
+
+def card_ids_in(text: str) -> list[str]:
+    return list(dict.fromkeys(CARD_RE.findall(text or "")))
+
+
+def pr_numbers_in(text: str) -> list[str]:
+    return list(dict.fromkeys(PR_RE.findall(text or "")))
+
+
+def link_for(task_arg, text, known_keys) -> tuple[str | None, str]:
+    """Steps 1 and 2 of the link rule. `known_keys` holds the task and epic keys of the decision's
+    project. Step 1: the task argument when it names one of them. Step 2: exactly one known key in
+    the text. Returns (key, "task" | "text"), or (None, "none") for no match; the caller goes on
+    with the card id, PR and tracker key steps, and falls back to "project" when a project is known.
+    Two or more matches, and keys that are not known, count as no match."""
+    known = set(known_keys)
+    if task_arg is not None and task_arg in known:
+        return task_arg, "task"
+    hits = [k for k in keys_in(text) if k in known]
+    if len(hits) == 1:
+        return hits[0], "text"
+    return None, "none"
+
+
+def default_target(open_task_links) -> str:
+    """The linked task's single open kanban or GitHub link as a target, else `thread`. Each link is a
+    dict with `source` and `external_id`."""
+    ours = [i for i in open_task_links if i.get("source") in ("kanban", "github")]
+    if len(ours) == 1:
+        target = f"{ours[0]['source']}:{ours[0]['external_id']}"
+        if valid_target(target):
+            return target
+    return "thread"

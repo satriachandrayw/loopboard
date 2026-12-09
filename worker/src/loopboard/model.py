@@ -49,13 +49,32 @@ def parse_ts(value: str) -> int:
 # --- ingest payload models (pydantic) ---
 from typing import Literal  # noqa: E402
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator  # noqa: E402
+
+from .decisions import ANSWERED_VIA, INGEST_STATUSES  # noqa: E402
 
 
 def _http_url(v):
     if v is not None and not v.startswith(("http://", "https://")):
         raise ValueError("url must start with http:// or https://")
     return v
+
+
+class DecisionIn(BaseModel):
+    """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
+    answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
+    model_config = ConfigDict(extra="forbid")
+
+    task: str | None = None
+    options: list[str] | None = None
+    pick: str | None = None
+    target: str | None = None
+    status: Literal[INGEST_STATUSES] = "open"  # type: ignore[valid-type]
+    answer: str | None = None
+    answered_by: str | None = None
+    answered_via: Literal[ANSWERED_VIA] | None = None  # type: ignore[valid-type]
+    answered_at: StrictInt | None = Field(default=None, ge=0)
+    outcome_evidence: str | None = None
 
 
 class ItemIn(BaseModel):
@@ -81,6 +100,7 @@ class ItemIn(BaseModel):
     question: str | None = Field(default=None, min_length=1, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=40)
+    decision: DecisionIn | None = None
 
     _url = field_validator("url")(_http_url)
 
@@ -97,6 +117,8 @@ class ItemIn(BaseModel):
             raise ValidationError("waiting_on is required on open items")
         if self.question is not None and not self.project_key:
             raise ValidationError("an item with a question needs a project_key")
+        if self.decision is not None and (self.question is None or not (self.reply_code or "").strip()):
+            raise ValidationError("a decision needs an item with a question and a reply_code")
         return self
 
 

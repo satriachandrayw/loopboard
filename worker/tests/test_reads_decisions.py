@@ -1,0 +1,121 @@
+import json
+
+from loopboard import reads
+from tests.test_mcp import call, reader
+from tests.test_reads import NOW, mk_epic, mk_task
+
+
+async def mk_decision(repo, code, *, task_id=None, epic_id=None, project_id=None, status="open", at=10, **kw):
+    if project_id is None:
+        project_id = (await repo.first("select id from projects"))["id"]
+    seq = (await repo.first("select coalesce(max(seq), 0) + 1 as n from decisions"))["n"]
+    return await repo.execute(
+        "insert into decisions(reply_code, project_id, task_id, epic_id, question, options, status, answer, "
+        "link_how, source, external_id, created_at, updated_at, status_at, seq) "
+        "values(?,?,?,?,?,?,?,?,?,'kanban',?,?,?,?,?)",
+        (code, project_id, task_id, epic_id, kw.get("question", f"Q {code}?"), kw.get("options", "[]"), status,
+         kw.get("answer"), "task" if task_id else "project", code, at, at, at, seq))
+
+
+async def mk_event(repo, decision_id, at, kind="decision.created"):
+    await repo.execute("insert into decision_events(decision_id, at, actor, via, kind, payload) "
+                       "values(?,?,'bot','ingest',?,'{\"x\": 1}')", (decision_id, at, kind))
+
+
+async def test_task_shows_its_decision(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    d = await mk_decision(repo, "D-1", task_id=t, options='["yes", "no"]', answer="yes", status="answered")
+    await mk_decision(repo, "D-2", task_id=None)
+    await mk_event(repo, d, 11)
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    (dv,) = out["decisions"]
+    assert dv["reply_code"] == "D-1" and dv["options"] == ["yes", "no"] and dv["status"] == "answered"
+    assert (dv["task_key"], dv["epic_key"], dv["project_key"]) == ("DEMO-1", "DEMO-E1", "DEMO")
+    assert dv["events"] == [{"at": 11, "kind": "decision.created", "actor": "bot", "via": "ingest",
+                             "payload": {"x": 1}}]
+    assert set(dv) == {*reads.DECISION_FIELDS, "events"}
+    assert out["decisions_open"] == 1
+
+
+async def test_activity_interleaves_events_and_decisions_newest_first(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    await repo.execute("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+                       "values(5, 'a', 'api', 'task', ?, 'task.created', '{}')", (t,))
+    await repo.execute("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+                       "values(20, 'a', 'api', 'task', ?, 'task.updated', '{}')", (t,))
+    await mk_decision(repo, "D-1", task_id=t, at=10)
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert [(r["type"], r["at"]) for r in out["activity"]] == [("event", 20), ("decision", 10), ("event", 5)]
+    assert out["activity"][1]["reply_code"] == "D-1"
+
+
+async def test_epic_shows_its_own_and_its_tasks_decisions(repo):
+    e = await mk_epic(repo)
+    other = await mk_epic(repo, key="DEMO-E2")
+    t1 = await mk_task(repo, epic_id=e)
+    t2 = await mk_task(repo, epic_id=other)
+    await mk_decision(repo, "own", epic_id=e, at=1)
+    await mk_decision(repo, "task", task_id=t1, at=2)
+    await mk_decision(repo, "elsewhere", task_id=t2, at=3)
+    out = await reads.epic_detail(repo, key="DEMO-E1", now=NOW)
+    assert [d["reply_code"] for d in out["decisions"]] == ["task", "own"]
+    assert {r["type"] for r in out["activity"]} == {"decision"} and len(out["activity"]) == 2
+    own = next(d for d in out["decisions"] if d["reply_code"] == "own")
+    assert (own["task_key"], own["epic_key"]) == (None, "DEMO-E1")
+    assert out["epic"]["decisions_open"] == 2
+
+
+async def test_canceled_tasks_decision_does_not_show_on_the_epic(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e, status="canceled")
+    await mk_decision(repo, "gone", task_id=t)
+    await repo.execute("update decisions set epic_id = ? where reply_code = 'gone'", (e,))  # as the backfill sets it
+    out = await reads.epic_detail(repo, key="DEMO-E1", now=NOW)
+    assert out["decisions"] == [] and "decisions_open" not in out["epic"]
+    assert (await reads.task_detail(repo, key="DEMO-1", now=NOW))["decisions_open"] == 1
+
+
+async def test_marker_counts_open_answered_and_picked_up_only(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    for n, status in enumerate(("open", "answered", "picked_up", "done", "failed", "moot", "expired", "dropped")):
+        await mk_decision(repo, f"c{n}", task_id=t, status=status)
+    assert (await reads.task_card(repo, key="DEMO-1", now=NOW))["decisions_open"] == 3
+    board = await reads.board(repo, now=NOW)
+    cards = [c for col in board["columns"] for c in col["cards"]]
+    assert [c["decisions_open"] for c in cards] == [3]
+    lanes = (await reads.tasks_board(repo, project_key="DEMO", now=NOW))["lanes"]
+    assert lanes[0]["tasks"]["todo"][0]["decisions_open"] == 3
+
+
+async def test_no_marker_without_decisions(repo):
+    e = await mk_epic(repo)
+    await mk_task(repo, epic_id=e)
+    assert "decisions_open" not in (await reads.task_card(repo, key="DEMO-1", now=NOW))
+    assert "decisions_open" not in (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]
+
+
+async def test_events_are_the_newest_twenty(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    d = await mk_decision(repo, "D-1", task_id=t)
+    for at in range(30):
+        await mk_event(repo, d, at)
+    [dv] = (await reads.task_detail(repo, key="DEMO-1", now=NOW))["decisions"]
+    assert [ev["at"] for ev in dv["events"]] == list(range(29, 9, -1))
+
+
+async def test_mcp_get_task_equals_rest_with_a_decision(make_app, client_for):
+    from tests.test_writes import req
+    app, repo = make_app(clock=lambda: NOW)
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    await mk_decision(repo, "D-1", task_id=t, options='["a"]')
+    h = await reader(repo)
+    rest = (await req(client_for, app, h, "GET", "/api/tasks/DEMO-1")).json()
+    res = (await call(client_for, app, h, "get_task", {"key": "DEMO-1"}))["result"]
+    assert rest["decisions"] and rest["decisions_open"] == 1
+    assert res["structuredContent"] == {"result": rest}
+    assert json.loads(res["content"][0]["text"]) == rest
