@@ -60,7 +60,7 @@ it('test_theme_toggle_has_three_options', async () => {
 it('test_tree_groups_parked_and_done_epics', async () => {
   localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
   render(<Sidebar nav={NAV} route={route()} />)
-  expect(within(document.querySelector('aside')!).getByRole('link', { name: /Epic 1/ }).getAttribute('href')).toBe('#/board?project=DEMO&epic=DEMO-E1')
+  expect(screen.getByRole('link', { name: /Epic 1/ }).getAttribute('href')).toBe('#/board?project=DEMO&epic=DEMO-E1')
   await userEvent.click(screen.getByRole('button', { name: 'Backlog 1' }))
   expect(screen.getByRole('link', { name: /Epic 2/ }).getAttribute('href')).toBe('#/epic/DEMO-E2')
 })
