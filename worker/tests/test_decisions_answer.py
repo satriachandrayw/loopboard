@@ -1,0 +1,165 @@
+import json
+from pathlib import Path
+
+from loopboard import decisions as dm
+from tests.test_auth import NOW, access_app, add_token, bearer, claims, sign
+from tests.test_reads import mk_epic
+from tests.test_reads_decisions import mk_decision
+
+WRANGLER = Path(__file__).resolve().parents[1] / "wrangler.jsonc"
+OPTS = ["yes", "no", "later"]
+
+
+def owner():
+    return {"Cf-Access-Jwt-Assertion": sign(claims())}
+
+
+async def post(client_for, app, h, code, body):
+    async with client_for(app) as c:
+        return await c.post(f"/api/decisions/{code}/answer", json=body, headers=h)
+
+
+async def mirror(client_for, app, h, since=0):
+    async with client_for(app) as c:
+        return (await c.get(f"/api/decisions?since={since}", headers=h)).json()
+
+
+async def seq_of(repo, code):
+    return (await repo.first("select seq from decisions where reply_code = ?", (code,)))["seq"]
+
+
+async def events(repo):
+    return await repo.query("select * from decision_events where kind = 'decision.answered'")
+
+
+async def setup(make_app, *, options=OPTS, enabled=True):
+    app, repo = access_app(lambda **kw: make_app(answer_enabled=enabled, **kw))
+    await mk_epic(repo)
+    await mk_decision(repo, "D-1", options=json.dumps(options))
+    return app, repo
+
+
+def test_option_letters_are_positions_in_the_options():
+    assert dm.PICK_LETTER_RE.fullmatch("a")
+    assert [dm.option_index(x, OPTS) for x in ("a", "b", "c", "d", "A", "ab", "", None, 1)] == [
+        0, 1, 2, None, None, None, None, None, None]
+    assert dm.option_index("f", list("123456")) == 5 and dm.option_index("g", list("1234567")) is None
+
+
+def test_only_an_open_decision_is_answerable():
+    for status in dm.DECISION_STATUSES:
+        assert dm.answer_allowed(status, "a", None, OPTS) is (status == "open")
+    assert "answered" in dm.answer_refusal("answered", "a", None, OPTS)
+
+
+def test_allowed_and_refused_answers():
+    assert dm.answer_refusal("open", "a", None, OPTS) is None
+    assert dm.answer_refusal("open", "b", "because", OPTS) is None
+    assert dm.answer_refusal("open", None, "free text", []) is None
+    assert dm.answer_refusal("open", None, None, OPTS)
+    assert dm.answer_refusal("open", None, "   ", [])
+    assert dm.answer_refusal("open", None, "text only", OPTS)  # options exist: pick one
+    assert dm.answer_refusal("open", "a", None, [])  # no options to pick from
+    assert dm.answer_refusal("open", "d", None, OPTS)
+    assert dm.answer_refusal("open", None, "x" * (dm.TEXT_MAX + 1), [])
+    assert dm.answer_refusal("open", None, "x" * dm.TEXT_MAX, []) is None
+    assert dm.clean_answer_text("  hi ") == "hi" and dm.clean_answer_text("  ") is None
+
+
+def test_answer_value_is_the_text_or_the_option_text():
+    assert dm.answer_value("b", None, OPTS) == "no"
+    assert dm.answer_value("b", "  because ", OPTS) == "because"
+    assert dm.answer_value(None, " free ", []) == "free"
+
+
+def test_flag_is_off_by_default_in_wrangler():
+    assert '"DECISIONS_ANSWER_ENABLED": "false"' in WRANGLER.read_text()
+
+
+async def test_flag_off_means_the_route_does_not_exist(make_app, client_for):
+    for enabled in (None, False):
+        app, repo = await setup(make_app, enabled=enabled)
+        body = {"option": "a", "expected_seq": 1}
+        assert (await post(client_for, app, owner(), "D-1", body)).status_code == 404
+        assert (await post(client_for, app, {}, "D-1", body)).status_code == 404
+        assert (await repo.first("select status from decisions"))["status"] == "open"
+        assert await events(repo) == []
+
+
+async def test_answer_is_access_only_whatever_the_scopes(make_app, client_for):
+    app, repo = await setup(make_app)
+    for scopes in ("read", "write", "ingest", "read,write,ingest,human"):
+        h = bearer(await add_token(repo, name=f"t-{scopes}", scopes=scopes, source="kanban"))
+        r = await post(client_for, app, h, "D-1", {"option": "a", "expected_seq": 1})
+        assert r.status_code == 403, scopes
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+    assert await events(repo) == []
+
+
+async def test_owner_answers_an_option(make_app, client_for):
+    app, repo = await setup(make_app)
+    r = await post(client_for, app, owner(), "D-1", {"option": "b", "expected_seq": 1})
+    assert r.status_code == 200
+    out = r.json()
+    assert (out["status"], out["answer"], out["pick"], out["answered_via"], out["answered_at"]) == (
+        "answered", "no", "b", "loopboard", NOW)
+    assert out["answered_by"] == "human:owner@example.com" and out["status_at"] == NOW
+    (ev,) = await events(repo)
+    assert (ev["via"], ev["actor"], ev["at"]) == ("loopboard", "owner@example.com", NOW)
+    assert json.loads(ev["payload"]) == {"option": "b", "text": None, "expected_seq": 1, "who": "owner@example.com"}
+
+
+async def test_text_only_answer_on_a_decision_with_no_options(make_app, client_for):
+    app, repo = await setup(make_app, options=[])
+    r = await post(client_for, app, owner(), "D-1", {"text": "  ship it  ", "expected_seq": 1})
+    assert r.status_code == 200
+    assert (r.json()["answer"], r.json()["pick"], r.json()["status"]) == ("ship it", None, "answered")
+
+
+async def test_answered_row_appears_in_the_mirror_after_the_cursor(make_app, client_for):
+    app, repo = await setup(make_app)
+    await mk_decision(repo, "D-2")
+    h = bearer(await add_token(repo, name="ro", scopes="read"))
+    cursor = (await mirror(client_for, app, h))["cursor"]
+    assert cursor == 2
+    assert (await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": 1})).status_code == 200
+    body = await mirror(client_for, app, h, since=cursor)
+    assert [(d["reply_code"], d["status"], d["answer"], d["answered_via"]) for d in body["decisions"]] == [
+        ("D-1", "answered", "yes", "loopboard")]
+    assert body["cursor"] == 3
+
+
+async def test_second_answer_is_409_and_the_first_wins(make_app, client_for):
+    app, repo = await setup(make_app)
+    assert (await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": 1})).status_code == 200
+    r = await post(client_for, app, owner(), "D-1", {"option": "b", "expected_seq": 1})
+    assert r.status_code == 409 and r.json()["error"] == "already_answered"
+    assert r.json()["decision"]["answer"] == "yes"
+    row = await repo.first("select answer, pick from decisions")
+    assert (row["answer"], row["pick"]) == ("yes", "a") and len(await events(repo)) == 1
+
+
+async def test_stale_seq_on_an_open_decision_is_409_and_writes_nothing(make_app, client_for):
+    app, repo = await setup(make_app)
+    r = await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": 0})
+    assert r.status_code == 409 and r.json()["error"] == "stale_seq" and r.json()["seq"] == 1
+    row = await repo.first("select status, answer, seq from decisions")
+    assert (row["status"], row["answer"], row["seq"]) == ("open", None, 1)
+    assert await events(repo) == []
+
+
+async def test_unknown_code_and_bad_input(make_app, client_for):
+    app, repo = await setup(make_app)
+    assert (await post(client_for, app, owner(), "NOPE", {"option": "a", "expected_seq": 1})).status_code == 404
+    for body in (
+        {"expected_seq": 1},                                  # nothing to answer with
+        {"text": "x", "expected_seq": 1},                     # text alone, but there are options
+        {"option": "z", "expected_seq": 1},                   # no such option
+        {"option": "a", "text": "x" * 301, "expected_seq": 1},
+        {"option": "a"},                                      # expected_seq missing
+        {"option": "a", "expected_seq": -1},
+        {"option": "a", "expected_seq": 1, "extra": 1},       # extra fields refused
+    ):
+        assert (await post(client_for, app, owner(), "D-1", body)).status_code == 422, body
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+    assert await events(repo) == []

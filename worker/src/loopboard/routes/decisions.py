@@ -1,12 +1,13 @@
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from loopboard import reads
-from loopboard.app import get_now, get_repo
+from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
-from loopboard.decisions import DECISION_STATUSES
+from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, option_index
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
@@ -18,6 +19,74 @@ class DecisionLinkIn(BaseModel):
 
     project_key: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
     task_key: str | None = Field(default=None, pattern=f"{TASK_KEY}|{EPIC_KEY}")
+
+
+class DecisionAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    option: str | None = None
+    text: str | None = None
+    expected_seq: int = Field(ge=0)
+
+
+async def answer_gate(request: Request):
+    # Off unless the flag is on: the route does not exist for any caller, before auth is looked at.
+    if not get_answer_enabled(request):
+        raise HTTPException(404, "not found")
+
+
+def _conflict(code, view, **extra):
+    return JSONResponse({"error": code, "decision": view, **extra}, status_code=409)
+
+
+@router.post("/api/decisions/{reply_code}/answer")
+async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_gate), p: Principal = require("write"),
+                 repo=Depends(get_repo), now: int = Depends(get_now)):
+    # Answering is the owner's act: a signed-in Access session only, never a token an agent holds.
+    if p.kind != "access":
+        raise HTTPException(403, "answering needs a signed-in session")
+    d = await repo.first("select id, status, options, seq from decisions where reply_code = ?", (reply_code,))
+    if d is None:
+        raise HTTPException(404, f"decision {reply_code} not found")
+
+    async def view():
+        [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
+        return out
+
+    if d["status"] != "open":
+        return _conflict("already_answered", await view())
+    options = json.loads(d["options"] or "[]")
+    refusal = answer_refusal(d["status"], body.option, body.text, options)
+    if refusal is not None:
+        raise HTTPException(422, refusal)
+    if d["seq"] != body.expected_seq:
+        return JSONResponse({"error": "stale_seq", "seq": d["seq"], "decision": await view()}, status_code=409)
+    i = option_index(body.option, options)
+    pick = body.option if i is not None else None
+    value = answer_value(body.option, body.text, options)
+    who = f"human:{p.name}"
+    payload = {"option": body.option, "text": body.text, "expected_seq": body.expected_seq, "who": p.name}
+    res = await repo.batch([
+        ("update decisions set status = 'answered', answer = ?, pick = ?, answered_by = ?, answered_via = 'loopboard', "
+         "answered_at = ?, status_at = ?, updated_at = ?, seq = (select coalesce(max(seq), 0) + 1 from decisions) "
+         "where id = ? and status = 'open' and seq = ?",
+         (value, pick, who, now, now, now, d["id"], body.expected_seq)),
+        ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
+         "select ?, ?, ?, 'loopboard', 'decision.answered', ? where changes() > 0",
+         (d["id"], now, p.name, json.dumps(payload, sort_keys=True))),
+    ])
+    out = await view()
+    if res and res[0] is not None:
+        won = res[0] == 1
+    else:  # the binding gave no change count: is the stored row this request's answer?
+        won = (out["status"], out["answered_by"], out["answered_at"], out["answer"]) == ("answered", who, now, value)
+    if not won:
+        # Lost a race: the row is someone's answer already (or, still open, its seq moved on).
+        if out["status"] == "open":
+            cur = await repo.first("select seq from decisions where id = ?", (d["id"],))
+            return JSONResponse({"error": "stale_seq", "seq": cur["seq"], "decision": out}, status_code=409)
+        return _conflict("already_answered", out)
+    return out
 
 
 @router.get("/api/decisions")

@@ -276,6 +276,26 @@ Decision view: `reply_code, question, answer_how, options, pick, status, answer,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
 epic_key, asked_at, events` (`asked_at` is the decision's `created_at`, the ask's real created time; the newest 20 as `{at, kind, actor, via, payload}`).
 
+### POST /api/decisions/{reply_code}/answer
+
+Answers an open decision. Off unless the Worker var `DECISIONS_ANSWER_ENABLED` is `true` (the default is
+`false`): while it is off the route is 404 for every caller. A signed-in Access session only: a token,
+whatever its scopes, is 403. Body `{"option"?, "text"?, "expected_seq"}`, no other fields. `option` is a
+letter (`a` is the first option, up to six); `text` is trimmed, at most 300 characters. At least one of
+them is needed, and `text` alone only when the decision has no options. `expected_seq` (0 or more) is the
+decision's change sequence the caller saw; the write is a compare-and-set on it, so the first answer
+wins. It sets `status` `answered`, `answer` (the text when given, else the chosen option's text), `pick`
+(the letter), `answered_by` `human:<name>`, `answered_via` `loopboard`, `answered_at` and `status_at`,
+moves the sequence above every other row so [the mirror](#get-apidecisions) returns it, and writes one
+`decision.answered` event (`option`, `text`, `expected_seq`, `who`). Returns the decision view.
+Follow-up answers on an answered decision are not handled: they are 409.
+
+Status codes: 200 answered; 403 not an Access session; 404 flag off or unknown code; 409
+`{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),
+or `{"error": "stale_seq", "seq": <int>, "decision": view}` when it is open but its sequence is not
+`expected_seq` (nothing is written); 422 bad body, no answer given, an unknown option, or text alone on a decision that has
+options.
+
 ### GET /api/decisions
 
 Scope `read`. The mirror: `?since=<int>` (default 0), `?limit=` (1 to 200, default 200). Returns

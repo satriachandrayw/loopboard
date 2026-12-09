@@ -30,7 +30,8 @@ class ApiHeaders:
         return await self.app(scope, receive, send_with_headers)
 
 
-def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None) -> FastAPI:
+def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
+              answer_enabled=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -40,6 +41,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.jwks = jwks if jwks is not None else {}
     app.state.verify_sig = verify_sig
     app.state.fetch_certs = fetch_certs
+    app.state.answer_enabled = answer_enabled
 
     @app.get("/api/health")
     async def health(p: Principal = require("read")):
@@ -82,6 +84,15 @@ def get_access(request: Request):
     team = getattr(env, "ACCESS_TEAM_DOMAIN", "") if env is not None else ""
     aud = getattr(env, "ACCESS_AUD", "") if env is not None else ""
     return AccessConfig(team, aud) if team and aud else None
+
+
+def get_answer_enabled(request: Request) -> bool:
+    """The decision answer route is off unless DECISIONS_ANSWER_ENABLED is exactly 'true'."""
+    override = getattr(request.app.state, "answer_enabled", None)
+    if override is not None:
+        return bool(override)
+    env = request.scope.get("env")
+    return getattr(env, "DECISIONS_ANSWER_ENABLED", "") == "true"
 
 
 def get_verify_sig(request: Request):

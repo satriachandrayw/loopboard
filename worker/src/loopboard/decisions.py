@@ -95,6 +95,54 @@ def clean(raw: dict) -> tuple[dict, int]:
     return out, dropped
 
 
+def option_index(option, options):
+    """Position of an option letter (`a` is the first option) in `options`, or None when `option` is not
+    a single letter naming one of the first OPTIONS_MAX options."""
+    if not isinstance(option, str) or len(option) != 1 or not PICK_LETTER_RE.fullmatch(option):
+        return None
+    i = ord(option) - ord("a")
+    return i if i < min(len(options), OPTIONS_MAX) else None
+
+
+def clean_answer_text(text):
+    """The trimmed text, or None when it is not a string or blank. Never cut: too long is a refusal."""
+    if not isinstance(text, str):
+        return None
+    return text.strip() or None
+
+
+def answer_refusal(status, option, text, options):
+    """Why an answer is refused, or None when it is allowed. Only an open decision takes an answer. At
+    least one of `option` (a letter) and `text` is needed; text alone only when there are no options."""
+    if status != "open":
+        return f"decision is {status}, not open"
+    text = clean_answer_text(text)
+    if option is None and text is None:
+        return "an option or text is required"
+    if text is not None and len(text) > TEXT_MAX:
+        return f"text is at most {TEXT_MAX} characters"
+    if option is None:
+        return "choose one of the options" if options else None
+    if not options:
+        return "this decision has no options"
+    if option_index(option, options) is None:
+        return "unknown option"
+    return None
+
+
+def answer_allowed(status, option, text, options) -> bool:
+    return answer_refusal(status, option, text, options) is None
+
+
+def answer_value(option, text, options):
+    """The answer to store: the trimmed text when given, else the chosen option's text."""
+    text = clean_answer_text(text)
+    if text is not None:
+        return text
+    i = option_index(option, options)
+    return options[i] if i is not None else None
+
+
 def keys_in(text: str) -> list[str]:
     """Loopboard-shaped keys (KEY-n or KEY-En) in the text, once each, in order."""
     return list(dict.fromkeys(KEY_RE.findall(text or "")))
