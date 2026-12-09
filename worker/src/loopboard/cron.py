@@ -29,7 +29,7 @@ async def run_stall_transitions(repo, *, now: int) -> dict:
     for row in await load_tasks(repo):
         t = row["task"]
         check("tasks", "task", t,
-              t["epic_id"] not in canceled and task_stalled(t, row["items"], row["derived"], now, th))
+              t["epic_id"] not in canceled and task_stalled(t, row["items"], row["derived"], now, th, parked=row["parked"]))
     # Items no longer stall on their own (tasks do); clear any item stall left from before tasks.
     for i in await repo.query("select id, stalled_since from items where stalled_since is not null"):
         check("items", "item", i, False)

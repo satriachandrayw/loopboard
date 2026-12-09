@@ -7,7 +7,9 @@ def threshold_hours(thresholds: dict[str, float], source: str) -> float:
     return float(thresholds.get(source, STALL_DEFAULT_HOURS))
 
 
-def item_stalled(item: dict, now: int, thresholds: dict[str, float]) -> bool:
+def item_stalled(item: dict, now: int, thresholds: dict[str, float], parked: bool = False) -> bool:
+    if parked:
+        return False
     if item.get("filing") == "ignored" or effective_category(item) not in OPEN_CATEGORIES:
         return False
     return now - item["last_activity_at"] > threshold_hours(thresholds, item["source"]) * 3600
@@ -37,9 +39,12 @@ def epic_stalled(epic: dict, items: list[dict], tasks: list[dict], derived: Deri
 
 
 def task_stalled(task: dict, items: list[dict], derived: TaskDerived, now: int,
-                 thresholds: dict[str, float]) -> bool:
+                 thresholds: dict[str, float], parked: bool = False) -> bool:
     """Open and nothing moved (the task or a live link) for longer than the smallest threshold
-    among its links' sources, or the `planned` threshold (7 days by default) without links."""
+    among its links' sources, or the `planned` threshold (7 days by default) without links.
+    Work of a parked (Backlog) epic never stalls."""
+    if parked:
+        return False
     if derived.status not in OPEN_TASK_STATUSES:
         return False
     links = live_links(items)

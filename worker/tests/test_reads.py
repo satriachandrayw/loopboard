@@ -779,3 +779,30 @@ async def test_epic_waiting_since_with_open_items_ignores_tasks(repo):
     await mk_item(repo, "x1", epic_id=e, last=NOW - 50 * H)
     card = col(await reads.board(repo, now=NOW), "in_progress")["cards"][0]
     assert card["waiting_since"] == NOW - 50 * H
+
+
+async def test_stalled_skips_tasks_of_backlog_epic(repo):
+    parked = await mk_epic(repo, key="DEMO-E2", manual="backlog", board="backlog")
+    open_ = await mk_epic(repo, key="DEMO-E3", manual="todo", board="todo")
+    await mk_task(repo, epic_id=parked, summary="parked", last=NOW - 200 * H)   # DEMO-1
+    await mk_task(repo, epic_id=open_, summary="open", last=NOW - 200 * H)     # DEMO-2
+    rows = [r["ref"] for r in await reads.stalled(repo, now=NOW) if r["kind"] == "task"]
+    assert rows == ["DEMO-2"]
+
+
+async def test_task_detail_links_not_stalled_in_backlog(repo):
+    e = await mk_epic(repo, key="DEMO-E2", manual="backlog", board="backlog")
+    t = await mk_task(repo, epic_id=e, summary="parked", last=NOW - 200 * H)
+    await mk_item(repo, "1", epic_id=e, cat="todo", task_id=t, last=NOW - 200 * H, source="github")
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert out["parked"] is True and out["stalled"] is False
+    assert all(link["stalled"] is False for link in out["links"])
+
+
+async def test_tasks_board_task_not_flagged_in_backlog(repo):
+    e = await mk_epic(repo, key="DEMO-E2", manual="backlog", board="backlog")
+    t = await mk_task(repo, epic_id=e, summary="parked", last=NOW - 200 * H)
+    await mk_item(repo, "1", epic_id=e, cat="todo", task_id=t, last=NOW - 200 * H, source="github")
+    b = await reads.tasks_board(repo, project_key="DEMO", now=NOW)
+    cards = [c for lane in b["lanes"] for col in lane["tasks"].values() for c in col]
+    assert [(c["parked"], c["stalled"]) for c in cards] == [(True, False)]

@@ -33,8 +33,8 @@ def tk(status="todo", age_h=0):
             "last_activity_at": NOW - int(age_h * H)}
 
 
-def t_stalled(task, items, th=None):
-    return task_stalled(task, items, derive_task(task, items), NOW, th or {})
+def t_stalled(task, items, th=None, parked=False):
+    return task_stalled(task, items, derive_task(task, items), NOW, th or {}, parked)
 
 
 def test_item_stalled_after_default_24h():
@@ -159,3 +159,14 @@ def test_done_and_canceled_tasks_never_stalled():
     assert t_stalled(tk(age_h=100), [it("done", age_h=100)]) is False
     assert t_stalled(tk("canceled", age_h=100), []) is False
     assert t_stalled(tk("todo", age_h=100), [it("todo", age_h=100)]) is True
+
+
+def test_parked_task_never_stalled():
+    assert t_stalled(tk("todo", 200), [], parked=True) is False
+    assert t_stalled(tk("todo", 200), []) is True
+
+
+def test_parked_item_never_stalled():
+    i = it("in_progress", "github", 5)
+    assert item_stalled(i, NOW, {"github": 1}, parked=True) is False
+    assert item_stalled(i, NOW, {"github": 1}) is True

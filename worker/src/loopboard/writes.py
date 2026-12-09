@@ -119,11 +119,17 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
     changed = {k: v for k, v in given.items() if epic[k] != v}
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)
-        await repo.batch([
+        stmts = [
             (f"update epics set {sets}, last_activity_at = ?, updated_at = ? where id = ?",
              [*changed.values(), now, now, epic["id"]]),
             _ev(now, actor, "epic", epic["id"], "epic.updated", changed),
-        ])
+        ]
+        if epic["manual_column"] == "backlog" and "manual_column" in changed:
+            # Leaving Backlog restarts the clock of the open tasks, so they do not all stall at once.
+            stmts.append(("update tasks set last_activity_at = ?, updated_at = ? "
+                          "where epic_id = ? and status in ('todo','in_progress','review')",
+                          (now, now, epic["id"])))
+        await repo.batch(stmts)
         await recompute_epic(repo, epic["id"], actor=actor, via="api", now=now)
     return await _epic(repo, key)
 
