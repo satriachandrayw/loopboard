@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import type { TaskView } from '../types'
 
@@ -61,6 +62,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
         <span />
         <Waiting task={task} nowSeconds={nowSeconds} />
       </div>
+      {(task.decisions_open ?? 0) > 0 && <p className="decisions-open">{task.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(task.decisions_open))}</p>}
       {task.flags.length > 0 && (
         <div className="foot">
           {task.flags.map((f) => (

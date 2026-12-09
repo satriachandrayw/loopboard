@@ -64,11 +64,12 @@ class Item:
     question: str | None = None
     answer_how: str | None = None
     reply_code: str | None = None
+    decision: dict | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
-        for k in ("epic_key", "task_key", "question", "answer_how", "reply_code"):
+        for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision"):
             if d[k] is None:
                 del d[k]
         return d

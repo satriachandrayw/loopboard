@@ -122,3 +122,18 @@ it('test_stage_track_marks_past_and_current_stage', async () => {
   expect(segs).toEqual(['d', 'd', 'd', 'c', '', '', ''])
   expect(screen.getByLabelText('Stage: build')).toBeTruthy()
 })
+
+it('test_epic_detail_lists_decisions_read_only', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), decisions: [{ id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }] }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByRole('heading', { name: 'Decisions' })
+  expect(screen.getByText('Ship the demo on Friday?')).toBeTruthy()
+  expect(document.querySelectorAll('.decisions button, .decisions input, .decisions textarea')).toHaveLength(0)
+})
+
+it('test_epic_detail_without_decisions_has_no_section', async () => {
+  stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(screen.queryByRole('heading', { name: 'Decisions' })).toBeNull()
+})

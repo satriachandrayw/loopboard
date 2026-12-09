@@ -2,20 +2,34 @@
 written by the owner's assistant. Each ask becomes an Item carrying its own question and reply code;
 the Worker gives a new open one its own task on Needs you. Answering stays in chat.
 
-File shape: {"asks": [{"code", "question", "project", "status", "updated_at", "url"?}]}. Any bad field
-fails the whole run, so nothing is posted.
+File shape: {"asks": [{"code", "question", "project", "status", "updated_at", "url"?}]}, plus optional
+decision keys (see DECISION_KEYS). Any bad core field fails the whole run, so nothing is posted; a bad
+optional decision value is cut or dropped and counted, except an unknown decision_status or
+answered_via, which fails the run.
 """
 from __future__ import annotations
 
 import json
 import math
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .contract import Item, SourceError
 
 STATUSES = ("open", "answered", "resolved", "expired", "dropped")
+DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
+DECISION_VIAS = ("loopboard", "telegram")
+DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer", "answered_by",
+                 "answered_via", "answered_at", "outcome_evidence")
+TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
+TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
+PICK_LETTER = re.compile(r"^[a-z]{1,2}$")
+ANSWERED_BY = re.compile(r"^(human|agent)(:.+)?$")
+OPTION_MAX = 80
+OPTIONS_MAX = 6
+BY_MAX = 100
 ANSWER_HOW = "Reply to your agent in chat with the code and your answer."
 TEXT_MAX = 300
 CODE_MAX = 40
@@ -45,7 +59,103 @@ def _text(ask: dict, key: str) -> str:
     return v.strip()
 
 
-def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str) -> Item:
+def _decision(ask: dict, stats: dict | None = None) -> dict | None:
+    """Build the decision object from the flat decision keys. Lenient on content (a bad or long value is
+    cut or dropped and counted in stats["decision_fields_dropped"]), strict on vocabulary (an unknown
+    decision_status or answered_via fails the run). None when the ask has no decision key."""
+    present = [k for k in DECISION_KEYS if ask.get(k) is not None]
+    if not present:
+        return None
+    code = ask.get("code")
+    if "decision_status" not in present:
+        raise SourceError(f"ask {code}: decision keys need decision_status")
+
+    def drop():
+        if stats is not None:
+            stats["decision_fields_dropped"] = stats.get("decision_fields_dropped", 0) + 1
+
+    status = ask["decision_status"]
+    if status not in DECISION_STATUSES:
+        raise SourceError(f"ask {code}: unknown decision_status")
+    d: dict = {"status": status}
+
+    def text(key: str, limit: int):
+        v = ask.get(key)
+        if v is None:
+            return None
+        if not isinstance(v, str) or not v.strip():
+            drop()
+            return None
+        v = v.strip()
+        if len(v) > limit:
+            drop()
+            v = v[:limit]
+        return v
+
+    task = ask.get("task")
+    if task is not None:
+        if isinstance(task, str) and TASK_KEY.match(task.strip()):
+            d["task"] = task.strip()
+        else:
+            drop()
+    options: list[str] = []
+    raw = ask.get("options")
+    if raw is not None:
+        if not isinstance(raw, list):
+            drop()
+        else:
+            for o in raw:
+                o = o.strip() if isinstance(o, str) else ""
+                if not o:
+                    drop()
+                    continue
+                if len(o) > OPTION_MAX:
+                    drop()
+                    o = o[:OPTION_MAX]
+                options.append(o)
+            if len(options) > OPTIONS_MAX:
+                drop()
+                options = options[:OPTIONS_MAX]
+        if options:
+            d["options"] = options
+    pick = ask.get("pick")
+    if pick is not None:
+        if isinstance(pick, str) and (pick.strip() in options or PICK_LETTER.match(pick.strip())):
+            d["pick"] = pick.strip()
+        else:
+            drop()
+    target = ask.get("target")
+    if target is not None:
+        if isinstance(target, str) and TARGET.match(target.strip()):
+            d["target"] = target.strip()
+        else:
+            drop()
+    for key in ("answer", "outcome_evidence"):
+        v = text(key, TEXT_MAX)
+        if v is not None:
+            d[key] = v
+    by = ask.get("answered_by")
+    if by is not None:
+        if isinstance(by, str) and len(by.strip()) <= BY_MAX and ANSWERED_BY.match(by.strip()):
+            d["answered_by"] = by.strip()
+        else:
+            drop()
+    via = ask.get("answered_via")
+    if via is not None:
+        if via not in DECISION_VIAS:
+            raise SourceError(f"ask {code}: unknown answered_via")
+        d["answered_via"] = via
+    at = ask.get("answered_at")
+    if at is not None:
+        if isinstance(at, bool) or not isinstance(at, int) or at < 0:
+            drop()
+        else:
+            d["answered_at"] = at
+    return d
+
+
+def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str,
+            stats: dict | None = None) -> Item:
     if not isinstance(ask, dict):
         raise SourceError("ask must be an object")
     code = _text(ask, "code")
@@ -68,6 +178,7 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
         raise SourceError(f"ask {code}: url must be http(s)")
     names = {normalise(k): v for k, v in projects.items()}
     key = names.get(normalise(project or "")) or default_project
+    decision = _decision(ask, stats)
     is_open = status == "open"
     return Item(
         source=source, external_id=code, title=question, url=url,
@@ -75,6 +186,7 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
         waiting_on=f"human:{human}" if is_open else None, blocked_reason=None, next_step=None,
         project_key=key, epic_key=None, last_activity_at=_iso(updated),
         question=question, answer_how=ANSWER_HOW, reply_code=code,
+        decision=decision,
     )
 
 
@@ -90,6 +202,12 @@ def load(path) -> list:
     return data["asks"]
 
 
-def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str) -> list[Item]:
-    return [map_ask(a, source=source, human=human, projects=projects, default_project=default_project)
-            for a in load(path)]
+def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str,
+            stats: dict | None = None) -> list[Item]:
+    stats = {} if stats is None else stats
+    items = [map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
+                     stats=stats)
+             for a in load(path)]
+    if stats.get("decision_fields_dropped"):
+        print(f"decision_fields_dropped: {stats['decision_fields_dropped']}", file=sys.stderr)
+    return items

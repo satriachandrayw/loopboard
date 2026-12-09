@@ -294,6 +294,39 @@ SUMMARY="$(sync_asks)"
 check "10 GET /api/needs-you no longer has the ask row" needs_ask 0
 set -e
 
+# 10b: decisions. An ask with a task and options is ingested; the task and the decision log show it.
+set +e
+r="$(api POST /api/projects/DEMO/tasks '{"summary":"Acceptance decision task","description":"Carries a decision.","done_when":"The decision is answered.","owner":"owner","waiting_on":"agent:coder"}')"
+[ "${r##*$'\n'}" = 201 ] && ok "10b create decision task -> 201" || fail "10b create decision task -> ${r##*$'\n'}"
+DTASK="$(printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null || echo "")"
+python3 - "$ROOT/connectors/tests/fixtures/asks/decision-demo.json" "$DTASK" "$TMP/asks.json" <<'PY'
+import json, sys, time
+d = json.load(open(sys.argv[1]))
+for a in d["asks"]:
+    a["task"] = sys.argv[2]
+    a["updated_at"] = int(time.time())
+json.dump(d, open(sys.argv[3], "w"))
+PY
+SUMMARY="$(sync_asks)"
+echo "     decision sync summary: $SUMMARY"
+[ "$(printf '%s' "$SUMMARY" | jget "d.get('error') is None and d['accepted']" 2>/dev/null)" = 1 ] \
+  && ok "10b sync asks: decision ask accepted" || fail "10b sync decision ask -> $SUMMARY"
+api GET "/api/tasks/$DTASK" | sed '$d' >"$TMP/dtask.json"
+api GET '/api/decisions?since=0' | sed '$d' >"$TMP/decisions.json"
+has_decision() { # has_decision <file> <key in object or list>: exactly the D-1 decision, with its options
+  python3 - "$1" "$DTASK" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+rows = d["decisions"] if isinstance(d, dict) and "decisions" in d else d
+rows = [r for r in rows if r.get("reply_code") == "D-1" or r.get("code") == "D-1"]
+assert len(rows) == 1, rows
+assert len(rows[0].get("options") or []) == 2, rows[0]
+PY
+}
+check "10b GET /api/tasks/$DTASK shows the D-1 decision" has_decision "$TMP/dtask.json"
+check "10b GET /api/decisions?since=0 returns the D-1 decision" has_decision "$TMP/decisions.json"
+set -e
+
 # 11: work of a Backlog epic never stalls; the same work under a Todo epic does.
 set +e
 mk_epic11() { # mk_epic11 <label> <manual_column> -> prints the epic key ("" on failure)

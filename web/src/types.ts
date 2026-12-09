@@ -16,6 +16,7 @@ export interface Card {
   stalled: boolean
   flags: string[]
   review_owner: 'human' | 'agent' | null
+  decisions_open?: number
 }
 
 export interface ColumnData {
@@ -130,6 +131,7 @@ export interface EpicDetailResponse {
   tasks: TaskView[]
   relations?: Relation[]
   events: EpicEvent[]
+  decisions?: Decision[]
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
@@ -161,6 +163,35 @@ export interface TaskView {
   reporter: string
   links_summary: Record<string, LinkSummary>
   last_activity_at: number
+  decisions_open?: number
+}
+
+export type DecisionStatus = 'open' | 'answered' | 'done' | 'failed' | 'moot' | 'expired' | 'dropped'
+
+export interface DecisionTrailEntry {
+  at: number
+  actor?: string
+  kind: string
+}
+
+// A decision as the API shows it (read-only here).
+export interface Decision {
+  id: number
+  reply_code: string
+  question: string
+  status: DecisionStatus
+  task_key: string | null
+  options: string[]
+  pick: string | null
+  target: string | null
+  answer: string | null
+  answered_by: string | null
+  answered_via: 'loopboard' | 'telegram' | null
+  answered_at: number | null
+  outcome_evidence: string | null
+  link_note?: string | null
+  trail?: DecisionTrailEntry[]
+  updated_at?: number
 }
 
 export interface TaskLane {
@@ -205,4 +236,5 @@ export interface TaskDetailResponse extends TaskView {
   not_before?: number | null
   epic_next_step?: string | null
   ask?: Ask | null
+  decisions?: Decision[]
 }
