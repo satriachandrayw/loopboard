@@ -1,10 +1,11 @@
-import type { CSSProperties, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
-import { labelColor, projectBadgeColor } from '../labelColor'
+import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
+import { EpicChip, LabelPills } from './TaskChips'
 
 // `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
 type ParkedTask = TaskView & { parked?: boolean }
@@ -28,12 +29,6 @@ const TYPE_ICON: Partial<Record<TaskView['type'], LucideIcon>> = { task: CheckSq
 const PRIORITY: Partial<Record<TaskView['priority'], { Icon: LucideIcon; tone: string }>> = {
   high: { Icon: ChevronsUp, tone: 'high' },
   low: { Icon: ChevronDown, tone: 'low' },
-}
-
-// `DEMO-E1` shows as `E1`: the epic title next to it carries the rest.
-function shortEpicKey(key: string): string {
-  const i = key.lastIndexOf('-')
-  return i < 0 ? key : key.slice(i + 1)
 }
 
 // `owner` -> `OW`, `jo.doe` -> `JD`.
@@ -79,8 +74,6 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
   // The goal is the task's own field: it is never derived from the description.
   const goal = task.goal?.trim() ?? ''
   const labels = task.labels ?? []
-  const shownLabels = labels.slice(0, MAX_LABELS)
-  const moreLabels = labels.length - shownLabels.length
   const onYou = waitKind(task.waiting_on) === 'human'
   const stalled = Boolean(task.stalled && !task.parked)
   const badge = projectBadgeColor(task.project_key)
@@ -108,16 +101,8 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
       {goal && <p className="goal">{goal}</p>}
       {(labels.length > 0 || (task.epic_key && epicTitle)) && (
         <div className="meta">
-          {task.epic_key && epicTitle && (
-            <span className="echip" style={{ '--pb': badge } as CSSProperties}>
-              <span className="ekey">{shortEpicKey(task.epic_key)}</span>
-              <span className="etitle">{epicTitle}</span>
-            </span>
-          )}
-          {shownLabels.map((name) => (
-            <span key={name} className="lbl-soft" style={{ '--lbl': labelColor(name) } as CSSProperties}>{name}</span>
-          ))}
-          {moreLabels > 0 && <span className="lbl-soft more">{`+${moreLabels}`}</span>}
+          {task.epic_key && epicTitle && <EpicChip epicKey={task.epic_key} title={epicTitle} color={badge} />}
+          <LabelPills labels={labels} max={MAX_LABELS} />
         </div>
       )}
       <p className="links">{linksLine(task)}</p>

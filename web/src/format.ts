@@ -99,3 +99,39 @@ export const STATUS_TEXT: Record<string, string> = {
 export function linkChips(summary: Record<string, { count: number; state: string }>): string[] {
   return Object.entries(summary).map(([src, s]) => linksText({ [src]: s }))
 }
+
+const WIB = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
+// `9 Dec 2026, 14:05 WIB`: Asia/Jakarta time for a unix-seconds stamp.
+export const fmtWib = (seconds: number): string => `${WIB.format(new Date(seconds * 1000))} WIB`
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+// Human wording for an activity event kind (`task.status_changed` -> `Moved to Review`).
+export function activityText(kind: string, payload?: Record<string, unknown> | null): string {
+  const p = payload ?? {}
+  switch (kind) {
+    case 'task.created': return 'Task created'
+    case 'task.status_changed': {
+      const to = str(p.to)
+      return to ? `Moved to ${STATUS_TEXT[to] ?? to.replaceAll('_', ' ')}` : 'Status changed'
+    }
+    case 'task.done_confirmed': return 'Confirmed done'
+    case 'task.updated': return 'Task updated'
+    case 'task.merged': return str(p.into) ? `Merged into ${p.into}` : 'Task merged'
+    case 'item.linked': return 'Linked work'
+    case 'item.unlinked': return 'Unlinked work'
+    case 'item.filed': return 'Filed work'
+    case 'item.updated': return 'Linked work updated'
+    case 'item.deployed': return 'Deployed'
+    case 'decision.linked': return 'Decision linked'
+    case 'decision.created': return 'Decision asked'
+    case 'decision.answered': return 'Decision answered'
+    default: {
+      const w = kind.replace('.', ' ').replaceAll('_', ' ')
+      return w.charAt(0).toUpperCase() + w.slice(1)
+    }
+  }
+}

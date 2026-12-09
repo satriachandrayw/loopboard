@@ -1,0 +1,40 @@
+/* Task page: header, a main column and a ~296 px properties panel. Chips, badge and icon
+   styles come from index.css (.task-detail selectors). Amber stays on waiting-on-you only. */
+.task-detail .td-head { padding: 16px 20px 8px; max-width: 1100px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.td-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.td-top .key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }
+.td-head .typ { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.td-title { font-size: 22px; font-weight: 650; line-height: 1.3; margin: 8px 0 0; }
+.td-epic { text-decoration: none; display: inline-flex; max-width: 100%; }
+.td-cols { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 24px; align-items: start;
+  max-width: 1100px; margin: 0 auto; padding: 8px 20px 24px; width: 100%; box-sizing: border-box; }
+.td-main { min-width: 0; }
+.td-sec { margin-bottom: 18px; }
+.td-h { color: var(--mute); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
+.td-text { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.td-muted, .td-none { color: var(--mute); }
+.td-none { margin: 0; font-size: 13px; }
+.td-crit { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.td-crit li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.td-box { flex: none; width: 14px; height: 14px; margin-top: 3px; border: 1.5px solid var(--line); border-radius: 4px; }
+.td-log { list-style: none; margin: 0; padding: 0; }
+.td-log li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.td-what { font-weight: 600; }
+.td-by, .td-log time { color: var(--mute); }
+.td-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--mute); }
+.td-pager span { margin-right: auto; }
+.td-side { position: sticky; top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); box-sizing: border-box; }
+.props { margin: 0; display: grid; gap: 10px; }
+.prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; }
+.prop dt { color: var(--mute); }
+.prop dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.td-side .pbadge { margin-left: 0; }
+.td-next { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); }
+@media (max-width: 640px) {
+  .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
+  .td-side { position: static; }
+  .task-detail .td-head { padding: 14px 14px 6px; }
+  .td-title { font-size: 19px; }
+}

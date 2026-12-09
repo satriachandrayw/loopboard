@@ -1,14 +1,20 @@
 import { useState } from 'react'
+import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
-import ActivityLog from '../components/ActivityLog'
 import AnswerBox from '../components/AnswerBox'
 import DecisionRow from '../components/DecisionRow'
 import Menu from '../components/Menu'
+import TaskActivity from '../components/TaskActivity'
+import { EpicChip, LabelPills } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
-import { announceChange, epicHref, FLAG_TEXT, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
+import { announceChange, epicHref, FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
+import { projectBadgeColor } from '../labelColor'
 import { useApi } from '../useApi'
-import type { TaskDetailResponse, TaskLink } from '../types'
+import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
+import './taskDetail.css'
 
 const SOURCE: Record<string, [string, string]> = { kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'] }
 
@@ -38,11 +44,31 @@ function LinkRows({ links }: { links: TaskLink[] }) {
   )
 }
 
+const NO_GOAL = 'No goal yet — Hermes fills this when it files the work.'
+const NO_CRITERIA = 'No acceptance criteria yet — Hermes fills these when it files the work.'
+const NO_DECISIONS = 'No decisions linked.'
+const PAGE = 10
+
+const TYPE_ICON: Record<string, LucideIcon> = { task: CheckSquare, bug: Bug }
+const PRIORITY_ICON: Record<string, LucideIcon> = { high: ChevronsUp, low: ChevronDown }
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
+
+// The epic as a chip with its title, fetched from the epic; the key stands in until it arrives.
+function DetailEpicChip({ epicKey, color }: { epicKey: string; color: string }) {
+  const { data } = useApi<EpicDetailResponse>(`/api/epics/${encodeURIComponent(epicKey)}`, 'Could not load the epic.')
+  return <a className="td-epic" href={epicHref(epicKey)}><EpicChip epicKey={epicKey} title={data?.epic?.title ?? epicKey} color={color} /></a>
+}
+
+function Prop({ name, children }: { name: string; children: ReactNode }) {
+  return <div className="prop"><dt>{name}</dt><dd>{children}</dd></div>
+}
+
 // `embedded`: inside the Needs you desktop split, so a <section> rather than a second <main>.
 export default function TaskDetail({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const k = encodeURIComponent(taskKey)
+  const [offset, setOffset] = useState(0)
   const { data, needsAuth, setNeedsAuth, error, setError, load } =
-    useApi<TaskDetailResponse>(`/api/tasks/${k}`, 'Could not load the task.')
+    useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${offset}`, 'Could not load the task.')
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -72,89 +98,115 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
       onClick={() => void act('confirm-done', undefined, 'Confirm failed.')}>Confirm done</button>
   )
   const Root = embedded ? 'section' : 'main'
+  const badge = t ? projectBadgeColor(t.project_key) : ''
+  const TypeIcon = (t && TYPE_ICON[t.type]) || Zap
+  const PriIcon = t ? PRIORITY_ICON[t.priority] : undefined
+  const goal = t?.goal?.trim() ?? ''
+  const created = t?.description.startsWith('Created from') ?? false
+  const labels = t?.labels ?? []
+  const criteria = t?.acceptance_criteria ?? []
+  const rows: ActivityRow[] = t?.activity ?? (t?.events ?? []).map((e) => ({ type: 'event' as const, ...e }))
+  const total = t?.activity_total ?? rows.length
   return (
-    <Root className="screen list task-detail">
+    <Root className="screen task-detail">
       {error && <p className="error" role="alert">{error}</p>}
       {t && (
         <>
-          <header className="top">
-            <div className="dh">
+          <header className="td-head">
+            <div className="td-top">
               <span className="key">{t.key}</span>
               <span className={`typ${t.type === 'bug' ? ' bug' : ''}`}>{t.type}</span>
+              <span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>
+              {PriIcon && <span className={`picon ${t.priority}`} role="img" aria-label={`${t.priority} priority`}><PriIcon aria-hidden="true" /></span>}
               <span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span>
-              {t.priority !== 'medium' && <span className="lbl">{`${t.priority} priority`}</span>}
+              {t.epic_key && <DetailEpicChip epicKey={t.epic_key} color={badge} />}
+              <LabelPills labels={labels} />
             </div>
-            <h1 className="t">{t.summary}</h1>
-            <p className="s">
-              {t.epic_key ? <>Epic <a href={epicHref(t.epic_key)}>{t.epic_key}</a></> : 'No epic'}
-              {` · owner ${t.owner}`}
-              {t.waiting_on && <>{' · waiting on '}<span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span></>}
-              {` · reporter ${t.reporter}`}
-            </p>
+            <h1 className="td-title">{t.summary}</h1>
           </header>
-          <div className="body">
-            <div className="tcols">
-              <div>
-                {t.ask && <AnswerBox ask={t.ask} action={awaiting && confirmBtn} />}
-                <section className="card box">
-                  <h2 className="bh">Context</h2>
-                  <p className="goal">{t.description}</p>
-                  {t.refs.length > 0 && <p className="dw">{`Refs: ${t.refs.join(', ')}`}</p>}
-                </section>
-                <section className="card box">
-                  <h2 className="bh">Done when</h2>
-                  <p className="goal">{t.done_when}</p>
-                </section>
-              </div>
-              <div>
-                <section className="card box">
-                  <h2 className="bh">Links · status comes from these</h2>
-                  {t.links.length ? <LinkRows links={t.links} /> : <p className="s none">No links yet. Status moves by hand.</p>}
-                </section>
-                {t.epic_key && t.epic_next_step && (
-                  <section className="card box">
-                    <h2 className="bh">{`Epic ${t.epic_key} · next step`}</h2>
-                    <p className="goal">{t.epic_next_step}</p>
-                  </section>
-                )}
-              </div>
-            </div>
-            <p className="note reason">{t.reason}</p>
-            {(t.flags.length > 0 || t.stalled) && (
-              <div className="foot">
-                {t.stalled && <span className="flag flag-red">stalled</span>}
-                {t.flags.map((f) => (
-                  <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f.replaceAll('_', ' ')}</span>
-                ))}
-              </div>
-            )}
-            {t.status !== 'canceled' && (
-              <div className="btns">
-                {awaiting && !t.ask && confirmBtn}
-                {!linked && (
-                  <Menu label="Move ▾" disabled={busy}
-                    items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
-                      label, onSelect: () => void act('status', { status: s }, 'Move failed.'),
-                    }))} />
-                )}
-                {asking ? (
-                  <>
-                    <button type="button" className="btn danger" disabled={busy}
-                      onClick={() => void act('status', { status: 'canceled' }, 'Cancel failed.')}>{`Yes, cancel ${t.key}`}</button>
-                    <button type="button" className="btn g" onClick={() => setAsking(false)}>Keep it</button>
-                  </>
-                ) : (
-                  <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
-                )}
-              </div>
-            )}
-            {(t.decisions ?? []).length > 0 && (
-              <section className="card box decisions">
-                <h2 className="bh">{DECISIONS_HEADING}</h2>
-                {t.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
+          <div className="td-cols">
+            <div className="td-main">
+              {t.ask && <AnswerBox ask={t.ask} action={awaiting && confirmBtn} />}
+              <section className="td-sec">
+                <h2 className="td-h">Goal</h2>
+                {goal ? <p className="td-text">{goal}</p> : <p className="td-none">{NO_GOAL}</p>}
               </section>
-            )}
-            <ActivityLog events={t.events} />
+              <section className="td-sec">
+                <h2 className="td-h">Description</h2>
+                <p className={`td-text${created ? ' td-muted' : ''}`}>{t.description}</p>
+              </section>
+              <section className="td-sec">
+                <h2 className="td-h">Acceptance criteria</h2>
+                {criteria.length ? (
+                  <ul className="td-crit">
+                    {criteria.map((c, i) => <li key={i}><span className="td-box" aria-hidden="true" />{c}</li>)}
+                  </ul>
+                ) : <p className="td-none">{NO_CRITERIA}</p>}
+              </section>
+              <p className="note reason">{t.reason}</p>
+              {(t.flags.length > 0 || t.stalled) && (
+                <div className="foot">
+                  {t.stalled && <span className="flag flag-red">stalled</span>}
+                  {t.flags.map((f) => (
+                    <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f.replaceAll('_', ' ')}</span>
+                  ))}
+                </div>
+              )}
+              {t.status !== 'canceled' && (
+                <div className="btns">
+                  {awaiting && !t.ask && confirmBtn}
+                  {!linked && (
+                    <Menu label="Move ▾" disabled={busy}
+                      items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
+                        label, onSelect: () => void act('status', { status: s }, 'Move failed.'),
+                      }))} />
+                  )}
+                  {asking ? (
+                    <>
+                      <button type="button" className="btn danger" disabled={busy}
+                        onClick={() => void act('status', { status: 'canceled' }, 'Cancel failed.')}>{`Yes, cancel ${t.key}`}</button>
+                      <button type="button" className="btn g" onClick={() => setAsking(false)}>Keep it</button>
+                    </>
+                  ) : (
+                    <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
+                  )}
+                </div>
+              )}
+              <section className="td-sec decisions">
+                <h2 className="td-h">{DECISIONS_HEADING}</h2>
+                {(t.decisions ?? []).length > 0
+                  ? t.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)
+                  : <p className="td-none">{NO_DECISIONS}</p>}
+              </section>
+              <TaskActivity rows={rows} total={total} offset={offset} limit={PAGE} onPage={setOffset} />
+            </div>
+            <aside className="td-side" aria-label="Properties">
+              <h2 className="td-h">Properties</h2>
+              <dl className="props">
+                <Prop name="Status"><span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span></Prop>
+                <Prop name="Type"><span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>{` ${cap(t.type)}`}</Prop>
+                <Prop name="Priority">
+                  {PriIcon && <span className={`picon ${t.priority}`} aria-hidden="true"><PriIcon /></span>}
+                  {` ${cap(t.priority)}`}
+                </Prop>
+                <Prop name="Owner">{t.owner || '—'}</Prop>
+                <Prop name="Waiting on">
+                  {t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : '—'}
+                </Prop>
+                <Prop name="Project"><span className="pbadge" style={{ background: badge }} aria-hidden="true">{t.project_key.slice(0, 1)}</span>{` ${t.project_key}`}</Prop>
+                <Prop name="Epic">{t.epic_key ? <DetailEpicChip epicKey={t.epic_key} color={badge} /> : 'No epic'}</Prop>
+                <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
+                <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
+                <Prop name="Links">
+                  {t.links.length ? <LinkRows links={t.links} /> : (linksText(t.links_summary ?? {}) || 'No links yet. Status moves by hand.')}
+                </Prop>
+                <Prop name="Created">{fmtWib(t.created_at)}</Prop>
+                <Prop name="Updated">{fmtWib(t.updated_at)}</Prop>
+              </dl>
+              {t.epic_key && t.epic_next_step && (
+                <p className="td-next"><b>{`Epic ${t.epic_key} · next step`}</b>{` ${t.epic_next_step}`}</p>
+              )}
+            </aside>
           </div>
         </>
       )}

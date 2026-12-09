@@ -228,6 +228,11 @@ export interface TaskLink {
   stalled: boolean
 }
 
+// One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.
+export type ActivityRow =
+  | ({ type: 'event' } & EpicEvent)
+  | ({ type: 'decision'; at: number } & Decision)
+
 export interface TaskDetailResponse extends TaskView {
   merged_into: string | null
   done_confirmed_at: number | null
@@ -235,6 +240,8 @@ export interface TaskDetailResponse extends TaskView {
   updated_at: number
   links: TaskLink[]
   events: EpicEvent[]
+  activity?: ActivityRow[]
+  activity_total?: number
   question?: string | null
   answer_how?: string | null
   reply_code?: string | null

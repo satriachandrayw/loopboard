@@ -257,26 +257,26 @@
 .task-card .key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .task-card .typ { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.task-card .ticon { display: inline-flex; color: #2563eb; }
-.task-card .ticon.bug { color: var(--red); }
-.task-card .ticon svg, .task-card .picon svg { width: 14px; height: 14px; }
-.task-card .picon { display: inline-flex; color: var(--mute); }
-.task-card .picon.high { color: var(--red); }
-.task-card .picon.low { color: #2563eb; }
-.task-card .pbadge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+.task-card .ticon, .task-detail .ticon { display: inline-flex; color: #2563eb; }
+.task-card .ticon.bug, .task-detail .ticon.bug { color: var(--red); }
+.task-card .ticon svg, .task-card .picon svg, .task-detail .ticon svg, .task-detail .picon svg { width: 14px; height: 14px; }
+.task-card .picon, .task-detail .picon { display: inline-flex; color: var(--mute); }
+.task-card .picon.high, .task-detail .picon.high { color: var(--red); }
+.task-card .picon.low, .task-detail .picon.low { color: #2563eb; }
+.task-card .pbadge, .task-detail .pbadge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
   margin-left: auto; border-radius: 4px; color: #fff; font-size: 10px; font-weight: 700; }
 .task-card .ti { font-size: 14px; font-weight: 500; line-height: 1.35; } .task-card .ti a { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .task-card .goal { color: var(--mute); font-size: 12.5px; line-height: 1.35; margin-top: 3px;
   display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .task-card .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
-.task-card .echip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 7px;
+.task-card .echip, .task-detail .echip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 7px;
   border-radius: 999px; font-size: 11px; color: color-mix(in oklab, var(--pb) 30%, var(--text));
   background: color-mix(in oklab, var(--pb) 14%, transparent); }
-.task-card .echip .ekey { font: 10px ui-monospace, monospace; color: var(--mute); }
-.task-card .echip .etitle { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.task-card .lbl-soft { padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+.task-card .echip .ekey, .task-detail .echip .ekey { font: 10px ui-monospace, monospace; color: var(--mute); }
+.task-card .echip .etitle, .task-detail .echip .etitle { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-card .lbl-soft, .task-detail .lbl-soft { padding: 1px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
   color: var(--lbl); background: color-mix(in oklab, var(--lbl) 13%, transparent); }
-.task-card .lbl-soft.more { color: var(--text); background: var(--lbl-bg); }
+.task-card .lbl-soft.more, .task-detail .lbl-soft.more { color: var(--text); background: var(--lbl-bg); }
 .task-card .foot { align-items: center; margin-top: 6px; }
 .task-card .who { display: inline-flex; align-items: center; gap: 5px; color: var(--mute); font-size: 11.5px; }
 .task-card .av { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
@@ -287,11 +287,11 @@
 .task-card .flag.flag-stalled { border-color: var(--line); color: var(--mute); }
 .task-card .flag.flag-red { border-color: var(--red-line); color: var(--red); }
 .task-card .wait-human, .task-card .text-you { color: var(--mute); font-weight: 400; }
-.dark .task-card .ticon { color: #60a5fa; }
-.dark .task-card .picon.low { color: #60a5fa; }
-.dark .task-card .echip { color: color-mix(in oklab, var(--pb) 40%, var(--text)); }
-.dark .task-card .lbl-soft { color: color-mix(in oklab, var(--lbl) 35%, var(--text)); }
-.dark .task-card .pbadge { color: #fff; }
+.dark .task-card .ticon, .dark .task-detail .ticon { color: #60a5fa; }
+.dark .task-card .picon.low, .dark .task-detail .picon.low { color: #60a5fa; }
+.dark .task-card .echip, .dark .task-detail .echip { color: color-mix(in oklab, var(--pb) 40%, var(--text)); }
+.dark .task-card .lbl-soft, .dark .task-detail .lbl-soft { color: color-mix(in oklab, var(--lbl) 35%, var(--text)); }
+.dark .task-card .pbadge, .dark .task-detail .pbadge { color: #fff; }
 .pcol { padding: 10px; }
 .plane { font-size: 11.5px; font-weight: 600; margin: 6px 2px; color: var(--foreground); }
 
