@@ -126,8 +126,8 @@ export default function TasksBoard() {
   const waitingOnYou = epicLane
     ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => waitKind(t.waiting_on) === 'human').length
     : 0
-  const card = (t: TaskView) => (
-    <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} />
+  const card = (t: TaskView, epicTitle: string | null) => (
+    <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} epicTitle={epicTitle} />
   )
 
   return (
@@ -179,7 +179,7 @@ export default function TasksBoard() {
               return (
                 <section key={laneId(lane)}>
                   <h3 className="plane">{lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'}</h3>
-                  {tasks.map(card)}
+                  {tasks.map((t) => card(t, lane.epic?.title ?? null))}
                 </section>
               )
             })}
@@ -203,7 +203,7 @@ export default function TasksBoard() {
                       return (
                         <div key={c} className="column lanecol" data-column={c}
                           onDragOver={(e) => e.preventDefault()} onDrop={dropOn(c)}>
-                          {tasks.length ? tasks.map(card) : <p className="empty-cell">—</p>}
+                          {tasks.length ? tasks.map((t) => card(t, lane.epic?.title ?? null)) : <p className="empty-cell">—</p>}
                         </div>
                       )
                     })}

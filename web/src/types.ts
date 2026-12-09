@@ -148,6 +148,9 @@ export interface TaskView {
   type: 'task' | 'bug'
   summary: string
   description: string
+  goal: string | null
+  labels: string[]
+  acceptance_criteria: string[]
   done_when: string
   project_key: string
   epic_key: string | null

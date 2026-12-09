@@ -5,6 +5,7 @@ import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { epicHref } from '../format'
+import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import type { Route } from '../nav'
 import { setProject } from '../project'
@@ -28,9 +29,6 @@ function readOpen(): string[] {
 const row = 'flex h-[32px] items-center gap-2.5 rounded-md px-2 text-[13px] hover:bg-accent hover:no-underline'
 const on = 'bg-accent font-medium text-accent-foreground'
 
-// Project letter badges: a fixed palette, picked by the project key.
-const BADGE = ['#6366f1', '#f59e0b', '#14b8a6', '#ef4444', '#a855f7', '#22c55e', '#64748b', '#0ea5e9']
-const badgeColor = (key: string) => BADGE[[...key].reduce((n, c) => n + c.charCodeAt(0), 0) % BADGE.length]
 // Status icon per epic column.
 const EPIC_ICON: Record<string, LucideIcon> = { todo: Circle, in_progress: CircleDashed, review: CircleDot, done: CircleCheck, backlog: Circle }
 // `DEMO-E1` shows as `E1` under its project; the full key stays in `title` and the accessible name.
@@ -129,7 +127,7 @@ function Tree({ projects, route }: { projects: NavProject[]; route: Route }) {
                   if (!expanded) save([...open, p.key])
                 }}>
                 <span className="flex size-4 shrink-0 items-center justify-center rounded text-[10px] font-bold text-white"
-                  style={{ background: badgeColor(p.key) }} aria-hidden="true">{p.name[0]}</span>
+                  style={{ background: projectBadgeColor(p.key) }} aria-hidden="true">{p.name[0]}</span>
                 <span className="min-w-0 truncate">{p.name}</span>{' '}
                 <Count n={p.open} />
               </a>

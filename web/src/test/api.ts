@@ -53,7 +53,8 @@ export function board(cards: Record<string, unknown[]> = {}, reviewCount?: numbe
 }
 
 export const taskView = (n: number, status: string, extra: Record<string, unknown> = {}) => ({
-  id: n, key: `DEMO-${n}`, type: 'task', summary: `Task ${n}`, description: 'What it is.', done_when: 'It is live.',
+  id: n, key: `DEMO-${n}`, type: 'task', summary: `Task ${n}`, description: 'What it is.', goal: null, labels: [],
+  acceptance_criteria: [], done_when: 'It is live.',
   project_key: 'DEMO', epic_key: 'DEMO-E1', status, flags: [], reason: 'Moved by hand', priority: 'medium',
   owner: 'coder', waiting_on: 'agent:coder', waiting_since: 1, stalled: false, refs: [], reporter: 'owner',
   links_summary: {}, last_activity_at: 1, ...extra,
