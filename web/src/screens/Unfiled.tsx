@@ -2,108 +2,102 @@ import { useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
-import NewTaskForm from '../components/NewTaskForm'
-import ProjectChips from '../components/ProjectChips'
 import TokenPrompt from '../components/TokenPrompt'
-import { announceChange, ageSince, isOpenItem } from '../format'
-import { useProject, useProjects, withProject } from '../project'
+import { ageSince, announceChange, isOpenItem, nowSeconds, UNFILED_WINDOW } from '../format'
+import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
-import type { TaskLane, TasksBoardResponse, UnfiledRow } from '../types'
+import type { BoardResponse, Card, Project, UnfiledRow } from '../types'
 
-// One write per row: link it to a task, or file it as ignored.
-type Write = { path: string; body: unknown }
+// One write per row, always to POST /api/items/{id}/filing.
+type Body = Record<string, string>
 
-const OPEN_TASK = ['todo', 'in_progress', 'review']
+const OPEN_COLUMNS = ['todo', 'in_progress', 'review']
+const ALL = '*'
 
-// Open tasks of the given projects, as menu entries grouped by lane (epic, then No epic).
-function useOpenTasks(projects: string[]): [Record<string, TaskLane[]>, () => void] {
-  const [byProject, setByProject] = useState<Record<string, TaskLane[]>>({})
-  const [tick, setTick] = useState(0)
-  const wanted = [...new Set(projects)].sort().join(',')
+// Open epics (not Backlog) per project key; ALL is every project, for rows with no project.
+function useOpenEpics(keys: string[]): Record<string, Card[]> {
+  const [byProject, setByProject] = useState<Record<string, Card[]>>({})
+  const wanted = [...new Set(keys)].sort().join(',')
   useEffect(() => {
     let live = true
-    const keys = wanted ? wanted.split(',') : []
-    void Promise.all(keys.map((p) =>
-      apiGet<TasksBoardResponse>(`/api/projects/${encodeURIComponent(p)}/tasks`)
-        .then((b) => [p, Array.isArray(b?.lanes) ? b.lanes : []] as const)
-        .catch(() => [p, []] as const),
+    const list = wanted ? wanted.split(',') : []
+    void Promise.all(list.map((k) =>
+      apiGet<BoardResponse>(k === ALL ? '/api/board' : `/api/board?project=${encodeURIComponent(k)}`)
+        .then((b) => [k, (Array.isArray(b?.columns) ? b.columns : [])
+          .filter((c) => OPEN_COLUMNS.includes(c.column)).flatMap((c) => c.cards ?? [])] as const)
+        .catch(() => [k, []] as const),
     )).then((pairs) => { if (live) setByProject(Object.fromEntries(pairs)) })
     return () => { live = false }
-  }, [wanted, tick])
-  return [byProject, () => setTick((t) => t + 1)]
-}
-
-function taskItems(lanes: TaskLane[], pick: (key: string) => void): MenuItem[] {
-  return lanes.flatMap((lane) => {
-    const group = lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'
-    return OPEN_TASK.flatMap((c) => lane.tasks[c] ?? [])
-      .sort((a, b) => a.id - b.id)
-      .map((t) => ({ label: `${t.key} · ${t.summary}`, group, onSelect: () => pick(t.key) }))
-  })
-}
-
-// The one project these rows belong to: their own when they agree, else the chip's.
-function projectOf(rows: UnfiledRow[], chipProject: string): string {
-  const keys = new Set(rows.map((r) => r.project_key).filter((k): k is string => !!k))
-  return keys.size === 1 ? [...keys][0] : keys.size === 0 ? chipProject : ''
-}
-
-interface NewTaskFor {
-  ids: number[]
-  project: string
-  summary: string
+  }, [wanted])
+  return byProject
 }
 
 interface ActionsProps {
   rows: UnfiledRow[]
-  tasks: Record<string, TaskLane[]>
-  chipProject: string
+  epics: Record<string, Card[]>
+  projects: Project[] | null
   busy: boolean
-  run: (rows: UnfiledRow[], write: (r: UnfiledRow) => Write) => void
-  newTask: (f: NewTaskFor) => void
+  run: (rows: UnfiledRow[], body: (r: UnfiledRow) => Body) => void
 }
 
-// Link to task ▾ · New task from this… · Ignore, for one row or for the bulk selection.
-function Actions({ rows, tasks, chipProject, busy, run, newTask }: ActionsProps) {
-  const project = projectOf(rows, chipProject)
-  const items = taskItems(tasks[project] ?? [], (key) =>
-    run(rows, (r) => ({ path: `/api/items/${r.id}/link`, body: { task_key: key } })))
+// File to epic ▾ · Standalone task · Ignore, for one row or for the bulk selection.
+function Actions({ rows, epics, projects, busy, run }: ActionsProps) {
+  const keys = new Set(rows.map((r) => r.project_key ?? ALL))
+  const scope = keys.size === 1 ? [...keys][0] : ALL
+  const name = (key: string) => projects?.find((p) => p.key === key)?.name ?? key
+  const epicItems: MenuItem[] = (epics[scope] ?? []).map((e) => ({
+    label: `${e.key} · ${e.title}`,
+    group: name(e.project_key),
+    onSelect: () => run(rows, () => ({ filing: 'epic', epic_key: e.key })),
+  }))
+  const homeless = rows.some((r) => !r.project_key)
   return (
     <div className="btns">
-      <Menu label="Link to task ▾" disabled={busy || items.length === 0} items={items} />
+      <Menu label="File to epic ▾" disabled={busy} items={epicItems} empty="No open epics." />
+      {homeless ? (
+        <Menu label="Standalone task" className="btn g" disabled={busy || !projects?.length}
+          items={(projects ?? []).map((p) => ({
+            label: p.name,
+            group: 'Choose a project',
+            onSelect: () => run(rows, (r) => (r.project_key ? { filing: 'standalone' } : { filing: 'standalone', project_key: p.key })),
+          }))} />
+      ) : (
+        <button type="button" className="btn g" disabled={busy}
+          onClick={() => run(rows, () => ({ filing: 'standalone' }))}>
+          Standalone task
+        </button>
+      )}
       <button type="button" className="btn g" disabled={busy}
-        onClick={() => newTask({ ids: rows.map((r) => r.id), project, summary: rows[0].title })}>
-        {rows.length === 1 ? 'New task from this…' : 'New task from these…'}
-      </button>
-      <button type="button" className="btn g" disabled={busy}
-        onClick={() => run(rows, (r) => ({ path: `/api/items/${r.id}/filing`, body: { filing: 'ignored' } }))}>
+        onClick={() => run(rows, () => ({ filing: 'ignored' }))}>
         Ignore
       </button>
     </div>
   )
 }
 
-export default function Unfiled() {
-  const [project] = useProject()
+export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
+  const { project } = useRoute()
   const projects = useProjects()
   const { data, setData, needsAuth, setNeedsAuth, error, setError, load } =
     useApi<UnfiledRow[]>(withProject('/api/unfiled', project), 'Could not load.')
-  const [showDone, setShowDone] = useState(false)
+  const [showOlder, setShowOlder] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [progress, setProgress] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [newTaskFor, setNewTaskFor] = useState<NewTaskFor | null>(null)
 
   const all = useMemo(() => (Array.isArray(data) ? data : []), [data])
-  const openRows = all.filter(isOpenItem)
-  const doneCount = all.length - openRows.length
-  const shown = showDone ? all : openRows
+  // Open items only, newest first; the API's own order is oldest first.
+  const open = useMemo(() => all.filter(isOpenItem)
+    .sort((a, b) => b.last_activity_at - a.last_activity_at || b.id - a.id), [all])
+  const cutoff = nowSeconds() - UNFILED_WINDOW
+  const recent = open.filter((r) => r.last_activity_at >= cutoff)
+  const olderCount = open.length - recent.length
+  const shown = showOlder ? open : recent
   const picked = shown.filter((r) => selected.has(r.id))
-  const [tasks, reloadTasks] = useOpenTasks(
-    [...shown.map((r) => r.project_key ?? project), project].filter((k): k is string => !!k))
+  const epics = useOpenEpics(shown.map((r) => r.project_key ?? ALL))
 
   // Sequential, so the count is honest; the first failure stops the run and is shown.
-  const run = async (rows: UnfiledRow[], write: (r: UnfiledRow) => Write) => {
+  const run = async (rows: UnfiledRow[], body: (r: UnfiledRow) => Body) => {
     setBusy(true)
     setError(null)
     const filed: number[] = []
@@ -112,8 +106,7 @@ export default function Unfiled() {
     try {
       for (const r of rows) {
         try {
-          const w = write(r)
-          await apiPost(w.path, w.body)
+          await apiPost(`/api/items/${r.id}/filing`, body(r))
         } catch (e) {
           if (e instanceof AuthError) setNeedsAuth(true)
           else setError(`Filing "${r.title}" failed; stopped after ${filed.length} of ${rows.length}.`)
@@ -141,22 +134,24 @@ export default function Unfiled() {
       return n
     })
   const allPicked = shown.length > 0 && picked.length === shown.length
-  const actionProps = { tasks, chipProject: project, busy, newTask: setNewTaskFor,
-    run: (rows: UnfiledRow[], write: (r: UnfiledRow) => Write) => void run(rows, write) }
+  const actionProps = { epics, projects, busy, run: (rows: UnfiledRow[], body: (r: UnfiledRow) => Body) => void run(rows, body) }
+  const Wrap = embedded ? 'div' : 'main'
+  const olderButton = (label: string, inline = false) => (
+    <button type="button" className={inline ? 'more' : `chip${showOlder ? ' on' : ''}`} aria-pressed={inline ? undefined : showOlder}
+      onClick={() => setShowOlder(!showOlder)}>
+      {label}
+    </button>
+  )
 
   return (
-    <main className="screen list">
+    <Wrap className="screen list">
       <div className="top">
-        <h1 className="t">Unfiled</h1>
-        <p className="s">{`Found by connectors, not yet linked to a task · ${openRows.length} open`}</p>
+        {!embedded && <h1 className="t">Unfiled</h1>}
+        <p className="s">{`Not filed yet · ${recent.length} open from the last 14 days`}</p>
       </div>
-      <div className="filters">
-        <ProjectChips projects={projects} />
-        <button type="button" className={`chip${showDone ? ' on' : ''}`} aria-pressed={showDone}
-          onClick={() => setShowDone(!showDone)}>
-          {`Show done (${doneCount})`}
-        </button>
-      </div>
+      {olderCount > 0 && (recent.length > 0 || showOlder) && (
+        <div className="filters">{olderButton(showOlder ? 'Hide older' : `Show older (${olderCount})`)}</div>
+      )}
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
         {progress && <p className="progress" role="status">{progress}</p>}
@@ -175,10 +170,15 @@ export default function Unfiled() {
             )}
           </div>
         )}
-        {data != null && shown.length === 0 && <p className="s none">Nothing to file.</p>}
+        {data != null && open.length === 0 && <p className="s none">Nothing to file.</p>}
+        {data != null && open.length > 0 && shown.length === 0 && (
+          <p className="s none">
+            Nothing to file in the last 14 days. {olderButton(`Show older (${olderCount})`, true)}.
+          </p>
+        )}
         <ul className="rows">
           {shown.map((r) => (
-            <li key={r.id} className={`card urow${isOpenItem(r) ? '' : ' done'}`}>
+            <li key={r.id} className="card urow">
               <div className="h">
                 <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
                 <span className="ti">{r.title}</span>
@@ -194,26 +194,6 @@ export default function Unfiled() {
           ))}
         </ul>
       </div>
-      {newTaskFor && (
-        <NewTaskForm
-          projects={projects}
-          initialProject={newTaskFor.project}
-          initialSummary={newTaskFor.summary}
-          itemId={newTaskFor.ids[0]}
-          onCancel={() => setNewTaskFor(null)}
-          onCreated={async (key) => {
-            const [first, ...rest] = newTaskFor.ids
-            setNewTaskFor(null)
-            setData((d) => (Array.isArray(d) ? d.filter((r) => r.id !== first) : d))
-            setSelected((s) => new Set([...s].filter((id) => id !== first)))
-            announceChange()
-            const others = new Set(rest)
-            if (others.size)
-              await run(all.filter((r) => others.has(r.id)), (r) => ({ path: `/api/items/${r.id}/link`, body: { task_key: key } }))
-            reloadTasks()
-          }}
-        />
-      )}
-    </main>
+    </Wrap>
   )
 }

@@ -3,11 +3,12 @@ import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
 import Column from '../components/Column'
 import NewEpicForm from '../components/NewEpicForm'
-import ProjectChips from '../components/ProjectChips'
+import Breadcrumb from '../components/Breadcrumb'
 import TokenPrompt from '../components/TokenPrompt'
-import ViewSwitch from '../components/ViewSwitch'
 import { announceChange, epicHref, isOpenItem, nowSeconds } from '../format'
-import { useProject, useProjects, withProject } from '../project'
+import { navHref } from '../nav'
+import { useProjects, useRoute, withProject } from '../project'
+import TasksBoard from './TasksBoard'
 import { useNarrow } from '../useNarrow'
 import type { BoardResponse, UnfiledRow } from '../types'
 
@@ -27,15 +28,20 @@ function EmptyBoard({ project, onNew }: { project: string; onNew: () => void }) 
         {open == null ? 'Counting unfiled items…' : `${open} open unfiled ${open === 1 ? 'item' : 'items'} waiting to be filed.`}
       </p>
       <div className="btns">
-        <a className="btn" href="#/unfiled">File them →</a>
+        <a className="btn" href="#/inbox?tab=unfiled">File them →</a>
         <button type="button" className="btn g" onClick={onNew}>+ New epic</button>
       </div>
     </section>
   )
 }
 
+// The epics board; with an epic in the URL, that epic's task board.
 export default function Board() {
-  const [project] = useProject()
+  return useRoute().epic ? <TasksBoard /> : <EpicsBoard />
+}
+
+function EpicsBoard() {
+  const { project } = useRoute()
   const projects = useProjects()
   const [waiting, setWaiting] = useState('')
   const [data, setData] = useState<BoardResponse | null>(null)
@@ -99,8 +105,6 @@ export default function Board() {
     <main className="screen board">
       {narrow && <div className="top"><h1 className="t">Board</h1></div>}
       <div className="filters">
-        <ViewSwitch view="epics" />
-        <ProjectChips projects={projects} />
         <label className="chip select">
           <span>Waiting on:</span>
           <select aria-label="Waiting on" value={waiting} onChange={(e) => setWaiting(e.target.value)}>
@@ -112,6 +116,7 @@ export default function Board() {
         </label>
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
       </div>
+      <Breadcrumb screen="board" project={project} projects={projects} />
       {error && <p className="error" role="alert">{error}</p>}
       {empty ? (
         <EmptyBoard project={project} onNew={() => setCreating(true)} />

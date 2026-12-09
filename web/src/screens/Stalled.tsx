@@ -1,7 +1,7 @@
-import ProjectChips from '../components/ProjectChips'
+import Breadcrumb from '../components/Breadcrumb'
 import TokenPrompt from '../components/TokenPrompt'
 import { epicHref, formatAge, taskHref, who } from '../format'
-import { useProject, useProjects, withProject } from '../project'
+import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
 import type { StalledRow, WaitingGroup } from '../types'
 
@@ -14,7 +14,7 @@ const GROUPS: [WaitingGroup, string][] = [
 const PILL: Record<WaitingGroup, string> = { agent: 'agent', human: 'you', source: 'red' }
 
 export default function Stalled() {
-  const [project] = useProject()
+  const { project } = useRoute()
   const projects = useProjects()
   const { data, needsAuth, error, load } = useApi<StalledRow[]>(withProject('/api/stalled', project), 'Could not load.')
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
@@ -25,7 +25,7 @@ export default function Stalled() {
         <h1 className="t">Stalled</h1>
         <p className="s">{`No activity past the stall threshold · ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`}</p>
       </div>
-      <div className="filters"><ProjectChips projects={projects} /></div>
+      <Breadcrumb screen="stalled" project={project} projects={projects} />
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
         {data != null && rows.length === 0 && <p className="s none">Nothing is stalled.</p>}

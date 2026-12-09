@@ -24,8 +24,10 @@ it('test_tasks_board_needs_a_project', async () => {
   render(<TasksBoard />)
   expect(await screen.findByText('Pick a project to see its tasks')).toBeTruthy()
   expect(urls(f).some((u) => u.includes('/tasks'))).toBe(false)
+  cleanup()
+  window.location.hash = '#/board?project=DEMO'
   stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data() })
-  await userEvent.click(await screen.findByRole('button', { name: 'Demo' }))
+  render(<TasksBoard />)
   expect(await screen.findByText('Linked work')).toBeTruthy()
 })
 

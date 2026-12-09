@@ -1,8 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { parseRoute, redirectFor } from './nav'
+import type { Route } from './nav'
 import { useApi } from './useApi'
 import type { Project } from './types'
 
-// The project chip choice, shared by every screen and kept across reloads. '' = all projects.
+// The last project picked in the sidebar: only a fallback on `#/board` (the URL wins). '' = all projects.
 const KEY = 'loopboard.project'
 const listeners = new Set<() => void>()
 
@@ -37,4 +39,18 @@ export function useProjects(): Project[] | null {
     if (list && project && !list.some((p) => p.key === project)) setProject('')
   }, [list, project])
   return list
+}
+
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener('hashchange', cb)
+  return () => window.removeEventListener('hashchange', cb)
+}
+
+export const useHash = (): string => useSyncExternalStore(subscribeHash, () => window.location.hash)
+
+// The current route; a hash that is about to be redirected is read as its target.
+export function useRoute(): Route {
+  const hash = useHash()
+  const stored = useSyncExternalStore(subscribe, getProject)
+  return parseRoute(redirectFor(hash) ?? hash, stored)
 }

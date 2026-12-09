@@ -408,3 +408,14 @@ table.t a { color: var(--text); }
   .two { grid-template-columns: 1fr; gap: 0; }
   .epic-tasks td.k { width: 72px; }
 }
+
+/* Epic strip (task board of one epic) and the page shell with the sidebar. */
+.epic-strip { display: flex; gap: 12px; align-items: center; padding: 8px 16px; font-size: 12px; color: var(--mute); border-bottom: 1px solid var(--line); }
+.epic-strip .pbx { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.epic-strip .pbx i { display: block; height: 100%; background: var(--green); }
+.shell { flex: 1; display: flex; min-height: 0; }
+.side { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main-col > .screen, .main-col > div { flex: 1; }
+.bar .menu-btn { font-size: 18px; line-height: 1; background: transparent; border: 0; cursor: pointer; padding: 2px 6px; }
+.drawer-close { position: absolute; top: 8px; right: 8px; font-size: 20px; line-height: 1; background: transparent; border: 0; cursor: pointer; padding: 2px 8px; color: var(--mute); }

@@ -2,11 +2,10 @@ import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
-import ProjectChips from '../components/ProjectChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
 import { navHref } from '../nav'
-import { useProject, useProjects, withProject } from '../project'
+import { useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
 import { useWide } from '../useNarrow'
 import TaskDetail from './TaskDetail'
@@ -110,9 +109,8 @@ function Detail({ row }: { row: NeedsYouRow }) {
   )
 }
 
-export default function NeedsYou({ selected }: { selected?: string | null }) {
-  const [project] = useProject()
-  const projects = useProjects()
+export default function NeedsYou({ selected, embedded = false }: { selected?: string | null; embedded?: boolean }) {
+  const { project } = useRoute()
   const wide = useWide()
   const { data, needsAuth, setNeedsAuth, error, setError, load } =
     useApi<NeedsYouRow[]>(withProject('/api/needs-you', project), 'Could not load.')
@@ -142,17 +140,17 @@ export default function NeedsYou({ selected }: { selected?: string | null }) {
     <Row key={`${r.kind}:${r.ref}`} row={r} wide={wide} selected={sel?.ref === r.ref} busy={busy}
       onConfirm={(ref) => void confirm(ref)} />
   )
+  const Wrap = embedded ? 'div' : 'main'
   const list = (
-    <main className="screen list needs-you">
+    <Wrap className="screen list needs-you">
       <div className="top">
-        <h1 className="t">Needs you</h1>
+        {!embedded && <h1 className="t">Needs you</h1>}
         <p className="s">
           {rows.length === 0
             ? '0 items waiting on you · oldest first'
             : `${nowCount} to answer now · ${later.length} later · oldest first in each group`}
         </p>
       </div>
-      <div className="filters"><ProjectChips projects={projects} /></div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
         {data != null && rows.length === 0 && <p className="s none">Nothing needs you right now.</p>}
@@ -176,7 +174,7 @@ export default function NeedsYou({ selected }: { selected?: string | null }) {
           )
         })}
       </div>
-    </main>
+    </Wrap>
   )
   if (!wide) return list
   return (
