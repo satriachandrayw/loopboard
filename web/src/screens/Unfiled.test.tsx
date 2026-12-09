@@ -264,7 +264,7 @@ it('unsorted rows render, moot muted', async () => {
   await screen.findByText('Decisions to file · 2')
   const live = screen.getByText('Question 1?').closest('li')!
   expect(live.textContent).toContain('d-001')
-  expect(live.textContent).toContain('Pick: a) yes')
+  expect(live.textContent).toContain('picked: a) yes')
   expect(live.textContent).toContain('Answer 1')
   expect(live.textContent).toContain('answered')
   expect(live.classList.contains('moot')).toBe(false)
