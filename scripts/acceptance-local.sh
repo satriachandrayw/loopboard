@@ -324,7 +324,16 @@ assert len(rows[0].get("options") or []) == 2, rows[0]
 PY
 }
 check "10b GET /api/tasks/$DTASK shows the D-1 decision" has_decision "$TMP/dtask.json"
-check "10b GET /api/decisions?since=0 returns the D-1 decision" has_decision "$TMP/decisions.json"
+has_mirror_row() { # the mirror carries no options (wire contract row keys): exactly one D-1 row on the task
+  python3 - "$1" "$DTASK" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+rows = [r for r in d["decisions"] if r.get("reply_code") == "D-1"]
+assert len(rows) == 1 and rows[0]["task_key"] == sys.argv[2], rows
+assert isinstance(d.get("cursor"), int) and d["cursor"] > 0, d.get("cursor")
+PY
+}
+check "10b GET /api/decisions?since=0 returns the D-1 decision" has_mirror_row "$TMP/decisions.json"
 set -e
 
 # 11: work of a Backlog epic never stalls; the same work under a Todo epic does.
@@ -353,10 +362,11 @@ python3 - "$TMP/stalled11.json" "$PARKED_KEY" "$CONTROL_KEY" <<'PY'
 import json, sys
 rows = json.load(open(sys.argv[1]))
 parked, control = sys.argv[2], sys.argv[3]
-assert any(r["kind"] == "task" and r.get("epic_key") == control for r in rows), rows
+# the control epic's work stalls (as the epic row: its new auto-task counts as fresh activity)
+assert any(control in (r.get("epic_key"), r["ref"]) for r in rows), rows
 assert not any(parked in (r.get("epic_key"), r["ref"]) for r in rows), rows
 PY
-[ $? = 0 ] && ok "11 /api/stalled lists the control task and nothing of the backlog epic" \
+[ $? = 0 ] && ok "11 /api/stalled lists the control epic's work and nothing of the backlog epic" \
   || fail "11 /api/stalled parked/control check"
 api GET "/api/epics/$PARKED_KEY" | sed '$d' >"$TMP/parked11.json"
 python3 - "$TMP/parked11.json" <<'PY'
