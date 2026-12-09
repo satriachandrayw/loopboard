@@ -21,10 +21,10 @@ class DecisionLinkIn(BaseModel):
 
 
 @router.get("/api/decisions")
-async def mirror(since: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=200), unsorted: str | None = None,
-                 p: Principal = require("read"), repo=Depends(get_repo)):
+async def mirror(since: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=200), offset: int = Query(0, ge=0),
+                 unsorted: str | None = None, p: Principal = require("read"), repo=Depends(get_repo)):
     if unsorted == "1":
-        return {"decisions": await reads.decisions_unsorted(repo, limit=limit)}
+        return await reads.decisions_unsorted(repo, limit=limit, offset=offset)
     rows, cursor = await reads.decision_mirror(repo, since=since, limit=limit)
     return {"decisions": rows, "cursor": cursor}
 

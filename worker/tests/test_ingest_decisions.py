@@ -358,3 +358,53 @@ async def test_closed_ask_never_moves_a_decision_that_has_a_project(make_app, cl
     assert r.status_code == 200, r.text
     d = await decision(repo)
     assert (d["task_id"], d["status"], d["project_id"] is not None) == (tid, "answered", True)
+
+
+ASKED = 1_700_000_000
+CLOSED = 1_700_005_000
+
+
+async def test_real_times_come_from_the_payload_not_the_import(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    r = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None, dec={
+        "status": "dropped", "created_at": ASKED, "closed_at": CLOSED})])
+    assert r.status_code == 200, r.text
+    d = await decision(repo)
+    assert (d["created_at"], d["status_at"]) == (ASKED, CLOSED)
+    assert d["updated_at"] == NOW
+    again = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None,
+                                                    dec={"status": "dropped", "created_at": ASKED,
+                                                         "closed_at": CLOSED})])
+    assert again.status_code == 200
+    d = await decision(repo)
+    assert (d["created_at"], d["status_at"]) == (ASKED, CLOSED)
+
+
+async def test_open_ask_keeps_its_asked_time_and_status_at_is_import(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    r = await post(client_for, app, t, [ask_item(dec={"created_at": ASKED, "closed_at": CLOSED})])
+    assert r.status_code == 200, r.text
+    d = await decision(repo)
+    assert (d["status"], d["created_at"], d["status_at"]) == ("open", ASKED, NOW)
+
+
+async def test_closed_row_without_times_falls_back_to_import(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    r = await post(client_for, app, t, [ask_item(project_key=None, status_category="done", waiting_on=None,
+                                                 dec={"status": "dropped"})])
+    assert r.status_code == 200, r.text
+    d = await decision(repo)
+    assert (d["created_at"], d["status_at"]) == (NOW, NOW)
+
+
+async def test_bad_time_is_refused_strictly(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await seed_project(repo)
+    for bad in ({"created_at": True}, {"created_at": -1}, {"closed_at": "2026-11-12T09:00:00Z"},
+                {"closed_at": 1.5}):
+        r = await post(client_for, app, t, [ask_item(dec=bad)])
+        assert r.status_code == 422, bad
+    assert (await repo.first("select count(*) as n from decisions"))["n"] == 0

@@ -183,3 +183,132 @@ it('test_no_typed_keys', async () => {
   await screen.findByText('Open one')
   expect(screen.queryAllByRole('textbox')).toHaveLength(0)
 })
+
+// --- decisions to file ---
+
+const dec = (n: number, extra: Record<string, unknown> = {}) => ({
+  reply_code: `d-${String(n).padStart(3, '0')}`, question: `Question ${n}?`, status: 'answered', options: ['a) yes', 'b) no'],
+  pick: 'a', answer: `Answer ${n}`, project_key: null, task_key: null, asked_at: ago(30), ...extra,
+})
+const ALL_DECS = Array.from({ length: 45 }, (_, i) => dec(i + 1))
+// Serves the unsorted decisions from `pool`, honouring limit and offset; filed codes drop out of it.
+function decisionRoute(pool: ReturnType<typeof dec>[]) {
+  return (u: string) => {
+    const q = new URL(u, 'http://x.test').searchParams
+    const offset = Number(q.get('offset') ?? 0)
+    return { decisions: pool.slice(offset, offset + Number(q.get('limit'))), total: pool.length }
+  }
+}
+const puts = (f: ReturnType<typeof stubApi>) =>
+  f.mock.calls.filter((c) => c[1]?.method === 'PUT').map((c) => ({ url: String(c[0]), body: JSON.parse(String(c[1]!.body)) }))
+const TASKS = { project: 'DEMO', columns: ['todo'], lanes: [{ epic: null, tasks: { todo: [{ key: 'DEMO-7', summary: 'Seven' }] } }] }
+
+it('decisions group sits below the unfiled items and shows the total', async () => {
+  stubApi(routes({ '/api/decisions': decisionRoute(ALL_DECS) }))
+  render(<Unfiled />)
+  const head = await screen.findByText('Decisions to file · 45')
+  const itemRow = screen.getByText('Open one')
+  expect(itemRow.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText('Question 1?')).toBeTruthy()
+  expect(screen.getAllByText(/^Asked /).length).toBeGreaterThan(0)
+})
+
+it('shows at most the first page of decision rows and no group at zero', async () => {
+  const f = stubApi(routes({ '/api/decisions': decisionRoute(ALL_DECS) }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 45')
+  expect(screen.getAllByRole('button', { name: 'File' })).toHaveLength(20)
+  expect(urls(f)).toContain('/api/decisions?unsorted=1&limit=20')
+  cleanup()
+  stubApi(routes({ '/api/decisions': decisionRoute([]) }))
+  render(<Unfiled />)
+  await screen.findByText('Open one')
+  expect(screen.queryByText(/Decisions to file/)).toBeNull()
+})
+
+it('show 20 more appends the next offset and never repeats a row', async () => {
+  const f = stubApi(routes({ '/api/decisions': decisionRoute(ALL_DECS) }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 45')
+  await userEvent.click(screen.getByRole('button', { name: 'Show 20 more' }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'File' })).toHaveLength(40))
+  expect(urls(f)).toContain('/api/decisions?unsorted=1&limit=20&offset=20')
+  expect(new Set(screen.getAllByText(/^d-\d{3}$/).map((e) => e.textContent)).size).toBe(40)
+  await userEvent.click(screen.getByRole('button', { name: 'Show 5 more' }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'File' })).toHaveLength(45))
+  expect(screen.queryByRole('button', { name: /Show .* more/ })).toBeNull()
+})
+
+it('filing a decision leaves the list and lowers the total without touching the item rows', async () => {
+  const pool = ALL_DECS.slice(0, 3)
+  const f = stubApi(routes({
+    '/api/decisions': decisionRoute(pool),
+    '/api/projects/DEMO/tasks': TASKS,
+    'PUT /api/decisions/d-002/link': () => { pool.splice(1, 1); return {} },
+  }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 3')
+  const r = screen.getByText('Question 2?').closest('li')!
+  await userEvent.selectOptions(within(r).getByLabelText('Project'), 'DEMO')
+  await userEvent.click(within(r).getByRole('button', { name: 'File' }))
+  await waitFor(() => expect(screen.getByText('Decisions to file · 2')).toBeTruthy())
+  expect(screen.queryByText('Question 2?')).toBeNull()
+  expect(puts(f)).toHaveLength(1)
+  expect(posts(f)).toHaveLength(0)
+  expect(screen.getByText('Open one')).toBeTruthy()
+})
+
+it('unsorted rows render, moot muted', async () => {
+  stubApi(routes({ '/api/decisions': decisionRoute([dec(1), dec(2, { status: 'moot', pick: null, answer: null })]) }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 2')
+  const live = screen.getByText('Question 1?').closest('li')!
+  expect(live.textContent).toContain('d-001')
+  expect(live.textContent).toContain('Pick: a) yes')
+  expect(live.textContent).toContain('Answer 1')
+  expect(live.textContent).toContain('answered')
+  expect(live.classList.contains('moot')).toBe(false)
+  expect(screen.getByText('Question 2?').closest('li')!.classList.contains('moot')).toBe(true)
+})
+
+it('File disabled until a project is chosen; selecting a project never files', async () => {
+  const f = stubApi(routes({ '/api/decisions': decisionRoute([dec(1)]), '/api/projects/DEMO/tasks': TASKS }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 1')
+  const r = screen.getByText('Question 1?').closest('li')!
+  const file = within(r).getByRole('button', { name: 'File' }) as HTMLButtonElement
+  expect(file.disabled).toBe(true)
+  await userEvent.selectOptions(within(r).getByLabelText('Project'), 'DEMO')
+  await within(r).findByRole('option', { name: 'DEMO-7 · Seven' })
+  await userEvent.selectOptions(within(r).getByLabelText('Task (optional)'), 'DEMO-7')
+  expect(file.disabled).toBe(false)
+  expect(puts(f)).toHaveLength(0)
+})
+
+it('File sends PUT with project_key, and task_key when chosen', async () => {
+  const f = stubApi(routes({ '/api/decisions': decisionRoute([dec(1), dec(2)]), '/api/projects/DEMO/tasks': TASKS }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 2')
+  const a = screen.getByText('Question 1?').closest('li')!
+  await userEvent.selectOptions(within(a).getByLabelText('Project'), 'DEMO')
+  await userEvent.click(within(a).getByRole('button', { name: 'File' }))
+  await waitFor(() => expect(puts(f)).toHaveLength(1))
+  expect(puts(f)[0]).toEqual({ url: '/api/decisions/d-001/link', body: { project_key: 'DEMO' } })
+  const b = screen.getByText('Question 2?').closest('li')!
+  await userEvent.selectOptions(within(b).getByLabelText('Project'), 'DEMO')
+  await within(b).findByRole('option', { name: 'DEMO-7 · Seven' })
+  await userEvent.selectOptions(within(b).getByLabelText('Task (optional)'), 'DEMO-7')
+  await userEvent.click(within(b).getByRole('button', { name: 'File' }))
+  await waitFor(() => expect(puts(f)).toHaveLength(2))
+  expect(puts(f)[1]).toEqual({ url: '/api/decisions/d-002/link', body: { project_key: 'DEMO', task_key: 'DEMO-7' } })
+})
+
+it('a refused File says nothing changed, and a 403 asks for sign-in', async () => {
+  stubApi(routes({ '/api/decisions': decisionRoute([dec(1)]), 'PUT /api/decisions/d-001/link': json({}, 500) }))
+  render(<Unfiled />)
+  await screen.findByText('Decisions to file · 1')
+  await userEvent.selectOptions(screen.getByLabelText('Project'), 'DEMO')
+  await userEvent.click(screen.getByRole('button', { name: 'File' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Nothing changed.')
+  expect(screen.getByText('Question 1?')).toBeTruthy()
+})

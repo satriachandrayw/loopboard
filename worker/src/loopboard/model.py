@@ -74,6 +74,9 @@ class DecisionIn(BaseModel):
     answered_by: str | None = None
     answered_via: Literal[ANSWERED_VIA] | None = None  # type: ignore[valid-type]
     answered_at: StrictInt | None = Field(default=None, ge=0)
+    # The ask's own times (asks connector): when it was asked, and when a closed ask was closed.
+    created_at: StrictInt | None = Field(default=None, ge=0)
+    closed_at: StrictInt | None = Field(default=None, ge=0)
     outcome_evidence: str | None = None
 
 

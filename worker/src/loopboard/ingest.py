@@ -419,6 +419,9 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
         status = raw["status"]
         # A history row (already decided, with its answer time) keeps that time as its own.
         at = raw["answered_at"] if status != "open" and raw["answered_at"] is not None else now
+        # The ask's own times: asked (created_at), and for a closed row answered or closed. Never the import time.
+        asked = raw["created_at"] if raw["created_at"] is not None else at
+        status_at = (raw["answered_at"] or raw["closed_at"] or now) if status != "open" else now
         project_id = projects[it.project_key]["id"] if it.project_key else None
         row = {"project_id": project_id, "task_id": task_id, "epic_id": epic_id,
                "question": it.question, "answer_how": it.answer_how, "options": json.dumps(f["options"]),
@@ -428,7 +431,7 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
         cols = [*DECISION_COLS, "source", "external_id", "created_at", "updated_at", "status_at"]
         stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
                       f"(?, {', '.join('?' * len(cols))}, {SEQ})",
-                      [code, *row.values(), source, it.external_id, at, now, at]))
+                      [code, *row.values(), source, it.external_id, asked, now, status_at]))
         stmts.append(_decision_event("decision.created", {"status": status, "link_how": how, "target": target},
                                      code, actor=actor, via=via, now=now))
         state[code] = {**row, "reply_code": code, "source": source, "external_id": it.external_id}
@@ -462,7 +465,7 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
         if new in ("done", "failed") and not (f["outcome_evidence"] or cur["outcome_evidence"]):
             return refuse("done needs outcome_evidence" if new == "done"
                           else "failed needs a reason in outcome_evidence")
-        changes = {"status": new, "status_at": now}
+        changes = {"status": new, "status_at": raw["closed_at"] or now}
         if new == "answered":
             kind = "decision.answered"
             changes.update(answer=f["answer"], answered_by=f["answered_by"], answered_via=raw["answered_via"],

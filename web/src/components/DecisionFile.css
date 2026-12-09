@@ -1,0 +1,8 @@
+/* An unsorted decision row in Inbox › Unfiled. Quiet: amber stays for "waiting on you". */
+.urow.decision .h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.urow.decision .options { margin: 6px 0 0; padding-left: 18px; }
+.urow.decision .options li.picked { font-weight: 600; }
+.urow.decision.moot { opacity: 0.55; }
+.dfile select { max-width: 100%; }
+.decisions-group { margin-top: 20px; }
+.decisions-group h2 { font-size: 13px; margin: 0 0 8px; }

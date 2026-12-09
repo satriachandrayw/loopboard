@@ -96,9 +96,51 @@ async def test_mirror_unsorted_holds_only_no_project_no_task_rows(make_app, clie
         await mk_decision(repo, code, at=20 + n)
         await repo.execute("update decisions set project_id = null where reply_code = ?", (code,))
     body = (await get(client_for, app, await reader(repo), "/api/decisions?unsorted=1&since=999")).json()
-    assert list(body) == ["decisions"]
+    assert list(body) == ["decisions", "total"] and body["total"] == 2
     assert [d["reply_code"] for d in body["decisions"]] == ["loose-2", "loose-1"]
     assert body["decisions"][0]["project_key"] is None and "events" in body["decisions"][0]
+
+
+async def seed_unsorted(repo, n):
+    await mk_epic(repo)
+    for k in range(n):
+        await mk_decision(repo, f"u-{k:02d}", at=100 + k)
+        await repo.execute("update decisions set project_id = null where reply_code = ?", (f"u-{k:02d}",))
+
+
+async def test_unsorted_reports_total_and_pages_without_overlap(make_app, client_for):
+    app, repo = make_app(clock=lambda: NOW)
+    await seed_unsorted(repo, 25)
+    h = await reader(repo)
+    first = (await get(client_for, app, h, "/api/decisions?unsorted=1&limit=20")).json()
+    second = (await get(client_for, app, h, "/api/decisions?unsorted=1&limit=20&offset=20")).json()
+    assert first["total"] == second["total"] == 25
+    assert (len(first["decisions"]), len(second["decisions"])) == (20, 5)
+    a = [d["reply_code"] for d in first["decisions"]]
+    b = [d["reply_code"] for d in second["decisions"]]
+    assert not set(a) & set(b) and b == ["u-04", "u-03", "u-02", "u-01", "u-00"]
+
+
+async def test_unsorted_offset_past_the_end_is_empty_with_total(make_app, client_for):
+    app, repo = make_app(clock=lambda: NOW)
+    await seed_unsorted(repo, 3)
+    body = (await get(client_for, app, await reader(repo), "/api/decisions?unsorted=1&offset=50")).json()
+    assert body == {"decisions": [], "total": 3}
+
+
+async def test_unsorted_limit_is_capped_and_offset_refused_below_zero(make_app, client_for):
+    app, repo = make_app(clock=lambda: NOW)
+    h = await reader(repo)
+    for q in ("limit=201", "limit=0", "offset=-1"):
+        assert (await get(client_for, app, h, f"/api/decisions?unsorted=1&{q}")).status_code == 422, q
+
+
+async def test_unsorted_rows_carry_asked_at_from_created_at(make_app, client_for):
+    app, repo = make_app(clock=lambda: NOW)
+    await seed_unsorted(repo, 1)
+    await repo.execute("update decisions set created_at = 77, status_at = 99")
+    [d] = (await get(client_for, app, await reader(repo), "/api/decisions?unsorted=1")).json()["decisions"]
+    assert (d["asked_at"], d["status_at"]) == (77, 99)
 
 
 async def test_filing_is_access_only(make_app, client_for):

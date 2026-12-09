@@ -257,6 +257,18 @@ def test_decision_maps_into_payload():
         "answered_via": "telegram", "answered_at": 1763700100, "outcome_evidence": "PR merged"}
 
 
+def test_decision_carries_the_asks_created_and_closed_times():
+    i = m(a(decision_status="dropped", created_at=1763600000, closed_at=1763650000))
+    assert i.decision["created_at"] == 1763600000 and i.decision["closed_at"] == 1763650000
+    bad = m(a(decision_status="dropped", created_at=True, closed_at=-5)).decision
+    assert "created_at" not in bad and "closed_at" not in bad
+
+
+def test_open_ask_payload_has_no_decision_times_without_a_decision():
+    i = m(a(created_at=1763600000, closed_at=1763650000))
+    assert i.decision is None and "decision" not in i.to_payload()
+
+
 def test_bad_pick_is_dropped_not_fatal():
     stats = {}
     i = m(a(decision_status="open", options=["a) yes", "b) no"], pick="maybe so"), stats=stats)

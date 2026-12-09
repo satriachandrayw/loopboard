@@ -237,12 +237,12 @@ async def decision_counts(repo) -> dict:
     return {"tasks": tasks, "epics": epics}
 
 
-async def decision_views(repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None) -> list[dict]:
+async def decision_views(repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0) -> list[dict]:
     """Decisions as REST shows them (DECISION_FIELDS plus `events`, the newest 20), in `order`. Two
     selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
-        sql += f" limit {int(limit)}"
+        sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
     rows = await repo.query(sql, args)
     events: dict[int, list] = {}
     if rows:
@@ -254,7 +254,7 @@ async def decision_views(repo, where: str = "", args=(), *, order: str = "d.id",
                 (json.dumps([r["id"] for r in rows]), DECISION_EVENTS_SHOWN)):
             events.setdefault(ev.pop("decision_id"), []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
-             "events": events.get(r["id"], [])} for r in rows]
+             "asked_at": r["created_at"], "events": events.get(r["id"], [])} for r in rows]
 
 
 def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:
@@ -695,7 +695,10 @@ async def decision_mirror(repo, *, since, limit):
     return [{k: v for k, v in r.items() if k != "seq"} for r in rows], cursor
 
 
-async def decisions_unsorted(repo, *, limit=200):
-    """Decisions with no project and no task, newest first."""
-    return await decision_views(repo, "d.project_id is null and d.task_id is null",
-                                order="d.created_at desc, d.id desc", limit=limit)
+async def decisions_unsorted(repo, *, limit=200, offset=0):
+    """Decisions with no project and no task, newest first: one page, and `total` over every such row."""
+    where = "d.project_id is null and d.task_id is null"
+    count = await repo.first(f"select count(*) as n from decisions d where {where}")
+    rows = await decision_views(repo, where, order="d.created_at desc, d.id desc", limit=limit, offset=offset)
+    total = count["n"]
+    return {"decisions": rows, "total": total}

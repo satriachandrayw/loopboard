@@ -181,6 +181,9 @@ export interface Decision {
   question: string
   status: DecisionStatus
   task_key: string | null
+  project_key?: string | null
+  // When the ask was made (the ask's real created time), seconds.
+  asked_at?: number | null
   options: string[]
   pick: string | null
   target: string | null

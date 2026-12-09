@@ -151,6 +151,10 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
             drop()
         else:
             d["answered_at"] = at
+    for k in ("created_at", "closed_at"):  # the ask's own times; not decision keys (no decision for an open ask)
+        v = ask.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            d[k] = v
     return d
 
 

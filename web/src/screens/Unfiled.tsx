@@ -1,18 +1,62 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
+import DecisionFile from '../components/DecisionFile'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, isOpenItem, nowSeconds, UNFILED_WINDOW } from '../format'
 import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
-import type { BoardResponse, Card, Project, UnfiledRow } from '../types'
+import type { BoardResponse, Card, Decision, Project, UnfiledRow } from '../types'
 
 // One write per row, always to POST /api/items/{id}/filing.
 type Body = Record<string, string>
 
 const OPEN_COLUMNS = ['todo', 'in_progress', 'review']
 const ALL = '*'
+const DECISION_PAGE = 20
+const DECISION_MAX = 200 // the API's page cap
+
+interface DecisionPage { decisions: Decision[]; total: number }
+
+// Unsorted decisions, newest first, a page at a time. Filing re-reads the same window (one row shorter)
+// so an offset never skips a row. Never part of the item list, the badge or the Unfiled count.
+function useUnsortedDecisions(onAuth: () => void) {
+  const [rows, setRows] = useState<Decision[]>([])
+  const [total, setTotal] = useState(0)
+  const seq = useRef(0)
+  const read = useCallback(async (limit: number, offset: number): Promise<DecisionPage | null> => {
+    const n = ++seq.current
+    try {
+      const page = await apiGet<DecisionPage>(`/api/decisions?unsorted=1&limit=${limit}${offset ? `&offset=${offset}` : ''}`)
+      if (n !== seq.current || !Array.isArray(page?.decisions)) return null
+      return { decisions: page.decisions, total: Number(page.total) || 0 }
+    } catch (e) {
+      if (e instanceof AuthError) onAuth()
+      return null
+    }
+  }, [onAuth])
+  useEffect(() => {
+    void read(DECISION_PAGE, 0).then((p) => { if (p) { setRows(p.decisions); setTotal(p.total) } })
+  }, [read])
+  const more = async () => {
+    const p = await read(DECISION_PAGE, rows.length)
+    if (!p) return
+    setRows((cur) => {
+      const have = new Set(cur.map((d) => d.reply_code))
+      return [...cur, ...p.decisions.filter((d) => !have.has(d.reply_code))]
+    })
+    setTotal(p.total)
+  }
+  const filed = async (code: string) => {
+    const window = Math.min(DECISION_MAX, Math.max(DECISION_PAGE, rows.length - 1))
+    setRows((cur) => cur.filter((d) => d.reply_code !== code))
+    setTotal((t) => Math.max(0, t - 1))
+    const p = await read(window, 0)
+    if (p) { setRows(p.decisions); setTotal(p.total) }
+  }
+  return { rows, total, more, filed }
+}
 
 // Open epics (not Backlog) per project key; ALL is every project, for rows with no project.
 function useOpenEpics(keys: string[]): Record<string, Card[]> {
@@ -84,6 +128,9 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [progress, setProgress] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const onAuth = useCallback(() => setNeedsAuth(true), [setNeedsAuth])
+  const decisions = useUnsortedDecisions(onAuth)
+  const decisionTotal = decisions.total
 
   const all = useMemo(() => (Array.isArray(data) ? data : []), [data])
   // Open items only, newest first; the API's own order is oldest first.
@@ -170,7 +217,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
             )}
           </div>
         )}
-        {data != null && open.length === 0 && <p className="s none">Nothing to file.</p>}
+        {data != null && open.length === 0 && <p className="s none">{decisionTotal > 0 ? 'No unfiled items.' : 'Nothing to file.'}</p>}
         {data != null && open.length > 0 && shown.length === 0 && (
           <p className="s none">
             Nothing to file in the last 14 days. {olderButton(`Show older (${olderCount})`, true)}.
@@ -193,6 +240,22 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
             </li>
           ))}
         </ul>
+        {decisionTotal > 0 && (
+          <section className="decisions-group" aria-label="Decisions to file">
+            <h2>{`Decisions to file · ${decisionTotal}`}</h2>
+            <ul className="rows">
+              {decisions.rows.map((d) => (
+                <DecisionFile key={d.reply_code} decision={d} projects={projects} onAuth={onAuth}
+                  onFiled={(code) => void decisions.filed(code)} />
+              ))}
+            </ul>
+            {decisions.rows.length < decisionTotal && (
+              <button type="button" className="more" onClick={() => void decisions.more()}>
+                {`Show ${Math.min(DECISION_PAGE, decisionTotal - decisions.rows.length)} more`}
+              </button>
+            )}
+          </section>
+        )}
       </div>
     </Wrap>
   )

@@ -253,12 +253,17 @@ and no item row and no task are made. It is listed by `GET /api/decisions?unsort
 open ask with no `project_key` is still 422. Ingest never moves a decision that already has a project; filing
 (below) is how an Unsorted decision gets one.
 
+A decision may carry the ask's own times: `created_at` (when it was asked) and `closed_at` (when a closed ask
+was closed), strict optional epoch-second integers (a bool, a string or a negative is 422). Ingest stores
+`created_at` from the payload (the import time when absent); `status_at` of a closed row is `answered_at`, else
+`closed_at`, else the import time, and an open row's `status_at` is the import time.
+
 Events: `decision.created, decision.linked, decision.answered, decision.updated, decision.follow_up,
 decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, events` (the newest 20 as `{at, kind, actor, via, payload}`).
+epic_key, asked_at, events` (`asked_at` is the decision's `created_at`, the ask's real created time; the newest 20 as `{at, kind, actor, via, payload}`).
 
 ### GET /api/decisions
 
@@ -268,8 +273,10 @@ first, every stored status included. A row is `reply_code, status, status_at, ta
 link_how, target, answer, answered_by, answered_via, outcome_evidence, updated_at`. `cursor` is the
 sequence of the last row returned, or `since` when none; send it back as `since`, and treat it as
 opaque. Every insert and every change to a row moves its sequence up, so rows that share an
-`updated_at` are never skipped. `?unsorted=1` returns `{"decisions": [view...]}` instead (decisions with no
-project and no task, newest first, no `cursor`, `since` ignored).
+`updated_at` are never skipped. `?unsorted=1` returns `{"decisions": [view...], "total": N}` instead (decisions with no
+project and no task, newest first by `created_at`, no `cursor`, `since` ignored). `total` counts every
+unsorted row, whatever the page. Page with `limit` (1 to 200, default 200) and `offset` (0 or more, default 0);
+the next page is `offset + limit`.
 
 ### PUT /api/decisions/{reply_code}/link
 
