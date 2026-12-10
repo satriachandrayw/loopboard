@@ -251,7 +251,7 @@ it('test_progress_bar_fill_matches_n_of_m', async () => {
   stubApi({ '/api/epics/DEMO-E1': empty, '/api/projects': PROJECTS })
   const b = render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(row(b.container).textContent).toBe('0/0')
+  expect(row(b.container).querySelector('dd')!.textContent).toBe('0/0')
   expect(row(b.container).querySelector('.pb i')).toBeNull()
 })
 
