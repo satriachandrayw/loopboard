@@ -21,7 +21,11 @@ function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: 
 
 // The owner's answer controls: pick an option (or type), then Send answer. Renders nothing unless the
 // server said answering is on for this caller and the decision is open.
-export default function AnswerControls({ code, onAnswered }: { code: string; onAnswered?: () => void }) {
+// onLive(true) only while the form or its answered/already line is on screen: those replace the plain
+// how line. Anything else (no decision, not open, stale, switched off) reports false and the plain line stays.
+export default function AnswerControls({ code, onAnswered, onLive }: {
+  code: string; onAnswered?: () => void; onLive?: (live: boolean) => void
+}) {
   const enc = encodeURIComponent(code)
   const [enabled, setEnabled] = useState(false)
   const [view, setView] = useState<Decision | null>(null)
@@ -50,6 +54,10 @@ export default function AnswerControls({ code, onAnswered }: { code: string; onA
       cancelled = true
     }
   }, [enc])
+
+  const live = enabled && !!view && (outcome.kind === 'answered' || outcome.kind === 'already' ||
+    (outcome.kind === 'form' && view.status === 'open'))
+  useEffect(() => { onLive?.(live) }, [live, onLive])
 
   if (!enabled || !view) return null
   const options = view.options ?? []

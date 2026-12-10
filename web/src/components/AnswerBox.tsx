@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
 import AnswerControls from './AnswerControls'
 import CopyCode from './CopyCode'
@@ -12,8 +12,8 @@ export function KindLabel({ kind }: { kind: string }) {
   return <span className={`kind k-${kind}`}>{KIND_LABEL[kind] ?? kind}</span>
 }
 
-// True where the answer controls render: inside AnswerBox (task page, desktop box is read-only) and on a
-// Needs-you list card. Question drops its plain how line only while this is true and the flag is on.
+// True only while the answer controls are actually on screen (AnswerControls reports it). Question drops its
+// plain how line only while this is true and the flag is on, so a card with no live form keeps its how line.
 export const ControlsHere = createContext(false)
 
 // The question with a leading `?`, then how to answer and the reply code with Copy.
@@ -40,11 +40,14 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 // Task page and desktop detail: the answer box on top. `action` holds an existing button (Confirm done).
 // `controls` false: the box shows the question read-only (the desktop split; the Needs-you card holds the live form).
 export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
+  const [live, setLive] = useState(false)
   return (
-    <ControlsHere.Provider value={controls}>
+    <ControlsHere.Provider value={controls && live}>
       <section className="box ans" aria-label="Your answer">
         <h2 className="bh">Your answer</h2>
-        <Question ask={ask}>{controls && ask.reply_code && <AnswerControls code={ask.reply_code} />}</Question>
+        <Question ask={ask}>
+          {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
+        </Question>
         {action && <div className="btns">{action}</div>}
       </section>
     </ControlsHere.Provider>

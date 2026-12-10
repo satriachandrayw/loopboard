@@ -25,8 +25,8 @@ it('test_controls_show_on_narrow_card', async () => {
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
   expect(await within(li).findByRole('form', { name: /answer/i })).toBeTruthy()
   expect(within(li).getByRole('button', { name: 'Send answer' })).toBeTruthy()
-  // the plain how line is replaced by the controls' own hint: no duplicate
-  expect(li.querySelector('.how')).toBeNull()
+  // the plain how line is replaced by the controls' own hint: no duplicate (once the form reports it is live)
+  await waitFor(() => expect(li.querySelector('.how')).toBeNull())
 })
 
 it('test_option_pick_and_send_posts_once', async () => {
@@ -86,6 +86,56 @@ it('test_switch_off_shows_no_controls', async () => {
   expect(urls(f).some((u) => u.startsWith('/api/decisions/'))).toBe(false)
   // today's plain how line is still there
   expect(li.querySelector('.how')!.textContent).toContain('Reply to your agent:')
+})
+
+it('test_no_form_keeps_the_plain_how_line_and_copy', async () => {
+  // a reply code with no decision row (404): no form, so the card keeps today's how line and Copy button
+  mockWidth(390)
+  const f = stubApi({ '/api/needs-you': [decisionRow], ...ON,
+    'GET /api/decisions/DEMO-1': new Response(JSON.stringify({ error: 'not_found' }), { status: 404 }) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  await waitFor(() => expect(urls(f)).toContain('/api/decisions/DEMO-1'))
+  await waitFor(() => expect(li.querySelector('.how')).not.toBeNull())
+  expect(li.querySelector('.how')!.textContent).toContain('Reply to your agent:')
+  expect(within(li).getByRole('button', { name: 'Copy DEMO-1' })).toBeTruthy()
+  expect(within(li).queryByRole('button', { name: 'Send answer' })).toBeNull()
+})
+
+it('test_confirm_done_row_has_confirm_and_no_answer_controls', async () => {
+  mockWidth(390)
+  const confirmRow = needsRow('DEMO-3', 'confirm', { reply_code: 'D-3', reasons: ['awaiting your confirmation'] })
+  const f = stubApi({ '/api/needs-you': [confirmRow], ...ON, ...decisionRoute(OPEN) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-3')).closest('li')!
+  expect(within(li).getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+  expect(within(li).queryByRole('button', { name: 'Send answer' })).toBeNull()
+  expect(urls(f).some((u) => u.startsWith('/api/decisions/'))).toBe(false)
+})
+
+it('test_reused_card_shows_a_fresh_form_for_the_new_reply_code', async () => {
+  // answer D-1; the reloaded list returns the same card with an open D-2: a fresh D-2 form, no D-1 answered line
+  mockWidth(390)
+  const d1 = needsRow('DEMO-1', 'decide', { reply_code: 'D-1' })
+  const d2 = { ...d1, reply_code: 'D-2', question: 'Second question?' }
+  let rows = [d1]
+  const D1 = { ...OPEN, reply_code: 'D-1', id: 1, seq: 7 }
+  const D2 = { ...OPEN, reply_code: 'D-2', id: 2, seq: 9, question: 'Second question?', options: ['a) Yes', 'b) No'] }
+  const f = stubApi({ '/api/needs-you': () => rows, ...ON,
+    'GET /api/decisions/D-1': D1, 'GET /api/decisions/D-2': D2,
+    'POST /api/decisions/D-1/answer': () => { rows = [d2]; return { ...D1, status: 'answered', answer: 'b) JSON',
+      answered_by: 'owner', answered_via: 'Loopboard', answered_at: Math.floor(Date.now() / 1000) } } })
+  render(<NeedsYou />)
+  const first = (await screen.findByText('Title DEMO-1')).closest('li')!
+  const user = userEvent.setup()
+  await user.click(await within(first).findByLabelText('b) JSON'))
+  await user.click(within(first).getByRole('button', { name: 'Send answer' }))
+  await waitFor(() => expect(urls(f)).toContain('/api/decisions/D-2'))
+  const li = screen.getByText('Title DEMO-1').closest('li')!
+  await waitFor(() => expect(within(li).getByLabelText('a) Yes')).toBeTruthy())
+  expect(within(li).getByText('Second question?')).toBeTruthy()
+  expect(li.querySelector('.answer-done')).toBeNull()
+  expect((within(li).getByLabelText('a) Yes') as HTMLInputElement).checked).toBe(false)
 })
 
 it('test_option_click_keeps_selection', async () => {

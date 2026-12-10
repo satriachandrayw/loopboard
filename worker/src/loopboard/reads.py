@@ -441,6 +441,19 @@ async def _project_names(repo) -> dict[str, str]:
     return {p["key"]: p["name"] for p in await repo.query("select key, name from projects")}
 
 
+async def _answered_codes(repo, codes) -> set[str]:
+    """Reply codes that have a decision no longer open (answered in Loopboard, picked up, done, ...).
+    A code with no decision row is not in the set: its task or epic row keeps listing."""
+    codes = sorted({c for c in codes if c})
+    out: set[str] = set()
+    for part in chunks(codes, 90):
+        for r in await repo.query(
+                f"select distinct reply_code from decisions where status != 'open' and reply_code in ({_qs(len(part))})",
+                part):
+            out.add(r["reply_code"])
+    return out
+
+
 async def needs_you(repo, *, now, project_key=None) -> list[dict]:
     """Rows waiting on the human, each with its question (rules in docs/api.md), grouped by answer kind
     (ASK_ORDER), oldest first inside each group. Epic rows only for an epic's own human wait."""
@@ -478,6 +491,10 @@ async def needs_you(repo, *, now, project_key=None) -> list[dict]:
                      "project_key": t["project_key"], "epic_key": t["epic_key"], "url": a["url"],
                      "waiting_on": t["waiting_on"], "waiting_since": v["waiting_since"], "reasons": reasons,
                      **{k: v for k, v in a.items() if k != "url"}, "context": t["description"], "items": None})
+    # A task or epic ask whose decision was answered here (or moved on) leaves the list at once, before
+    # the connector closes its task; a reply code with no decision row keeps listing.
+    answered = await _answered_codes(repo, [r["reply_code"] for r in rows])
+    rows = [r for r in rows if r["reply_code"] not in answered]
     rows += release_rows(open_tasks, await _project_names(repo))
     kinds = ("epic", "task", "release")
     return sorted(rows, key=lambda r: (ASK_ORDER.index(r["ask_kind"]), r["waiting_since"],

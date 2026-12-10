@@ -136,6 +136,10 @@ Release rows: one per project with merged-not-live links on open tasks; `id` is 
 Epic rows: only an open epic whose own `waiting_on` is a human, with its stored question or the
 rule 8 wording (reply `<EPIC_KEY>?`). Task-derived reasons show once, on the task.
 
+A task or epic row whose `reply_code` has a decision (see [Decisions](#decisions)) that is no longer
+`open` (answered, picked up, done, failed, moot, expired, dropped) is left out at once, before its
+task closes. A reply code with no decision row lists as before. Release rows are never affected.
+
 Order: groups decide, review, release, confirm, later; oldest `waiting_since` first in each. With
 `project`, only that project.
 

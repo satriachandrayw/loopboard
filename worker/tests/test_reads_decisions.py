@@ -2,7 +2,7 @@ import json
 
 from loopboard import reads
 from tests.test_mcp import call, reader
-from tests.test_reads import NOW, mk_epic, mk_task
+from tests.test_reads import NOW, ask, mk_epic, mk_task, pick
 
 
 async def mk_decision(repo, code, *, task_id=None, epic_id=None, project_id=None, status="open", at=10, **kw):
@@ -119,3 +119,54 @@ async def test_mcp_get_task_equals_rest_with_a_decision(make_app, client_for):
     assert rest["decisions"] and rest["decisions_open"] == 1
     assert res["structuredContent"] == {"result": rest}
     assert json.loads(res["content"][0]["text"]) == rest
+
+
+async def _asked_task(repo, code, key="DEMO-1"):
+    """A human-waiting task with a stored question and reply code, like the asks connector makes."""
+    t = await mk_task(repo, summary=f"asked {code}", waiting_on="human:owner")
+    await ask(repo, key, question=f"Question {code}?", answer_how="Reply:", reply_code=code)
+    return t
+
+
+async def test_answered_decision_hides_its_task_row(repo):
+    t = await _asked_task(repo, "D-1")
+    await mk_decision(repo, "D-1", task_id=t, status="answered", answer="yes")
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_open_decision_keeps_its_task_row(repo):
+    t = await _asked_task(repo, "D-1")
+    await mk_decision(repo, "D-1", task_id=t, status="open")
+    [r] = await reads.needs_you(repo, now=NOW)
+    assert pick(r, "ref", "ask_kind", "reply_code") == ("DEMO-1", "decide", "D-1")
+
+
+async def test_reply_code_without_decision_row_keeps_its_task_row(repo):
+    await _asked_task(repo, "D-9")
+    [r] = await reads.needs_you(repo, now=NOW)
+    assert (r["ref"], r["reply_code"]) == ("DEMO-1", "D-9")
+
+
+async def test_every_closed_decision_status_hides_the_row(repo):
+    for n, status in enumerate(("answered", "picked_up", "done", "failed", "moot", "expired", "dropped")):
+        t = await _asked_task(repo, f"S-{n}", key=f"DEMO-{n + 1}")
+        await mk_decision(repo, f"S-{n}", task_id=t, status=status)
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_answered_epic_decision_hides_the_epic_row(repo):
+    e = await mk_epic(repo, waiting_on="human:owner")
+    await repo.execute("update epics set question='Approve the spec?', answer_how='Reply:', reply_code='E-1' "
+                       "where id=?", (e,))
+    await mk_decision(repo, "E-1", epic_id=e, status="picked_up")
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_closed_decisions_hide_rows_past_one_chunk(repo):
+    """More codes than one IN list holds: 95 answered plus one open still lists exactly the open one."""
+    for n in range(95):
+        t = await _asked_task(repo, f"C-{n}", key=f"DEMO-{n + 1}")
+        await mk_decision(repo, f"C-{n}", task_id=t, status="answered")
+    t = await _asked_task(repo, "C-open", key="DEMO-96")
+    await mk_decision(repo, "C-open", task_id=t, status="open")
+    assert [r["reply_code"] for r in await reads.needs_you(repo, now=NOW)] == ["C-open"]

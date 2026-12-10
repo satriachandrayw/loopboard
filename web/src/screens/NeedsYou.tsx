@@ -50,6 +50,7 @@ const isDecision = (r: NeedsYouRow) =>
 
 function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
   const [open, setOpen] = useState(false)
+  const [live, setLive] = useState(false)
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
   // Clicks on the answer controls (and any other control) never change the selection.
@@ -73,10 +74,10 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         )}
       </div>
       {isDecision(r) ? (
-        <ControlsHere.Provider value={true}>
+        <ControlsHere.Provider value={live}>
           <Question ask={r}>
             {r.context && <p className="ctx">{r.context}</p>}
-            <AnswerControls code={r.reply_code!} onAnswered={onAnswered} />
+            <AnswerControls key={r.reply_code!} code={r.reply_code!} onAnswered={onAnswered} onLive={setLive} />
           </Question>
         </ControlsHere.Provider>
       ) : (
