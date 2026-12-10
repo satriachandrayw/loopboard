@@ -1,19 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 // The reply code in a monospace chip and a Copy button that copies exactly that code.
 export default function CopyCode({ code }: { code: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-  useEffect(() => {
-    if (state === 'idle') return
-    const t = setTimeout(() => setState('idle'), 2000)
-    return () => clearTimeout(t)
-  }, [state])
+  // The 2-second reset timer starts in the same step as the label change (not in an effect that
+  // runs after the render), so the label and its timer always appear together.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const show = (next: 'copied' | 'failed') => {
+    clearTimeout(timer.current)
+    setState(next)
+    timer.current = setTimeout(() => setState('idle'), 2000)
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code)
-      setState('copied')
+      show('copied')
     } catch {
-      setState('failed') // no clipboard (plain http) or permission refused
+      show('failed') // no clipboard (plain http) or permission refused
     }
   }
   return (
