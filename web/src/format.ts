@@ -34,7 +34,9 @@ export function who(waitingOn: string | null | undefined): string | null {
 // `owner` -> `OW`, `jo.doe` -> `JD`. Shared by the task and epic board cards.
 export function initials(owner: string): string {
   const parts = owner.trim().split(/[\s._-]+/).filter(Boolean)
-  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : owner.trim().slice(0, 2)
+  // By code point, so an initial outside the BMP is not split in half.
+  const first = (s: string) => Array.from(s)[0]
+  const letters = parts.length > 1 ? first(parts[0]) + first(parts[1]) : Array.from(owner.trim()).slice(0, 2).join('')
   return letters.toUpperCase()
 }
 
@@ -62,7 +64,7 @@ export const FLAG_TEXT: Record<string, string> = {
   blocked: 'blocked',
   merged_not_live: 'merged, not live',
 }
-// Blocked flags are red; the rest are orange (they wait on you).
+// Blocked flags are red; the rest are neutral (amber is reserved for the On you tag).
 export const RED_FLAGS = new Set(['blocked', 'blocked_needs_input'])
 
 export const epicHref = (key: string) => `#/epic/${encodeURIComponent(key)}`

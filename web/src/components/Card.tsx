@@ -10,6 +10,9 @@ const MOVES: Record<string, { label: string; column: string }[]> = {
   todo: [{ label: 'Backlog', column: 'backlog' }, { label: 'Canceled', column: 'canceled' }],
 }
 
+const RED_BADGE = '#ef4444'
+const EDGE_FALLBACK = '#64748b'
+
 interface Props {
   card: CardT
   nowSeconds: number
@@ -44,14 +47,16 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
   ]
   // Same look as the task card: the project colour is the edge, the goal is one line, the owner
   // sits in the foot. Only a human wait gets the amber "On you" tag. Backlog is never stalled.
-  const onYou = card.column !== 'backlog' && waitKind(card.waiting_on) === 'human'
+  const onYou = card.column !== 'backlog' && card.column !== 'done' && waitKind(card.waiting_on) === 'human'
   const stalled = card.stalled && card.column !== 'backlog'
   const badge = projectBadgeColor(card.project_key)
+  // Red means stalled, so a project whose badge hash is red gets a slate edge instead.
+  const edge = badge === RED_BADGE ? EDGE_FALLBACK : badge
   const owner = card.owner?.trim() ?? ''
   return (
     <article
       className={`card task-card epic-card${stalled ? ' stalled' : ''}${card.column === 'done' ? ' done' : ''}`}
-      style={{ '--pb': badge } as CSSProperties}
+      style={{ '--pb': edge } as CSSProperties}
       draggable={card.column === 'backlog'}
       onClick={open}
       onDragStart={(e) => {
@@ -70,7 +75,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
         <div className="pb" aria-hidden="true"><i style={{ width: `${Math.round((100 * done) / total)}%` }} /></div>
       )}
       <div className="w">
-        <span>{card.column === 'backlog' && total === 0 ? '—' : `${done}/${total}`}</span>
+        <span>{`${done}/${total}`}</span>
         <Waiting card={card} nowSeconds={nowSeconds} />
       </div>
       {(card.decisions_open ?? 0) > 0 && <p className="decisions-open">{card.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(card.decisions_open))}</p>}

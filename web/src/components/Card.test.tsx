@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import Card from './Card'
 import { formatAge, parkedText } from '../format'
 import type { Card as CardT } from '../types'
+import css from '../index.css?raw'
 
 const base: CardT = {
   id: 1, key: 'DEMO-E1', title: 'Epic', goal: null, project_key: 'DEMO', column: 'todo',
@@ -13,7 +14,7 @@ afterEach(cleanup)
 const show = (c: Partial<CardT>) =>
   render(<Card card={{ ...base, ...c }} nowSeconds={1000 + 3 * 3600 + 5} onMove={() => {}} />)
 
-it('test_human_wait_is_you_in_orange_class', () => {
+it('test_human_wait_reads_you_with_age', () => {
   const { container } = show({ waiting_on: 'human:owner' })
   const w = container.querySelector('.wait-human')!
   expect(w.textContent).toBe('you · 3h')
@@ -86,6 +87,8 @@ it('test_card_shows_goal_as_one_line_under_title', () => {
   expect(g.previousElementSibling!.className).toBe('ti')
   expect(g.nextElementSibling!.className).toBe('pb')
   expect(container.querySelector('.desc')).toBeNull()
+  // The epic override of the task-card two-line clamp is in the real stylesheet.
+  expect(css).toMatch(/\.task-card\.epic-card \.goal\s*\{[^}]*-webkit-line-clamp:\s*1;[^}]*line-clamp:\s*1/)
 })
 
 it('test_card_without_goal_has_no_goal_line', () => {
@@ -118,18 +121,38 @@ it('test_backlog_parked_is_grey_never_amber_or_red', () => {
   expect(container.querySelector('.card.stalled')).toBeNull()
   expect(container.querySelector('.epic-card.stalled')).toBeNull()
   expect(container.querySelector('.wait-parked')!.textContent).toBe('parked <1 d')
+  cleanup()
+  // A project whose badge hash is red must not get a red edge unless the epic is stalled.
+  const ab = show({ project_key: 'AB', column: 'backlog', stalled: false })
+  const edge = (ab.container.querySelector('article') as HTMLElement).style.getPropertyValue('--pb')
+  expect(edge).not.toBe('')
+  expect(edge.toLowerCase()).not.toBe('#ef4444')
+  expect(edge).not.toContain('--red')
 })
 
 it('test_progress_reads_done_of_total', () => {
   const { container } = show({ progress: { done: 3, total: 5 } })
   expect(container.querySelector('.w span')!.textContent).toBe('3/5')
   expect((container.querySelector('.pb i') as HTMLElement).style.width).toBe('60%')
+  cleanup()
+  const empty = show({ column: 'backlog', progress: { done: 0, total: 0 } })
+  expect(empty.container.querySelector('.w span')!.textContent).toBe('0/0')
+  expect(empty.container.querySelector('.pb')).toBeNull()
+})
+
+it('test_done_epic_with_retained_human_wait_has_no_on_you_tag', () => {
+  const { container } = show({ column: 'done', waiting_on: 'human:owner' })
+  expect(container.querySelector('.wait-done')!.textContent).toBe('done 3h')
+  expect(container.querySelector('.flag-you')).toBeNull()
 })
 
 it('test_owner_shows_initials_and_name_in_foot', () => {
   const { container } = show({ owner: 'jo.doe' })
   expect(container.querySelector('.foot .av')!.textContent).toBe('JD')
   expect(container.querySelector('.foot .own')!.textContent).toBe('jo.doe')
+  cleanup()
+  const wide = show({ owner: '𠮷田 太郎' })
+  expect(wide.container.querySelector('.foot .av')!.textContent).toBe('𠮷太')
 })
 
 it('test_parked_text_pinned', () => {

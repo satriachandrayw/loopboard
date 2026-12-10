@@ -125,7 +125,6 @@
 :root {
   --bg: var(--background);  --panel: var(--card);  --col: var(--muted);  --line: var(--border);
   --text: var(--foreground);  --mute: var(--muted-foreground);  --acc: var(--primary);
-  --desc: var(--muted-foreground);
   --dim: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   --red: var(--destructive);
   --chip-on: var(--accent);  --chip-on-line: var(--border);  --btn-text: var(--foreground);
@@ -212,8 +211,6 @@
 .proj { font-size: 10px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); margin-left: auto; }
 .lbl { font-size: 10px; padding: 1px 6px; border-radius: 5px; background: var(--lbl-bg); color: var(--lbl-text); }
 .card .ti { font-weight: 600; font-size: 12.5px; margin: 4px 0; }
-.card .desc { color: var(--desc); font-size: 11.5px; margin: 0 0 4px; white-space: normal; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pb { height: 4px; border-radius: 2px; background: var(--line); margin: 6px 0 5px; overflow: hidden; }
 .pb i { display: block; height: 100%; background: var(--green); }
 .w { font-size: 11px; display: flex; justify-content: space-between; color: var(--mute); gap: 6px; }
@@ -289,6 +286,7 @@
 .task-card .wait-human, .task-card .text-you { color: var(--mute); font-weight: 400; }
 /* Epic card: the project colour is the left edge (--pb is set inline); a stalled epic keeps the red edge. */
 .task-card.epic-card { border-left: 3px solid var(--pb); }
+.task-card.epic-card .goal { -webkit-line-clamp: 1; line-clamp: 1; }
 .task-card.epic-card.stalled { border-left-color: var(--red); }
 .dark .task-card .ticon, .dark .task-detail .ticon { color: #60a5fa; }
 .dark .task-card .picon.low, .dark .task-detail .picon.low { color: #60a5fa; }
