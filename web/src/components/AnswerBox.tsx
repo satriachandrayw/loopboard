@@ -1,6 +1,6 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
-import AnswerControls from './AnswerControls'
+import AnswerControls, { ControlsShown } from './AnswerControls'
 import CopyCode from './CopyCode'
 import type { Ask } from '../types'
 
@@ -15,12 +15,27 @@ export function KindLabel({ kind }: { kind: string }) {
 // True where the answer controls render: AnswerBox and a Needs-you decision card.
 export const ControlsHere = createContext(false)
 
+const ShownNow = createContext(false)
+
+// Marks where answer controls may render and keeps the plain how line until they do.
+export function AnswerSlot({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <ControlsHere.Provider value={enabled}>
+      <ControlsShown.Provider value={setShown}>
+        <ShownNow.Provider value={shown}>{children}</ShownNow.Provider>
+      </ControlsShown.Provider>
+    </AnswerSlot>
+  )
+}
+
 // The question with a leading `?`, then how to answer and the reply code with Copy.
 export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) {
   // With the answer controls on, their own hint and code chip replace this plain line.
   const flagOn = useAnswerOn()
   const inBox = useContext(ControlsHere)
-  const controlsOn = flagOn && inBox
+  const shown = useContext(ShownNow)
+  const controlsOn = flagOn && inBox && shown
   return (
     <>
       {ask.missing_question && <span className="flag nq">No question recorded</span>}
@@ -40,7 +55,7 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 // `controls={false}` shows the question read-only (the desktop side panel, where the card holds the form).
 export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
   return (
-    <ControlsHere.Provider value={controls}>
+    <AnswerSlot enabled={controls}>
       <section className="box ans" aria-label="Your answer">
         <h2 className="bh">Your answer</h2>
         <Question ask={ask}>{controls && ask.reply_code && <AnswerControls code={ask.reply_code} />}</Question>

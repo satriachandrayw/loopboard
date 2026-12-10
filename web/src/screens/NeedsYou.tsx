@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
-import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
+import AnswerBox, { AnswerSlot, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
@@ -36,7 +36,9 @@ function ReleaseItems({ row }: { row: NeedsYouRow }) {
 }
 
 // A decision the card can answer in place: not a release row, and it has a reply code.
-const isDecision = (r: NeedsYouRow) => r.kind !== 'release' && !!r.reply_code
+const showsConfirm = (r: NeedsYouRow) => r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
+const isDecision = (r: NeedsYouRow) =>
+  r.kind !== 'release' && !!r.reply_code && r.ask_kind !== 'confirm' && !showsConfirm(r)
 
 interface RowProps {
   row: NeedsYouRow
@@ -45,9 +47,11 @@ interface RowProps {
   busy: boolean
   onConfirm: (ref: string) => void
   onAnswered: () => void
+  onMark: (code: string) => void
 }
 
-function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
+function Row({ row: r, wide, selected, busy, onConfirm, onAnswered: reload, onMark }: RowProps) {
+  const onAnswered = () => { onMark(r.reply_code!); reload() }
   const [open, setOpen] = useState(false)
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
@@ -70,13 +74,13 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
           <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
         )}
       </div>
-      <ControlsHere.Provider value={isDecision(r)}>
+      <AnswerSlot key={r.reply_code} enabled={isDecision(r)}>
         <Question ask={r}>
           {r.context && <p className="ctx">{r.context}</p>}
           {isDecision(r) && <AnswerControls code={r.reply_code!} onAnswered={onAnswered} />}
         </Question>
-      </ControlsHere.Provider>
-      {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
+      </AnswerSlot>
+      {showsConfirm(r) && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
         </div>
@@ -126,8 +130,10 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     useApi<NeedsYouRow[]>(withProject('/api/needs-you', project), 'Could not load.')
   const [busy, setBusy] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
+  const [answered, setAnswered] = useState<Record<string, unknown>>({})
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
-  const rows = Array.isArray(data) ? data : []
+  // An answered decision can still be reported as waiting by its source; hide it once a reload has landed.
+  const rows = (Array.isArray(data) ? data : []).filter((r) => !r.reply_code || answered[r.reply_code] === undefined || answered[r.reply_code] === data)
   const later = rows.filter((r) => r.ask_kind === 'later')
   const nowCount = rows.length - later.length
   const sel = wide ? (rows.find((r) => r.ref === selected) ?? rows.find((r) => r.ask_kind !== 'later') ?? null) : null
@@ -148,7 +154,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
 
   const row = (r: NeedsYouRow) => (
     <Row key={`${r.kind}:${r.ref}`} row={r} wide={wide} selected={sel?.ref === r.ref} busy={busy}
-      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }} />
+      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }}
+      onMark={(code) => setAnswered((a) => ({ ...a, [code]: data }))} />
   )
   const Wrap = embedded ? 'div' : 'main'
   const list = (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { ANSWER, ANSWER_TEXT_MAX } from '../decisionCopy'
@@ -11,6 +11,10 @@ type Outcome =
   | { kind: 'answered'; line: string }
   | { kind: 'already'; line: string }
   | { kind: 'stale' }
+
+// Reports whether AnswerControls is actually showing something (it renders nothing for an unknown code or
+// a closed decision), so the plain how line stays until it is. Provided by AnswerSlot.
+export const ControlsShown = createContext<(shown: boolean) => void>(() => {})
 
 const letter = (i: number) => String.fromCharCode(97 + i)
 
@@ -50,6 +54,13 @@ export default function AnswerControls({ code, onAnswered }: { code: string; onA
       cancelled = true
     }
   }, [enc])
+
+  const setShown = useContext(ControlsShown)
+  const visible = enabled && !!view && (outcome.kind !== 'form' || view.status === 'open')
+  useEffect(() => {
+    setShown(visible)
+    return () => setShown(false)
+  }, [visible, setShown])
 
   if (!enabled || !view) return null
   const options = view.options ?? []
