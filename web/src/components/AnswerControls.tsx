@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { ANSWER, ANSWER_TEXT_MAX } from '../decisionCopy'
@@ -57,7 +57,9 @@ export default function AnswerControls({ code, onAnswered, onLive }: {
 
   const live = enabled && !!view && (outcome.kind === 'answered' || outcome.kind === 'already' ||
     (outcome.kind === 'form' && view.status === 'open'))
-  useEffect(() => { onLive?.(live) }, [live, onLive])
+  // Layout effect: the parent swaps its plain how line out in the same commit as the form appears, so the
+  // two never show together (no one-frame flash, and no test race on a slow machine).
+  useLayoutEffect(() => { onLive?.(live) }, [live, onLive])
 
   if (!enabled || !view) return null
   const options = view.options ?? []
