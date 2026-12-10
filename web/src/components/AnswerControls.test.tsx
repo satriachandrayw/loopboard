@@ -114,7 +114,8 @@ it('while sending the controls are disabled and the route is called once', async
   await userEvent.click(send())
   const busy = await screen.findByRole('button', { name: 'Sending…' })
   expect((busy as HTMLButtonElement).disabled).toBe(true)
-  expect((screen.getByLabelText('b) JSON') as HTMLInputElement).disabled).toBe(true)
+  // The options are disabled through their <fieldset disabled>, which the input's own .disabled does not reflect.
+  expect(screen.getByLabelText('b) JSON').matches(':disabled')).toBe(true)
   await userEvent.click(busy)
   expect(posts(f)).toHaveLength(1)
   release(json({ ...dec(), status: 'answered', answer: 'CSV', answered_via: 'loopboard', answered_at: 1 }))
