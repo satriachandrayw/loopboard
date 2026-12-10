@@ -163,3 +163,104 @@ async def test_unknown_code_and_bad_input(make_app, client_for):
         assert (await post(client_for, app, owner(), "D-1", body)).status_code == 422, body
     assert (await repo.first("select status from decisions"))["status"] == "open"
     assert await events(repo) == []
+
+
+async def relay(repo, name="relay", scopes="answer:relay"):
+    return bearer(await add_token(repo, name=name, scopes=scopes))
+
+
+async def test_relay_answers_via_telegram_with_the_attested_human(make_app, client_for):
+    app, repo = await setup(make_app)
+    h = await relay(repo)
+    r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": "human:owner", "expected_seq": 1})
+    assert r.status_code == 200
+    out = r.json()
+    assert (out["status"], out["answered_via"], out["answered_by"]) == ("answered", "telegram", "human:owner")
+    (ev,) = await events(repo)
+    assert (ev["via"], ev["actor"]) == ("telegram", "relay")
+    assert json.loads(ev["payload"])["who"] == "owner"
+
+
+async def test_relay_may_omit_expected_seq_and_the_cas_is_status_only(make_app, client_for):
+    app, repo = await setup(make_app)
+    h = await relay(repo)
+    body = {"option": "a", "answered_by": "human:owner"}
+    assert (await post(client_for, app, h, "D-1", body)).status_code == 200
+    assert (await post(client_for, app, h, "D-1", body)).status_code == 409
+
+
+async def test_relay_without_seq_on_open_decision_answers_once(make_app, client_for):
+    app, repo = await setup(make_app)
+    h = await relay(repo)
+    body = {"option": "b", "answered_by": "human:owner"}
+    assert (await post(client_for, app, h, "D-1", body)).status_code == 200
+    r = await post(client_for, app, h, "D-1", {"option": "c", "answered_by": "human:owner"})
+    assert r.status_code == 409 and r.json()["error"] == "already_answered"
+    assert len(await events(repo)) == 1
+
+
+async def test_relay_sent_seq_is_still_checked(make_app, client_for):
+    app, repo = await setup(make_app)
+    h = await relay(repo)
+    r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": "human:owner", "expected_seq": 99})
+    assert r.status_code == 409 and r.json()["error"] == "stale_seq"
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+    assert await events(repo) == []
+
+
+async def test_relay_answered_by_is_required_and_must_be_human_form(make_app, client_for):
+    app, repo = await setup(make_app)
+    h = await relay(repo)
+    r = await post(client_for, app, h, "D-1", {"option": "a"})
+    assert r.status_code == 422
+    for bad in ("owner", "human:", "human: owner", "bot:owner", "human:" + "x" * 80, " human:owner"):
+        r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": bad})
+        assert r.status_code == 422, bad
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+    assert await events(repo) == []
+
+
+async def test_access_refuses_answered_by_and_still_needs_expected_seq(make_app, client_for):
+    app, repo = await setup(make_app)
+    r = await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": 1, "answered_by": "human:owner"})
+    assert r.status_code == 422
+    r = await post(client_for, app, owner(), "D-1", {"option": "a"})
+    assert r.status_code == 422
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+
+
+async def test_first_answer_wins_across_loopboard_and_telegram(make_app, client_for):
+    app, repo = await setup(make_app)
+    assert (await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": 1})).status_code == 200
+    r = await post(client_for, app, await relay(repo), "D-1", {"option": "b", "answered_by": "human:owner"})
+    assert r.status_code == 409
+    assert r.json()["decision"]["answered_via"] == "loopboard"
+    assert len(await events(repo)) == 1
+
+
+async def test_first_answer_wins_telegram_first(make_app, client_for):
+    app, repo = await setup(make_app)
+    r = await post(client_for, app, await relay(repo), "D-1", {"option": "a", "answered_by": "human:owner"})
+    assert r.status_code == 200
+    r = await post(client_for, app, owner(), "D-1", {"option": "b", "expected_seq": 1})
+    assert r.status_code == 409
+    assert r.json()["decision"]["answered_via"] == "telegram"
+    assert len(await events(repo)) == 1
+
+
+async def test_relay_flag_off_is_404(make_app, client_for):
+    app, repo = await setup(make_app, enabled=False)
+    r = await post(client_for, app, await relay(repo), "D-1", {"option": "a", "answered_by": "human:owner"})
+    assert r.status_code == 404
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+
+
+async def test_only_the_bare_relay_token_is_accepted(make_app, client_for):
+    app, repo = await setup(make_app)
+    for scopes in ("read", "write", "human", "decision:ack", "read,write", "read,write,human", "ingest",
+                   "read,write,ingest,decision:ack,human,answer:relay"):
+        h = bearer(await add_token(repo, name=f"t-{scopes}", scopes=scopes, source="kanban" if scopes == "ingest" else None))
+        r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": "human:owner", "expected_seq": 1})
+        assert r.status_code == 403, scopes
+    assert (await repo.first("select status from decisions"))["status"] == "open"
+    assert await events(repo) == []

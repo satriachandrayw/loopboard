@@ -20,8 +20,10 @@ def main():
     ap.add_argument("--source")
     a = ap.parse_args()
     scopes = [x.strip() for x in a.scopes.split(",")]
-    if not scopes or not set(scopes) <= {"ingest", "read", "write", "human", "decision:ack"}:
-        ap.error("scopes must be a comma list of ingest, read, write, human, decision:ack")
+    if not scopes or not set(scopes) <= {"ingest", "read", "write", "human", "decision:ack", "answer:relay"}:
+        ap.error("scopes must be a comma list of ingest, read, write, human, decision:ack, answer:relay")
+    if "answer:relay" in scopes and scopes != ["answer:relay"]:
+        ap.error("answer:relay is a narrow relay token: it goes alone, with no other scope")
     if "human" in scopes and ("ingest" in scopes or not {"read", "write"} & set(scopes)):
         ap.error("human goes with read and/or write, never with ingest")
     if "ingest" in scopes and not a.source:

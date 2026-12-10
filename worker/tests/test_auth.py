@@ -150,7 +150,7 @@ async def test_valid_access_jwt_grants_all_scopes(make_app, client_for):
     assert r.json() == {
         "name": "owner@example.com",
         "kind": "access",
-        "scopes": ["decision:ack", "ingest", "read", "write"],
+        "scopes": ["answer:relay", "decision:ack", "ingest", "read", "write"],
         "source": None,
     }
 

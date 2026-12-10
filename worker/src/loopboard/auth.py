@@ -11,7 +11,7 @@ from typing import Callable, Literal
 from fastapi import Depends, HTTPException, Request
 
 NBF_LEEWAY = 60
-ALL_SCOPES = frozenset({"ingest", "read", "write", "decision:ack"})
+ALL_SCOPES = frozenset({"ingest", "read", "write", "decision:ack", "answer:relay"})
 
 
 class AuthError(Exception):

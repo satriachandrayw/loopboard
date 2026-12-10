@@ -12,6 +12,7 @@ from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value,
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
+RELAY_SCOPE = "answer:relay"
 STATUS_FILTERS = (*reads.STATUS_GROUPS, *DECISION_STATUSES)
 
 
@@ -27,7 +28,8 @@ class DecisionAnswerIn(BaseModel):
 
     option: str | None = None
     text: str | None = None
-    expected_seq: int = Field(ge=0)
+    expected_seq: int | None = Field(default=None, ge=0)
+    answered_by: str | None = Field(default=None, max_length=80, pattern=r"^human:[^\s][^\x00-\x1f]*$")
 
 
 ACK_STATUS = {"decision.picked_up": "picked_up", "decision.done": "done", "decision.failed": "failed"}
@@ -65,11 +67,21 @@ def _conflict(code, view, **extra):
 
 
 @router.post("/api/decisions/{reply_code}/answer")
-async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_gate), p: Principal = require("write"),
+async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_gate), p: Principal = require(RELAY_SCOPE),
                  repo=Depends(get_repo), now: int = Depends(get_now)):
-    # Answering is the owner's act: a signed-in Access session only, never a token an agent holds.
-    if p.kind != "access":
-        raise HTTPException(403, "answering needs a signed-in session")
+    # Two principals may answer: the owner's Access session, or the one narrow relay token (exactly answer:relay).
+    if p.kind == "access":
+        if body.expected_seq is None:
+            raise HTTPException(422, "expected_seq is required")
+        if body.answered_by is not None:
+            raise HTTPException(422, "answered_by is only for the relay")
+        via, who = "loopboard", f"human:{p.name}"
+    elif p.kind == "token" and p.scopes == frozenset({RELAY_SCOPE}):
+        if body.answered_by is None:
+            raise HTTPException(422, "answered_by is required for the relay")
+        via, who = "telegram", body.answered_by
+    else:
+        raise HTTPException(403, "answering needs a signed-in session or the answer:relay token")
     d = await repo.first("select id, status, options, seq from decisions where reply_code = ?", (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
@@ -84,21 +96,22 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
     refusal = answer_refusal(d["status"], body.option, body.text, options)
     if refusal is not None:
         raise HTTPException(422, refusal)
-    if d["seq"] != body.expected_seq:
+    if body.expected_seq is not None and d["seq"] != body.expected_seq:
         return JSONResponse({"error": "stale_seq", "seq": d["seq"], "decision": await view()}, status_code=409)
     i = option_index(body.option, options)
     pick = body.option if i is not None else None
     value = answer_value(body.option, body.text, options)
-    who = f"human:{p.name}"
-    payload = {"option": body.option, "text": body.text, "expected_seq": body.expected_seq, "who": p.name}
+    seq_guard, seq_args = ("and seq = ?", (body.expected_seq,)) if body.expected_seq is not None else ("", ())
+    payload = {"option": body.option, "text": body.text, "expected_seq": body.expected_seq,
+               "who": who.removeprefix("human:")}
     res = await repo.batch([
-        ("update decisions set status = 'answered', answer = ?, pick = ?, answered_by = ?, answered_via = 'loopboard', "
+        ("update decisions set status = 'answered', answer = ?, pick = ?, answered_by = ?, answered_via = ?, "
          "answered_at = ?, status_at = ?, updated_at = ?, seq = (select coalesce(max(seq), 0) + 1 from decisions) "
-         "where id = ? and status = 'open' and seq = ?",
-         (value, pick, who, now, now, now, d["id"], body.expected_seq)),
+         f"where id = ? and status = 'open' {seq_guard}",
+         (value, pick, who, via, now, now, now, d["id"], *seq_args)),
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
-         "select ?, ?, ?, 'loopboard', 'decision.answered', ? where changes() > 0",
-         (d["id"], now, p.name, json.dumps(payload, sort_keys=True))),
+         "select ?, ?, ?, ?, 'decision.answered', ? where changes() > 0",
+         (d["id"], now, p.name, via, json.dumps(payload, sort_keys=True))),
     ])
     out = await view()
     if res and res[0] is not None:

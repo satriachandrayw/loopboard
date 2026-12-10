@@ -8,8 +8,8 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `human`, `decision:ack`) and may be bound to one `source`. `human` goes with
-  `read`/`write` (never `ingest`) and marks the token as a person's.
+  (`ingest`, `read`, `write`, `human`, `decision:ack`, `answer:relay`) and may be bound to one `source`. `human` goes with
+  `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope.
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
 - Cloudflare Access: when `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, a request with a valid
@@ -279,22 +279,32 @@ epic_key, asked_at, events` (`asked_at` is the decision's `created_at`, the ask'
 ### POST /api/decisions/{reply_code}/answer
 
 Answers an open decision. Off unless the Worker var `DECISIONS_ANSWER_ENABLED` is `true` (the default is
-`false`): while it is off the route is 404 for every caller. A signed-in Access session only: a token,
-whatever its scopes, is 403. Body `{"option"?, "text"?, "expected_seq"}`, no other fields. `option` is a
+`false`): while it is off the route is 404 for every caller. Two callers may answer:
+
+- a signed-in Access session: `expected_seq` is required and `answered_by` must be absent (422 otherwise);
+  `answered_via` is `loopboard`, `answered_by` is `human:<email>`.
+- the relay token: a token whose scopes are exactly `answer:relay`. `answered_by` is required, in the form
+  `human:<name>` (max 80 characters); `answered_via` is `telegram`. `expected_seq` is optional: when it is
+  left out the write is a compare-and-set on `status` `open` alone.
+
+Every other token is 403 whatever its scopes, including one that holds `answer:relay` with other scopes.
+Body `{"option"?, "text"?, "expected_seq"?, "answered_by"?}`, no other fields. `option` is a
 letter (`a` is the first option, up to six); `text` is trimmed, at most 300 characters. At least one of
 them is needed, and `text` alone only when the decision has no options. `expected_seq` (0 or more) is the
-decision's change sequence the caller saw; the write is a compare-and-set on it, so the first answer
-wins. It sets `status` `answered`, `answer` (the text when given, else the chosen option's text), `pick`
-(the letter), `answered_by` `human:<name>`, `answered_via` `loopboard`, `answered_at` and `status_at`,
-moves the sequence above every other row so [the mirror](#get-apidecisions) returns it, and writes one
-`decision.answered` event (`option`, `text`, `expected_seq`, `who`). Returns the decision view.
+decision's change sequence the caller saw; when sent, the write is a compare-and-set on it (a mismatch is
+409 `stale_seq`), so the first answer wins across both channels. It sets `status` `answered`, `answer` (the
+text when given, else the chosen option's text), `pick` (the letter), `answered_by`, `answered_via`,
+`answered_at` and `status_at`, moves the sequence above every other row so [the mirror](#get-apidecisions)
+returns it, and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
+`telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
+Returns the decision view.
 Follow-up answers on an answered decision are not handled: they are 409.
 
-Status codes: 200 answered; 403 not an Access session; 404 flag off or unknown code; 409
+Status codes: 200 answered; 403 neither an Access session nor the relay token; 404 flag off or unknown code; 409
 `{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),
 or `{"error": "stale_seq", "seq": <int>, "decision": view}` when it is open but its sequence is not
 `expected_seq` (nothing is written); 422 bad body, no answer given, an unknown option, or text alone on a decision that has
-options.
+options, `expected_seq` missing for Access, `answered_by` missing for the relay or sent by Access.
 
 ### GET /api/decisions
 
