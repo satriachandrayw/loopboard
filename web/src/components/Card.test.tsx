@@ -59,7 +59,7 @@ it('test_first_line_key_stage_project_and_progress', () => {
   const { container } = show({})
   expect(container.querySelector('.top .key')!.textContent).toBe('DEMO-E1')
   expect(container.querySelector('.top .lbl')!.textContent).toBe('build')
-  expect(container.querySelector('.top .proj')!.textContent).toBe('DEMO')
+  expect(container.querySelector('.top .pbadge')!.textContent).toBe('D')
   expect(screen.getByText('2/4')).toBeTruthy()
   expect((container.querySelector('.pb i') as HTMLElement).style.width).toBe('50%')
 })
@@ -77,20 +77,59 @@ it('test_format_age', () => {
   expect(formatAge(48 * 3600)).toBe('2d')
 })
 
-it('test_card_shows_description_clamped', () => {
+it('test_card_shows_goal_as_one_line_under_title', () => {
   const { container } = show({ goal: 'Ship the thing. '.repeat(120) })
-  const d = container.querySelector('.desc')!
-  expect(d.textContent).toContain('Ship the thing.')
-  expect(d.className).toBe('desc')
+  const g = container.querySelector('.goal')!
+  expect(g.textContent).toContain('Ship the thing.')
+  expect(g.tagName).toBe('P')
   // Under the title, before the progress bar.
-  expect(d.previousElementSibling!.className).toBe('ti')
-  expect(d.nextElementSibling!.className).toBe('pb')
+  expect(g.previousElementSibling!.className).toBe('ti')
+  expect(g.nextElementSibling!.className).toBe('pb')
+  expect(container.querySelector('.desc')).toBeNull()
 })
 
-it('test_card_without_goal_has_no_description', () => {
+it('test_card_without_goal_has_no_goal_line', () => {
   const { container } = show({ goal: null })
-  expect(container.querySelector('.desc')).toBeNull()
+  expect(container.querySelector('.goal')).toBeNull()
   expect(container.textContent).not.toContain('null')
+})
+
+it('test_epic_card_uses_task_card_shape_and_project_edge', () => {
+  const { container } = show({ project_key: 'DEMO' })
+  const art = container.querySelector('article')!
+  expect(art.classList.contains('task-card')).toBe(true)
+  expect(art.classList.contains('epic-card')).toBe(true)
+  expect(art.style.getPropertyValue('--pb')).not.toBe('')
+})
+
+it('test_amber_on_you_tag_only_when_waiting_on_owner', () => {
+  const { container } = show({ waiting_on: 'human:owner' })
+  expect(container.querySelector('.foot .flag-you')!.textContent).toBe('On you')
+  cleanup()
+  const agent = show({ waiting_on: 'agent:builder' })
+  expect(agent.container.querySelector('.flag-you')).toBeNull()
+  cleanup()
+  expect(show({ waiting_on: 'source:CI' }).container.querySelector('.flag-you')).toBeNull()
+})
+
+it('test_backlog_parked_is_grey_never_amber_or_red', () => {
+  const { container } = show({ column: 'backlog', waiting_on: 'human:owner', stalled: true, progress: { done: 0, total: 0 } })
+  expect(container.querySelector('.flag-you')).toBeNull()
+  expect(container.querySelector('.card.stalled')).toBeNull()
+  expect(container.querySelector('.epic-card.stalled')).toBeNull()
+  expect(container.querySelector('.wait-parked')!.textContent).toBe('parked <1 d')
+})
+
+it('test_progress_reads_done_of_total', () => {
+  const { container } = show({ progress: { done: 3, total: 5 } })
+  expect(container.querySelector('.w span')!.textContent).toBe('3/5')
+  expect((container.querySelector('.pb i') as HTMLElement).style.width).toBe('60%')
+})
+
+it('test_owner_shows_initials_and_name_in_foot', () => {
+  const { container } = show({ owner: 'jo.doe' })
+  expect(container.querySelector('.foot .av')!.textContent).toBe('JD')
+  expect(container.querySelector('.foot .own')!.textContent).toBe('jo.doe')
 })
 
 it('test_parked_text_pinned', () => {

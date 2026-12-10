@@ -31,6 +31,13 @@ export function who(waitingOn: string | null | undefined): string | null {
   return i >= 0 ? waitingOn.slice(i + 1) : waitingOn
 }
 
+// `owner` -> `OW`, `jo.doe` -> `JD`. Shared by the task and epic board cards.
+export function initials(owner: string): string {
+  const parts = owner.trim().split(/[\s._-]+/).filter(Boolean)
+  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : owner.trim().slice(0, 2)
+  return letters.toUpperCase()
+}
+
 export function waitKind(waitingOn: string | null | undefined): 'human' | 'agent' | 'source' | null {
   if (waitingOn?.startsWith('human:')) return 'human'
   if (waitingOn?.startsWith('agent:')) return 'agent'

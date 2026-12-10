@@ -287,6 +287,9 @@
 .task-card .flag.flag-stalled { border-color: var(--line); color: var(--mute); }
 .task-card .flag.flag-red { border-color: var(--red-line); color: var(--red); }
 .task-card .wait-human, .task-card .text-you { color: var(--mute); font-weight: 400; }
+/* Epic card: the project colour is the left edge (--pb is set inline); a stalled epic keeps the red edge. */
+.task-card.epic-card { border-left: 3px solid var(--pb); }
+.task-card.epic-card.stalled { border-left-color: var(--red); }
 .dark .task-card .ticon, .dark .task-detail .ticon { color: #60a5fa; }
 .dark .task-card .picon.low, .dark .task-detail .picon.low { color: #60a5fa; }
 .dark .task-card .echip, .dark .task-detail .echip { color: color-mix(in oklab, var(--pb) 40%, var(--text)); }

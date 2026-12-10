@@ -1,6 +1,7 @@
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
-import { ageSince, epicHref, FLAG_TEXT, parkedText, RED_FLAGS, waitKind, who } from '../format'
+import { ageSince, epicHref, FLAG_TEXT, initials, parkedText, RED_FLAGS, waitKind, who } from '../format'
+import { projectBadgeColor } from '../labelColor'
 import type { Card as CardT } from '../types'
 import Menu from './Menu'
 
@@ -41,9 +42,16 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
     ...card.flags.map((f) => ({ id: f, text: FLAG_TEXT[f] ?? f.replaceAll('_', ' '), red: RED_FLAGS.has(f) })),
     ...(card.review_owner ? [{ id: 'review_owner', text: `review · ${card.review_owner === 'human' ? 'you' : 'agent'}`, red: false }] : []),
   ]
+  // Same look as the task card: the project colour is the edge, the goal is one line, the owner
+  // sits in the foot. Only a human wait gets the amber "On you" tag. Backlog is never stalled.
+  const onYou = card.column !== 'backlog' && waitKind(card.waiting_on) === 'human'
+  const stalled = card.stalled && card.column !== 'backlog'
+  const badge = projectBadgeColor(card.project_key)
+  const owner = card.owner?.trim() ?? ''
   return (
     <article
-      className={`card${card.stalled ? ' stalled' : ''}${card.column === 'done' ? ' done' : ''}`}
+      className={`card task-card epic-card${stalled ? ' stalled' : ''}${card.column === 'done' ? ' done' : ''}`}
+      style={{ '--pb': badge } as CSSProperties}
       draggable={card.column === 'backlog'}
       onClick={open}
       onDragStart={(e) => {
@@ -54,10 +62,10 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
       <div className="top">
         <span className="key">{card.key}</span>
         {card.stage && card.column !== 'done' && <span className="lbl">{card.stage}</span>}
-        <span className="proj">{card.project_key}</span>
+        <span className="pbadge" style={{ background: badge }} aria-hidden="true">{card.project_key.slice(0, 1)}</span>
       </div>
       <h3 className="ti"><a href={epicHref(card.key)}>{card.title}</a></h3>
-      {card.goal?.trim() && <p className="desc">{card.goal}</p>}
+      {card.goal?.trim() && <p className="goal">{card.goal}</p>}
       {total > 0 && (
         <div className="pb" aria-hidden="true"><i style={{ width: `${Math.round((100 * done) / total)}%` }} /></div>
       )}
@@ -66,8 +74,15 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
         <Waiting card={card} nowSeconds={nowSeconds} />
       </div>
       {(card.decisions_open ?? 0) > 0 && <p className="decisions-open">{card.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(card.decisions_open))}</p>}
-      {(pills.length > 0 || moves.length > 0) && (
+      {(owner || onYou || pills.length > 0 || moves.length > 0) && (
         <div className="foot">
+          {owner && (
+            <span className="who">
+              <span className="av" aria-hidden="true">{initials(owner)}</span>
+              <span className="own">{owner}</span>
+            </span>
+          )}
+          {onYou && <span className="flag flag-you">On you</span>}
           {pills.map((p) => (
             <span key={p.id} className={`flag flag-${p.id}${p.red ? ' flag-red' : ''}`}>{p.text}</span>
           ))}

@@ -2,7 +2,7 @@ import type { MouseEvent } from 'react'
 import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
-import { ageSince, FLAG_TEXT, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
+import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
 import { EpicChip, LabelPills } from './TaskChips'
@@ -29,13 +29,6 @@ const TYPE_ICON: Partial<Record<TaskView['type'], LucideIcon>> = { task: CheckSq
 const PRIORITY: Partial<Record<TaskView['priority'], { Icon: LucideIcon; tone: string }>> = {
   high: { Icon: ChevronsUp, tone: 'high' },
   low: { Icon: ChevronDown, tone: 'low' },
-}
-
-// `owner` -> `OW`, `jo.doe` -> `JD`.
-function initials(owner: string): string {
-  const parts = owner.trim().split(/[\s._-]+/).filter(Boolean)
-  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : owner.trim().slice(0, 2)
-  return letters.toUpperCase()
 }
 
 function linksLine(task: TaskView): string {
