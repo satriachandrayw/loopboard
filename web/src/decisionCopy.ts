@@ -12,3 +12,43 @@ export const DECISION_STATUS_TEXT: Record<string, string> = {
   open: 'open', answered: 'answered', done: 'done', failed: 'failed', moot: 'moot',
   expired: 'expired', dropped: 'dropped',
 }
+
+// Answer controls (owner answers in the web UI).
+export const ANSWER_TEXT_MAX = 300
+
+export function viaCopy(via: string | null): string {
+  if (!via) return ''
+  if (via === 'telegram') return 'via Telegram'
+  if (via === 'loopboard') return 'in Loopboard'
+  return `via ${via}`
+}
+
+// Only the owner answers, so a `human:` answerer is never named; an `agent:` value is, so it stands out.
+export function byCopy(by: string | null): string {
+  const raw = (by ?? '').trim()
+  if (!raw || raw.startsWith('human:')) return ''
+  const name = raw.replace(/^agent:/, '').trim()
+  return name ? `by ${name}` : ''
+}
+
+const joinWords = (...parts: string[]) => parts.filter(Boolean).join(' ')
+
+export const ANSWER = {
+  send: 'Send answer',
+  sending: 'Sending…',
+  formLabel: 'Answer this decision',
+  pickLegend: 'Pick one',
+  textLabel: 'Your answer',
+  counter: (n: number) => `${n}/300`,
+  failed: 'The answer did not send. Try again.',
+  invalid: 'That answer was not accepted.',
+  stale: 'This decision changed. Reload to see it.',
+  reload: 'Reload',
+  justNow: 'just now',
+  hint: () => 'Pick one, then Send answer. Or reply in Telegram with',
+  hintText: () => 'Type your answer, then Send answer. Or reply in Telegram with',
+  already: (by: string | null, via: string | null, answer: string) =>
+    `${joinWords('Already answered', byCopy(by), viaCopy(via))}: ${answer}`,
+  answered: (answer: string, by: string | null, via: string | null, when: string) =>
+    `Answered: ${answer} · ${[byCopy(by), viaCopy(via), when].filter(Boolean).join(' · ')}`,
+}

@@ -473,7 +473,8 @@ table.t a { color: var(--text); }
 /* Desktop sizes (>= 768 px), Paperclip's sizing system. Phone (<= 640 px) keeps its rules above. */
 @media (min-width: 768px) {
   .screen > .top { padding-left: 24px; padding-right: 24px; min-height: 48px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
-  .top .t, .t { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; }
+  /* Page titles only (h1.t): the Links table is also class t and stays in normal case. */
+  .top h1.t, h1.t { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; }
   .columns { gap: 12px; padding: 16px 24px; overflow-x: auto; }
   .column { flex: 1 1 0; min-width: 260px; padding: 8px; border-radius: 8px; min-height: 600px; }
   .colh { font-size: 12px; font-weight: 600; letter-spacing: .06em; margin: 4px 8px 8px; }
@@ -488,3 +489,15 @@ table.t a { color: var(--text); }
   .ctx { font-size: 13px; }
   .split .r { position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; }
 }
+
+/* E15: the answer controls */
+.answer-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.answer-hint .answer-code { display: inline-flex; white-space: nowrap; vertical-align: middle; }
+.answer-options { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.answer-options legend { font-size: 12px; color: var(--mute); padding: 0; margin-bottom: 4px; }
+.answer-option { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.answer-text { display: flex; flex-direction: column; gap: 4px; }
+.answer-text textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--chip-on-line); border-radius: 6px; background: transparent; color: var(--text); }
+.answer-count { align-self: flex-end; font-size: 11px; color: var(--mute); }
+.answer-done, .answer-stale { margin-top: 10px; }
+.answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

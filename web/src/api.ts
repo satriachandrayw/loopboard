@@ -9,10 +9,13 @@ export class AuthError extends Error {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number) {
+  // The parsed JSON of the error response, or null when it had none.
+  body: unknown
+  constructor(status: number, body: unknown = null) {
     super(`request failed: ${status}`)
     this.name = 'ApiError'
     this.status = status
+    this.body = body
   }
 }
 
@@ -30,7 +33,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (res.status === 401) throw new AuthError()
-  if (!res.ok) throw new ApiError(res.status)
+  if (!res.ok) {
+    let errBody: unknown = null
+    try {
+      errBody = await res.json()
+    } catch {
+      errBody = null
+    }
+    throw new ApiError(res.status, errBody)
+  }
   return (await res.json()) as T
 }
 

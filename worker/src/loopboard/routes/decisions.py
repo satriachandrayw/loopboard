@@ -138,10 +138,11 @@ async def mirror(since: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=2
 
 @router.get("/api/decisions/{reply_code}")
 async def get_one(reply_code: str, p: Principal = require("read"), repo=Depends(get_repo)):
-    d = await repo.first("select id from decisions where reply_code = ?", (reply_code,))
+    d = await repo.first("select id, seq from decisions where reply_code = ?", (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
     [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
+    out["seq"] = d["seq"]
     rows = await repo.query("select at, actor, via, kind, payload from decision_events where decision_id = ? "
                             "order by at, id", (d["id"],))
     out["events"] = [{**r, "payload": json.loads(r["payload"])} for r in rows]

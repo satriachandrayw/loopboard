@@ -11,6 +11,7 @@
   padding: 8px 20px 24px; width: 100%; box-sizing: border-box; }
 .td-main { min-width: 0; }
 .td-sec { margin-bottom: 18px; }
+.btns + .td-sec { margin-top: 18px; }
 .td-h { color: var(--mute); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
 .td-text { max-width: 80ch; margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .td-muted, .td-none { color: var(--mute); }
@@ -38,3 +39,8 @@
   .task-detail .td-head { padding: 14px 14px 6px; }
   .td-title { font-size: 19px; }
 }
+
+/* Links table: fills its value cell, breaks at word gaps; the status column stays narrow. */
+.prop dd > table.t { width: 100%; table-layout: auto; }
+.prop dd table.t td, .prop dd table.t a { overflow-wrap: break-word; word-break: normal; white-space: normal; }
+.prop dd table.t td:last-child { width: 1%; white-space: nowrap; }

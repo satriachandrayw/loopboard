@@ -77,7 +77,9 @@ See [connectors.md](connectors.md).
 
 ### GET /api/health
 
-`{"ok": true, "principal": "<name>"}`. 200.
+`{"ok": true, "principal": "<name>", "answer_enabled": <bool>}`. 200. `answer_enabled` is true only for a
+signed-in Access session while `DECISIONS_ANSWER_ENABLED` is `true`; a token always gets false, whatever its
+scopes. The web shows the answer controls only when it is true.
 
 ### GET /api/projects
 
@@ -323,7 +325,7 @@ the next page is `offset + limit`.
 
 One decision with its whole history. Scope `read` (or an Access session); an ingest-only token is 403.
 Returns the decision view (see [the mirror](#get-apidecisions) for the fields, plus `question`, `options`
-and `pick`) with `events` replaced by every event of the decision, oldest first, as
+and `pick`, plus `seq`, the value the answer route takes as `expected_seq`) with `events` replaced by every event of the decision, oldest first, as
 `{at, actor, via, kind, payload}` (`payload` decoded from JSON). Writes nothing. 404 for an unknown code.
 
 ### POST /api/decisions/{reply_code}/events

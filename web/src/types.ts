@@ -183,6 +183,8 @@ export interface Decision {
   reply_code: string
   question: string
   status: DecisionStatus
+  // Only the single-decision read carries it: the value the answer route takes as expected_seq.
+  seq?: number
   task_key: string | null
   project_key?: string | null
   // When the ask was made (the ask's real created time), seconds.

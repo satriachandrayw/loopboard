@@ -44,8 +44,10 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.answer_enabled = answer_enabled
 
     @app.get("/api/health")
-    async def health(p: Principal = require("read")):
-        return {"ok": True, "principal": p.name}
+    async def health(request: Request, p: Principal = require("read")):
+        # Answering is owner-only: a token is never the owner, so it never sees the answer controls.
+        enabled = get_answer_enabled(request) and p.kind == "access"
+        return {"ok": True, "principal": p.name, "answer_enabled": enabled}
 
     from loopboard.routes import ingest as ingest_routes
 

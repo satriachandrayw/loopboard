@@ -1,0 +1,176 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import AnswerBox from './AnswerBox'
+import AnswerControls from './AnswerControls'
+import DecisionRow from './DecisionRow'
+import { resetAnswerFlag } from '../answerFlag'
+import { json, posts, stubApi, urls } from '../test/api'
+import type { Decision } from '../types'
+
+beforeEach(() => resetAnswerFlag())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const dec = (extra: Partial<Decision> = {}): Decision => ({
+  id: 1, reply_code: 'D-1', question: 'Which format?', status: 'open', task_key: 'DEMO-1', options: ['a) CSV', 'b) JSON'],
+  pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null,
+  outcome_evidence: null, seq: 7, ...extra,
+})
+const ON = { '/api/health': { ok: true, principal: 'owner', answer_enabled: true } }
+const stub = (extra: Record<string, unknown> = {}, d: Decision = dec()) =>
+  stubApi({ ...ON, 'GET /api/decisions/D-1': d, 'POST /api/decisions/D-1/answer': { ...d, status: 'answered', answer: 'JSON',
+    answered_by: 'human:owner', answered_via: 'loopboard', answered_at: Math.floor(Date.now() / 1000) }, ...extra })
+const send = () => screen.getByRole('button', { name: 'Send answer' })
+
+it('shows no controls when the server says answering is off', async () => {
+  const f = stub({ '/api/health': { ok: true, principal: 'owner', answer_enabled: false } })
+  const { container } = render(<AnswerControls code="D-1" />)
+  await waitFor(() => expect(urls(f)).toContain('/api/health'))
+  expect(container.innerHTML).toBe('')
+  expect(posts(f)).toHaveLength(0)
+})
+
+it('shows no controls when the decision is not open', async () => {
+  const f = stub({}, dec({ status: 'answered' }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await waitFor(() => expect(urls(f)).toContain('/api/decisions/D-1'))
+  expect(container.querySelector('form')).toBeNull()
+})
+
+it('hides the controls when the route answers 404', async () => {
+  const f = stub({ 'POST /api/decisions/D-1/answer': json({ detail: 'not found' }, 404) })
+  const { container } = render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('b) JSON'))
+  await userEvent.click(send())
+  await waitFor(() => expect(container.innerHTML).toBe(''))
+  expect(posts(f)).toHaveLength(1)
+})
+
+it('selecting an option sends nothing', async () => {
+  const f = stub()
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  expect(posts(f)).toHaveLength(0)
+})
+
+it('send is disabled until an option is picked', async () => {
+  stub()
+  render(<AnswerControls code="D-1" />)
+  await screen.findByLabelText('a) CSV')
+  expect((send() as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.click(screen.getByLabelText('b) JSON'))
+  expect((send() as HTMLButtonElement).disabled).toBe(false)
+})
+
+it('send posts once with the decision seq and shows the answered state', async () => {
+  const f = stub()
+  const { container } = render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('b) JSON'))
+  await userEvent.click(send())
+  expect((await screen.findByRole('status')).textContent).toBe('Answered: JSON · in Loopboard · just now')
+  expect(posts(f)).toEqual([{ url: '/api/decisions/D-1/answer', body: { option: 'b', text: null, expected_seq: 7 } }])
+  expect(container.querySelector('form')).toBeNull()
+})
+
+it('a 409 already_answered shows who, how and the answer', async () => {
+  const done = dec({ status: 'answered', answer: 'CSV', answered_by: 'human:Sam', answered_via: 'telegram' })
+  stub({ 'POST /api/decisions/D-1/answer': json({ error: 'already_answered', decision: done }, 409) })
+  const { container } = render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  await userEvent.click(send())
+  expect((await screen.findByRole('alert')).textContent).toBe('Already answered via Telegram: CSV')
+  expect(container.querySelector('form')).toBeNull()
+})
+
+it('a 409 stale_seq asks to reload and offers a reload action', async () => {
+  stub({ 'POST /api/decisions/D-1/answer': json({ error: 'stale_seq', seq: 9, decision: dec({ seq: 9 }) }, 409) })
+  const reload = vi.fn()
+  vi.stubGlobal('location', { ...window.location, reload })
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  await userEvent.click(send())
+  expect((await screen.findByRole('alert')).textContent).toBe('This decision changed. Reload to see it.')
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
+  expect(reload).toHaveBeenCalled()
+})
+
+it('a 422 shows the server message', async () => {
+  stub({ 'POST /api/decisions/D-1/answer': json({ detail: 'option is not one of the choices' }, 422) })
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  await userEvent.click(send())
+  expect((await screen.findByRole('alert')).textContent).toBe('option is not one of the choices')
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeTruthy()
+})
+
+it('while sending the controls are disabled and the route is called once', async () => {
+  let release: (v: Response) => void = () => {}
+  const f = stub({ 'POST /api/decisions/D-1/answer': () => new Promise<Response>((r) => { release = r }) })
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  await userEvent.click(send())
+  const busy = await screen.findByRole('button', { name: 'Sending…' })
+  expect((busy as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByLabelText('b) JSON') as HTMLInputElement).disabled).toBe(true)
+  await userEvent.click(busy)
+  expect(posts(f)).toHaveLength(1)
+  release(json({ ...dec(), status: 'answered', answer: 'CSV', answered_via: 'loopboard', answered_at: 1 }))
+  await screen.findByRole('status')
+})
+
+it('a text box appears only when the decision has no options and counts to 300', async () => {
+  const f = stub({}, dec({ options: [] }))
+  render(<AnswerControls code="D-1" />)
+  const box = await screen.findByLabelText('Your answer')
+  expect(screen.queryByRole('radio')).toBeNull()
+  await userEvent.type(box, 'hi')
+  expect(screen.getByText('2/300')).toBeTruthy()
+  await userEvent.click(send())
+  await screen.findByRole('status')
+  expect(posts(f)[0].body).toEqual({ option: null, text: 'hi', expected_seq: 7 })
+})
+
+it('text over 300 characters keeps send disabled', async () => {
+  stub({}, dec({ options: [] }))
+  render(<AnswerControls code="D-1" />)
+  const box = await screen.findByLabelText('Your answer')
+  await userEvent.click(box)
+  await userEvent.paste('x'.repeat(301))
+  expect(screen.getByText('301/300')).toBeTruthy()
+  expect((send() as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('the task and epic Decisions rows get the same controls when the decision is open', async () => {
+  stub()
+  render(<DecisionRow decision={dec()} />)
+  expect(await screen.findByRole('button', { name: 'Send answer' })).toBeTruthy()
+})
+
+const ask = { ask_kind: 'decide', question: 'Which format?', answer_how: 'Reply in chat', reply_code: 'D-1' } as never
+
+it('with the controls on, the hint and the code chip replace the plain answer_how line', async () => {
+  stub()
+  render(<AnswerBox ask={ask} />)
+  expect(await screen.findByText(/Pick one, then Send answer\. Or reply in Telegram with/)).toBeTruthy()
+  expect(screen.queryByText('Reply in chat')).toBeNull()
+  expect(screen.getAllByText('D-1')).toHaveLength(1)
+})
+
+it('a text-only decision gets the typing hint', async () => {
+  stub({}, dec({ options: [] }))
+  render(<AnswerControls code="D-1" />)
+  expect(await screen.findByText(/Type your answer, then Send answer\. Or reply in Telegram with/)).toBeTruthy()
+})
+
+it('after an answer the hint and the Copy chip are gone', async () => {
+  stub()
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText('a) CSV'))
+  await userEvent.click(send())
+  await screen.findByRole('status')
+  expect(screen.queryByText(/Pick one/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy D-1' })).toBeNull()
+})

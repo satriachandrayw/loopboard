@@ -1,6 +1,7 @@
 import {
   DECISION_EVIDENCE_LABEL, DECISION_PICK_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
 } from '../decisionCopy'
+import AnswerControls from './AnswerControls'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 
@@ -34,6 +35,7 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
           ))}
         </ul>
       )}
+      {!compact && d.status === 'open' && <AnswerControls code={d.reply_code} />}
       {d.pick && (d.options ?? []).length === 0 && <p className="s">{`${DECISION_PICK_LABEL}: ${d.pick}`}</p>}
       {d.answer && <p className="s answer">{d.answer}</p>}
       {(d.answered_via || d.answered_by) && (
