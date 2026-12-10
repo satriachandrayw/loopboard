@@ -90,6 +90,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const tasks = Array.isArray(data?.tasks) ? data.tasks : []
   const relations = epic && data ? relationLines(epic.id, tasks, data.relations ?? []) : []
   const kind = waitKind(epic?.waiting_on)
+  const stageText = epic ? (epic.column === 'done' ? 'done' : epic.stage) : null
   const badge = epic ? projectBadgeColor(epic.project_key) : ''
   const docs = epic ? LINKS.filter(([f]) => epic[f]) : []
   const done = epic?.progress.done ?? 0
@@ -102,7 +103,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
           <header className="td-head">
             <div className="td-top">
               <span className="key">{epic.key}</span>
-              {epic.stage && epic.column !== 'done' && <span className="lbl">{epic.stage}</span>}
+              {stageText && <span className="lbl">{stageText}</span>}
             </div>
             <h1 className="td-title">{epic.title}</h1>
           </header>
@@ -142,7 +143,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               {(data.decisions ?? []).length > 0 && (
                 <section className="td-sec decisions">
                   <h2 className="td-h">{DECISIONS_HEADING}</h2>
-                  {data.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
+                  {data.decisions!.map((d) => <DecisionRow key={d.id} decision={d} compact />)}
                 </section>
               )}
               <ActivityLog events={data.events} />

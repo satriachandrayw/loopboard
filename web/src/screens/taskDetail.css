@@ -33,6 +33,10 @@
 .prop dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
 .td-side .pbadge { margin-left: 0; }
 .prop dd > .stage-track { width: 100%; }
+.epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }
+.epic-tasks td.own { overflow-wrap: anywhere; }
+.td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
+.td-docs a { color: var(--acc); text-decoration: underline; }
 .td-next { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); }
 @media (max-width: 640px) {
   .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }

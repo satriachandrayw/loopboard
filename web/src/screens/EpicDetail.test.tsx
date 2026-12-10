@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EpicDetail from './EpicDetail'
 import { clearToken } from '../token'
+import { resetAnswerFlag } from '../answerFlag'
 import { board, epicCard, posts, PROJECTS, stubApi, taskView } from '../test/api'
 import phoneCss from './taskDetail.css?raw'
 
@@ -21,7 +22,7 @@ function detail(flags: string[] = []) {
     ],
   }
 }
-beforeEach(() => clearToken())
+beforeEach(() => { clearToken(); resetAnswerFlag() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('test_epic_detail_lists_tasks_and_add_task', async () => {
@@ -104,15 +105,18 @@ it('test_goal_links_and_relations', async () => {
     expect(a.getAttribute('rel')).toBe('noreferrer')
   }
   expect(screen.queryByRole('link', { name: 'Spec' })).toBeNull()
-  expect(screen.getByText('T-prog blocks epic #9')).toBeTruthy()
-  expect(screen.getByText('This epic is blocked by epic #7')).toBeTruthy()
+  const linksRow = [...document.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Links')!
+  expect([...linksRow.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['T-prog blocks epic #9', 'This epic is blocked by epic #7'])
 })
 
 it('test_no_relations_section_when_empty', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json({ ...detail(), relations: [] })))
-  render(<EpicDetail epicKey="DEMO-E1" />)
+  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
   await waitFor(() => screen.getByText('T-todo'))
   expect(screen.queryByRole('heading', { name: 'Relations' })).toBeNull()
+  const links = [...container.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Links')!
+  expect(links.querySelector('dd')!.textContent).toBe('—')
+  expect(links.querySelector('li')).toBeNull()
 })
 
 it('test_stage_track_marks_past_and_current_stage', async () => {
@@ -125,10 +129,15 @@ it('test_stage_track_marks_past_and_current_stage', async () => {
 })
 
 it('test_epic_detail_lists_decisions_read_only', async () => {
-  stubApi({ '/api/epics/DEMO-E1': { ...detail(), decisions: [{ id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }] }, '/api/projects': PROJECTS })
+  const d1 = { id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }
+  const f = stubApi({ '/api/epics/DEMO-E1': { ...detail(), decisions: [d1] }, '/api/projects': PROJECTS, '/api/health': { answer_enabled: true }, '/api/decisions/D-1': d1 })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByRole('heading', { name: 'Decisions' })
   expect(screen.getByText('Ship the demo on Friday?')).toBeTruthy()
+  expect(screen.getByText('a) yes')).toBeTruthy()
+  expect(screen.getByText('b) no')).toBeTruthy()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(f.mock.calls.map((c) => String(c[0])).some((u) => u.includes('/api/decisions/'))).toBe(false)
   expect(document.querySelectorAll('.decisions button, .decisions input, .decisions textarea')).toHaveLength(0)
 })
 
@@ -186,6 +195,16 @@ it('test_amber_wait_on_epic_page_only_when_waiting_on_owner', async () => {
   await screen.findByText('T-todo')
   expect(a.container.querySelector('aside.td-side .wait-human')).toBeNull()
   expect(a.container.querySelector('aside.td-side .wait-agent')!.textContent).toBe('coder')
+  // A merged-not-live flag is neutral, not amber, and the agent wait stays teal.
+  cleanup()
+  const flagged = detail(['merged_not_live'])
+  flagged.epic.waiting_on = 'agent:coder'
+  stubApi({ '/api/epics/DEMO-E1': flagged, '/api/projects': PROJECTS })
+  const g = render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(g.container.querySelector('aside.td-side .wait-agent')).toBeTruthy()
+  expect(g.container.querySelector('.foot .flag-merged_not_live')!.classList.contains('flag-red')).toBe(false)
+  expect(phoneCss).toContain('.epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }')
   cleanup()
   stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
   const h = render(<EpicDetail epicKey="DEMO-E1" />)
@@ -199,9 +218,49 @@ it('test_side_panel_follows_main_column_and_stacks_on_phone', async () => {
   await screen.findByText('T-todo')
   const main = container.querySelector('.td-main')!
   const side = container.querySelector('aside.td-side')!
+  expect(container.querySelector('.epic-tasks td.own')).toBeTruthy()
+  expect(phoneCss).toContain('.epic-tasks td.own { overflow-wrap: anywhere; }')
   expect(main.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   // Phone (640 px and below): one column, the panel loses its sticky position and stacks under the main column.
   const phone = phoneCss.slice(phoneCss.indexOf('@media (max-width: 640px)'))
   expect(phone).toContain('.td-cols { grid-template-columns: minmax(0, 1fr);')
   expect(phone).toContain('.td-side { position: static; }')
+})
+
+it('test_long_task_owner_wraps_in_its_cell', async () => {
+  const d = detail()
+  d.tasks[0] = taskView(1, 'todo', { summary: 'T-todo', owner: 'W'.repeat(64) })
+  stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
+  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const own = container.querySelector('.epic-tasks td.own')!
+  expect(own.textContent).toBe('W'.repeat(64))
+  expect(phoneCss).toContain('.epic-tasks td.own { overflow-wrap: anywhere; }')
+})
+
+it('test_progress_bar_fill_matches_n_of_m', async () => {
+  stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
+  const a = render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const row = (c: HTMLElement) => [...c.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Progress')!
+  expect(row(a.container).textContent).toContain('1/2')
+  expect((row(a.container).querySelector('.pb i') as HTMLElement).style.width).toBe('50%')
+  cleanup()
+  const empty = detail()
+  empty.epic.progress = { done: 0, total: 0 }
+  stubApi({ '/api/epics/DEMO-E1': empty, '/api/projects': PROJECTS })
+  const b = render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(row(b.container).textContent).toBe('0/0')
+  expect(row(b.container).querySelector('.pb i')).toBeNull()
+})
+
+it('test_done_epic_keeps_stage_chip_and_docs_links_are_underlined', async () => {
+  const d = detail()
+  Object.assign(d.epic, { column: 'done', home_url: 'https://h.test' })
+  stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
+  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(container.querySelector('.td-top .lbl')!.textContent).toBe('done')
+  expect(phoneCss).toContain('.td-docs a { color: var(--acc); text-decoration: underline; }')
 })
