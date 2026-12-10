@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { ANSWER, ANSWER_TEXT_MAX } from '../decisionCopy'
@@ -11,10 +11,6 @@ type Outcome =
   | { kind: 'answered'; line: string }
   | { kind: 'already'; line: string }
   | { kind: 'stale' }
-
-// Reports whether AnswerControls is actually showing something (it renders nothing for an unknown code or
-// a closed decision), so the plain how line stays until it is. Provided by AnswerSlot.
-export const ControlsShown = createContext<(shown: boolean) => void>(() => {})
 
 const letter = (i: number) => String.fromCharCode(97 + i)
 
@@ -55,13 +51,6 @@ export default function AnswerControls({ code, onAnswered }: { code: string; onA
     }
   }, [enc])
 
-  const setShown = useContext(ControlsShown)
-  const visible = enabled && !!view && (outcome.kind !== 'form' || view.status === 'open')
-  useEffect(() => {
-    setShown(visible)
-    return () => setShown(false)
-  }, [visible, setShown])
-
   if (!enabled || !view) return null
   const options = view.options ?? []
   const hasOptions = options.length > 0
@@ -100,7 +89,7 @@ export default function AnswerControls({ code, onAnswered }: { code: string; onA
       const { answered_by: by, answered_via: via } = out
       const answer = out.answer ?? ''
       setOutcome({ kind: 'answered', line: ANSWER.answered(answer, by, via, when) })
-      onAnswered?.()
+      onAnswered?.() // the Needs-you list reloads (the row leaves) and the change is announced; the line stays until then
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
       const b = errorBody(e)

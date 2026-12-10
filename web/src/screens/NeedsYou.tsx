@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
-import AnswerBox, { AnswerSlot, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
+import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
@@ -35,11 +35,6 @@ function ReleaseItems({ row }: { row: NeedsYouRow }) {
   )
 }
 
-// A decision the card can answer in place: not a release row, and it has a reply code.
-const showsConfirm = (r: NeedsYouRow) => r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
-const isDecision = (r: NeedsYouRow) =>
-  r.kind !== 'release' && !!r.reply_code && r.ask_kind !== 'confirm' && !showsConfirm(r)
-
 interface RowProps {
   row: NeedsYouRow
   wide: boolean
@@ -47,14 +42,17 @@ interface RowProps {
   busy: boolean
   onConfirm: (ref: string) => void
   onAnswered: () => void
-  onMark: (code: string) => void
 }
 
-function Row({ row: r, wide, selected, busy, onConfirm, onAnswered: reload, onMark }: RowProps) {
-  const onAnswered = () => { onMark(r.reply_code!); reload() }
+// A decision card: a task or epic ask with a reply code, not a release and not a Confirm done row.
+const isDecision = (r: NeedsYouRow) =>
+  r.kind !== 'release' && !!r.reply_code && !(r.kind === 'task' && r.reasons.includes('awaiting your confirmation'))
+
+function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
   const [open, setOpen] = useState(false)
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
+  // Clicks on the answer controls (and any other control) never change the selection.
   const select = (e: MouseEvent) => {
     if (!wide || (e.target as HTMLElement).closest('a, button, input, label, textarea, select, fieldset')) return
     window.location.hash = needsYouHref(r.ref)
@@ -74,13 +72,17 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered: reload, onMa
           <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
         )}
       </div>
-      <AnswerSlot key={r.reply_code} enabled={isDecision(r)}>
-        <Question ask={r}>
-          {r.context && <p className="ctx">{r.context}</p>}
-          {isDecision(r) && <AnswerControls code={r.reply_code!} onAnswered={onAnswered} />}
-        </Question>
-      </AnswerSlot>
-      {showsConfirm(r) && (
+      {isDecision(r) ? (
+        <ControlsHere.Provider value={true}>
+          <Question ask={r}>
+            {r.context && <p className="ctx">{r.context}</p>}
+            <AnswerControls code={r.reply_code!} onAnswered={onAnswered} />
+          </Question>
+        </ControlsHere.Provider>
+      ) : (
+        <Question ask={r}>{r.context && <p className="ctx">{r.context}</p>}</Question>
+      )}
+      {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
         </div>
@@ -130,10 +132,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     useApi<NeedsYouRow[]>(withProject('/api/needs-you', project), 'Could not load.')
   const [busy, setBusy] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
-  const [answered, setAnswered] = useState<Record<string, unknown>>({})
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
-  // An answered decision can still be reported as waiting by its source; hide it once a reload has landed.
-  const rows = (Array.isArray(data) ? data : []).filter((r) => !r.reply_code || answered[r.reply_code] === undefined || answered[r.reply_code] === data)
+  const rows = Array.isArray(data) ? data : []
   const later = rows.filter((r) => r.ask_kind === 'later')
   const nowCount = rows.length - later.length
   const sel = wide ? (rows.find((r) => r.ref === selected) ?? rows.find((r) => r.ask_kind !== 'later') ?? null) : null
@@ -154,8 +154,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
 
   const row = (r: NeedsYouRow) => (
     <Row key={`${r.kind}:${r.ref}`} row={r} wide={wide} selected={sel?.ref === r.ref} busy={busy}
-      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }}
-      onMark={(code) => setAnswered((a) => ({ ...a, [code]: data }))} />
+      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }} />
   )
   const Wrap = embedded ? 'div' : 'main'
   const list = (

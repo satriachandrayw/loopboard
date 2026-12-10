@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
-import AnswerControls, { ControlsShown } from './AnswerControls'
+import AnswerControls from './AnswerControls'
 import CopyCode from './CopyCode'
 import type { Ask } from '../types'
 
@@ -12,30 +12,16 @@ export function KindLabel({ kind }: { kind: string }) {
   return <span className={`kind k-${kind}`}>{KIND_LABEL[kind] ?? kind}</span>
 }
 
-// True where the answer controls render: AnswerBox and a Needs-you decision card.
+// True where the answer controls render: inside AnswerBox (task page, desktop box is read-only) and on a
+// Needs-you list card. Question drops its plain how line only while this is true and the flag is on.
 export const ControlsHere = createContext(false)
-
-const ShownNow = createContext(false)
-
-// Marks where answer controls may render and keeps the plain how line until they do.
-export function AnswerSlot({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  const [shown, setShown] = useState(false)
-  return (
-    <ControlsHere.Provider value={enabled}>
-      <ControlsShown.Provider value={setShown}>
-        <ShownNow.Provider value={shown}>{children}</ShownNow.Provider>
-      </ControlsShown.Provider>
-    </AnswerSlot>
-  )
-}
 
 // The question with a leading `?`, then how to answer and the reply code with Copy.
 export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) {
   // With the answer controls on, their own hint and code chip replace this plain line.
   const flagOn = useAnswerOn()
   const inBox = useContext(ControlsHere)
-  const shown = useContext(ShownNow)
-  const controlsOn = flagOn && inBox && shown
+  const controlsOn = flagOn && inBox
   return (
     <>
       {ask.missing_question && <span className="flag nq">No question recorded</span>}
@@ -52,10 +38,10 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 }
 
 // Task page and desktop detail: the answer box on top. `action` holds an existing button (Confirm done).
-// `controls={false}` shows the question read-only (the desktop side panel, where the card holds the form).
+// `controls` false: the box shows the question read-only (the desktop split; the Needs-you card holds the live form).
 export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
   return (
-    <AnswerSlot enabled={controls}>
+    <ControlsHere.Provider value={controls}>
       <section className="box ans" aria-label="Your answer">
         <h2 className="bh">Your answer</h2>
         <Question ask={ask}>{controls && ask.reply_code && <AnswerControls code={ask.reply_code} />}</Question>
