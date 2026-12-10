@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import DecisionRow from '../components/DecisionRow'
 import Menu from '../components/Menu'
+import Prop from '../components/Prop'
 import TaskActivity from '../components/TaskActivity'
 import { EpicChip, LabelPills } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
@@ -57,10 +57,6 @@ const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 function DetailEpicChip({ epicKey, color }: { epicKey: string; color: string }) {
   const { data } = useApi<EpicDetailResponse>(`/api/epics/${encodeURIComponent(epicKey)}`, 'Could not load the epic.')
   return <a className="td-epic" href={epicHref(epicKey)}><EpicChip epicKey={epicKey} title={data?.epic?.title ?? epicKey} color={color} /></a>
-}
-
-function Prop({ name, children }: { name: string; children: ReactNode }) {
-  return <div className="prop"><dt>{name}</dt><dd>{children}</dd></div>
 }
 
 // `embedded`: inside the Needs you desktop split, so a <section> rather than a second <main>.

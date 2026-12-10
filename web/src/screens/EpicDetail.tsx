@@ -3,18 +3,24 @@ import { apiPost, AuthError } from '../api'
 import ActivityLog from '../components/ActivityLog'
 import DecisionRow from '../components/DecisionRow'
 import NewTaskForm from '../components/NewTaskForm'
+import Prop from '../components/Prop'
 import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, FLAG_TEXT, linkChips, RED_FLAGS, STATUS_TEXT, taskHref, waitKind, who } from '../format'
+import { projectBadgeColor } from '../labelColor'
 import { useProjects } from '../project'
 import { useApi } from '../useApi'
 import type { EpicDetailResponse, Relation, TaskView } from '../types'
+import './taskDetail.css'
 
 const LINKS: ['home_url' | 'spec_url' | 'plan_url', string][] = [
   ['home_url', 'Home'],
   ['spec_url', 'Spec'],
   ['plan_url', 'Plan'],
 ]
+
+const NO_GOAL = 'No goal yet.'
+const NO_DOCS = 'No docs linked.'
 
 const STAGES = ['idea', 'spec', 'plan', 'build', 'review', 'ship', 'done']
 
@@ -28,9 +34,7 @@ function StageTrack({ stage, column }: { stage: string | null; column: string })
           <span key={s} className={i < at ? 'd' : i === at ? 'c' : undefined} />
         ))}
       </div>
-      <div className="stagel">
-        {STAGES.map((s) => <span key={s}>{s[0].toUpperCase() + s.slice(1)}</span>)}
-      </div>
+      <div className="stagel">{column === 'done' ? 'done' : (stage ?? 'none')}</div>
     </div>
   )
 }
@@ -49,9 +53,8 @@ function relationLines(epicId: number, tasks: TaskView[], relations: Relation[])
   )
 }
 
-// One task in the epic's list: key, summary with its link chips, status and who it waits on.
+// One task in the epic's list: key, summary with its link chips, status and owner.
 function TaskRow({ task }: { task: TaskView }) {
-  const kind = waitKind(task.waiting_on)
   const chips = linkChips(task.links_summary)
   return (
     <tr>
@@ -60,11 +63,10 @@ function TaskRow({ task }: { task: TaskView }) {
         <a href={taskHref(task.key)}>{task.summary}</a>
         <div className="chips-line">
           {chips.length ? chips.map((c) => <span key={c} className="chip-link">{c}</span>) : <span className="s">no links yet</span>}
-          <span className="s">{`owner ${task.owner}`}</span>
         </div>
       </td>
       <td className="st"><span className={`status st-${task.status}`}>{STATUS_TEXT[task.status] ?? task.status}</span></td>
-      <td className="wh">{task.status !== 'done' && kind && <span className={`wait-${kind}`}>{who(task.waiting_on)}</span>}</td>
+      <td className="own">{task.owner || '—'}</td>
     </tr>
   )
 }
@@ -88,42 +90,29 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const tasks = Array.isArray(data?.tasks) ? data.tasks : []
   const relations = epic && data ? relationLines(epic.id, tasks, data.relations ?? []) : []
   const kind = waitKind(epic?.waiting_on)
+  const badge = epic ? projectBadgeColor(epic.project_key) : ''
+  const docs = epic ? LINKS.filter(([f]) => epic[f]) : []
+  const done = epic?.progress.done ?? 0
+  const total = epic?.progress.total ?? 0
   return (
-    <main className="screen list epic-detail">
+    <main className="screen task-detail epic-detail">
       {error && <p className="error" role="alert">{error}</p>}
       {epic && data && (
         <>
-          <header className="top">
-            <h1 className="t"><span className="key">{epic.key}</span> {epic.title}</h1>
-            <p className="s">
-              {[epic.project_key, epic.owner && `owner ${epic.owner}`].filter(Boolean).join(' · ')}
-              {LINKS.some(([f]) => epic[f]) && (
-                <span className="links">
-                  {LINKS.map(([f, label]) =>
-                    epic[f] ? (
-                      <a key={f} href={epic[f]!} target="_blank" rel="noreferrer">{label}</a>
-                    ) : null,
-                  )}
-                </span>
-              )}
-            </p>
+          <header className="td-head">
+            <div className="td-top">
+              <span className="key">{epic.key}</span>
+              {epic.stage && epic.column !== 'done' && <span className="lbl">{epic.stage}</span>}
+            </div>
+            <h1 className="td-title">{epic.title}</h1>
           </header>
-          <div className="body">
-            <StageTrack stage={epic.stage} column={epic.column} />
-            <div className="card facts">
-              {epic.goal && (<><div className="meta">Description</div><p className="next goal">{epic.goal}</p></>)}
-              <div className="meta">Next step</div>
-              <p className="next">{epic.next_step ?? '-'}</p>
-              <dl>
-                <dt>Waiting on</dt>
-                <dd className={kind ? `wait-${kind}` : undefined}>{epic.waiting_on ?? '-'}</dd>
-                <dt>Progress</dt><dd>{`${epic.progress.done}/${epic.progress.total}`}</dd>
-              </dl>
-              {epic.progress.total > 0 && (
-                <div className="pb" aria-hidden="true">
-                  <i style={{ width: `${Math.round((100 * epic.progress.done) / epic.progress.total)}%` }} />
-                </div>
-              )}
+          <div className="td-cols">
+            <div className="td-main">
+              <section className="td-sec">
+                <h2 className="td-h">Goal</h2>
+                {epic.goal ? <p className="td-text">{epic.goal}</p> : <p className="td-none">{NO_GOAL}</p>}
+                {epic.next_step && <p className="td-next"><b>Next step</b>{` ${epic.next_step}`}</p>}
+              </section>
               {(epic.flags.length > 0 || epic.stalled) && (
                 <div className="foot">
                   {epic.stalled && <span className="flag flag-red">stalled</span>}
@@ -137,37 +126,66 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
                   <button type="button" className="btn" onClick={() => void confirm()}>Confirm done</button>
                 </div>
               )}
-            </div>
-            <h2 className="sec">{`Tasks · ${epic.progress.done}/${epic.progress.total} done`}</h2>
-            <div className="card box">
-              <table className="t epic-tasks">
-                <tbody>
-                  {tasks.map((t) => <TaskRow key={t.id} task={t} />)}
-                  <tr>
-                    <td colSpan={4}>
-                      <button type="button" className="add" onClick={() => setAdding(true)}>+ Add task</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            {relations.length > 0 && (
-              <section className="relations">
-                <h2 className="sec">Relations</h2>
-                <ul className="card">
-                  {relations.map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
+              <section className="td-sec">
+                <h2 className="td-h">{`Tasks · ${done}/${total} done`}</h2>
+                <table className="t epic-tasks">
+                  <tbody>
+                    {tasks.map((t) => <TaskRow key={t.id} task={t} />)}
+                    <tr>
+                      <td colSpan={4}>
+                        <button type="button" className="add" onClick={() => setAdding(true)}>+ Add task</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </section>
-            )}
-            {(data.decisions ?? []).length > 0 && (
-              <section className="card box decisions">
-                <h2 className="bh">{DECISIONS_HEADING}</h2>
-                {data.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
+              {(data.decisions ?? []).length > 0 && (
+                <section className="td-sec decisions">
+                  <h2 className="td-h">{DECISIONS_HEADING}</h2>
+                  {data.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)}
+                </section>
+              )}
+              <ActivityLog events={data.events} />
+              <section className="td-sec docs">
+                <h2 className="td-h">Docs</h2>
+                {docs.length ? (
+                  <ul className="td-docs">
+                    {docs.map(([f, label]) => (
+                      <li key={f}><a href={epic[f]!} target="_blank" rel="noreferrer">{label}</a></li>
+                    ))}
+                  </ul>
+                ) : <p className="td-none">{NO_DOCS}</p>}
               </section>
-            )}
-            <ActivityLog events={data.events} />
+            </div>
+            <aside className="td-side" aria-label="Properties">
+              <h2 className="td-h">Properties</h2>
+              <dl className="props">
+                <Prop name="Stage"><StageTrack stage={epic.stage} column={epic.column} /></Prop>
+                <Prop name="Progress">
+                  <span>{`${done}/${total}`}</span>
+                  {total > 0 && (
+                    <div className="pb" aria-hidden="true" style={{ width: '100%' }}>
+                      <i style={{ width: `${Math.round((100 * done) / total)}%` }} />
+                    </div>
+                  )}
+                </Prop>
+                <Prop name="Owner">{epic.owner || '—'}</Prop>
+                <Prop name="Waiting on">
+                  {epic.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(epic.waiting_on)}</span> : '—'}
+                </Prop>
+                <Prop name="Project">
+                  <span className="pbadge" style={{ background: badge }} aria-hidden="true">{epic.project_key.slice(0, 1)}</span>
+                  {` ${epic.project_key}`}
+                </Prop>
+                <Prop name="Links">
+                  {relations.length ? (
+                    <ul className="td-rel">
+                      {relations.map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
+                  ) : '—'}
+                </Prop>
+              </dl>
+            </aside>
           </div>
           {adding && (
             <NewTaskForm
