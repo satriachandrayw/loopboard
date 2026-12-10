@@ -1,0 +1,64 @@
+# Loopboard CI/CD on the Woodpecker server. Every push runs the test gate and the local acceptance
+# check; a push to main that passes both deploys to production (scripts/deploy-ci.sh), applying any
+# pending D1 migration first. Pull requests never run here (the project does not allow them).
+# Deploy secrets are push-only and limited to the pinned step image; the clone uses a read-only key.
+
+when:
+  - event: [push, manual]
+
+clone:
+  git:
+    image: ghcr.io/satriachandrayw/monorepo-ops/woodpecker-git-resilient@sha256:41d4f24900e769756889d6dae74b0aae65a7c6d81ff87fcd8de1b3b19e7ffe64
+    settings:
+      use-ssh: true
+      protocol-version: 2
+      remote-ssh: ssh://git@ssh.github.com:443/satriachandrayw/loopboard.git
+      ssh-key-private:
+        from_secret: github_ci_deploy_key
+      ssh-host-key-alias: github.com
+      ssh-host-key:
+        from_secret: github_ssh_host_key
+      attempts: 5
+      idle-timeout: 180s
+      ssh-connect-timeout: 20s
+      ssh-server-alive-interval: 10s
+      ssh-server-alive-count-max: 6
+      partial: false
+      depth: 1
+      tags: false
+      recursive: false
+      lfs: false
+
+steps:
+  - name: test
+    image: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
+    commands:
+      # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
+      - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
+      - bash scripts/test.sh
+
+  - name: acceptance
+    image: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
+    depends_on: [test]
+    commands:
+      # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
+      - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
+      - bash scripts/acceptance-local.sh
+
+  - name: deploy
+    image: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
+    depends_on: [acceptance]
+    when:
+      - event: push
+        branch: main
+    environment:
+      CLOUDFLARE_API_TOKEN:
+        from_secret: cloudflare_api_token
+      WRANGLER_LOCAL:
+        from_secret: loopboard_wrangler_local
+      LOOPBOARD_READ_TOKEN:
+        from_secret: loopboard_read_token
+    commands:
+      # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
+      - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
+      - bash scripts/deploy-ci.sh

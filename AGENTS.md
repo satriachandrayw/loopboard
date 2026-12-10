@@ -33,12 +33,13 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - No pull requests: the owner fast-forwards `main` after reviewing. Never push to `main`; ask before
   the first push of any branch. Conventional Commits, with the card key in parentheses when there is
   one, e.g. `feat: ... (LOOPBOARD-E11)`.
-- Merge to `main` is not a deploy of the Worker, but the owner's sync runs the connectors from `main`,
-  so a connector change is live once merged.
-- Deploy is a manual step, only on the owner's OK each time: the full gate chained with `&&` to the deploy
-  command, using a private wrangler config kept outside the repo (never commit it). Apply a new D1
-  migration remotely before deploying code that reads it, each on its own OK. Agents never deploy or
-  run remote migrations.
+- A push to `main` is a production deploy. CI (`.woodpecker/ci.yml`) runs the full gate and the
+  acceptance check on every push; on `main` it then runs `scripts/deploy-ci.sh`, which applies any pending
+  D1 migration (after logging a D1 Time Travel restore point) and deploys. So a push to `main` needs the
+  owner's OK, and a migration must be expand-only: it applies before the new code ships, so the code
+  that is live must keep working with it. The private wrangler config lives only outside the repo and in
+  the CI secret store (never commit it). Agents never deploy or run remote migrations by hand.
+- The owner's sync runs the connectors from `main`, so a connector change is live once merged.
 
 ## Public repo
 - Everything here is public: no hostnames, account or database IDs, emails, tokens or private paths
