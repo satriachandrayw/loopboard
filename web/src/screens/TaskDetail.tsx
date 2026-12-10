@@ -126,7 +126,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
           </header>
           <div className="td-cols">
             <div className="td-main">
-              {t.ask && <AnswerBox ask={t.ask} action={awaiting && confirmBtn} />}
+              {t.ask && <AnswerBox ask={t.ask} action={awaiting && confirmBtn} controls={!embedded} />}
               <section className="td-sec">
                 <h2 className="td-h">Goal</h2>
                 {goal ? <p className="td-text">{goal}</p> : <p className="td-none">{NO_GOAL}</p>}

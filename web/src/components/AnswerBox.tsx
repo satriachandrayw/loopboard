@@ -12,8 +12,8 @@ export function KindLabel({ kind }: { kind: string }) {
   return <span className={`kind k-${kind}`}>{KIND_LABEL[kind] ?? kind}</span>
 }
 
-// True inside AnswerBox, the only place the answer controls render (a Needs-you list card has none).
-const ControlsHere = createContext(false)
+// True where the answer controls render: AnswerBox and a Needs-you decision card.
+export const ControlsHere = createContext(false)
 
 // The question with a leading `?`, then how to answer and the reply code with Copy.
 export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) {
@@ -37,12 +37,13 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 }
 
 // Task page and desktop detail: the answer box on top. `action` holds an existing button (Confirm done).
-export default function AnswerBox({ ask, action }: { ask: Ask; action?: ReactNode }) {
+// `controls={false}` shows the question read-only (the desktop side panel, where the card holds the form).
+export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
   return (
-    <ControlsHere.Provider value={true}>
+    <ControlsHere.Provider value={controls}>
       <section className="box ans" aria-label="Your answer">
         <h2 className="bh">Your answer</h2>
-        <Question ask={ask}>{ask.reply_code && <AnswerControls code={ask.reply_code} />}</Question>
+        <Question ask={ask}>{controls && ask.reply_code && <AnswerControls code={ask.reply_code} />}</Question>
         {action && <div className="btns">{action}</div>}
       </section>
     </ControlsHere.Provider>

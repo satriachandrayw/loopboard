@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
-import AnswerBox, { KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
+import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
+import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
 import { navHref } from '../nav'
@@ -34,20 +35,24 @@ function ReleaseItems({ row }: { row: NeedsYouRow }) {
   )
 }
 
+// A decision the card can answer in place: not a release row, and it has a reply code.
+const isDecision = (r: NeedsYouRow) => r.kind !== 'release' && !!r.reply_code
+
 interface RowProps {
   row: NeedsYouRow
   wide: boolean
   selected: boolean
   busy: boolean
   onConfirm: (ref: string) => void
+  onAnswered: () => void
 }
 
-function Row({ row: r, wide, selected, busy, onConfirm }: RowProps) {
+function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
   const [open, setOpen] = useState(false)
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
   const select = (e: MouseEvent) => {
-    if (!wide || (e.target as HTMLElement).closest('a, button')) return
+    if (!wide || (e.target as HTMLElement).closest('a, button, input, label, textarea, select, fieldset')) return
     window.location.hash = needsYouHref(r.ref)
   }
   const n = r.items?.length ?? 0
@@ -65,7 +70,12 @@ function Row({ row: r, wide, selected, busy, onConfirm }: RowProps) {
           <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
         )}
       </div>
-      <Question ask={r}>{r.context && <p className="ctx">{r.context}</p>}</Question>
+      <ControlsHere.Provider value={isDecision(r)}>
+        <Question ask={r}>
+          {r.context && <p className="ctx">{r.context}</p>}
+          {isDecision(r) && <AnswerControls code={r.reply_code!} onAnswered={onAnswered} />}
+        </Question>
+      </ControlsHere.Provider>
       {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
@@ -91,7 +101,7 @@ function Detail({ row }: { row: NeedsYouRow }) {
         <h1 className="t">{row.title}</h1>
       </header>
       <div className="body">
-        <AnswerBox ask={row} />
+        <AnswerBox ask={row} controls={false} />
         {row.kind === 'release' ? (
           <section className="card box">
             <h2 className="bh">Merged, not live</h2>
@@ -138,7 +148,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
 
   const row = (r: NeedsYouRow) => (
     <Row key={`${r.kind}:${r.ref}`} row={r} wide={wide} selected={sel?.ref === r.ref} busy={busy}
-      onConfirm={(ref) => void confirm(ref)} />
+      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }} />
   )
   const Wrap = embedded ? 'div' : 'main'
   const list = (

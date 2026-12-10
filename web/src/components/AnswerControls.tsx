@@ -21,7 +21,7 @@ function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: 
 
 // The owner's answer controls: pick an option (or type), then Send answer. Renders nothing unless the
 // server said answering is on for this caller and the decision is open.
-export default function AnswerControls({ code }: { code: string }) {
+export default function AnswerControls({ code, onAnswered }: { code: string; onAnswered?: () => void }) {
   const enc = encodeURIComponent(code)
   const [enabled, setEnabled] = useState(false)
   const [view, setView] = useState<Decision | null>(null)
@@ -89,6 +89,7 @@ export default function AnswerControls({ code }: { code: string }) {
       const { answered_by: by, answered_via: via } = out
       const answer = out.answer ?? ''
       setOutcome({ kind: 'answered', line: ANSWER.answered(answer, by, via, when) })
+      onAnswered?.()
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
       const b = errorBody(e)
