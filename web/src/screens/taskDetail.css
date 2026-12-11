@@ -7,6 +7,9 @@
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .td-title { font-size: 22px; font-weight: 650; line-height: 1.3; margin: 8px 0 0; }
 .td-epic { text-decoration: none; display: inline-flex; max-width: 100%; }
+/* The page root is the query container, so the stacking below follows the width of the detail itself
+   (the Needs you split pane on a tablet), not only the viewport. */
+.task-detail { container-type: inline-size; container-name: td; }
 .td-cols { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 24px; align-items: start;
   padding: 8px 20px 24px; width: 100%; box-sizing: border-box; }
 .td-main { min-width: 0; }
@@ -32,12 +35,18 @@
 .prop dt { color: var(--mute); }
 .prop dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
 .td-side .pbadge { margin-left: 0; }
+.td-side .echip { min-width: 0; max-width: 100%; }
+.td-side .echip .ekey { flex: none; white-space: nowrap; }
 .prop dd > .stage-track { width: 100%; }
 .epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }
 .epic-tasks td.own { overflow-wrap: anywhere; }
 .td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
 .td-docs a { color: var(--acc); text-decoration: underline; }
 .td-next { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); }
+@container td (max-width: 760px) {
+  .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
+  .td-side { position: static; }
+}
 @media (max-width: 640px) {
   .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
   .td-side { position: static; }
