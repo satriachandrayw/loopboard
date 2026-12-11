@@ -63,7 +63,8 @@ export interface NeedsYouRow extends Ask {
   reasons: string[]
   context: string | null
   items: ReleaseItem[] | null
-  // The decision view of reply_code (Needs you carries it inline; null when the code has no decision).
+  // The decision view of reply_code: `decision: Decision | null`, inline from Needs you (null when the code has
+  // no decision). Optional here so older fixtures and bare-array servers still type-check.
   decision?: Decision | null
 }
 
