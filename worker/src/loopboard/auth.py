@@ -136,7 +136,10 @@ async def authenticate(request: Request, repo, *, access, jwks, verify_sig, now)
             scopes = frozenset(s.strip() for s in row["scopes"].split(",") if s.strip())
             return Principal(row["name"], "token", scopes, row["source"])
         # invalid bearer: fall through to the Access path (e.g. a stale token header)
-    jwt = request.headers.get("cf-access-jwt-assertion")
+    # Access adds the header on protected paths. On the paths an Access bypass app covers (/api/decisions,
+    # /api/ingest) it adds nothing, so a signed-in browser is known only by its CF_Authorization cookie:
+    # the same signed JWT, checked the same way. The header wins when both are present.
+    jwt = request.headers.get("cf-access-jwt-assertion") or request.cookies.get("CF_Authorization")
     if access is not None and jwt:
         if verify_sig is None:
             raise AuthError("no verifier")

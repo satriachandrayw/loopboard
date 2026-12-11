@@ -13,7 +13,9 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
 - Cloudflare Access: when `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, a request with a valid
-  `Cf-Access-Jwt-Assertion` (RS256, audience `ACCESS_AUD`) is accepted with all scopes. The
+  `Cf-Access-Jwt-Assertion` (RS256, audience `ACCESS_AUD`) is accepted with all scopes. Without that
+  header, the `CF_Authorization` cookie (the same JWT) is checked the same way: paths behind an Access
+  bypass app (`/api/decisions`, `/api/ingest`) get no header, only the browser's cookie. The
   `Cf-Access-Authenticated-User-Email` header alone is never trusted.
 - Status codes for every route: `401` no or invalid credentials, `403` the credentials lack the
   scope (or an ingest token bound to another source or to none), `422` invalid body or parameters.

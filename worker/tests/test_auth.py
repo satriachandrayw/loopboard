@@ -376,3 +376,41 @@ async def test_api_responses_carry_security_headers(make_app, client_for):
     for r in (ok, denied):
         assert r.headers["x-content-type-options"] == "nosniff"
         assert r.headers["cache-control"] == "no-store"
+
+
+async def test_access_cookie_without_header_grants_access(make_app, client_for):
+    # A bypassed path (/api/decisions) gets no Access header; the browser's CF_Authorization cookie is enough.
+    app, _ = access_app(make_app)
+
+    @app.get("/api/who")
+    async def who(p=require("read")):
+        return {"name": p.name, "kind": p.kind}
+
+    async with client_for(app) as c:
+        r = await c.get("/api/who", headers={"Cookie": f"CF_Authorization={sign(claims())}"})
+    assert r.status_code == 200
+    assert r.json() == {"name": "owner@example.com", "kind": "access"}
+
+
+async def test_access_cookie_is_verified_like_the_header(make_app, client_for):
+    app, _ = access_app(make_app)
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    async with client_for(app) as c:
+        for jwt in (sign(claims(aud=["other"])), sign(claims(exp=NOW - 1)), sign(claims(), key=other), "junk"):
+            r = await c.get("/api/health", headers={"Cookie": f"CF_Authorization={jwt}"})
+            assert r.status_code == 401
+
+
+async def test_access_header_wins_over_cookie(make_app, client_for):
+    app, _ = access_app(make_app)
+    async with client_for(app) as c:
+        r = await c.get("/api/health", headers={"Cf-Access-Jwt-Assertion": sign(claims(exp=NOW - 1)),
+                                                "Cookie": f"CF_Authorization={sign(claims())}"})
+    assert r.status_code == 401
+
+
+async def test_access_cookie_ignored_when_access_is_off(make_app, client_for):
+    app, _ = access_app(make_app, access=None)
+    async with client_for(app) as c:
+        r = await c.get("/api/health", headers={"Cookie": f"CF_Authorization={sign(claims())}"})
+    assert r.status_code == 401
