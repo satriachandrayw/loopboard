@@ -441,16 +441,17 @@ async def _project_names(repo) -> dict[str, str]:
     return {p["key"]: p["name"] for p in await repo.query("select key, name from projects")}
 
 
-async def _answered_codes(repo, codes) -> set[str]:
-    """Reply codes that have a decision no longer open (answered in Loopboard, picked up, done, ...).
-    A code with no decision row is not in the set: its task or epic row keeps listing."""
-    codes = sorted({c for c in codes if c})
-    out: set[str] = set()
-    for part in chunks(codes, 90):
-        for r in await repo.query(
-                f"select distinct reply_code from decisions where status != 'open' and reply_code in ({_qs(len(part))})",
-                part):
-            out.add(r["reply_code"])
+async def _decision_views_by_code(repo, codes) -> dict[str, dict]:
+    """The decision view of each reply code that has a decision row, as GET /api/decisions/{code} shows it
+    (decision_views plus `seq`; `events` are the newest 20). One decision_views read per 90 codes, so a page
+    of rows costs one query for its decisions and one for their events. A code with no decision row is not
+    in the map."""
+    out: dict[str, dict] = {}
+    for part in chunks(sorted({c for c in codes if c}), 90):
+        seq = {r["reply_code"]: r["seq"] for r in await repo.query(
+            f"select reply_code, seq from decisions where reply_code in ({_qs(len(part))})", part)}
+        for v in await decision_views(repo, f"d.reply_code in ({_qs(len(part))})", part):
+            out[v["reply_code"]] = {**v, "seq": seq.get(v["reply_code"])}
     return out
 
 
@@ -491,14 +492,26 @@ async def needs_you(repo, *, now, project_key=None) -> list[dict]:
                      "project_key": t["project_key"], "epic_key": t["epic_key"], "url": a["url"],
                      "waiting_on": t["waiting_on"], "waiting_since": v["waiting_since"], "reasons": reasons,
                      **{k: v for k, v in a.items() if k != "url"}, "context": t["description"], "items": None})
-    # A task or epic ask whose decision was answered here (or moved on) leaves the list at once, before
-    # the connector closes its task; a reply code with no decision row keeps listing.
-    answered = await _answered_codes(repo, [r["reply_code"] for r in rows])
-    rows = [r for r in rows if r["reply_code"] not in answered]
+    # One decision read for the whole list: a task or epic ask whose decision was answered here (or moved on)
+    # leaves the list at once, before the connector closes its task; a reply code with no decision row keeps
+    # listing. Each kept row carries its decision view (`decision`, None without one), so the list needs no
+    # per-card read.
+    views = await _decision_views_by_code(repo, [r["reply_code"] for r in rows])
+    rows = [r for r in rows if views.get(r["reply_code"], {}).get("status", "open") == "open"]
     rows += release_rows(open_tasks, await _project_names(repo))
+    for r in rows:
+        r["decision"] = views.get(r.get("reply_code"))
     kinds = ("epic", "task", "release")
     return sorted(rows, key=lambda r: (ASK_ORDER.index(r["ask_kind"]), r["waiting_since"],
                                        kinds.index(r["kind"]), r["id"]))
+
+
+async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int = 0) -> dict:
+    """One page of the Needs-you list (same order and rules as needs_you): `rows`, `total` (every row) and
+    `to_answer` (the rows that are not `later`, which is the sidebar count)."""
+    rows = await needs_you(repo, now=now, project_key=project_key)
+    return {"rows": rows[offset:offset + limit], "total": len(rows),
+            "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
 
 
 async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]:

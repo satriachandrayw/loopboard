@@ -97,12 +97,18 @@ than 7 days are hidden. `goal` (the description) is null on epics created before
 
 ### GET /api/needs-you
 
-Query: `project` (key). What waits on the human, each row with its question
-(docs/design-needs-you-questions.md). 200. Every row:
+Query: `project` (key), `limit` (1-100), `offset` (0 or more). What waits on the human, each row with its
+question (docs/design-needs-you-questions.md). 200. Every row:
 `{kind: "task"|"epic"|"release", id, ref, title, project_key, epic_key, url, waiting_on, waiting_since,
 reasons, ask_kind: "decide"|"review"|"release"|"confirm"|"later", question, answer_how, reply_code,
-context, auto, missing_question, items}`. `context` is the task description or epic goal, unchanged
-(a Release row lists its items' titles). `auto` is true when the question was computed rather than
+context, auto, missing_question, items, decision}`. `decision` is the row's decision as
+`GET /api/decisions/{reply_code}` shows it (`seq`, `events` newest 20), or null when the row has no
+decision; read it inline instead of one GET per card.
+Without `limit` the body is the bare array of all rows (MCP and older clients). With `limit` the body is
+`{rows, total, to_answer}`: the page of rows in the same order, `total` every row, and `to_answer` the rows
+that are not `later` (the sidebar count, so a page of 1 gives it). Page `offset` by the rows already shown.
+The rows and their decisions come from one list read: one decisions query per 90 reply codes.
+`context` is the task description or epic goal, unchanged (a Release row lists its items' titles). `auto` is true when the question was computed rather than
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
 `release` rows: `[{ref, title, url, project_key}]` of the merged-not-live links, oldest first.
 `reasons` (`waiting on you`, `awaiting your approval`, `awaiting your confirmation`,

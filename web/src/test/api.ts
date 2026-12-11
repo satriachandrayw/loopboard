@@ -2,6 +2,25 @@ import { vi } from 'vitest'
 
 export const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 
+// The paged /api/needs-you body for a bare list of rows: `limit`/`offset` slice it like the server does, and
+// `decision` is attached from the fixture's `decision` field or null (the list carries decisions inline).
+export function needsPage(all: Record<string, unknown>[], url: string, routes: Record<string, unknown> = {}) {
+  const q = new URL(url, 'http://t').searchParams
+  const offset = Number(q.get('offset') ?? 0)
+  const limit = Number(q.get('limit') ?? all.length)
+  // A row's decision is the fixture's own `decision`, else a stubbed GET /api/decisions/{code} (the server inlines it).
+  const inline = (r: Record<string, unknown>) => {
+    const code = r.reply_code
+    const key = `/api/decisions/${code}`
+    const h = typeof code === 'string' ? (routes[`GET ${key}`] ?? routes[key]) : undefined
+    const stub = typeof h === 'function' ? (h as (u: string) => unknown)(`/api/decisions/${code}`) : h
+    const body = stub instanceof Response ? null : stub
+    return { decision: body ?? null, ...r }
+  }
+  const rows = all.slice(offset, offset + limit).map(inline)
+  return { rows, total: all.length, to_answer: all.filter((r) => r.ask_kind !== 'later').length }
+}
+
 type Handler = unknown | ((url: string, init?: RequestInit) => unknown)
 
 // Routes are keyed by "METHOD /path" or "/path" (any method); the query string is ignored.
@@ -13,7 +32,9 @@ export function stubApi(routes: Record<string, Handler>) {
     const h = routes[`${method} ${path}`] ?? routes[path]
     if (h === undefined) return json(method === 'GET' ? [] : {})
     const v = typeof h === 'function' ? await (h as (u: string, i?: RequestInit) => unknown)(String(u), init) : h
-    return v instanceof Response ? v : json(v)
+    if (v instanceof Response) return v
+    if (path === '/api/needs-you' && Array.isArray(v)) return json(needsPage(v, String(u), routes))
+    return json(v)
   })
   vi.stubGlobal('fetch', f)
   return f

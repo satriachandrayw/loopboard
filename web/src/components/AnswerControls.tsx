@@ -23,8 +23,10 @@ function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: 
 // server said answering is on for this caller and the decision is open.
 // onLive(true) only while the form or its answered/already line is on screen: those replace the plain
 // how line. Anything else (no decision, not open, stale, switched off) reports false and the plain line stays.
-export default function AnswerControls({ code, onAnswered, onLive }: {
-  code: string; onAnswered?: () => void; onLive?: (live: boolean) => void
+// `decision`: the view the list already carries (Needs you sends it inline, null when the code has no decision).
+// When it is given, no read is made. When it is not given, the view is read by code (TaskDetail, AnswerBox).
+export default function AnswerControls({ code, decision, onAnswered, onLive }: {
+  code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void
 }) {
   const enc = encodeURIComponent(code)
   const [enabled, setEnabled] = useState(false)
@@ -40,6 +42,14 @@ export default function AnswerControls({ code, onAnswered, onLive }: {
     let cancelled = false
     void (async () => {
       if (!(await answerEnabled())) return
+      if (decision !== undefined) {
+        // Given inline: null means the code has no decision, so nothing to answer and no read.
+        if (!cancelled && decision) {
+          setView(decision)
+          setEnabled(true)
+        }
+        return
+      }
       try {
         const d = await apiGet<Decision>(`/api/decisions/${enc}`)
         if (!cancelled) {
@@ -53,7 +63,8 @@ export default function AnswerControls({ code, onAnswered, onLive }: {
     return () => {
       cancelled = true
     }
-  }, [enc])
+    // decision identity changes only when the list is reloaded; the form state (outcome, pick) is kept.
+  }, [enc, decision])
 
   const live = enabled && !!view && (outcome.kind === 'answered' || outcome.kind === 'already' ||
     (outcome.kind === 'form' && view.status === 'open'))

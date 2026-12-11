@@ -57,7 +57,7 @@ it('test_answer_reloads_list_and_announces', async () => {
   await user.click(await within(li).findByLabelText('b) JSON'))
   await user.click(within(li).getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(heard).toHaveBeenCalled())
-  await waitFor(() => expect(urls(f).filter((u) => u === '/api/needs-you').length).toBeGreaterThanOrEqual(2))
+  await waitFor(() => expect(urls(f).filter((u) => u.startsWith('/api/needs-you')).length).toBeGreaterThanOrEqual(2))
   await waitFor(() => expect(screen.queryByText('Title DEMO-1')).toBeNull())
   window.removeEventListener(REFRESH_EVENT, heard)
 })
@@ -91,12 +91,12 @@ it('test_switch_off_shows_no_controls', async () => {
 it('test_no_form_keeps_the_plain_how_line_and_copy', async () => {
   // a reply code with no decision row (404): no form, so the card keeps today's how line and Copy button
   mockWidth(390)
-  const f = stubApi({ '/api/needs-you': [decisionRow], ...ON,
-    'GET /api/decisions/DEMO-1': new Response(JSON.stringify({ error: 'not_found' }), { status: 404 }) })
+  // The list carries decision: null for a code with no decision row, so the card reads no decision.
+  const f = stubApi({ '/api/needs-you': [{ ...decisionRow, decision: null }], ...ON })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
-  await waitFor(() => expect(urls(f)).toContain('/api/decisions/DEMO-1'))
   await waitFor(() => expect(li.querySelector('.how')).not.toBeNull())
+  expect(urls(f).some((u) => u.startsWith('/api/decisions/'))).toBe(false)
   expect(li.querySelector('.how')!.textContent).toContain('Reply to your agent:')
   expect(within(li).getByRole('button', { name: 'Copy DEMO-1' })).toBeTruthy()
   expect(within(li).queryByRole('button', { name: 'Send answer' })).toBeNull()
@@ -130,7 +130,7 @@ it('test_reused_card_shows_a_fresh_form_for_the_new_reply_code', async () => {
   const user = userEvent.setup()
   await user.click(await within(first).findByLabelText('b) JSON'))
   await user.click(within(first).getByRole('button', { name: 'Send answer' }))
-  await waitFor(() => expect(urls(f)).toContain('/api/decisions/D-2'))
+  await waitFor(() => expect(urls(f).some((u) => u.startsWith('/api/needs-you'))).toBe(true))
   const li = screen.getByText('Title DEMO-1').closest('li')!
   await waitFor(() => expect(within(li).getByLabelText('a) Yes')).toBeTruthy())
   expect(within(li).getByText('Second question?')).toBeTruthy()

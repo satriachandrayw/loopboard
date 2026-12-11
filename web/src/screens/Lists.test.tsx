@@ -25,7 +25,7 @@ it('test_needs_you_and_stalled_apply_the_project_from_the_url', async () => {
   window.location.hash = '#/inbox?tab=needs&project=DEMO'
   const f = stubApi({ '/api/projects': PROJECTS })
   const r = render(<NeedsYou />)
-  await waitFor(() => expect(urls(f)).toContain('/api/needs-you?project=DEMO'))
+  await waitFor(() => expect(urls(f)).toContain('/api/needs-you?project=DEMO&limit=20'))
   r.unmount()
   window.location.hash = '#/stalled?project=DEMO'
   const g = stubApi({ '/api/projects': PROJECTS })

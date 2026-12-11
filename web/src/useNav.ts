@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from './api'
 import { isOpenItem, nowSeconds, REFRESH_EVENT, UNFILED_WINDOW } from './format'
-import type { BoardResponse, NeedsYouRow, Project, StalledRow, UnfiledRow } from './types'
+import type { BoardResponse, NeedsYouPage, NeedsYouRow, Project, StalledRow, UnfiledRow } from './types'
 
 export interface NavEpic { key: string; title: string; column: string }
 export interface NavProject {
@@ -72,16 +72,18 @@ export function useNav(): Nav {
     void Promise.all([
       read<Project[]>('/api/projects'),
       read<BoardResponse>('/api/board'),
-      read<NeedsYouRow[]>('/api/needs-you'),
+      read<NeedsYouPage | NeedsYouRow[]>('/api/needs-you?limit=1'),
       read<UnfiledRow[]>('/api/unfiled'),
       read<StalledRow[]>('/api/stalled'),
     ]).then(([projects, board, needsRows, unfiledRows, stalledRows]) => {
       if (!live) return
       const now = nowSeconds()
-      const nr = rows(needsRows)
       const ur = rows(unfiledRows)
       const sr = rows(stalledRows)
-      const needs = nr ? nr.filter((r) => r.ask_kind !== 'later').length : null
+      // The server counts the rows that are not `later` over the whole list, whatever the page size.
+      // A bare array (older server) counts its non-later rows; the paged envelope carries the count.
+      const needs = Array.isArray(needsRows) ? needsRows.filter((r) => r.ask_kind !== 'later').length
+        : needsRows && typeof needsRows.to_answer === 'number' ? needsRows.to_answer : null
       const unfiled = ur ? ur.filter((r) => isOpenItem(r) && now - r.last_activity_at <= UNFILED_WINDOW).length : null
       setNav({
         needs,

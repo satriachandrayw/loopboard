@@ -63,6 +63,15 @@ export interface NeedsYouRow extends Ask {
   reasons: string[]
   context: string | null
   items: ReleaseItem[] | null
+  // The decision view of reply_code (Needs you carries it inline; null when the code has no decision).
+  decision?: Decision | null
+}
+
+// One page of /api/needs-you?limit=&offset=: `total` is every row, `to_answer` the rows not `later` (sidebar count).
+export interface NeedsYouPage {
+  rows: NeedsYouRow[]
+  total: number
+  to_answer: number
 }
 
 export interface StalledRow {

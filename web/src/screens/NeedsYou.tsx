@@ -1,16 +1,16 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { apiPost, ApiError, AuthError } from '../api'
+import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, epicHref, taskHref } from '../format'
 import { navHref } from '../nav'
-import { useRoute, withProject } from '../project'
-import { useApi } from '../useApi'
+import { useRoute } from '../project'
+
 import { useWide } from '../useNarrow'
 import TaskDetail from './TaskDetail'
-import type { NeedsYouRow } from '../types'
+import type { NeedsYouPage, NeedsYouRow } from '../types'
 
 const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
 
@@ -77,7 +77,8 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <ControlsHere.Provider value={live}>
           <Question ask={r}>
             {r.context && <p className="ctx">{r.context}</p>}
-            <AnswerControls key={r.reply_code!} code={r.reply_code!} onAnswered={onAnswered} onLive={setLive} />
+            <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
+              onAnswered={onAnswered} onLive={setLive} />
           </Question>
         </ControlsHere.Provider>
       ) : (
@@ -126,17 +127,71 @@ function Detail({ row }: { row: NeedsYouRow }) {
   )
 }
 
+// Rows per page. The server returns each row's decision view with it, so a page costs one list read.
+export const NEEDS_PAGE = 20
+
+interface Loaded { rows: NeedsYouRow[]; total: number; toAnswer: number }
+// A missing or non-page body reads as an empty list, so the screen never crashes on a stray response.
+const loaded = (p: NeedsYouPage | NeedsYouRow[] | null): Loaded => {
+  if (Array.isArray(p)) return { rows: p, total: p.length, toAnswer: p.filter((r) => r.ask_kind !== 'later').length }
+  return { rows: p?.rows ?? [], total: p?.total ?? 0, toAnswer: p?.to_answer ?? 0 }
+}
+
 export default function NeedsYou({ selected, embedded = false }: { selected?: string | null; embedded?: boolean }) {
   const { project } = useRoute()
   const wide = useWide()
-  const { data, needsAuth, setNeedsAuth, error, setError, load } =
-    useApi<NeedsYouRow[]>(withProject('/api/needs-you', project), 'Could not load.')
+  const [data, setData] = useState<Loaded | null>(null)
+  const [needsAuth, setNeedsAuth] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [more, setMore] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
+  const shown = useRef(0)
+  shown.current = data?.rows?.length ?? 0
+
+  const pageUrl = (limit: number, offset: number) => {
+    const q = new URLSearchParams()
+    if (project) q.set('project', project)
+    q.set('limit', String(limit))
+    if (offset) q.set('offset', String(offset))
+    return `/api/needs-you?${q}`
+  }
+  const failed = (e: unknown) => {
+    if (e instanceof AuthError) setNeedsAuth(true)
+    else setError('Could not load.')
+  }
+  // First page, or a reload that keeps every row already shown (capped at the server's page max of 100).
+  const load = useCallback(async () => {
+    try {
+      const limit = Math.min(100, Math.max(NEEDS_PAGE, shown.current))
+      const p = await apiGet<NeedsYouPage>(pageUrl(limit, 0))
+      setData(loaded(p))
+      setNeedsAuth(false)
+      setError(null)
+    } catch (e) {
+      failed(e)
+    }
+    // pageUrl changes with the project only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project])
+  useEffect(() => {
+    void load()
+  }, [load])
+  const showMore = async () => {
+    setMore(true)
+    try {
+      const p = await apiGet<NeedsYouPage>(pageUrl(NEEDS_PAGE, shown.current))
+      setData((d) => (d ? { ...loaded(p), rows: [...d.rows, ...p.rows] } : d))
+    } catch (e) {
+      failed(e)
+    } finally {
+      setMore(false)
+    }
+  }
+
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
-  const rows = Array.isArray(data) ? data : []
-  const later = rows.filter((r) => r.ask_kind === 'later')
-  const nowCount = rows.length - later.length
+  const rows = data?.rows ?? []
+  const total = data?.total ?? 0
   const sel = wide ? (rows.find((r) => r.ref === selected) ?? rows.find((r) => r.ask_kind !== 'later') ?? null) : null
 
   const confirm = async (ref: string) => {
@@ -165,14 +220,14 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
         <p className="s">
           {data == null
             ? 'Loading…'
-            : rows.length === 0
+            : total === 0
             ? '0 items waiting on you · oldest first'
-            : `${nowCount} to answer now · ${later.length} later · oldest first in each group`}
+            : `${data.toAnswer} to answer now · ${total - data.toAnswer} later · oldest first in each group`}
         </p>
       </div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
-        {data != null && rows.length === 0 && <p className="s none">Nothing needs you right now.</p>}
+        {data != null && total === 0 && <p className="s none">Nothing needs you right now.</p>}
         {GROUPS.map((g) => {
           const group = rows.filter((r) => r.ask_kind === g)
           if (!group.length) return null
@@ -192,6 +247,11 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
             </section>
           )
         })}
+        {data != null && total > rows.length && (
+          <button type="button" className="more" disabled={more} onClick={() => void showMore()}>
+            {`Show ${Math.min(NEEDS_PAGE, total - rows.length)} more`}
+          </button>
+        )}
       </div>
     </Wrap>
   )

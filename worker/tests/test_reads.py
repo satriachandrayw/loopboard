@@ -159,7 +159,8 @@ async def test_needs_you_groups_by_answer_kind_oldest_first(repo):
 
 
 ROW_KEYS = {"kind", "id", "ref", "title", "project_key", "epic_key", "url", "waiting_on", "waiting_since", "reasons",
-            "ask_kind", "question", "answer_how", "reply_code", "context", "auto", "missing_question", "items"}
+            "ask_kind", "question", "answer_how", "reply_code", "context", "auto", "missing_question", "items",
+            "decision"}
 
 
 async def ask(repo, key, **fields):
@@ -626,6 +627,52 @@ async def test_list_routes_accept_project_param(make_app, client_for):
             assert r.status_code == 200 and r.json() == []
         r = await c.get("/api/needs-you?project=DEMO", headers=bearer(t))
         assert [x["ref"] for x in r.json()] == ["DEMO-E1"]
+
+
+async def test_needs_you_page_returns_decision_views_inline(make_app, client_for):
+    from tests.test_reads_decisions import mk_decision
+
+    app, repo = make_app(clock=lambda: NOW)
+    t = await add_token(repo, scopes="read")
+    await mk_epic(repo, key="DEMO-E1", waiting_on="human:owner", last=NOW - 30)
+    await mk_epic(repo, key="DEMO-E2", waiting_on="human:owner", last=NOW - 20)
+    await mk_epic(repo, key="DEMO-E3", waiting_on="human:owner", last=NOW - 10)
+    await mk_decision(repo, "DEMO-1", epic_id=1, question="Pick one?")
+    async with client_for(app) as c:
+        r = await c.get("/api/needs-you?limit=2", headers=bearer(t))
+        page = r.json()
+        assert r.status_code == 200 and set(page) == {"rows", "total", "to_answer"}
+        assert (page["total"], page["to_answer"]) == (3, 3)
+        assert [x["ref"] for x in page["rows"]] == ["DEMO-E1", "DEMO-E2"]
+        r = await c.get("/api/needs-you?limit=2&offset=2", headers=bearer(t))
+        assert [x["ref"] for x in r.json()["rows"]] == ["DEMO-E3"]
+        r = await c.get("/api/needs-you?limit=100", headers=bearer(t))
+        rows = {x["ref"]: x for x in r.json()["rows"]}
+        assert rows["DEMO-E1"]["decision"] is None
+        assert rows["DEMO-E2"]["decision"] is None
+        assert r.json()["total"] == 3
+        r = await c.get("/api/needs-you?limit=0", headers=bearer(t))
+        assert r.status_code == 422
+        r = await c.get("/api/needs-you", headers=bearer(t))
+        assert isinstance(r.json(), list) and len(r.json()) == 3
+
+
+async def test_needs_you_decision_view_matches_get_one(make_app, client_for):
+    from tests.test_reads_decisions import mk_decision
+
+    app, repo = make_app(clock=lambda: NOW)
+    t = await add_token(repo, scopes="read")
+    e = await mk_epic(repo, key="DEMO-E1", waiting_on="human:owner", last=NOW - 30)
+    await repo.execute("update epics set question='Pick one?', answer_how='Reply:', reply_code='DEMO-1' where id = ?", (e,))
+    await mk_decision(repo, "DEMO-1", epic_id=e, question="Pick one?")
+    async with client_for(app) as c:
+        listed = (await c.get("/api/needs-you?limit=20", headers=bearer(t))).json()["rows"]
+        one = (await c.get("/api/decisions/DEMO-1", headers=bearer(t))).json()
+    row = next(x for x in listed if x["ref"] == "DEMO-E1")
+    view = row["decision"]
+    assert view["reply_code"] == one["reply_code"] == "DEMO-1"
+    for k in ("status", "question", "options", "pick", "answer_how", "seq", "epic_key"):
+        assert view[k] == one[k], k
 
 
 async def test_board_card_carries_goal(make_app, client_for):
