@@ -4,15 +4,32 @@ import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
-import { ageSince, announceChange, epicHref, taskHref } from '../format'
+import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
 import { navHref } from '../nav'
-import { useRoute } from '../project'
+import { setProject, useHash, useProjects, useRoute } from '../project'
 
 import { useWide } from '../useNarrow'
 import TaskDetail from './TaskDetail'
 import type { NeedsYouPage, NeedsYouRow } from '../types'
 
 const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
+
+// The sort is a URL word (`sort=oldest|newest`, oldest is the default and is left out of the URL); the server
+// reads it as asc|desc. Oldest first is the server default, so only `newest` adds a parameter.
+export type SortName = 'oldest' | 'newest'
+const sortOf = (hash: string): SortName => (new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '').get('sort') === 'newest' ? 'newest' : 'oldest')
+
+// Sets or clears one query word of the current hash route, keeping the rest of the URL. Empty clears it.
+export function setListParam(name: 'project' | 'sort', value: string): void {
+  const h = window.location.hash
+  const i = h.indexOf('?')
+  const path = i < 0 ? h : h.slice(0, i)
+  const q = new URLSearchParams(i < 0 ? '' : h.slice(i + 1))
+  if (value) q.set(name, value)
+  else q.delete(name)
+  const qs = q.toString()
+  window.location.hash = qs ? `${path}?${qs}` : path
+}
 
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
@@ -41,7 +58,7 @@ interface RowProps {
   selected: boolean
   busy: boolean
   onConfirm: (ref: string) => void
-  onAnswered: () => void
+  onAnswered: (row: NeedsYouRow) => void
 }
 
 // A decision card: a task or epic ask with a reply code, not a release and not a Confirm done row.
@@ -78,7 +95,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
           <Question ask={r}>
             {r.context && <p className="ctx">{r.context}</p>}
             <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
-              onAnswered={onAnswered} onLive={setLive} />
+              onAnswered={() => onAnswered(r)} onLive={setLive} />
           </Question>
         </ControlsHere.Provider>
       ) : (
@@ -139,10 +156,13 @@ const loaded = (p: NeedsYouPage | NeedsYouRow[] | null): Loaded => {
 
 export default function NeedsYou({ selected, embedded = false }: { selected?: string | null; embedded?: boolean }) {
   const { project } = useRoute()
+  const sortName = sortOf(useHash())
+  const projects = useProjects()
   const wide = useWide()
   const [data, setData] = useState<Loaded | null>(null)
   const [needsAuth, setNeedsAuth] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [more, setMore] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
@@ -152,6 +172,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
   const pageUrl = (limit: number, offset: number) => {
     const q = new URLSearchParams()
     if (project) q.set('project', project)
+    if (sortName === 'newest') q.set('sort', 'desc')
     q.set('limit', String(limit))
     if (offset) q.set('offset', String(offset))
     return `/api/needs-you?${q}`
@@ -160,7 +181,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     if (e instanceof AuthError) setNeedsAuth(true)
     else setError('Could not load.')
   }
-  // First page, or a reload that keeps every row already shown (capped at the server's page max of 100).
+  // First page, or a quiet reload that keeps every row already shown (capped at the server's page max of 100).
+  // It never clears the list, so the scroll, the open 'Show more' pages and the forms stay as they are.
   const load = useCallback(async () => {
     try {
       const limit = Math.min(100, Math.max(NEEDS_PAGE, shown.current))
@@ -171,12 +193,35 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     } catch (e) {
       failed(e)
     }
-    // pageUrl changes with the project only
+    // pageUrl changes with the project and the sort only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project])
+  }, [project, sortName])
   useEffect(() => {
     void load()
   }, [load])
+  // Any write elsewhere (the task page, the board, another row) announces a change: refresh quietly.
+  useEffect(() => {
+    const onChange = () => void load()
+    window.addEventListener(REFRESH_EVENT, onChange)
+    return () => window.removeEventListener(REFRESH_EVENT, onChange)
+  }, [load])
+  // An answered row leaves at once (the server hides answered decisions); the reload then confirms it.
+  const answered = (r: NeedsYouRow) => {
+    setData((d) => d && {
+      ...d,
+      rows: d.rows.filter((x) => !(x.kind === r.kind && x.ref === r.ref)),
+      total: Math.max(0, d.total - 1),
+      toAnswer: r.ask_kind === 'later' ? d.toAnswer : Math.max(0, d.toAnswer - 1),
+    })
+    setNotice(`Answer saved for ${r.ref}.`)
+    // The answer's own event (AnswerControls) triggers the quiet reload; no second fetch here.
+  }
+  const pickProject = (key: string) => {
+    setProject(key)
+    setListParam('project', key)
+  }
+  // Project choices: All, then every project in the app (the list shows only the ones with rows).
+  const projectKeys = projects ?? []
   const showMore = async () => {
     setMore(true)
     try {
@@ -210,7 +255,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
 
   const row = (r: NeedsYouRow) => (
     <Row key={`${r.kind}:${r.ref}`} row={r} wide={wide} selected={sel?.ref === r.ref} busy={busy}
-      onConfirm={(ref) => void confirm(ref)} onAnswered={() => { void load(); announceChange() }} />
+      onConfirm={(ref) => void confirm(ref)} onAnswered={answered} />
   )
   const Wrap = embedded ? 'div' : 'main'
   const list = (
@@ -221,9 +266,26 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
           {data == null
             ? 'Loading…'
             : total === 0
-            ? '0 items waiting on you · oldest first'
-            : `${data.toAnswer} to answer now · ${total - data.toAnswer} later · oldest first in each group`}
+            ? `0 items waiting on you · ${sortName === 'newest' ? 'newest' : 'oldest'} first`
+            : `${data.toAnswer} to answer now · ${total - data.toAnswer} later · ${sortName === 'newest' ? 'newest' : 'oldest'} first in each group`}
         </p>
+        <div className="list-tools">
+          <label>
+            <span>Project</span>
+            <select aria-label="Project" value={project} onChange={(e) => pickProject(e.target.value)}>
+              <option value="">All projects</option>
+              {projectKeys.map((p) => <option key={p.key} value={p.key}>{p.key}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Sort</span>
+            <select aria-label="Sort" value={sortName} onChange={(e) => setListParam('sort', e.target.value === 'newest' ? 'newest' : '')}>
+              <option value="oldest">Oldest first</option>
+              <option value="newest">Newest first</option>
+            </select>
+          </label>
+        </div>
+        {notice && <p className="s" role="status">{notice}</p>}
       </div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}

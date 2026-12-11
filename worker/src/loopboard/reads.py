@@ -455,9 +455,10 @@ async def _decision_views_by_code(repo, codes) -> dict[str, dict]:
     return out
 
 
-async def needs_you(repo, *, now, project_key=None) -> list[dict]:
+async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[dict]:
     """Rows waiting on the human, each with its question (rules in docs/api.md), grouped by answer kind
-    (ASK_ORDER), oldest first inside each group. Epic rows only for an epic's own human wait."""
+    (ASK_ORDER), oldest first inside each group (`sort="desc"`: newest first). Epic rows only for an epic's own
+    human wait."""
     rows = []
     for row in await load_epics(repo, project_key=project_key):
         e, items = row["epic"], row["items"]
@@ -502,14 +503,17 @@ async def needs_you(repo, *, now, project_key=None) -> list[dict]:
     for r in rows:
         r["decision"] = views.get(r.get("reply_code"))
     kinds = ("epic", "task", "release")
-    return sorted(rows, key=lambda r: (ASK_ORDER.index(r["ask_kind"]), r["waiting_since"],
+    # The answer-kind groups keep their order; only the date inside each group flips for sort=desc.
+    sign = -1 if sort == "desc" else 1
+    return sorted(rows, key=lambda r: (ASK_ORDER.index(r["ask_kind"]), sign * r["waiting_since"],
                                        kinds.index(r["kind"]), r["id"]))
 
 
-async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int = 0) -> dict:
+async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int = 0, sort: str = "asc") -> dict:
     """One page of the Needs-you list (same order and rules as needs_you): `rows`, `total` (every row) and
-    `to_answer` (the rows that are not `later`, which is the sidebar count)."""
-    rows = await needs_you(repo, now=now, project_key=project_key)
+    `to_answer` (the rows that are not `later`, which is the sidebar count). The filter and sort apply before
+    the page is cut, so paging stays correct."""
+    rows = await needs_you(repo, now=now, project_key=project_key, sort=sort)
     return {"rows": rows[offset:offset + limit], "total": len(rows),
             "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
 

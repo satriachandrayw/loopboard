@@ -135,6 +135,19 @@ async def test_board_stalled_flag_matches_stall_rule(repo):
     assert col(await reads.board(repo, now=NOW + 1), "in_progress")["cards"][0]["stalled"] is True
 
 
+async def test_needs_you_sort_desc_flips_dates_inside_each_group(repo):
+    e_old = await mk_epic(repo, key="DEMO-E1", title="old", waiting_on="human:owner", last=NOW - 500)
+    e_new = await mk_epic(repo, key="DEMO-E2", title="new", waiting_on="human:owner", last=NOW - 10)
+    e_later = await mk_epic(repo, key="DEMO-E3", title="spec", stage="spec", waiting_on="human:owner", last=NOW - 100)
+    asc = [r["ref"] for r in await reads.needs_you(repo, now=NOW, sort="asc")]
+    desc = [r["ref"] for r in await reads.needs_you(repo, now=NOW, sort="desc")]
+    assert asc.index("DEMO-E1") < asc.index("DEMO-E2")
+    assert desc.index("DEMO-E2") < desc.index("DEMO-E1")
+    page = await reads.needs_you_page(repo, now=NOW, limit=1, sort="desc")
+    assert page["total"] == len(desc) and [r["ref"] for r in page["rows"]] == desc[:1]
+    assert e_old and e_new and e_later
+
+
 async def test_needs_you_groups_by_answer_kind_oldest_first(repo):
     e1 = await mk_epic(repo, key="DEMO-E1", title="late", waiting_on="human:owner", last=NOW - 10)
     e2 = await mk_epic(repo, key="DEMO-E2", title="old", last=NOW - 500)

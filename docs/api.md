@@ -97,7 +97,8 @@ than 7 days are hidden. `goal` (the description) is null on epics created before
 
 ### GET /api/needs-you
 
-Query: `project` (key), `limit` (1-100), `offset` (0 or more). What waits on the human, each row with its
+Query: `project` (key), `limit` (1-100), `offset` (0 or more), `sort` (`asc` oldest first, the default, or `desc`
+newest first; the date sorts inside each answer-kind group). What waits on the human, each row with its
 question (docs/design-needs-you-questions.md). 200. Every row:
 `{kind: "task"|"epic"|"release", id, ref, title, project_key, epic_key, url, waiting_on, waiting_since,
 reasons, ask_kind: "decide"|"review"|"release"|"confirm"|"later", question, answer_how, reply_code,

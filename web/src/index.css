@@ -502,3 +502,7 @@ table.t a { color: var(--text); }
 .answer-count { align-self: flex-end; font-size: 11px; color: var(--mute); }
 .answer-done, .answer-stale { margin-top: 10px; }
 .answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+
+.list-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 8px 0 4px; }
+.list-tools label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.list-tools select { min-height: 44px; font: inherit; font-size: 14px; padding: 0 8px; border-radius: 6px; }

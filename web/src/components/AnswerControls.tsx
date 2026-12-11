@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
+import { announceChange } from '../format'
 import { ANSWER, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
@@ -13,6 +14,17 @@ type Outcome =
   | { kind: 'stale' }
 
 const letter = (i: number) => String.fromCharCode(97 + i)
+
+// Send never waits forever: after this long the form says it failed and can be sent again (the server may
+// still have saved it, and a second send then reads as already answered).
+export const SEND_TIMEOUT_MS = 15000
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    t = setTimeout(() => reject(new Error('timeout')), ms)
+  })
+  return Promise.race([p, timeout]).finally(() => clearTimeout(t))
+}
 
 function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: Decision } {
   if (e instanceof ApiError && e.body && typeof e.body === 'object') return e.body as never
@@ -104,13 +116,16 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
       ? { option: pick, text: null, expected_seq: view.seq }
       : { option: null, text: trimmed, expected_seq: view.seq }
     try {
-      const out = await apiPost<Decision>(`/api/decisions/${enc}/answer`, body)
+      const out = await withTimeout(apiPost<Decision>(`/api/decisions/${enc}/answer`, body), SEND_TIMEOUT_MS)
       const age = nowSeconds() - (out.answered_at ?? nowSeconds())
       const when = age < 60 ? ANSWER.justNow : `${formatAge(age)} ago`
       const { answered_by: by, answered_via: via } = out
       const answer = out.answer ?? ''
       setOutcome({ kind: 'answered', line: ANSWER.answered(answer, by, via, when) })
-      onAnswered?.() // the Needs-you list reloads (the row leaves) and the change is announced; the line stays until then
+      // One shared source: every open list and task page reloads on this event, so an answer from any pane
+      // removes the row from Needs you at once. The line here stays until the view changes.
+      announceChange()
+      onAnswered?.()
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
       const b = errorBody(e)

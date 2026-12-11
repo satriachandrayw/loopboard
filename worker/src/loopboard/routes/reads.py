@@ -23,11 +23,11 @@ async def board(project: str | None = None, waiting_on: Group | None = None,
 
 @router.get("/api/needs-you")
 async def needs_you(project: str | None = None, limit: int | None = Query(None, ge=1, le=100),
-                    offset: int = Query(0, ge=0), p: Principal = require("read"), repo=Depends(get_repo),
-                    now: int = Depends(get_now)):
+                    offset: int = Query(0, ge=0), sort: Literal["asc", "desc"] = "asc",
+                    p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
     if limit is None:
-        return await reads.needs_you(repo, now=now, project_key=project)
-    return await reads.needs_you_page(repo, now=now, project_key=project, limit=limit, offset=offset)
+        return await reads.needs_you(repo, now=now, project_key=project, sort=sort)
+    return await reads.needs_you_page(repo, now=now, project_key=project, limit=limit, offset=offset, sort=sort)
 
 
 @router.get("/api/stalled")
