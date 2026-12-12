@@ -59,9 +59,21 @@ else
 fi
 
 echo "== live check"
-code() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
-r="$(code "$URL/")"
+# A freshly deployed Python Worker can take more than 20 s on its first request, and a curl
+# timeout (exit 28) must not fail the run under `set -e`: try each check up to 5 times.
+code() {
+  local want="$1" got="" i
+  shift
+  for i in 1 2 3 4 5; do
+    got="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@" || true)"
+    [ "$got" = "$want" ] && break
+    echo "live check try $i answered ${got:-none}, retrying" >&2
+    sleep 5
+  done
+  printf '%s' "$got"
+}
+r="$(code 302 "$URL/")"
 [ "$r" = 302 ] || { echo "root answered $r, expected 302 (Access login)" >&2; exit 1; }
-r="$(code -H "Authorization: Bearer $LOOPBOARD_READ_TOKEN" "$URL/api/decisions?limit=1")"
+r="$(code 200 -H "Authorization: Bearer $LOOPBOARD_READ_TOKEN" "$URL/api/decisions?limit=1")"
 [ "$r" = 200 ] || { echo "decisions read answered $r, expected 200" >&2; exit 1; }
 echo "live ok: root 302, decisions read 200"
