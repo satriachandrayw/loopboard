@@ -1,0 +1,121 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-0000000c0019",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0006",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-6",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "todo",
+     "to": "blocked"
+    }
+   },
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2027-01-15T07:40:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0018",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0006",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Renew the domain",
+   "identifier": "OPS-6",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-15T07:30:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0020",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-1",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "in_progress",
+     "to": "in_review"
+    }
+   },
+   "_previous": {
+    "status": "in_progress"
+   }
+  },
+  "createdAt": "2027-01-15T07:20:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0017",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.comment_added",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-1",
+   "issueTitle": "Fix the login page (mobile)",
+   "commentId": "c1",
+   "bodySnippet": "comment text is never read"
+  },
+  "createdAt": "2027-01-15T07:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0016",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0007",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-7",
+   "authorizationReason": "assignee",
+   "changes": {
+    "priority": {
+     "from": "low",
+     "to": "high"
+    }
+   },
+   "_previous": {
+    "priority": "low"
+   }
+  },
+  "createdAt": "2027-01-15T06:00:00.000Z"
+ }
+]

@@ -1,0 +1,36 @@
+[
+ {
+  "id": "a0000001-0000-4000-8000-00000000d001",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "type": "request_board_approval",
+  "requestedByAgentId": "00000000-0000-4000-8000-00000000a001",
+  "requestedByUserId": null,
+  "status": "pending",
+  "payload": {
+   "title": "Approve the launch budget",
+   "summary": "never sent"
+  },
+  "decisionNote": null,
+  "decidedByUserId": null,
+  "decidedAt": null,
+  "createdAt": "2027-01-14T10:00:00.000Z",
+  "updatedAt": "2027-01-14T10:00:00.000Z"
+ },
+ {
+  "id": "a0000002-0000-4000-8000-00000000d002",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "type": "hire_agent",
+  "requestedByAgentId": "00000000-0000-4000-8000-00000000a001",
+  "requestedByUserId": null,
+  "status": "pending",
+  "payload": {
+   "name": "designer",
+   "role": "designer"
+  },
+  "decisionNote": null,
+  "decidedByUserId": null,
+  "decidedAt": null,
+  "createdAt": "2027-01-14T11:00:00.000Z",
+  "updatedAt": "2027-01-14T11:00:00.000Z"
+ }
+]

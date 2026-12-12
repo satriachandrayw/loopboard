@@ -20,6 +20,7 @@ import './taskDetail.css'
 
 const SOURCE: Record<string, [string, string]> = {
   kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'], 'github-issues': ['◉', 'Issue'],
+  paperclip: ['📎', 'Paperclip'],
 }
 
 // The link's own state as the mockup words it: merged PRs say whether they are live yet.

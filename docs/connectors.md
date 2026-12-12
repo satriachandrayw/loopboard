@@ -310,6 +310,76 @@ the repo's recorded remote identity, its upstream, or its folder's `origin` remo
 A closed item is sent until `closed_days` after it closed; `--closed-days 0` sends every item (the
 first import).
 
+## Paperclip issues and approvals
+
+```
+loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
+```
+
+Reads the issues and pending Board approvals of the Paperclip companies in `[paperclip.companies]`
+and posts them as source `paperclip` (design: [design-lifecycle-connectors.md](design-lifecycle-connectors.md),
+Part 4). Use a key that can only read: a Paperclip board key belongs to a user, and a user whose
+role in each company is **Viewer** (and who is not an instance admin) is refused every write
+(`Viewer access is read-only`). Put it in the variable named by `[paperclip] key_env`.
+
+It calls four GET routes and refuses anything else before any request (`refused paperclip
+route`, exit 1), matching the whole path and every query value:
+
+| Route | Query | Used for |
+|---|---|---|
+| `/api/companies/<id>/activity` | `limit=500`, `entityType=issue` | the issue feed |
+| `/api/companies/<id>/approvals` | `status=pending` | pending approvals |
+| `/api/companies/<id>/agents` | none | agent names for assignees |
+| `/api/issues/<id>/activity` | none | back-fill of an issue first seen through an update |
+
+The company issue list, the bare issue route, recovery actions, heartbeat context and any
+`breakGlass` query are never called: the issue routes can run recovery revalidation, which writes.
+The only write a read causes is the key's last-used time. Requests go to `[paperclip] url` (https;
+plain http only for localhost), with the key as a bearer token, the connectors' `User-Agent` and a
+30 s timeout. A dropped connection or a 5xx is retried (3 attempts); any other error fails the run
+at once, and a redirect is refused. The key never appears in output.
+
+**The feed.** The activity feed is newest first and has no "since", so `[paperclip] state` (a JSON
+file, mode 600, written only after a successful post and never by `--dry-run`) keeps the newest row
+seen per company and what the feed said per issue. A run reads one page of 500 rows and applies the
+rows it has not seen, oldest first: `issue.created` (title, identifier, assignee, status) and
+`issue.updated` (`changes.status`, `changes.assigneeAgentId`, `changes.title`; a recovery resolution's
+`status` with `_previous.status`). Any other row of a tracked issue only moves its last activity
+time; comment text and other details are never read. When the page was full and its oldest row is
+still newer than the last one seen, rows were missed: the run still posts, prints `"gap": true` and
+exits 4. An issue first seen through an update is back-filled from its own activity (at most 100 per
+run); one with no `issue.created` row at all is a routine run's issue and is left out.
+
+**Items.** Each issue is one item: `external_id` its identifier, its title, `url` from
+`[paperclip] issue_url`, `owner` and `waiting_on` `agent:<assignee name>` (an unassigned open issue
+waits on `source:paperclip`), `own_task` and `task_refs: [identifier]`, so its task carries the
+identifier and any PR whose title names it (`fix(OPS-1): …`) files to that task.
+
+| Paperclip status | Column | waiting_on |
+|---|---|---|
+| `backlog` | Backlog | the assignee, else `source:paperclip` |
+| `todo` | To do | the same |
+| `in_progress` | In progress | the same |
+| `in_review` | Review | the same |
+| `blocked` | Blocked (`other`) | the same |
+| `done` | Done | none |
+| `cancelled` | Canceled | none |
+
+Any other status fails the run (exit 1). A closed issue is sent until `closed_days` (14) after it
+closed. `[paperclip] scope` `non_routine` (default) sends every issue with an `issue.created` row;
+`v1` sends only identifiers in `[paperclip] extra` and issues that turned blocked.
+
+Each pending approval is an ask item (`approval:<id>`): the question is its payload title (a hire
+says `Hire agent: <name>`, else the approval type), `reply_code` `pc:<first 8 of id>`, waiting on
+`human:<human>`, answered on the Paperclip board. When it is no longer pending it is sent once as
+done. Loopboard never approves, rejects or comments.
+
+The summary line adds `issues`, `approvals`, `by_status`, `by_project`, `activity_rows` (new rows
+read), `backfilled`, `new_issues_per_day` (`issue.created` rows read, per project and day: the volume
+to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `activity.json`,
+`approvals.json`, `agents.json` and `issue-<id>.json` in DIR (one company), still through the
+allowlist, and needs no key.
+
 ## CLI
 
 ```
@@ -318,6 +388,7 @@ loopboard sync github --config PATH [--dry-run]
 loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
+loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
 ```
 
 It prints one JSON summary line, for example
@@ -335,6 +406,7 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 | 1 | source failure, nothing posted |
 | 2 | config or token error |
 | 3 | ingest rejected (for example 403 or 422) |
+| 4 | `paperclip` only: posted, but the activity feed had a gap (rows were missed) |
 
 ## Config keys
 
@@ -367,6 +439,14 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[orca.repos]`: extra `"owner/repo" = "KEY"` entries the GitHub connector does not watch.
 - `[orca.repo_aliases]`: a repo's name in Orca to its name in the repo map (`"acme/old" = "acme/app"`),
   for a renamed repo.
+- `[paperclip] url`: the Paperclip server (https). `[paperclip] key_env`: the variable holding the
+  read-only key (required unless `--replay`). `[paperclip] state`: the state file (relative paths are
+  from the config file). `[paperclip] issue_url`: an issue link with `{identifier}`; `[paperclip]
+  approval_url`: an approval link with `{id}` (both optional). `[paperclip] scope`: `non_routine`
+  (default) or `v1`; `[paperclip] extra`: identifiers always sent in `v1`. `[paperclip] closed_days`:
+  default 14. The Loopboard token is `[loopboard] token_env`, bound to source `paperclip`.
+- `[paperclip.companies]`: Paperclip company id (lowercase) to project key; other companies are never
+  read.
 
 ```toml
 [orca]

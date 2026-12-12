@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, github_issues, kanban, orca
+from . import asks, github, github_issues, kanban, orca, paperclip
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -346,7 +346,111 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     return 0
 
 
-def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, graphql=None, now=None) -> int:
+_UUID = re.compile(paperclip.UUID)
+
+
+def _paperclip_config(cfg: dict, config_path) -> dict:
+    pcfg = cfg.get("paperclip", {})
+    url = pcfg.get("url")
+    if not isinstance(url, str) or not url:
+        raise ConfigError("[paperclip] url is not set")
+    paperclip.check_base_url(url)
+    key_env = pcfg.get("key_env")
+    if not isinstance(key_env, str) or not key_env:
+        raise ConfigError("[paperclip] key_env is not configured")
+    state = pcfg.get("state")
+    if not isinstance(state, str) or not state:
+        raise ConfigError("[paperclip] state is not set")
+    state_path = Path(state).expanduser()
+    if not state_path.is_absolute():
+        state_path = Path(config_path).parent / state_path
+    scope = pcfg.get("scope", "non_routine")
+    if scope not in ("non_routine", "v1"):
+        raise ConfigError("[paperclip] scope must be non_routine or v1")
+    issue_url = pcfg.get("issue_url")
+    if issue_url is not None and (not isinstance(issue_url, str) or "{identifier}" not in issue_url
+                                  or not issue_url.startswith(("https://", "http://"))):
+        raise ConfigError("[paperclip] issue_url must contain {identifier}")
+    approval_url = pcfg.get("approval_url")
+    if approval_url is not None and (not isinstance(approval_url, str) or "{id}" not in approval_url
+                                     or not approval_url.startswith(("https://", "http://"))):
+        raise ConfigError("[paperclip] approval_url must contain {id}")
+    extra = pcfg.get("extra", [])
+    if not isinstance(extra, list) or not all(isinstance(x, str) for x in extra):
+        raise ConfigError("[paperclip] extra must be a list of identifiers")
+    closed = pcfg.get("closed_days", 14)
+    if not isinstance(closed, int) or isinstance(closed, bool) or closed < 0:
+        raise ConfigError("[paperclip] closed_days must be 0 or a positive integer")
+    companies = pcfg.get("companies", {})
+    if not isinstance(companies, dict) or not all(
+            isinstance(k, str) and _UUID.fullmatch(k) and isinstance(v, str) and _PROJECT.match(v)
+            for k, v in companies.items()):
+        raise ConfigError("[paperclip.companies] must map lowercase company ids to project keys")
+    return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
+            "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies}
+
+
+def _sync_paperclip(args, env, post, get, now) -> int:
+    name = paperclip.SOURCE
+    key = None
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token = None if args.dry_run else resolve_token(cfg, env)
+        p = _paperclip_config(cfg, args.config)
+        if get is None:
+            if args.replay:
+                get = paperclip.replay_getter(args.replay)
+            else:
+                key = env.get(p["key_env"])
+                if not key:
+                    raise ConfigError("Paperclip key environment variable is not set")
+                get = paperclip.http_getter(p["url"], key)
+    except ConfigError as e:
+        _emit({"connector": name, "error": str(e)})
+        return 2
+    human = cfg.get("general", {}).get("human", "owner")
+    try:
+        state = paperclip.load_state(p["state"])
+        r = paperclip.collect(get, companies=p["companies"], human=human, scope=p["scope"], extra=p["extra"],
+                              issue_url=p["issue_url"], approval_url=p["approval_url"],
+                              closed_days=p["closed_days"], state=state,
+                              now=int(time.time()) if now is None else now)
+    except SourceError as e:
+        _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
+        return 1
+    asks_ = [i for i in r.items if i.question is not None]
+    by_status: dict = {}
+    by_project: dict = {}
+    for i in r.items:
+        by_status[i.status_category] = by_status.get(i.status_category, 0) + 1
+        by_project[i.project_key] = by_project.get(i.project_key, 0) + 1
+    extra = {"issues": len(r.items) - len(asks_), "approvals": len(asks_), "by_status": by_status,
+             "by_project": by_project, "activity_rows": r.stats["activity_rows"],
+             "backfilled": r.stats["backfilled"], "new_issues_per_day": r.stats["new_issues_per_day"],
+             "gap": r.gap, "gap_projects": r.stats["gap_companies"]}
+    totals = {k: 0 for k in COUNTS}
+    posts = 0
+    if r.items and not args.dry_run:
+        client = IngestClient(url, token, post=post)
+        try:
+            totals = client.send(name, r.items)
+        except IngestRejected as e:
+            _emit({"connector": name, "error": f"ingest rejected (HTTP {e.status})"})
+            return 3
+        posts = client.posts
+    if not args.dry_run:
+        paperclip.save_state(p["state"], r.state)
+    _emit({"connector": name, "collected": len(r.items), **extra, **totals, "posts": posts,
+           "dry_run": bool(args.dry_run)})
+    return 4 if r.gap else 0
+
+
+def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, graphql=None, now=None,
+         paperclip_get=None) -> int:
     p = argparse.ArgumentParser(prog="loopboard")
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sync").add_subparsers(dest="connector", required=True)
@@ -372,7 +476,13 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     o.add_argument("--cli-replay", metavar="DIR")
     o.add_argument("--closed-days", type=int, metavar="N", help="0 sends every closed item (first import)")
     o.add_argument("--dry-run", action="store_true")
+    pc = sp.add_parser("paperclip")
+    pc.add_argument("--config", required=True)
+    pc.add_argument("--replay", metavar="DIR", help="read recorded responses from DIR instead of Paperclip")
+    pc.add_argument("--dry-run", action="store_true")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.connector == "paperclip":
+        return _sync_paperclip(args, env, post, paperclip_get, now)
     if args.connector == "orca":
         return _sync_orca(args, env, post, run_cli, now)
     if args.connector == "asks":

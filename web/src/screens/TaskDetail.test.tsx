@@ -176,3 +176,14 @@ it('test_issue_link_is_named_issue', async () => {
   const rows = within(screen.getByRole('table')).getAllByRole('row')
   expect(within(rows[0]).getByRole('link').textContent).toBe('◉ Issue "Export fails"')
 })
+
+it('test_paperclip_link_is_named_paperclip', async () => {
+  stubApi({ '/api/tasks/DEMO-41': noLinks({
+    links_summary: { paperclip: { count: 1, state: 'in_progress' } },
+    links: [link(4, 'paperclip', 'Fix the login page', 'in_progress')],
+  }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  const rows = within(screen.getByRole('table')).getAllByRole('row')
+  expect(within(rows[0]).getByRole('link').textContent).toBe('📎 Paperclip "Fix the login page"')
+})

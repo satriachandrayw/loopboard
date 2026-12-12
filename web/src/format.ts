@@ -90,6 +90,7 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
   github: ['⑂', 'PR', 'PRs'],
   orca: ['◎', 'Orca link', 'Orca links'],
   'github-issues': ['◉', 'issue', 'issues'],
+  paperclip: ['📎', 'Paperclip item', 'Paperclip items'],
 }
 
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name.

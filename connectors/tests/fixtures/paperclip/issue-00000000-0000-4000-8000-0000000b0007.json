@@ -1,0 +1,76 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-0000000c0016",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0007",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-7",
+   "authorizationReason": "assignee",
+   "changes": {
+    "priority": {
+     "from": "low",
+     "to": "high"
+    }
+   },
+   "_previous": {
+    "priority": "low"
+   }
+  },
+  "createdAt": "2027-01-15T06:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0102",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0007",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-7",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "todo",
+     "to": "in_review"
+    }
+   },
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2027-01-10T08:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0101",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0007",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Migrate the billing tables",
+   "identifier": "OPS-7",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-09T08:00:00.000Z"
+ }
+]

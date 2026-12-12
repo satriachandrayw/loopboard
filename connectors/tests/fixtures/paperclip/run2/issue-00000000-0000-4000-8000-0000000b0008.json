@@ -1,0 +1,38 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-0000000c0015",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0008",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-8",
+   "status": "done",
+   "_previous": {
+    "status": "in_progress"
+   }
+  },
+  "createdAt": "2027-01-15T05:30:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0104",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "tool_gateway.discovery",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0008",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-8"
+  },
+  "createdAt": "2027-01-15T05:00:00.000Z"
+ }
+]

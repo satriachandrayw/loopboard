@@ -1,0 +1,409 @@
+"""Paperclip issues and pending Board approvals, source `paperclip` (docs/design-lifecycle-connectors.md,
+Part 4).
+
+Read-only, through four side-effect-free GET routes and nothing else: `check_route` holds the
+full-match allowlist and every request passes it first, in `collect` and again in the HTTP getter.
+The issue list and issue detail routes can run recovery revalidation (a write), so they are never
+called; titles, identifiers, statuses and assignees come from the activity feed instead.
+
+The feed has no "since", so a state file keeps, per company, the newest row seen, and, per issue,
+what the feed said about it. A run reads one page (newest first), applies the rows it has not seen
+(oldest first), and flags a gap when the page was full and its oldest row is still newer than the
+last one seen.
+"""
+from __future__ import annotations
+
+import copy
+import http.client
+import json
+import os
+import re
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from .client import USER_AGENT
+from .contract import ConfigError, Item, SourceError
+
+SOURCE = "paperclip"
+LIMIT = 500  # rows per activity page, the server's maximum
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+REFUSED = "refused paperclip route"
+
+# path pattern -> (allowed query values, required query keys)
+ROUTES: tuple[tuple[re.Pattern, dict[str, set[str]], set[str]], ...] = (
+    (re.compile(rf"/api/companies/{UUID}/activity"), {"limit": {str(LIMIT)}, "entityType": {"issue"}}, {"limit"}),
+    (re.compile(rf"/api/companies/{UUID}/approvals"), {"status": {"pending"}}, {"status"}),
+    (re.compile(rf"/api/companies/{UUID}/agents"), {}, set()),
+    (re.compile(rf"/api/issues/{UUID}/activity"), {}, set()),
+)
+
+CATEGORY = {"backlog": "backlog", "todo": "todo", "in_progress": "in_progress", "in_review": "review",
+            "done": "done", "blocked": "blocked", "cancelled": "canceled"}
+CLOSED = ("done", "cancelled")
+ANSWER_HOW = "Approve or reject it on the Paperclip board."
+REF = re.compile(r"[A-Z][A-Z0-9]{1,9}-[0-9]+")
+BACKFILL_MAX = 100  # issue-activity reads per run; the rest wait in the state for the next run
+FETCH_ATTEMPTS = 3
+
+Getter = Callable[[str, dict], Any]
+
+
+def check_route(method: str, path: str, query: dict) -> None:
+    """Refuse anything but a GET of an allowlisted path with allowlisted query values."""
+    if method != "GET" or not isinstance(path, str) or not isinstance(query, dict):
+        raise SourceError(REFUSED)
+    for pattern, allowed, required in ROUTES:
+        if pattern.fullmatch(path):
+            if not required <= query.keys():
+                raise SourceError(REFUSED)
+            for k, v in query.items():
+                if k not in allowed or not isinstance(v, str) or v not in allowed[k]:
+                    raise SourceError(REFUSED)
+            return
+    raise SourceError(REFUSED)
+
+
+def guarded(get: Getter) -> Getter:
+    def g(path: str, query: dict) -> Any:
+        check_route("GET", path, query)
+        return get(path, query)
+    return g
+
+
+# --- HTTP ---
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None  # a redirect surfaces as an HTTPError and is refused; the key is never forwarded
+
+
+def check_base_url(url) -> None:
+    """https only; plain http is allowed solely for localhost / 127.0.0.1 (tests, a local server)."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        host = u.hostname
+    except (ValueError, AttributeError):
+        raise ConfigError("[paperclip] url is invalid") from None
+    if u.scheme == "https" and host:
+        return
+    if u.scheme == "http" and host in ("localhost", "127.0.0.1"):
+        return
+    raise ConfigError("[paperclip] url must be https (http only for localhost or 127.0.0.1)")
+
+
+def http_getter(base_url: str, key: str, *, sleep: Callable[[float], None] = time.sleep, opener=None) -> Getter:
+    check_base_url(base_url)
+    base = base_url.rstrip("/")
+    opener = opener or urllib.request.build_opener(_NoRedirect)
+
+    def scrub(msg: str) -> str:
+        return msg.replace(key, "***") if key else msg
+
+    def once(path: str, query: dict) -> Any:
+        url = base + path + ("?" + urllib.parse.urlencode(query) if query else "")
+        req = urllib.request.Request(url, method="GET", headers={
+            "Authorization": f"Bearer {key}", "Accept": "application/json", "User-Agent": USER_AGENT})
+        try:
+            with opener.open(req, timeout=30) as resp:
+                if resp.status != 200:
+                    raise _HTTPStatus(resp.status)
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            raise _HTTPStatus(e.code) from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            raise _Transient() from None
+        except ValueError:
+            raise SourceError("Paperclip returned invalid JSON") from None
+
+    def get(path: str, query: dict) -> Any:
+        check_route("GET", path, query)
+        for attempt in range(1, FETCH_ATTEMPTS + 1):
+            try:
+                return once(path, query)
+            except _Transient:
+                if attempt == FETCH_ATTEMPTS:
+                    raise SourceError("Paperclip request failed") from None
+            except _HTTPStatus as e:
+                if 300 <= e.status < 400:
+                    raise SourceError(f"Paperclip answered with a redirect (HTTP {e.status}); refused") from None
+                if e.status < 500 or attempt == FETCH_ATTEMPTS:
+                    raise SourceError(scrub(f"Paperclip request failed (HTTP {e.status})")) from None
+            sleep(2 ** (attempt - 1))
+    return get
+
+
+class _Transient(Exception):
+    pass
+
+
+class _HTTPStatus(Exception):
+    def __init__(self, status: int):
+        super().__init__(status)
+        self.status = status
+
+
+def replay_getter(directory) -> Getter:
+    """Answers from recorded files: activity.json, approvals.json, agents.json (one company) and
+    issue-<uuid>.json (that issue's activity). Routes are still checked."""
+    d = Path(directory)
+
+    def get(path: str, query: dict) -> Any:
+        check_route("GET", path, query)
+        parts = path.strip("/").split("/")
+        name = f"issue-{parts[2]}.json" if parts[1] == "issues" else f"{parts[3]}.json"
+        try:
+            return json.loads((d / name).read_text())
+        except OSError:
+            raise SourceError(f"replay file missing: {name}") from None
+        except ValueError:
+            raise SourceError(f"replay file is not JSON: {name}") from None
+    return get
+
+
+# --- state ---
+
+def load_state(path) -> dict:
+    p = Path(path)
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        raise SourceError("Paperclip state file is unreadable") from None
+    if not isinstance(data, dict):
+        raise SourceError("Paperclip state file is unreadable")
+    return data
+
+
+def save_state(path, state: dict) -> None:
+    """Write atomically with mode 600."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".paperclip-state-", dir=p.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(state, f, sort_keys=True)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+# --- collect ---
+
+def _epoch(ts) -> float:
+    if not isinstance(ts, str):
+        raise SourceError("unexpected Paperclip response: a row without createdAt")
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        raise SourceError("unexpected Paperclip response: a bad createdAt") from None
+
+
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _name(s: str) -> str:
+    return (re.sub(r"[^A-Za-z0-9._-]+", "-", s).strip("-") or "agent")[:64]
+
+
+def _list(data, what: str) -> list:
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise SourceError(f"unexpected Paperclip response ({what})")
+    return data
+
+
+@dataclass
+class Result:
+    items: list[Item]
+    state: dict
+    gap: bool
+    stats: dict = field(default_factory=dict)
+
+
+def _apply(issue: dict, r: dict) -> None:
+    """One issue row onto the tracked issue (rows applied oldest first)."""
+    at = _epoch(r.get("createdAt"))
+    d = r.get("details") if isinstance(r.get("details"), dict) else {}
+    issue["last_activity_at"] = max(issue.get("last_activity_at") or 0, at)
+    if isinstance(d.get("identifier"), str) and d["identifier"]:
+        issue["identifier"] = d["identifier"]
+    action = r.get("action")
+    status = None
+    if action == "issue.created":
+        issue["created_seen"] = True
+        if isinstance(d.get("title"), str):
+            issue["title"] = d["title"]
+        if "assigneeAgentId" in d:
+            issue["assignee_agent_id"] = d.get("assigneeAgentId")
+        status = d.get("status") if isinstance(d.get("status"), str) else issue.get("status") or "todo"
+    elif action == "issue.updated":
+        changes = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+        previous = d.get("_previous") if isinstance(d.get("_previous"), dict) else {}
+        if isinstance(changes.get("status"), dict) and isinstance(changes["status"].get("to"), str):
+            status = changes["status"]["to"]
+        elif "status" in previous and isinstance(d.get("status"), str):
+            status = d["status"]  # recovery resolution: status with _previous, no changes
+        # A bare details.status with no transition can echo on unrelated updates: ignored.
+        if isinstance(changes.get("assigneeAgentId"), dict) and "to" in changes["assigneeAgentId"]:
+            issue["assignee_agent_id"] = changes["assigneeAgentId"]["to"]
+        if isinstance(changes.get("title"), dict) and isinstance(changes["title"].get("to"), str):
+            issue["title"] = changes["title"]["to"]
+    if status is not None:
+        issue["status"] = status
+        if status == "blocked":
+            issue["blocked_seen"] = True
+        issue["closed_at"] = at if status in CLOSED else None
+
+
+def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
+            closed_days: int, now: int, state: dict, approval_url: str | None = None) -> Result:
+    get = guarded(get)
+    st = copy.deepcopy(state) if state else {}
+    st.setdefault("version", 1)
+    seen_by_company = st.setdefault("companies", {})
+    issues = st.setdefault("issues", {})
+    approvals = st.setdefault("approvals", {})
+    pending = st.setdefault("backfill", [])
+    stats = {"activity_rows": 0, "backfilled": 0, "gap_companies": [], "new_issues_per_day": {}}
+    gap = False
+    names: dict[str, str] = {}
+    open_approvals: dict[str, dict] = {}
+
+    for cid, key in companies.items():
+        base = f"/api/companies/{cid}"
+        rows = _list(get(base + "/activity", {"limit": str(LIMIT), "entityType": "issue"}), "activity")
+        seen = seen_by_company.get(cid) or {}
+        last = seen.get("last_seen")
+        last_ids = set(seen.get("last_ids") or ())
+        last_at = _epoch(last) if last else None
+        fresh = [r for r in rows if last_at is None or _epoch(r.get("createdAt")) > last_at
+                 or (_epoch(r.get("createdAt")) == last_at and r.get("id") not in last_ids)]
+        if last_at is not None and len(rows) >= LIMIT and _epoch(rows[-1].get("createdAt")) > last_at:
+            gap = True
+            stats["gap_companies"].append(key)
+        stats["activity_rows"] += len(fresh)
+        for r in sorted(fresh, key=lambda r: _epoch(r.get("createdAt"))):
+            if r.get("entityType") != "issue" or not isinstance(r.get("entityId"), str):
+                continue
+            uid = r["entityId"]
+            known = issues.get(uid)
+            if r.get("action") == "issue.created":
+                day = _iso(_epoch(r["createdAt"]))[:10]
+                per_day = stats["new_issues_per_day"].setdefault(key, {})
+                per_day[day] = per_day.get(day, 0) + 1
+                if known is None:
+                    known = issues[uid] = {"company_id": cid}
+            if known is None:
+                if uid not in pending:
+                    pending.append(uid)
+                continue
+            if known.get("routine"):
+                continue
+            _apply(known, r)
+        if rows:
+            newest = max(_epoch(r.get("createdAt")) for r in rows)
+            top = [r for r in rows if _epoch(r.get("createdAt")) == newest]
+            if last_at is None or newest > last_at:
+                seen_by_company[cid] = {"last_seen": top[0]["createdAt"], "last_ids": sorted(r["id"] for r in top)}
+            elif newest == last_at:
+                seen_by_company[cid] = {"last_seen": last, "last_ids": sorted(last_ids | {r["id"] for r in top})}
+
+        for a in _list(get(base + "/agents", {}), "agents"):
+            if isinstance(a.get("id"), str) and isinstance(a.get("name"), str):
+                names[a["id"]] = _name(a["name"])
+        for a in _list(get(base + "/approvals", {"status": "pending"}), "approvals"):
+            if isinstance(a.get("id"), str) and a.get("status") == "pending":
+                open_approvals[a["id"]] = {**a, "_company": cid}
+
+    # Back-fill issues the feed shows only after their issue.created row: that issue's own activity.
+    for uid in list(pending[:BACKFILL_MAX]):
+        pending.remove(uid)
+        if uid in issues or not re.fullmatch(UUID, uid):
+            continue
+        rows = _list(get(f"/api/issues/{uid}/activity", {}), "issue activity")
+        stats["backfilled"] += 1
+        cid = next((r.get("companyId") for r in rows if isinstance(r.get("companyId"), str)), None)
+        issue = issues[uid] = {"company_id": cid}
+        if not any(r.get("action") == "issue.created" for r in rows):
+            issue["routine"] = True  # a routine execution issue has no issue.created row: out of scope
+            continue
+        for r in sorted(rows, key=lambda r: _epoch(r.get("createdAt"))):
+            _apply(issue, r)
+
+    items: list[Item] = []
+    extra = set(extra or ())
+    for uid, i in sorted(issues.items(), key=lambda kv: (kv[1].get("identifier") or "", kv[0])):
+        key = companies.get(i.get("company_id"))
+        if key is None or i.get("routine") or not i.get("created_seen") or not i.get("identifier"):
+            continue
+        if scope == "v1" and i["identifier"] not in extra and not i.get("blocked_seen"):
+            continue
+        status = i.get("status") or "todo"
+        if status not in CATEGORY:
+            raise SourceError(f"unknown status: {status}")
+        if status in CLOSED and (i.get("closed_at") or 0) < now - closed_days * 86400:
+            continue
+        ident = i["identifier"]
+        agent = i.get("assignee_agent_id")
+        owner = f"agent:{names.get(agent) or _name(agent[:8])}" if isinstance(agent, str) and agent else None
+        is_open = status not in CLOSED
+        items.append(Item(
+            source=SOURCE, external_id=ident[:200], title=(i.get("title") or ident).strip()[:300] or ident,
+            url=issue_url.replace("{identifier}", urllib.parse.quote(ident)) if issue_url else None,
+            status_category=CATEGORY[status], raw_status=status, owner=owner,
+            waiting_on=(owner or f"source:{SOURCE}") if is_open else None,
+            blocked_reason="other" if status == "blocked" else None, next_step=None, project_key=key,
+            epic_key=None, last_activity_at=_iso(i.get("last_activity_at") or now), own_task=True,
+            task_refs=[ident] if REF.fullmatch(ident) else None))
+
+    for aid, a in sorted(open_approvals.items()):
+        key = companies[a["_company"]]
+        question = _approval_question(a)
+        at = max(_epoch(a.get("updatedAt") or a.get("createdAt")), 0)
+        approvals[aid] = {"company_id": a["_company"], "title": question, "last_activity_at": at}
+        items.append(_approval_item(aid, question, key, human=human, status="todo", raw="pending",
+                                    at=at, url=approval_url))
+    for aid in sorted(set(approvals) - set(open_approvals)):
+        a = approvals[aid]
+        key = companies.get(a.get("company_id"))
+        del approvals[aid]  # sent once as done, then forgotten
+        if key is None:
+            continue
+        items.append(_approval_item(aid, a.get("title") or "Paperclip approval", key, human=human,
+                                    status="done", raw="resolved", at=now, url=approval_url))
+    return Result(items=items, state=st, gap=gap, stats=stats)
+
+
+def _approval_question(a: dict) -> str:
+    payload = a.get("payload") if isinstance(a.get("payload"), dict) else {}
+    title = payload.get("title")
+    if isinstance(title, str) and title.strip():
+        q = title.strip()
+    elif a.get("type") == "hire_agent" and isinstance(payload.get("name"), str) and payload["name"].strip():
+        q = f"Hire agent: {payload['name'].strip()}"
+    else:
+        q = str(a.get("type") or "approval").replace("_", " ").capitalize()
+    return " ".join(q.split())[:300]
+
+
+def _approval_item(aid: str, question: str, key: str, *, human: str, status: str, raw: str, at: float,
+                   url: str | None) -> Item:
+    return Item(source=SOURCE, external_id=f"approval:{aid}", title=question, question=question,
+                url=url.replace("{id}", urllib.parse.quote(aid)) if url else None,
+                status_category=status, raw_status=raw, owner=None,
+                waiting_on=f"human:{human}" if status == "todo" else None, blocked_reason=None, next_step=None,
+                project_key=key, epic_key=None, last_activity_at=_iso(at), answer_how=ANSWER_HOW,
+                reply_code=f"pc:{aid[:8]}")

@@ -1,0 +1,388 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-0000000c0017",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.comment_added",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-1",
+   "issueTitle": "Fix the login page (mobile)",
+   "commentId": "c1",
+   "bodySnippet": "comment text is never read"
+  },
+  "createdAt": "2027-01-15T07:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0016",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0007",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-7",
+   "authorizationReason": "assignee",
+   "changes": {
+    "priority": {
+     "from": "low",
+     "to": "high"
+    }
+   },
+   "_previous": {
+    "priority": "low"
+   }
+  },
+  "createdAt": "2027-01-15T06:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0015",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0008",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-8",
+   "status": "done",
+   "_previous": {
+    "status": "in_progress"
+   }
+  },
+  "createdAt": "2027-01-15T05:30:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0014",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "agent.updated",
+  "entityType": "agent",
+  "entityId": "00000000-0000-4000-8000-00000000a001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "name": "builder"
+  },
+  "createdAt": "2027-01-15T05:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0013",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0004",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-4",
+   "status": "blocked",
+   "source": "recovery_action_resolution",
+   "recoveryActionId": "r1",
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2027-01-15T04:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0012",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0002",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-2",
+   "status": "todo"
+  },
+  "createdAt": "2027-01-15T03:30:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0011",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0002",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-2",
+   "authorizationReason": "assignee",
+   "changes": {
+    "assigneeAgentId": {
+     "from": null,
+     "to": "00000000-0000-4000-8000-00000000a002"
+    }
+   },
+   "_previous": {
+    "assigneeAgentId": null
+   }
+  },
+  "createdAt": "2027-01-15T03:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0010",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0003",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-3",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "in_progress",
+     "to": "done"
+    }
+   },
+   "_previous": {
+    "status": "in_progress"
+   }
+  },
+  "createdAt": "2027-01-14T09:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0009",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-1",
+   "authorizationReason": "assignee",
+   "changes": {
+    "title": {
+     "from": "Fix the login page",
+     "to": "Fix the login page (mobile)"
+    }
+   },
+   "_previous": {
+    "title": "Fix the login page"
+   }
+  },
+  "createdAt": "2027-01-14T08:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0008",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-1",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "todo",
+     "to": "in_progress"
+    }
+   },
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2027-01-13T11:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0007",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0003",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-3",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "todo",
+     "to": "in_progress"
+    }
+   },
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2027-01-13T10:30:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0006",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0004",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Rotate the staging keys",
+   "identifier": "OPS-4",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-13T10:20:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0005",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0003",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Write the release notes",
+   "identifier": "OPS-3",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-13T10:10:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0004",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0002",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Triage the crash reports",
+   "identifier": "OPS-2",
+   "assigneeAgentId": null,
+   "assigneeUserId": null,
+   "status": "backlog",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-13T10:05:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0003",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0001",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "Fix the login page",
+   "identifier": "OPS-1",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2027-01-13T10:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0002",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.updated",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0005",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "identifier": "OPS-5",
+   "authorizationReason": "assignee",
+   "changes": {
+    "status": {
+     "from": "todo",
+     "to": "cancelled"
+    }
+   },
+   "_previous": {
+    "status": "todo"
+   }
+  },
+  "createdAt": "2026-12-26T08:00:00.000Z"
+ },
+ {
+  "id": "00000000-0000-4000-8000-0000000c0001",
+  "companyId": "00000000-0000-4000-8000-000000000001",
+  "actorType": "agent",
+  "actorId": "00000000-0000-4000-8000-00000000a001",
+  "action": "issue.created",
+  "entityType": "issue",
+  "entityId": "00000000-0000-4000-8000-0000000b0005",
+  "agentId": "00000000-0000-4000-8000-00000000a001",
+  "runId": null,
+  "responsibleUserId": null,
+  "details": {
+   "title": "An old idea",
+   "identifier": "OPS-5",
+   "assigneeAgentId": "00000000-0000-4000-8000-00000000a001",
+   "assigneeUserId": null,
+   "status": "todo",
+   "statusDefaulted": false,
+   "statusDefaultReason": "explicit"
+  },
+  "createdAt": "2026-12-26T07:00:00.000Z"
+ }
+]

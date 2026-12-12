@@ -74,6 +74,7 @@ mk_token acceptance-asks ingest asks; export LB_ASKS_TOKEN="$TOKEN_OUT"
 mk_token acceptance-github ingest github; LB_GITHUB_TOKEN="$TOKEN_OUT"
 mk_token acceptance-orca ingest orca; LB_ORCA_TOKEN="$TOKEN_OUT"
 mk_token acceptance-issues ingest github-issues; LB_ISSUES_TOKEN="$TOKEN_OUT"
+mk_token acceptance-paperclip ingest paperclip; LB_PAPERCLIP_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
@@ -395,6 +396,15 @@ r="$(ing12 "$LB_ORCA_TOKEN" orca "[{\"external_id\":\"helper#12/ctx_a\",\"title\
 r="$(ing12 "$LB_ISSUES_TOKEN" github-issues "[{\"external_id\":\"acme/app#30\",\"title\":\"Acceptance issue\",\"status_category\":\"todo\",\"waiting_on\":\"source:github\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"own_task\":true,\"task_description\":\"Created from an acceptance issue\",\"claims\":[\"github:acme/app#12\"]},{\"external_id\":\"acme/app#31\",\"title\":\"Untriaged issue\",\"status_category\":\"backlog\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
 [ "$(printf '%s' "$r" | jget "(d['created'], d['own_tasks'], d['linked_task'])" 2>/dev/null)" = "(2, 0, 1)" ] \
   && ok "13 issues -> triaged one joins its PR's task, untriaged one unfiled" || fail "13 issues -> $r"
+
+# 14: a Paperclip issue gets its own task carrying its identifier as a ref, so a PR naming the
+# identifier files to it; a pending approval gets its own Needs you task.
+r="$(ing12 "$LB_PAPERCLIP_TOKEN" paperclip "[{\"external_id\":\"OPS-14\",\"title\":\"Acceptance Paperclip issue\",\"status_category\":\"in_progress\",\"waiting_on\":\"agent:builder\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"own_task\":true,\"task_refs\":[\"OPS-14\"]},{\"external_id\":\"approval:a0000014\",\"title\":\"Approve the budget\",\"question\":\"Approve the budget\",\"answer_how\":\"Approve or reject it on the Paperclip board.\",\"reply_code\":\"pc:a0000014\",\"status_category\":\"todo\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
+[ "$(printf '%s' "$r" | jget "(d['created'], d['own_tasks'], d['ask_tasks'])" 2>/dev/null)" = "(2, 1, 1)" ] \
+  && ok "14 paperclip -> issue own task, approval ask task" || fail "14 paperclip -> $r"
+r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#14\",\"title\":\"fix(OPS-14): acceptance\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
+[ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 1)" ] \
+  && ok "14 PR naming OPS-14 files to the Paperclip issue's task" || fail "14 PR by ref -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

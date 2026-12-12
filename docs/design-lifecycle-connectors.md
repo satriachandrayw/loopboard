@@ -231,8 +231,14 @@ Part 2 also widens the 1.5 join from `own_task` items to any item that sends `cl
   (`/api/companies/{id}/activity`), pending approvals, agents, and one issue's activity. The issue
   list and issue detail routes can run recovery revalidation and write, so they are never called. The
   only residual write is the API key's last-used time.
-- A read-only key issued by the owner. The feed has no "since", so the connector keeps a state file
-  and flags a gap when the oldest row read is newer than the last one seen.
+- A read-only key issued by the owner. Paperclip keys carry no read scope of their own: a board key
+  acts as its user, and agent key scopes (`standard`, `task_bridge`, `skill_test`) all allow writes.
+  What makes a key read-only is its user: a separate user whose role in each mapped company is
+  **Viewer** and who is not an instance admin is refused every write on company routes ("Viewer
+  access is read-only"), approve and reject included. Viewer reads still run a GET's side effects,
+  so the route allowlist stays, and a non-admin user does not see private issues or private
+  projects. The feed has no "since", so the connector keeps a state file and flags a gap when a full
+  page's oldest row is newer than the last one seen.
 - Issue → item (source `paperclip`, `external_id` = the identifier), own task with
   `task_refs: [identifier]`, so the existing title-ref rule files every PR that names it. Pending
   approvals become ask items with their own Needs you row.

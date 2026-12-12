@@ -12,6 +12,11 @@ describe('linksText', () => {
     expect(linksText({ 'github-issues': { count: 2, state: 'done' } })).toBe('◉ 2 issues done')
   })
 
+  it('names Paperclip links', () => {
+    expect(linksText({ paperclip: { count: 1, state: 'in_progress' } })).toBe('📎 1 Paperclip item in_progress')
+    expect(linksText({ paperclip: { count: 2, state: 'done' } })).toBe('📎 2 Paperclip items done')
+  })
+
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
       .toBe('⑂ 1 PR merged · 3 other open')

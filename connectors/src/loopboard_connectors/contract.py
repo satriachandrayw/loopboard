@@ -71,12 +71,14 @@ class Item:
     task_done_when: str | None = None
     claims: list[str] | None = None
     decision_codes: list[str] | None = None
+    # The source's own ids for the work (Paperclip identifiers), refs of the task made for it.
+    task_refs: list[str] | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
-                  "task_description", "task_done_when", "claims", "decision_codes"):
+                  "task_description", "task_done_when", "claims", "decision_codes", "task_refs"):
             if d[k] is None:
                 del d[k]
         return d
