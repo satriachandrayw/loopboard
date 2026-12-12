@@ -3,6 +3,7 @@ import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
+import BackLink from '../components/BackLink'
 import DecisionRow from '../components/DecisionRow'
 import Menu from '../components/Menu'
 import Prop from '../components/Prop'
@@ -12,6 +13,7 @@ import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, epicHref, FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { navHref } from '../nav'
 import { useApi } from '../useApi'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
 import './taskDetail.css'
@@ -105,8 +107,12 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const criteria = t?.acceptance_criteria ?? []
   const rows: ActivityRow[] = t?.activity ?? (t?.events ?? []).map((e) => ({ type: 'event' as const, ...e }))
   const total = t?.activity_total ?? rows.length
+  // Up from a task opened by a link: its epic, else its project's board.
+  const parent = t ? (t.epic_key ? epicHref(t.epic_key) : navHref({ screen: 'board', project: t.project_key }))
+    : error ? navHref({ screen: 'board' }) : null
   return (
     <Root className="screen task-detail">
+      {!embedded && <BackLink parent={parent} />}
       {error && <p className="error" role="alert">{error}</p>}
       {t && (
         <>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { apiPost, AuthError } from '../api'
 import ActivityLog from '../components/ActivityLog'
+import BackLink from '../components/BackLink'
 import DecisionRow from '../components/DecisionRow'
 import NewTaskForm from '../components/NewTaskForm'
 import Prop from '../components/Prop'
@@ -8,6 +9,7 @@ import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, FLAG_TEXT, linkChips, RED_FLAGS, STATUS_TEXT, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { navHref } from '../nav'
 import { useProjects } from '../project'
 import { useApi } from '../useApi'
 import type { EpicDetailResponse, Relation, TaskView } from '../types'
@@ -95,8 +97,11 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const docs = epic ? LINKS.filter(([f]) => epic[f]) : []
   const done = epic?.progress.done ?? 0
   const total = epic?.progress.total ?? 0
+  // Up from an epic opened by a link: its project's board.
+  const parent = epic ? navHref({ screen: 'board', project: epic.project_key }) : error ? navHref({ screen: 'board' }) : null
   return (
     <main className="screen task-detail epic-detail">
+      <BackLink parent={parent} />
       {error && <p className="error" role="alert">{error}</p>}
       {epic && data && (
         <>

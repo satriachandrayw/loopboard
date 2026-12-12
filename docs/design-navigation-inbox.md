@@ -69,6 +69,7 @@ The sidebar is 248 px wide. At 640 px and below it becomes a drawer opened by a 
 - `#/inbox?tab=needs&sel=<ref>` and `#/inbox?tab=unfiled` are the Inbox tabs. `#/needs-you`, `#/needs-you/<ref>` and `#/unfiled` redirect to them; `#/tasks?...` redirects to `#/board?...`; an unknown or empty hash goes to `#/board`.
 - `epic` is kept only on the board route; `tab` and `sel` only on the Inbox route.
 - A breadcrumb shows the project (and epic) in force, with a clear button for each level. There is no Epics/Tasks switch.
+- Every detail page (`#/task/<KEY>`, `#/epic/<KEY>`) has one Back control at its top, above the key row. A page opened from a screen in the app goes back to that screen through the browser history (`history.back()`), so the filters and tab kept in its URL return and the browser Back button agrees with it. A page opened from a link, a bookmark or a new tab goes up to its parent instead: a task to its epic, else its project's board; an epic to its project's board. An up move counts as opened directly, so the parent offers its own parent rather than looping back. Each history entry records where it was opened from in `history.state`. The task detail embedded in the Inbox split has no Back control.
 
 ## Phone rule
 
@@ -89,6 +90,7 @@ The sidebar is 248 px wide. At 640 px and below it becomes a drawer opened by a 
 | Theme toggle | `Theme`: `System`, `Light`, `Dark` |
 | Drawer | `Open navigation` (`☰`), `Close navigation` (`×`), dialog `Navigation` |
 | Breadcrumb | `{Project}` or `{Project} › {Epic}`; `Clear project filter`, `Clear epic filter` |
+| Back control | nav `Back`: `Back to Inbox`, `Back to Stalled`, `Back to All work`, `Back to {PROJECT} board`, `Back to {EPIC} tasks`, `Back to {KEY}` |
 | Inbox | `Inbox`; tabs `Needs you {n}`, `Unfiled {n}` |
 | Unfiled | `Not filed yet · {n} open from the last 14 days`; `Show older ({n})`, `Hide older`; `Nothing to file.`; `Nothing to file in the last 14 days. Show older ({n}).` |
 | Unfiled actions | `File to epic ▾` (`{KEY} · {epic title}`), `Standalone task`, `Choose a project`, `Ignore` |

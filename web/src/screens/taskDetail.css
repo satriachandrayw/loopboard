@@ -1,6 +1,9 @@
 /* Task page: header, a main column and a ~296 px properties panel. Chips, badge and icon
    styles come from index.css (.task-detail selectors). Amber stays on waiting-on-you only. */
 .task-detail .td-head { padding: 16px 20px 8px; width: 100%; box-sizing: border-box; }
+/* The Back control sits above the header, on its own line, at the header's left edge. */
+.task-detail .td-back { padding: 8px 20px 0; }
+.task-detail .td-back + .td-head { padding-top: 4px; }
 .td-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .td-top .key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }
 .td-head .typ { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
@@ -51,6 +54,7 @@
   .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
   .td-side { position: static; }
   .task-detail .td-head { padding: 14px 14px 6px; }
+  .task-detail .td-back { padding: 6px 14px 0; }
   .td-title { font-size: 19px; }
 }
 
