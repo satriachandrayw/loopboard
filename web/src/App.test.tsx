@@ -1,5 +1,4 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { clearToken } from './token'
@@ -107,45 +106,14 @@ it('test_needs_you_count_excludes_later_rows', async () => {
   expect(await screen.findByRole('link', { name: 'Inbox 2' })).toBeTruthy()
 })
 
-it('test_phone_drawer_replaces_bottom_tabs', async () => {
-  mockMatchMedia(true)
-  vi.stubGlobal('innerWidth', 375)
+it('test_phone_bottom_bar_replaces_drawer_at_390px', async () => {
+  mockWidth(390)
   stubApi(routes)
   render(<App />)
-  expect(screen.queryByRole('navigation', { name: 'Tabs' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull()
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
-  const open = screen.getByRole('button', { name: 'Open navigation' })
-  expect(open.textContent).toBe('☰')
-  await userEvent.click(open)
-  const dialog = await screen.findByRole('dialog', { name: 'Navigation' })
-  expect(within(dialog).getByRole('button', { name: 'Close navigation' }).textContent).toBe('×')
-})
-
-it('test_phone_drawer_lists_inbox_with_count_at_390px', async () => {
-  mockMatchMedia(true)
-  vi.stubGlobal('innerWidth', 390)
-  stubApi(routes)
-  render(<App />)
-  await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Navigation' })
-  expect(await within(dialog).findByRole('link', { name: 'Inbox 4' })).toBeTruthy()
-})
-
-it('test_drawer_closes_on_navigation_and_escape', async () => {
-  mockMatchMedia(true)
-  stubApi(routes)
-  render(<App />)
-  await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Navigation' })
-  await userEvent.click(within(dialog).getByRole('link', { name: /^Stalled/ }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-  await screen.findByRole('dialog', { name: 'Navigation' })
-  await userEvent.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close navigation' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  const bar = screen.getByRole('navigation', { name: 'Bottom navigation' })
+  expect(await within(bar).findByRole('link', { name: 'Inbox 4' })).toBeTruthy()
 })
 
 it('test_desktop_sidebar_inline_without_button_at_1280px', async () => {

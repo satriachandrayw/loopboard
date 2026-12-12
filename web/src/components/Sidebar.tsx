@@ -96,7 +96,7 @@ function Epics({ p, route }: { p: NavProject; route: Route }) {
   )
 }
 
-function Tree({ projects, route }: { projects: NavProject[]; route: Route }) {
+export function Tree({ projects, route }: { projects: NavProject[]; route: Route }) {
   const [open, setOpen] = useState<string[]>(readOpen)
   const save = (next: string[]) => {
     setOpen(next)
@@ -146,7 +146,7 @@ const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'dark', label: 'Dark', icon: Moon },
 ]
 
-function ThemeToggle() {
+export function ThemeToggle() {
   const [theme, set] = useState<Theme>(getTheme)
   return (
     <div role="group" aria-label="Theme" className="flex rounded-md border p-0.5">
@@ -165,7 +165,7 @@ function ThemeToggle() {
 interface Props {
   nav: Nav
   route: Route
-  // Called when a link inside is followed (the phone drawer closes).
+  // Called when a link inside is followed.
   onNavigate?: () => void
 }
 
