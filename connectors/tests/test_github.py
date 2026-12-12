@@ -770,3 +770,35 @@ def test_fetch_retries_github_5xx_but_not_4xx():
         assert len(calls) == 1
     finally:
         srv.shutdown()
+
+
+def _pr_on(ref):
+    return {"number": 5, "title": "fix: x", "state": "closed", "merged_at": None, "draft": False,
+            "html_url": "https://github.com/owner/app/pull/5", "updated_at": "2026-11-12T08:00:00Z",
+            "user": {"login": "builder-bot"}, "base": {"ref": "main"}, "head": {"ref": ref, "sha": "abc"}}
+
+
+def _map(pr):
+    return github.map_pr(pr, checks=[], reviews=[], project_key="DEMO", human="owner", agent_logins=AGENTS,
+                         live_branches=["main"])
+
+
+def test_card_branch_adds_claim():
+    i = _map(_pr_on("wt/t_87cb091d"))
+    assert i.claims == ["kanban:t_87cb091d"]
+    assert i.to_payload()["claims"] == ["kanban:t_87cb091d"]
+
+
+def test_other_branches_add_no_claim():
+    for ref in ("feat/wt/t_87cb091d", "wt/t_87cb091dx", "t_87cb091d", "wt/t_87CB091D", "wt/t_87cb091", "main"):
+        i = _map(_pr_on(ref))
+        assert i.claims is None and "claims" not in i.to_payload(), ref
+    pr = _pr_on("main")
+    del pr["head"]
+    assert "claims" not in _map(pr).to_payload()
+
+
+def test_card_claim_changes_nothing_else():
+    a, b = _map(_pr_on("wt/t_87cb091d")).to_payload(), _map(_pr_on("feat/x")).to_payload()
+    a.pop("claims")
+    assert a == b

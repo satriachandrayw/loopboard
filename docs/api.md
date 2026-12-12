@@ -78,7 +78,9 @@ origin. An item without a project stays `unfiled` until a later post brings one.
 `epic_key`, the task made under the epic takes the same text.
 
 `claims` (at most 50 of `<source>:<external_id>`) lists items of any source that belong to the
-item's task, such as its PRs and workers. Before making an `own_task` task, the item **joins** an
+item's task, such as its PRs and workers (a GitHub PR claims the Kanban card its branch names). A new
+or `unfiled` item that sends `claims` and a `project_key` and matched no task key, title ref or title
+key (before the `epic_key` step and before making an `own_task` task) **joins** an
 existing task when every stored claimed item of another source is filed to that one task, none of
 them is `unfiled`, the task is not canceled, is in the item's project and was not made from an item
 of the same source; a partial overlap never joins. Then, on every ingest of the item (changed or

@@ -126,6 +126,13 @@ Lists the pull requests of each repo in `[github.repos]`, most recently updated 
 | merged elsewhere, and a `live_branches` branch contains the merge commit (D23a) | Done (`live_at` = the release PR's `merged_at`) | `human:<human>` |
 | closed, not merged | Canceled | none |
 
+Card claim: a PR whose head branch is exactly `wt/t_<8 hex>` (the worktree branch of a Hermes Kanban
+card) sends `claims = ["kanban:t_<8 hex>"]`; any other branch sends no `claims` key. Ingest then
+joins the PR to the card's task once the card is filed, and a PR filed by its title key files its
+still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). The branch is the only
+link: the PR body, branch words and the author are never read for filing, and a PR with no
+deterministic link stays Unfiled.
+
 Failing checks win over pending, pending over changes requested. Reviews decide only the changes-requested rule, using each reviewer's latest non-comment review. A merge into a branch not listed stays in Review until a live branch contains it or the item is marked deployed.
 
 Releases (D23a): for each repo with `live_branches`, the connector takes the merged PRs whose base `B` is not a live branch, that have a `merge_commit_sha` and were merged within `lookback_days`. For each such `B` and each live branch `L` it asks `GET /repos/{repo}/compare/{L}...{B}?per_page=250&page=N`, paging until a page has fewer than 250 commits; more than 20 pages fails the run. The commits listed are those `B` has and `L` lacks, so a PR into `B` is live in `L` when its `merge_commit_sha` is not among them. A PR without a `merge_commit_sha` stays merged-not-live. A live PR's `live_at` is the `merged_at` of the earliest PR in the same listing merged into that `L` at or after the PR's own `merged_at` (the release PR, for example `development → main`), or the run time if the listing has none; with several live branches the earliest such time wins, and `merged_at` is kept. A 404 or 422 from compare (for example a deleted `B`) means no PR into that `B` is live in that `L`. Any other compare error fails the run, which posts nothing. The connector keeps no state, so every run checks every PR in the window.

@@ -10,8 +10,10 @@ task resolves to its survivor), to the open task of its project whose ref appear
 a whole token, to the task or epic of the one own-project key anywhere in its title (F3), or to a
 new task made under the epic its `epic_key` names. Unknown keys are counted, never an error.
 
-A new or unfiled item that sends `own_task` and a project, and matched none of those, gets its own
-standalone task carrying `task_description` and `task_done_when`.
+A new or unfiled item that sends `claims` and matched no key, ref or title key joins the one task
+its claimed items of other sources are all filed to (before the epic key). One that sends
+`own_task` and a project, and matched none of those, gets its own standalone task carrying
+`task_description` and `task_done_when`.
 
 An item with a `question` (an ask) skips that linking: a new open one gets its own standalone task
 carrying the question, a new closed one is filed `ignored`, and a known one is only upserted.
@@ -214,7 +216,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if task is None and eligible and (title_key := _title_key(it)):
             task, key_epic = _by_title_key(title_key, tasks=tasks, epics=epics,
                                            project_id=projects[it.project_key]["id"], out=out)
-        if task is None and key_epic is None and eligible and it.own_task and it.claims and it.project_key:
+        # Any claiming item joins (Part 2): a PR claims the card whose branch opened it.
+        if task is None and key_epic is None and eligible and it.claims and it.project_key:
             task = _join(it, source=source, claimed=claimed, project_id=projects[it.project_key]["id"])
         epic = key_epic or (epics.get(it.epic_key) if eligible and task is None else None)
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +21,8 @@ TITLE_MAX = 300
 COMPARE_PER_PAGE = 250  # GitHub's maximum for the compare endpoint
 NOT_CONTAINED_HTTP = {404, 422}  # e.g. a deleted base branch
 FAILING = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
+# A Kanban worktree branch names its card: the PR claims that card (and joins its task once filed).
+CARD_BRANCH = re.compile(r"wt/(t_[0-9a-f]{8})")
 
 
 class GitHubHTTPError(SourceError):
@@ -78,12 +81,14 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
     html = pr.get("html_url") or ""
     repo = pr.get("_repo") or _repo_from_url(html)
     epic_key, task_key, title = split_key_prefix(pr.get("title") or "")
+    card = CARD_BRANCH.fullmatch((pr.get("head") or {}).get("ref") or "")
     return Item(source="github", external_id=f"{repo}#{repo_number}",
                 title=title[:TITLE_MAX], url=html or None,
                 status_category=cat, raw_status=raw, owner=agent_tag, waiting_on=waiting,
                 blocked_reason=None, next_step=None, project_key=project_key, epic_key=epic_key,
                 task_key=task_key,
-                last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at)
+                last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at,
+                claims=[f"kanban:{card.group(1)}"] if card else None)
 
 
 def _repo_from_url(html: str) -> str:

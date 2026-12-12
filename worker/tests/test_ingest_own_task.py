@@ -3,7 +3,7 @@
 import json
 
 from loopboard.model import AUTO_DONE_WHEN
-from tests.test_auth import add_token
+from tests.test_auth import add_token, bearer
 from tests.test_ingest import T1, T2, item, mk_epic, post, row, setup
 from tests.test_reads import mk_task
 
@@ -251,3 +251,117 @@ async def test_orca_shaped_ingest_d1_budget(client_for):
     r = await post(client_for, app, o, items, source="orca")
     assert (r.json()["own_tasks"], r.json()["claims_filed"], r.json()["created"]) == (0, 0, 0)
     assert counter.calls <= 12, counter.calls
+
+
+# --- Part 2: any claiming item joins (a PR claims the Kanban card whose branch opened it) ---
+
+async def card_and_pr(make_app, client_for):
+    app, repo, _ = await setup(make_app, client_for, source="kanban")
+    kb = await add_token(repo, name="kb", scopes="ingest", source="kanban")
+    gh = await add_token(repo, name="gh", scopes="ingest", source="github")
+    await mk_epic(repo)  # project DEMO, epic DEMO-E1
+    return app, repo, kb, gh
+
+
+def card(ext="t_0000000a", **over):
+    d = dict(external_id=ext, project_key="DEMO", status_category="in_progress", waiting_on="agent:coder")
+    d.update(over)
+    return item(**d)
+
+
+async def test_pr_claiming_filed_card_joins_its_task(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await post(client_for, app, kb, [card(task_key="DEMO-1")])
+    r = await post(client_for, app, gh, [pr(title="fix: x", claims=["kanban:t_0000000a"])], source="github")
+    assert r.status_code == 200, r.text
+    assert (r.json()["linked_task"], r.json()["own_tasks"], r.json()["claims_filed"]) == (1, 0, 0)
+    assert (await task_of(repo, "acme/app#7"))["key"] == "DEMO-1"
+    assert (await row(repo, "acme/app#7"))["filing"] == "epic"
+
+
+async def test_pr_joins_card_task_after_card_is_filed(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await post(client_for, app, kb, [card()])
+    payload = [pr(title="fix: x", claims=["kanban:t_0000000a"])]
+    r = await post(client_for, app, gh, payload, source="github")
+    assert (r.json()["linked_task"], r.json()["own_tasks"], r.json()["claims_filed"]) == (0, 0, 0)
+    assert (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+    assert (await row(repo, "t_0000000a"))["filing"] == "unfiled"  # an unfiled PR files nothing
+    w = await add_token(repo, name="filer", scopes="read,write")
+    card_id = (await row(repo, "t_0000000a"))["id"]
+    async with client_for(app) as c:
+        lr = await c.post(f"/api/items/{card_id}/link", json={"task_key": "DEMO-1"}, headers=bearer(w))
+    assert lr.status_code == 200, lr.text
+    r = await post(client_for, app, gh, payload, source="github")  # the same payload, unchanged
+    assert r.json()["linked_task"] == 1
+    assert (await task_of(repo, "acme/app#7"))["key"] == "DEMO-1"
+    (e,) = await repo.query("select payload from events where kind = 'item.filed' and subject_id = ?",
+                            ((await row(repo, "acme/app#7"))["id"],))
+    assert json.loads(e["payload"])["task_key"] == "DEMO-1"
+
+
+async def test_pr_join_never_moves_a_filed_pr(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await mk_task(repo, epic_id=1)  # DEMO-2
+    await post(client_for, app, gh, [pr(title="fix: x")], source="github")
+    await repo.execute("update items set filing = 'standalone', task_id = (select id from tasks where key = 'DEMO-2') "
+                       "where external_id = 'acme/app#7'")
+    await post(client_for, app, kb, [card(task_key="DEMO-1")])
+    r = await post(client_for, app, gh, [pr(title="fix: x", claims=["kanban:t_0000000a"], last_activity_at=T2)],
+                   source="github")
+    assert r.json()["linked_task"] == 0 and r.json()["claims_elsewhere"] == 1
+    assert (await task_of(repo, "acme/app#7"))["key"] == "DEMO-2"
+
+
+async def test_title_key_wins_over_card_join(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await mk_task(repo, epic_id=1)  # DEMO-2
+    await post(client_for, app, kb, [card(task_key="DEMO-1")])
+    r = await post(client_for, app, gh, [pr(title="fix(DEMO-2): x", claims=["kanban:t_0000000a"])],
+                   source="github")
+    assert (r.json()["title_key_links"], r.json()["claims_elsewhere"]) == (1, 1)
+    assert (await task_of(repo, "acme/app#7"))["key"] == "DEMO-2"
+
+
+async def test_pr_claim_of_card_in_other_project_does_not_join(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_epic(repo, "OTHER-E1", "OTHER")
+    await mk_task(repo, epic_id=2)  # OTHER-1
+    await post(client_for, app, kb, [card(project_key="OTHER", task_key="OTHER-1")])
+    r = await post(client_for, app, gh, [pr(title="fix: x", claims=["kanban:t_0000000a"])], source="github")
+    assert r.json()["linked_task"] == 0 and (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+
+
+async def test_join_ignores_same_source_claims(make_app, client_for):
+    app, repo, kb, gh = await card_and_pr(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await post(client_for, app, gh, [pr("acme/app#8", title="[DEMO-1] base", task_key="DEMO-1")], source="github")
+    r = await post(client_for, app, gh, [pr(title="fix: x", claims=["github:acme/app#8"])], source="github")
+    assert r.json()["linked_task"] == 0 and (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+
+
+async def test_pr_shaped_ingest_d1_budget(client_for):
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+    from tests.test_ingest import CountingD1
+
+    db = FakeD1()
+    db.apply_migrations()
+    repo = Repo(db)
+    app = build_app(db=db, clock=lambda: 1_800_000_000)
+    kb = await add_token(repo, name="kb", scopes="ingest", source="kanban")
+    gh = await add_token(repo, name="gh", scopes="ingest", source="github")
+    await mk_epic(repo)
+    await mk_task(repo, epic_id=1)
+    await post(client_for, app, kb, [card(f"t_{n:08x}", task_key="DEMO-1") for n in range(50)])
+    items = [pr(f"acme/app#{n}", title=f"fix: {n}", claims=[f"kanban:t_{n:08x}"]) for n in range(50)] + [
+        pr(f"acme/app#{n}", title=f"fix(DEMO-1): {n}") for n in range(50, 100)]
+    counter = CountingD1(db)
+    r = await post(client_for, app, gh, items, source="github")
+    assert (r.json()["linked_task"], r.json()["title_key_links"]) == (100, 50)
+    assert counter.calls <= 11, counter.calls
