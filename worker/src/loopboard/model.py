@@ -310,6 +310,7 @@ class TaskIn(BaseModel):
     reply_code: str | None = Field(default=None, max_length=80)
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
+    work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)

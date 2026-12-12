@@ -405,3 +405,29 @@ async def test_filed_item_waiting_on_human_still_gets_auto_task(make_app, client
     assert r.status_code == 200
     t = await task_row(repo, "DEMO-1")
     assert (t["waiting_on"], t["question"]) == ("human:owner", None)
+
+
+async def test_patch_work_kind(make_app, client_for):
+    app, repo, h, _ = await world(make_app, client_for)
+    await mk_task(client_for, app, h)
+    r = await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"work_kind": "other"})
+    assert r.status_code == 200, r.text
+    assert (await task_row(repo, "DEMO-1"))["work_kind"] == "other"
+    ev = await repo.first("select payload from events where kind = 'task.updated' order by id desc limit 1")
+    assert json.loads(ev["payload"]) == {"work_kind": "other"}
+    r = await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"work_kind": None})
+    assert r.status_code == 200 and (await task_row(repo, "DEMO-1"))["work_kind"] is None
+    assert (await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"work_kind": "docs"})).status_code == 422
+
+
+async def test_create_task_work_kind(make_app, client_for):
+    app, repo, h, _ = await world(make_app, client_for)
+    assert (await mk_task(client_for, app, h, work_kind="code")).status_code == 201
+    assert (await task_row(repo, "DEMO-1"))["work_kind"] == "code"
+    assert (await mk_task(client_for, app, h)).status_code == 201
+    assert (await task_row(repo, "DEMO-2"))["work_kind"] is None
+
+
+def test_make_token_accepts_docs_scope():
+    ok = _make_token("--scopes", "docs")
+    assert ok.returncode == 0 and "'docs'" in ok.stdout

@@ -8,7 +8,8 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `human`, `decision:ack`, `answer:relay`) and may be bound to one `source`. `human` goes with
+  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`) and may be bound to one `source`.
+  `docs` allows only `PUT /api/doc-links`. `human` goes with
   `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope.
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
@@ -573,7 +574,8 @@ of `a-z 0-9 -`, 1-32 characters each; duplicates are merged), "owner" (max 100),
 "epic_key"?, "refs"? (up to 10 keys like `OPS-8001`), "item_id"?, "question"? (max 300),
 "answer_how"? (max 200), "reply_code"? (max 80, the exact text the Copy button copies), "ask_kind"?
 (decide|review|release|confirm, default decide when a question is set), "not_before"? (epoch
-seconds; the ask shows under Later until then)}`. Strings are stripped; a blank
+seconds; the ask shows under Later until then), "work_kind"? (code|other: what review needs, a pull
+request or an artifact; see [Evidence](#get-apievidence))}`. Strings are stripped; a blank
 required field is 422; a blank ask field counts as missing. A task whose `waiting_on` is
 `human:…` needs `question` and `answer_how`: 422
 `A task waiting on a human needs a question and how to answer.` Tasks made by ingest or filing
@@ -583,8 +585,8 @@ caller. 201, 404 unknown project or item, 409 if a concurrent create took the ke
 
 ### PATCH /api/tasks/{key}
 
-Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key`
-and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
+Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key,
+work_kind` (`null` clears it) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
 task with both (422 with the message above); other patches to older tasks still work. `goal: null`
 clears the goal. `labels` replaces the task's whole label set (labels are per project and created on
@@ -624,3 +626,26 @@ canceled task.
 
 No body. The item goes back to Unfiled (`filing` `unfiled`, no task or epic). Returns the item
 row. 200, 404 unknown item.
+
+## Doc links (scope `docs`)
+
+Design, plan and artifact notes linked to a task or an epic, the evidence of
+[GET /api/evidence](#get-apievidence). Loopboard stores the path or URL and a title, never the note
+itself. A signed-in Access session holds the scope too; `read` and `write` tokens do not.
+
+### PUT /api/doc-links
+
+Body: `{"subject": "<task or epic key>", "links": [{"kind", "ref", "title", "role"}]}` (at most 20
+links). `kind` is `note` (a path in the owner's notes: relative, ends in `.md`, no `..` segment) or
+`url` (`http://` or `https://`); `ref` 1-500 characters, `title` 1-200 (both stripped); `role` one of
+`design, plan, artifact, adr, research, other`.
+
+Replaces the links this writer (the token's name, or the Access email) added to the subject: links
+not in the body are removed, new ones added, an empty list clears them. Other writers' links are
+never touched. A link another writer already holds (same role and ref) stays theirs and is not
+duplicated. A merged-away task key writes to the task it was merged into. Records one
+`doc_links.replaced` event on the task or epic with payload `{"writer", "added": [refs],
+"removed": [refs]}` (both empty when nothing changed). It does not touch the task's activity clock.
+Returns `{"subject": "<key>", "links": [{kind, ref, title, role, added_by, added_at}]}`, this
+writer's links. 200, 404 unknown task or epic, 422 bad body. Not part of `/api/ingest`.
+

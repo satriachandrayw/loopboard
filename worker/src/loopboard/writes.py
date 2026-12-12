@@ -1,8 +1,9 @@
 """Write API logic (D1: state change + event in one batch)."""
 import json
+import re
 
-from .model import (AUTO_DONE_WHEN, MERGE_DEPTH, EpicIn, EpicPatch, FilingIn, RelationIn, TaskIn, TaskPatch,
-                    ValidationError)
+from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
+                    TaskIn, TaskPatch, ValidationError)
 from .recompute import recompute_epic, recompute_epics
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -262,7 +263,7 @@ async def put_source(repo, *, name, stall_hours, actor, now):
 # --- tasks ---
 
 TASK_FIELDS = ("summary", "description", "done_when", "goal", "owner", "waiting_on", "type", "priority", "refs",
-               "question", "answer_how", "reply_code", "ask_kind", "not_before")
+               "question", "answer_how", "reply_code", "ask_kind", "not_before", "work_kind")
 TASK_NOT_NULL = ("summary", "description", "done_when", "owner", "type", "priority", "refs")
 TASK_BY_KEY = "(select id from tasks where key = ?)"
 OPEN_STATUSES = ("todo", "in_progress", "review")
@@ -570,3 +571,57 @@ async def unlink_item(repo, *, item_id, actor, now, filing="unfiled") -> dict:
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)
+
+
+# --- doc links (docs/design-lifecycle-evidence.md) ---
+
+DOC_LINK_COLS = "kind, ref, title, role, added_by, added_at"
+
+
+async def _doc_subject(repo, key) -> tuple[str, dict]:
+    """("epic" | "task", row) for a key; a merged-away task key resolves to its survivor."""
+    if re.fullmatch(EPIC_KEY, key):
+        return "epic", await _epic(repo, key)
+    task = await _task(repo, key)
+    for _ in range(MERGE_DEPTH):
+        if task["status"] != "canceled" or not task["merged_into"]:
+            break
+        task = await _one(repo, "select * from tasks where id = ?", (task["merged_into"],), f"task {key} not found")
+    return "task", task
+
+
+async def doc_links_of(repo, stype, sid, writer=None) -> list[dict]:
+    sql = f"select {DOC_LINK_COLS} from doc_links where subject_type = ? and subject_id = ?"
+    args: tuple = (stype, sid)
+    if writer is not None:
+        sql += " and added_by = ?"
+        args += (writer,)
+    return await repo.query(sql + " order by id", args)
+
+
+async def put_doc_links(repo, principal, body: DocLinksPut, *, now: int) -> dict:
+    """Replace the links this writer (principal name) added to one task or epic; other writers' links stay.
+    A link another writer already holds (same role and ref) stays theirs. One doc_links.replaced event."""
+    writer = principal.name
+    stype, row = await _doc_subject(repo, body.subject)
+    sid = row["id"]
+    links, seen = [], set()
+    for link in body.links:
+        if (link.role, link.ref) not in seen:
+            seen.add((link.role, link.ref))
+            links.append(link)
+    before = await doc_links_of(repo, stype, sid, writer)
+    old = {(r["role"], r["ref"]) for r in before}
+    added = [link.ref for link in links if (link.role, link.ref) not in old]
+    removed = [r["ref"] for r in before if (r["role"], r["ref"]) not in seen]
+    stmts = [("delete from doc_links where subject_type = ? and subject_id = ? and added_by = ?", (stype, sid, writer))]
+    for link in links:
+        prev = next((r for r in before if (r["role"], r["ref"]) == (link.role, link.ref)), None)
+        stmts.append(("insert or ignore into doc_links(subject_type, subject_id, kind, ref, title, role, added_by, "
+                      "added_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (stype, sid, link.kind, link.ref, link.title, link.role, writer,
+                       prev["added_at"] if prev else now)))
+    stmts.append(_ev(now, writer, stype, sid, "doc_links.replaced",
+                     {"writer": writer, "added": added, "removed": removed}))
+    await repo.batch(stmts)
+    return {"subject": row["key"], "links": await doc_links_of(repo, stype, sid, writer)}

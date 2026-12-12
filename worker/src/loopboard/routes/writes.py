@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from loopboard import reads, writes
 from loopboard.app import get_now, get_repo
 from loopboard.auth import Principal, require
-from loopboard.model import (DeployedIn, EpicIn, EpicPatch, FilingIn, LinkIn, MergeIn, ProjectIn, RelationIn,
-                             SourceIn, TaskIn, TaskPatch, TaskStatusIn, ValidationError, parse_ts)
+from loopboard.model import (DeployedIn, DocLinksPut, EpicIn, EpicPatch, FilingIn, LinkIn, MergeIn, ProjectIn,
+                             RelationIn, SourceIn, TaskIn, TaskPatch, TaskStatusIn, ValidationError, parse_ts)
 
 router = APIRouter()
 SOURCE_NAME = r"[a-z][a-z0-9_-]{1,31}"
@@ -151,3 +151,9 @@ async def link_item(item_id: int, body: LinkIn, p: Principal = require("write"),
 async def unlink_item(item_id: int, p: Principal = require("write"),
                       repo=Depends(get_repo), now: int = Depends(get_now)):
     return await _run(writes.unlink_item(repo, item_id=item_id, actor=p.name, now=now))
+
+
+@router.put("/api/doc-links")
+async def put_doc_links(body: DocLinksPut, p: Principal = require("docs"), repo=Depends(get_repo),
+                        now: int = Depends(get_now)):
+    return await _run(writes.put_doc_links(repo, p, body, now=now))
