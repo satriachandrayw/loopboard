@@ -62,3 +62,21 @@ it('test_evidence_follows_the_project_filter', async () => {
   await screen.findAllByRole('region')
   expect(urls(f)[0]).toBe('/api/evidence?project=DEMO')
 })
+
+it('test_evidence_row_says_how_long_in_its_stage', async () => {
+  stubApi({ '/api/evidence': {
+    counts: { backlog: 1, ready: 1, in_progress: 1, review: 1 },
+    rows: [
+      row('DEMO-1', 'backlog', ['tracker'], ['No tracker issue linked']),
+      row('DEMO-2', 'ready', ['plan'], ['No plan note linked']),
+      row('DEMO-3', 'in_progress', ['agent'], ['No agent linked to the running work']),
+      row('DEMO-4', 'review', ['pr'], ['No pull request linked']),
+    ],
+  } })
+  render(<Evidence embedded />)
+  const groups = await screen.findAllByRole('region')
+  const meta = groups.map((g) => g.querySelector('.meta')!.firstChild!.textContent)
+  expect(meta).toEqual(['builder · 3d in backlog', 'builder · 3d ready', 'builder · 3d in progress',
+    'builder · 3d in review'])
+  expect(groups.map((g) => g.textContent).join(' ')).not.toContain('in in progress')
+})

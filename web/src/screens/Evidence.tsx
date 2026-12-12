@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import TokenPrompt from '../components/TokenPrompt'
-import { EVIDENCE_EMPTY, EVIDENCE_STAGES } from '../evidence'
+import { EVIDENCE_EMPTY, EVIDENCE_STAGE_PHRASE, EVIDENCE_STAGES } from '../evidence'
 import { ageSince, taskHref, who } from '../format'
 import { useRoute } from '../project'
 import { useApi } from '../useApi'
@@ -53,7 +53,7 @@ export default function Evidence({ embedded = false }: { embedded?: boolean }) {
                       <a className="ti" href={taskHref(r.key)}><span className="key">{r.key}</span>{` ${r.summary}`}</a>
                     </div>
                     <div className="meta">
-                      {`${who(r.owner)} · ${ageSince(r.since) ?? 'now'} in ${label.toLowerCase()}`}
+                      {`${who(r.owner)} · ${ageSince(r.since) ?? 'now'} ${EVIDENCE_STAGE_PHRASE[stage] ?? `in ${label.toLowerCase()}`}`}
                       <span className="proj">{r.project_key}</span>
                     </div>
                     <div className="ev-missing">

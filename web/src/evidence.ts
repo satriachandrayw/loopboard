@@ -30,6 +30,11 @@ export const EVIDENCE_STAGES: [string, string][] = [
   ['backlog', 'Backlog'], ['ready', 'Ready'], ['in_progress', 'In progress'], ['review', 'Review'],
 ]
 
+// How long a row has sat in its stage reads `<age> <phrase>`: `3d in backlog`, `3d ready`, `3d in progress`.
+export const EVIDENCE_STAGE_PHRASE: Record<string, string> = {
+  backlog: 'in backlog', ready: 'ready', in_progress: 'in progress', review: 'in review',
+}
+
 export const EVIDENCE_EMPTY = 'Every open task has its evidence.'
 
 export const evidenceLabel = (code: string) => EVIDENCE_LABELS[code] ?? code.replaceAll('_', ' ')
