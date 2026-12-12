@@ -126,6 +126,9 @@ class ItemIn(BaseModel):
     # Reply codes of decisions to link to this item's task.
     decision_codes: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(
         default=None, max_length=20)
+    # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
+    # made for this item, once; title refs then file PRs that name them (docs/api.md).
+    task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)
 
     _url = field_validator("url")(_http_url)
 

@@ -365,3 +365,92 @@ async def test_pr_shaped_ingest_d1_budget(client_for):
     r = await post(client_for, app, gh, items, source="github")
     assert (r.json()["linked_task"], r.json()["title_key_links"]) == (100, 50)
     assert counter.calls <= 11, counter.calls
+
+
+# --- Part 4: own tasks carry their source's refs (Paperclip issues) ---
+
+def issue(ext="OPS-1", **over):
+    d = dict(external_id=ext, title="Fix the login page", project_key="DEMO", own_task=True,
+             status_category="in_progress", waiting_on="agent:builder", task_refs=[ext])
+    d.update(over)
+    return item(**d)
+
+
+async def paperclip_and_github(make_app, client_for):
+    app, repo, pc = await setup(make_app, client_for, source="paperclip")
+    gh = await add_token(repo, name="gh", scopes="ingest", source="github")
+    await mk_epic(repo)  # project DEMO
+    return app, repo, pc, gh
+
+
+async def test_task_refs_written_once(make_app, client_for):
+    app, repo, pc, _ = await paperclip_and_github(make_app, client_for)
+    r = await post(client_for, app, pc, [issue()], source="paperclip")
+    assert r.status_code == 200, r.text
+    assert r.json()["own_tasks"] == 1
+    task = await task_of(repo, "OPS-1")
+    assert json.loads(task["refs"]) == ["OPS-1"]
+    (ev,) = await repo.query("select payload from events where kind = 'task.created'")
+    assert json.loads(ev["payload"])["refs"] == ["OPS-1"]
+    r = await post(client_for, app, pc, [issue(task_refs=["OPS-2"], last_activity_at=T2)], source="paperclip")
+    assert r.status_code == 200, r.text
+    assert json.loads((await task_of(repo, "OPS-1"))["refs"]) == ["OPS-1"]
+
+
+async def test_task_refs_file_prs(make_app, client_for):
+    app, repo, pc, gh = await paperclip_and_github(make_app, client_for)
+    await post(client_for, app, pc, [issue()], source="paperclip")
+    r = await post(client_for, app, gh, [pr(title="fix(OPS-1): x")], source="github")
+    assert r.json()["linked_task"] == 1
+    assert (await task_of(repo, "acme/app#7"))["key"] == (await task_of(repo, "OPS-1"))["key"]
+
+
+async def test_task_refs_file_a_pr_posted_before_the_issue(make_app, client_for):
+    app, repo, pc, gh = await paperclip_and_github(make_app, client_for)
+    payload = [pr(title="fix(OPS-1): x")]
+    await post(client_for, app, gh, payload, source="github")
+    assert (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+    await post(client_for, app, pc, [issue()], source="paperclip")
+    r = await post(client_for, app, gh, payload, source="github")  # re-sent, unchanged
+    assert r.json()["linked_task"] == 1
+    assert (await task_of(repo, "acme/app#7"))["key"] == (await task_of(repo, "OPS-1"))["key"]
+
+
+async def test_task_refs_only_on_own_tasks(make_app, client_for):
+    app, repo, pc, _ = await paperclip_and_github(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1, refs []
+    await post(client_for, app, pc, [issue(task_key="DEMO-1")], source="paperclip")
+    assert json.loads((await task_of(repo, "OPS-1"))["refs"]) == []
+
+
+async def test_task_refs_validate(make_app, client_for):
+    app, repo, pc, _ = await paperclip_and_github(make_app, client_for)
+    for refs in ([f"OPS-{n}" for n in range(11)], ["ops-1"], ["OPS-"], ["OPS-1 "], [""]):
+        r = await post(client_for, app, pc, [issue(task_refs=refs)], source="paperclip")
+        assert r.status_code == 422, refs
+
+
+async def test_paperclip_shaped_ingest_d1_budget(client_for):
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+    from tests.test_ingest import CountingD1
+
+    db = FakeD1()
+    db.apply_migrations()
+    repo = Repo(db)
+    app = build_app(db=db, clock=lambda: 1_800_000_000)
+    pc = await add_token(repo, name="pc", scopes="ingest", source="paperclip")
+    await mk_epic(repo)
+    items = [issue(f"OPS-{n}") for n in range(90)] + [
+        item(external_id=f"approval:{n}", title="Approve the hire", question="Approve the hire",
+             answer_how="Approve or reject it on the Paperclip board.", reply_code=f"pc:{n:08d}",
+             project_key="DEMO", waiting_on="human:owner") for n in range(10)]
+    counter = CountingD1(db)
+    r = await post(client_for, app, pc, items, source="paperclip")
+    assert (r.json()["own_tasks"], r.json()["ask_tasks"]) == (90, 10)
+    assert counter.calls <= 12, counter.calls
+    counter.calls = 0
+    r = await post(client_for, app, pc, items, source="paperclip")
+    assert (r.json()["own_tasks"], r.json()["created"]) == (0, 0)
+    assert counter.calls <= 12, counter.calls

@@ -77,6 +77,13 @@ the auto default), owner and `waiting_on` from the item, reporter = the ingest t
 origin. An item without a project stays `unfiled` until a later post brings one. When it matched an
 `epic_key`, the task made under the epic takes the same text.
 
+`task_refs` (at most 10, each `KEY-n` such as `OPS-1`; the [Paperclip connector](connectors.md#paperclip-issues-and-approvals)
+sends the issue's identifier) become the refs of the task made for the item (its own task, or the
+task made under its `epic_key`), once, when that task is made; a later post never rewrites them, and
+an item linked to an existing task leaves that task's refs alone. Title refs then file every new or
+`unfiled` PR of the same project whose title names one (`fix(OPS-1): …`). A ref that breaks the
+pattern, or more than 10, is a 422.
+
 `claims` (at most 50 of `<source>:<external_id>`) lists items of any source that belong to the
 item's task, such as its PRs and workers (a GitHub PR claims the Kanban card its branch names). A new
 or `unfiled` item that sends `claims` and a `project_key` and matched no task key, title ref or title

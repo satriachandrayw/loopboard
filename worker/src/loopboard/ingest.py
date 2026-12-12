@@ -246,7 +246,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                    "owner": it.owner, "waiting_on": it.waiting_on}
             pre = auto_task_stmts(src, project_id=pid, epic_id=epic_id, seq=seqs[pid], key=task_key,
                                   actor=actor, now=now, via=via, ask=ask,
-                                  description=it.task_description, done_when=it.task_done_when)
+                                  description=it.task_description, done_when=it.task_done_when,
+                                  refs=None if ask else list(dict.fromkeys(it.task_refs or ())))
             new.update(project_id=pid, epic_id=epic_id, filing="epic" if epic_id else "standalone")
             post = [
                 ("update items set task_id = (select id from tasks where key = ?) where source = ? "
