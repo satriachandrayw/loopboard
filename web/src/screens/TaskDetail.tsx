@@ -16,7 +16,9 @@ import { useApi } from '../useApi'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
 import './taskDetail.css'
 
-const SOURCE: Record<string, [string, string]> = { kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'] }
+const SOURCE: Record<string, [string, string]> = {
+  kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'],
+}
 
 // The link's own state as the mockup words it: merged PRs say whether they are live yet.
 function linkState(l: TaskLink): [string, string] {

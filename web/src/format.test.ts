@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest'
+import { linksText } from './format'
+
+describe('linksText', () => {
+  it('names Orca links', () => {
+    expect(linksText({ orca: { count: 2, state: 'done' } })).toBe('◎ 2 Orca links done')
+    expect(linksText({ orca: { count: 1, state: 'running' } })).toBe('◎ 1 Orca link running')
+  })
+
+  it('keeps other sources', () => {
+    expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
+      .toBe('⑂ 1 PR merged · 3 other open')
+  })
+})

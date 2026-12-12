@@ -88,6 +88,7 @@ export const TASK_COLUMNS: [string, string][] = [
 const LINK_WORDS: Record<string, [string, string, string]> = {
   kanban: ['🗂', 'card', 'cards'],
   github: ['⑂', 'PR', 'PRs'],
+  orca: ['◎', 'Orca link', 'Orca links'],
 }
 
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name.
