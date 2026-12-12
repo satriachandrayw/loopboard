@@ -82,6 +82,17 @@ not), each claimed item that is stored, `unfiled` and in the same project is fil
 (`item.filed` event with `claimed_by`); one filed to another task is left there and counted in
 `claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
 
+While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
+item's (a `task.updated` event when it changes); a closed item leaves it.
+
+`decision_codes` (at most 20 reply codes) names decisions to link to the item's task, on every ingest
+of an item that has a task. A decision with no task and no epic is linked (`link_how` `task`, a
+`decision.linked` event whose `why` names the item, `seq` bumped) when its project is unset, is the
+task's project, or was only given by default (`link_how` `project`); it then takes the task's
+project. A decision filed to another project in any other way is left and counted in
+`decision_link_refused`; unknown codes are ignored. An `own_task` item never needs a `question`: its
+task waits on the human with no Needs you row of its own, and the named decision keeps its row.
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
@@ -91,8 +102,8 @@ Response 200: `{"accepted","created","updated","skipped_older","unknown_epic","l
 "claims_elsewhere","decisions_linked","decision_link_refused"}`. `unknown_epic` / `unknown_task` count the items whose key was
 unknown or canceled, `linked_task` the items linked by key or ref, `auto_tasks` the tasks made
 from epic keys, `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items,
-`claims_filed` the claimed items filed, `claims_elsewhere` the claimed items left on another task
-(each 0 when none). Ingest is idempotent; a
+`claims_filed` the claimed items filed, `claims_elsewhere` the claimed items left on another task,
+`decisions_linked` / `decision_link_refused` the named decisions linked or left (each 0 when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.
 See [connectors.md](connectors.md).
 
@@ -297,8 +308,10 @@ A closed ask with no `project_key` is Unsorted. Closed means the item is in a cl
 `canceled`) and its `decision` status is not `open`. Ingest stores the decision with `project_id`, `task_id`
 and `epic_id` all null and `link_how` `none`: the link rule is skipped (a `task` key is counted as unknown),
 and no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
-open ask with no `project_key` is still 422. Ingest never moves a decision that already has a project; filing
-(below) is how an Unsorted decision gets one.
+open ask with no `project_key` is still 422. The ask's own ingest never moves a decision that already has a
+project; filing (below) is how an Unsorted decision gets one, and so is an ingest item that names its code in
+`decision_codes` (see [POST /api/ingest](#post-apiingest): only an Unsorted, same-project or default-project
+decision with no task or epic is linked).
 
 A decision may carry the ask's own times: `created_at` (when it was asked) and `closed_at` (when a closed ask
 was closed), strict optional epoch-second integers (a bool, a string or a negative is 422). Ingest stores

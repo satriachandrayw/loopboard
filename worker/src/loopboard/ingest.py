@@ -162,6 +162,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     touched: set[int] = set()
     stmts: list = []
     made: dict[str, str] = {}  # external_id -> key of the task made for it in this request
+    stale: set[str] = set()  # external_ids skipped as older than the stored row
     guarded: list[int] = []  # indexes of conditional update statements in stmts
     for it in items:
         ts = parse_ts(it.last_activity_at)
@@ -170,6 +171,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
             out["skipped_older"] += 1
+            stale.add(it.external_id)
             continue
         given = it.model_fields_set
         new = {k: getattr(it, k) for k in PLAIN if k in given}
@@ -291,6 +293,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     if claimed:
         _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
                      touched=touched, actor=actor, via=via, now=now)
+    _follow_waiting_on(items, source=source, stale=stale, stmts=stmts, actor=actor, via=via, now=now)
+    await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
+                                stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out,
@@ -335,50 +340,121 @@ def _join(it, *, source, claimed, project_id):
             "epic_id": r["task_epic_id"]}
 
 
+def _task_of(ext, *, state, made):
+    """The task of a claiming item after this request's linking: (task_sql, arg, ref, project_id,
+    epic_id), or None when it has none (unfiled, ignored or no project)."""
+    mine = state.get(ext)
+    if mine is None or mine["project_id"] is None:
+        return None
+    if ext in made:
+        return "(select id from tasks where key = ?)", made[ext], ("key", made[ext]), mine["project_id"], \
+            mine["epic_id"]
+    if mine["task_id"] is not None:
+        return "?", mine["task_id"], ("id", mine["task_id"]), mine["project_id"], mine["epic_id"]
+    return None
+
+
 def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, actor, via, now):
     """File each claimed item that is unfiled and in the same project to the claiming item's task;
     count one filed to another task. Same-source claims see this request's writes through `state`."""
     last = {it.external_id: it for it in items if it.claims}
     for ext, it in last.items():
-        mine = state.get(ext)
-        if mine is None or mine["project_id"] is None:
+        mine = _task_of(ext, state=state, made=made)
+        if mine is None:
             continue
-        if ext in made:
-            task_sql, arg, ref = "(select id from tasks where key = ?)", made[ext], ("key", made[ext])
-        elif mine["task_id"] is not None:
-            task_sql, arg, ref = "?", mine["task_id"], ("id", mine["task_id"])
-        else:
-            continue
-        epic_id = mine["epic_id"]
+        task_sql, arg, ref, project_id, epic_id = mine
         filing = "epic" if epic_id else "standalone"
         for c in it.claims:
             csrc, cext = c.split(":", 1)
-            cur = state.get(cext) if csrc == source and cext in state else claimed.get(c)
+            local = csrc == source and cext in state
+            cur = state[cext] if local else claimed.get(c)
             if cur is None:
                 continue
             cref = cur.get("_task_ref") or (("id", cur["task_id"]) if cur["task_id"] is not None else None)
-            if cur["filing"] == "unfiled" and cur["project_id"] == mine["project_id"]:
-                payload = {"filing": filing, "epic_id": epic_id, "project_id": mine["project_id"],
+            if cur["filing"] == "unfiled" and cur["project_id"] == project_id:
+                payload = {"filing": filing, "epic_id": epic_id, "project_id": project_id,
                            f"task_{ref[0]}": ref[1], "claimed_by": f"{source}:{ext}"}
                 stmts += [
                     (f"update items set task_id = {task_sql}, epic_id = ?, project_id = ?, filing = ?, "
                      "updated_at = ? where source = ? and external_id = ? and filing = 'unfiled'",
-                     (arg, epic_id, mine["project_id"], filing, now, csrc, cext)),
+                     (arg, epic_id, project_id, filing, now, csrc, cext)),
                     (EVENT + "select ?, ?, ?, 'item', id, 'item.filed', ? from items "
                      "where source = ? and external_id = ? and changes() > 0",
                      (now, actor, via, json.dumps(payload), csrc, cext)),
                 ]
-                upd = {"filing": filing, "epic_id": epic_id, "task_id": mine["task_id"], "_task_ref": ref}
-                if csrc == source and cext in state:
+                upd = {"filing": filing, "epic_id": epic_id, "task_id": arg if ref[0] == "id" else None,
+                       "_task_ref": ref}
+                if local:
                     state[cext] = {**cur, **upd}
                 else:
                     claimed[c] = {**cur, **upd}
                 out["claims_filed"] += 1
                 if epic_id:
                     touched.add(epic_id)
-            elif cref is not None and cref != ref and not (cref[0] == "id" and cur["task_id"] == mine["task_id"]):
+            elif cref is not None and cref != ref:
                 out["claims_elsewhere"] += 1
 
+
+def _follow_waiting_on(items, *, source, stale, stmts, actor, via, now):
+    """An open own-task item that is its task's origin sets the task's waiting_on (idempotent SQL:
+    the event and the update only fire when the value differs)."""
+    last = {it.external_id: it for it in items if it.own_task}
+    for ext, it in last.items():
+        if ext in stale or it.status_category not in OPEN_CATEGORIES or not it.waiting_on:
+            continue
+        where = f"origin_item_id = {ITEM_ID} and waiting_on != ?"
+        stmts += [
+            ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+             "select ?, ?, ?, 'task', id, 'task.updated', "
+             "json_object('waiting_on', json_object('from', waiting_on, 'to', ?)) from tasks where " + where,
+             (now, actor, via, it.waiting_on, source, ext, it.waiting_on)),
+            (f"update tasks set waiting_on = ?, updated_at = ? where {where}",
+             (it.waiting_on, now, source, ext, it.waiting_on)),
+        ]
+
+
+DECISIONS_NAMED_SQL = (
+    "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, p.key as project_key "
+    "from decisions d left join projects p on p.id = d.project_id "
+    "where d.reply_code in (select value from json_each(?))")
+
+
+async def _link_named_decisions(repo, items, *, source, state, made, projects, stmts, out, actor, via, now):
+    """Link each decision an item names (`decision_codes`) to the item's task when the decision has no
+    task or epic and no project, the same project, or a project that only the asks default gave it
+    (`link_how` `project`). One select, only when some item names codes."""
+    last = {it.external_id: it for it in items if it.decision_codes}
+    if not last:
+        return
+    named = {r["reply_code"]: r for r in await repo.query(
+        DECISIONS_NAMED_SQL, (_json_list({c.strip() for it in last.values() for c in it.decision_codes}),))}
+    keys = {p["id"]: k for k, p in projects.items()}
+    for ext, it in last.items():
+        mine = _task_of(ext, state=state, made=made)
+        if mine is None:
+            continue
+        task_sql, arg, _, project_id, _ = mine
+        for code in dict.fromkeys(c.strip() for c in it.decision_codes):
+            d = named.get(code)
+            if d is None or d["task_id"] is not None or d["epic_id"] is not None:
+                continue
+            if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
+                out["decision_link_refused"] += 1
+                continue
+            frm = {"project": d["project_key"], "task": None, "link_how": d["link_how"]}
+            stmts += [
+                (DECISION_EVENT + "select id, ?, ?, ?, 'decision.linked', json_object("
+                 "'from', json(?), 'to', json_object('project', ?, 'task', (select key from tasks where id = "
+                 f"{task_sql}), 'link_how', 'task'), 'who', ?, 'why', ?) from decisions where reply_code = ? "
+                 "and task_id is null and epic_id is null",
+                 (now, actor, via, json.dumps(frm), keys.get(project_id), arg, actor, f"named by {source}:{ext}",
+                  code)),
+                (f"update decisions set task_id = {task_sql}, project_id = ?, link_how = 'task', updated_at = ?, "
+                 f"seq = {SEQ} where reply_code = ? and task_id is null and epic_id is null",
+                 (arg, project_id, now, code)),
+            ]
+            named[code] = {**d, "task_id": -1}  # linked: a second naming item leaves it
+            out["decisions_linked"] += 1
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
 DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "options", "pick", "status",
