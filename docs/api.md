@@ -36,7 +36,11 @@ unchanged. An item with a `question` must have a `project_key`, otherwise the re
 
 Only a new item or one stored as `unfiled` is linked to a task, in this order: `task_key` names a
 task (a merged-away task resolves to its survivor); else a ref of an open task of the item's
-project appears in the title as a whole token; else `epic_key` names an open epic, and a new task
+project appears in the title as a whole token; else the title holds **exactly one** key of the
+item's own project (`project_key`) anywhere, as a whole token (`fix(DEMO-3): …`, `feat: … (DEMO-E2)`;
+the same key twice is one key, other projects' keys are ignored): an open task's key links that task
+(merged-away keys resolve to the survivor), an open epic's key makes a new task under it as
+`epic_key` does; else `epic_key` names an open epic, and a new task
 is made under it from the item (reporter = the ingest token). The item takes the task's project
 and epic (`filing` `epic`, or `standalone` for a task with no epic). A stored `epic`, `standalone`
 or `ignored` filing is never overwritten: a human or Hermes filing wins. Linking an existing unfiled
@@ -99,9 +103,10 @@ Items without `question` behave as before. Deploy the Worker before a connector 
 Response 200: `{"accepted","created","updated","skipped_older","unknown_epic","linked_task",
 "auto_tasks","unknown_task","ask_tasks","decisions_created","decisions_updated",
 "unknown_decision_task","decision_rejected","decision_fields_dropped","own_tasks","claims_filed",
-"claims_elsewhere","decisions_linked","decision_link_refused"}`. `unknown_epic` / `unknown_task` count the items whose key was
-unknown or canceled, `linked_task` the items linked by key or ref, `auto_tasks` the tasks made
-from epic keys, `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items,
+"claims_elsewhere","decisions_linked","decision_link_refused","title_key_links"}`. `unknown_epic` / `unknown_task` count the items whose key was
+unknown or canceled (a title key only when it was the one key and nothing earlier linked the item),
+`linked_task` the items linked by key or ref, `auto_tasks` the tasks made
+from epic keys, `title_key_links` the items linked by a key in the title (task or epic), `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items,
 `claims_filed` the claimed items filed, `claims_elsewhere` the claimed items left on another task,
 `decisions_linked` / `decision_link_refused` the named decisions linked or left (each 0 when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.

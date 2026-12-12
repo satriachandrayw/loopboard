@@ -53,8 +53,10 @@ title (before the 300-character cut).
 | `[demo-e5] Add checkout retry` | none | none | unchanged |
 | `[DEMO5] Add checkout retry` | none | none | unchanged |
 
-Only the leading position counts, and lowercase or malformed keys are ignored. The title is the
-only source of a key: bodies, descriptions, labels and comments are never read.
+Only the leading position becomes a prefix key, and lowercase or malformed keys are ignored. A key
+elsewhere in the stored title (`Add checkout retry [DEMO-12]`, `fix: [DEMO-E5] retry`) is left to the
+Worker's title-key step (step 3 below). The title is the only source of a key: bodies, descriptions,
+labels and comments are never read.
 
 Ingest links a new or still `unfiled` item, in this order:
 
@@ -62,16 +64,20 @@ Ingest links a new or still `unfiled` item, in this order:
 2. Else a **ref** of an open task in the item's project (another tracker's key, say `OPS-8001`)
    appears in the title as a whole token → linked to that task. `fix(OPS-8001): retry` matches
    ref `OPS-8001`; `OPS-80` does not match inside `OPS-8001`, and refs of other projects never match.
-3. Else `epic_key` names an open epic → a new task is made under it from the item (summary = title,
+3. Else the title holds **exactly one** key of the item's own project anywhere, as a whole token
+   (`fix(DEMO-12): …`, `feat: … (DEMO-E5)`; a repeat is one key, other projects' keys are ignored)
+   → a task key links that open task, an epic key makes a task under that open epic as in step 4.
+   Zero or several keys, or an unknown or canceled one, → no match.
+4. Else `epic_key` names an open epic → a new task is made under it from the item (summary = title,
    description `Created from <url or source:external_id>`, done when `The linked work is live.`,
    owner = the item's owner or the source) and the item is linked to it.
-4. Else the item stays Unfiled.
+5. Else the item stays Unfiled.
 
 A linked item takes the task's project and epic. An existing filing always wins: an item a human
 or Hermes filed under an epic, as standalone or as ignored keeps it, even if its title later
 carries a key or a ref. Unknown keys never fail the sync: an unknown or canceled epic counts in
 `unknown_epic`, an unknown or canceled task in `unknown_task`. `linked_task` counts items linked by
-key or ref, `auto_tasks` the tasks made from epic tags.
+key or ref, `auto_tasks` the tasks made from epic tags, `title_key_links` the items step 3 linked.
 
 ## Hermes Kanban mapping
 

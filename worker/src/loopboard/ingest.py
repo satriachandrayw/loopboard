@@ -7,8 +7,8 @@ touched epics are recomputed with recompute_epics.
 
 A new or unfiled item is linked, in this order, to the task its `task_key` names (a merged-away
 task resolves to its survivor), to the open task of its project whose ref appears in its title as
-a whole token, or to a new task made under the epic its `epic_key` names. Unknown keys are counted,
-never an error.
+a whole token, to the task or epic of the one own-project key anywhere in its title (F3), or to a
+new task made under the epic its `epic_key` names. Unknown keys are counted, never an error.
 
 A new or unfiled item that sends `own_task` and a project, and matched none of those, gets its own
 standalone task carrying `task_description` and `task_done_when`.
@@ -54,6 +54,20 @@ def _lost_create_race(e: Exception) -> bool:
 
 def _ref_pattern(ref: str):
     return re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(ref)}(?![A-Za-z0-9_-])")
+
+
+TITLE_KEY = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]{1,9}-E?\d{1,6})(?![A-Za-z0-9_-])")
+EPIC_KEY = re.compile(r"[A-Z][A-Z0-9]{1,9}-E\d{1,6}")
+
+
+def _title_key(it) -> str | None:
+    """F3: the one task or epic key of the item's own project anywhere in its title (a repeat is one
+    key; other projects' keys are ignored). None for asks, items without a project, and titles with
+    zero or several such keys."""
+    if it.question is not None or not it.project_key:
+        return None
+    keys = {k for k in TITLE_KEY.findall(it.title) if k.rsplit("-", 1)[0] == it.project_key}
+    return keys.pop() if len(keys) == 1 else None
 
 
 async def _tasks_by_key(repo, keys) -> dict:
@@ -122,7 +136,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 raise ValidationError(f"{name} is more than 1 hour in the future (item {it.external_id})")
     # Resolve every referenced epic/project before any write. An unknown or canceled epic is not an
     # error (v1a.4): the item is ingested as if it had no epic_key and counted in unknown_epic.
-    epic_keys = {it.epic_key for it in items if it.epic_key}
+    # F3 keys are looked up with the prefix keys, in the same selects (no extra D1 call).
+    title_keys = {k for it in items if (k := _title_key(it))}
+    epic_keys = {it.epic_key for it in items if it.epic_key} | {k for k in title_keys if EPIC_KEY.fullmatch(k)}
     project_keys = {it.project_key for it in items if it.project_key}
     epics = {k: e for k, e in (await _by_key(
         repo, "select id, project_id, key, manual_column from epics where key in ({})", epic_keys)).items()
@@ -130,7 +146,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     projects = await _by_key(repo, "select id, key from projects where key in ({})", project_keys)
     for k in sorted(project_keys - projects.keys()):
         raise ValidationError(f"unknown project_key {k}")
-    task_keys = {it.task_key for it in items if it.task_key}
+    task_keys = {it.task_key for it in items if it.task_key} | {
+        k for k in title_keys if not EPIC_KEY.fullmatch(k)}
     tasks = await _tasks_by_key(repo, task_keys) if task_keys else {}
 
     # Current state per external_id; updated in memory as the batch is applied in order.
@@ -155,6 +172,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "unknown_epic": sum(1 for it in items if it.epic_key and it.epic_key not in epics),
            "linked_task": 0, "auto_tasks": 0, "ask_tasks": 0,
            "unknown_task": sum(1 for it in items if it.task_key and it.task_key not in tasks),
+           "title_key_links": 0,
            "decisions_created": 0, "decisions_updated": 0, "unknown_decision_task": 0,
            "decision_rejected": 0, "decision_fields_dropped": 0,
            "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
@@ -192,9 +210,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         task = tasks.get(it.task_key) if eligible else None
         if task is None and eligible and project_id in refs:
             task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
-        if task is None and eligible and it.own_task and it.claims and it.project_key:
+        key_epic = None
+        if task is None and eligible and (title_key := _title_key(it)):
+            task, key_epic = _by_title_key(title_key, tasks=tasks, epics=epics,
+                                           project_id=projects[it.project_key]["id"], out=out)
+        if task is None and key_epic is None and eligible and it.own_task and it.claims and it.project_key:
             task = _join(it, source=source, claimed=claimed, project_id=projects[it.project_key]["id"])
-        epic = epics.get(it.epic_key) if eligible and task is None else None
+        epic = key_epic or (epics.get(it.epic_key) if eligible and task is None else None)
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
             and not keeps_project
         pre: list = []  # auto-task statements, before the item's own
@@ -308,6 +330,24 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     return out
+
+
+def _by_title_key(key, *, tasks, epics, project_id, out):
+    """(task, epic) for an F3 key: an open task of the project (merged-away keys resolve to the
+    survivor), else an open epic of the project, else (None, None) counted as unknown."""
+    if EPIC_KEY.fullmatch(key):
+        e = epics.get(key)
+        if e is not None and e["project_id"] == project_id:
+            out["title_key_links"] += 1
+            return None, e
+        out["unknown_epic"] += 1
+        return None, None
+    t = tasks.get(key)
+    if t is not None and t["project_id"] == project_id:
+        out["title_key_links"] += 1
+        return t, None
+    out["unknown_task"] += 1
+    return None, None
 
 
 CLAIMED_SQL = (

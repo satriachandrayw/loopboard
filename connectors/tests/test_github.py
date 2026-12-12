@@ -155,6 +155,14 @@ def test_cli_happy_path(tmp_path, capsys):
     assert by["owner/app#6"]["live_at"] == "2026-11-11T11:00:00Z"
 
 
+def test_cli_sums_title_key_links(tmp_path, capsys):
+    def post(url, body, headers):
+        n = len(json.loads(body)["items"])
+        return {"accepted": n, "created": n, "title_key_links": 2}
+    code, out, _ = run(tmp_path, capsys, post=post)
+    assert code == 0 and json.loads(out.strip().splitlines()[-1])["title_key_links"] == 2
+
+
 def test_cli_github_fetch_failure_exits_1_posts_nothing(tmp_path, capsys):
     post = Poster()
 

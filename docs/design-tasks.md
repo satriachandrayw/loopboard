@@ -74,8 +74,9 @@ For an item that is **new or unfiled** (an existing filing made through the API 
 
 1. Title prefix `[DEMO-12] ` → link to that task. A merged-away task resolves to the task it was merged into.
 2. Else a **ref** of an open task in the item's project appears in the title as a whole token (`fix(OPS-8001): …` matches ref `OPS-8001`; `OPS-80` does not match inside `OPS-8001`) → link to that task.
-3. Else title prefix `[DEMO-E5] ` → create a new task under that epic from the item (summary = item title, description = `Created from <url or source:external_id>`, done_when = `The linked work is live.`, owner = item owner or the source name, reporter = the ingesting principal) and link the item.
-4. Else the item stays **Unfiled**.
+3. Else the title holds **exactly one** key of the item's own project anywhere, as a whole token (`fix(DEMO-12): …`, `feat: … (DEMO-E5)`; a repeat is one key, other projects' keys are ignored) → a task key links that open task (merged-away resolves to the survivor), an epic key makes a task under that open epic as in step 4. Zero or several keys, or an unknown or canceled one, → no match. Asks skip this step.
+4. Else title prefix `[DEMO-E5] ` → create a new task under that epic from the item (summary = item title, description = `Created from <url or source:external_id>`, done_when = `The linked work is live.`, owner = item owner or the source name, reporter = the ingesting principal) and link the item.
+5. Else the item stays **Unfiled**.
 
 Unknown keys never fail an ingest. Linking an item to a task sets its project and epic to the task's.
 
