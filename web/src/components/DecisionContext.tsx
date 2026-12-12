@@ -13,16 +13,28 @@ function inline(text: string): ReactNode[] {
 
 const BULLET = /^\s*[-*]\s+/
 
-// Blocks split on blank lines: a block whose lines are all `- ` items is a list, any other a paragraph
-// keeping its line breaks.
+// Runs of `- ` lines are lists; the other lines are paragraphs (a blank line starts a new one, a single line
+// break is kept). A list may follow a paragraph line directly, with no blank line between.
 function LightText({ text }: { text: string }) {
-  const blocks = text.split(/\n\s*\n/).map((b) => b.split('\n').filter((l) => l.trim())).filter((b) => b.length)
+  const blocks: { list: boolean; lines: string[] }[] = []
+  let gap = true
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) {
+      gap = true
+      continue
+    }
+    const list = BULLET.test(raw)
+    const last = blocks[blocks.length - 1]
+    if (last && !gap && last.list === list) last.lines.push(list ? raw.replace(BULLET, '') : raw.trim())
+    else blocks.push({ list, lines: [list ? raw.replace(BULLET, '') : raw.trim()] })
+    gap = false
+  }
   return (
     <>
-      {blocks.map((lines, i) => lines.every((l) => BULLET.test(l)) ? (
-        <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(BULLET, ''))}</li>)}</ul>
+      {blocks.map((b, i) => b.list ? (
+        <ul key={i}>{b.lines.map((l, j) => <li key={j}>{inline(l)}</li>)}</ul>
       ) : (
-        <p key={i}>{lines.map((l, j) => <span key={j}>{j > 0 && <br />}{inline(l.trim())}</span>)}</p>
+        <p key={i}>{b.lines.map((l, j) => <span key={j}>{j > 0 && <br />}{inline(l)}</span>)}</p>
       ))}
     </>
   )

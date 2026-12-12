@@ -33,6 +33,16 @@ it('renders the context as light Markdown, never as HTML', () => {
   expect(screen.queryByText(CONTEXT_DRAFTED)).toBeNull()
 })
 
+it('a list right under a paragraph line is still a list', () => {
+  const { container } = render(<DecisionContext decision={dec({
+    context: 'Why: CI is red.\nIt has been red since noon.\n- a) ship: small fix\n- b) wait: CI is slow' })} />)
+  const p = container.querySelector('.dctx-body p')!
+  expect(p.textContent).toBe('Why: CI is red.It has been red since noon.')
+  expect(p.querySelectorAll('br')).toHaveLength(1)
+  expect([...container.querySelectorAll('.dctx-body li')].map((li) => li.textContent)).toEqual([
+    'a) ship: small fix', 'b) wait: CI is slow'])
+})
+
 it('marks a drafted context and shows its source line', () => {
   render(<DecisionContext decision={dec({ context_drafted: true, context_source: 'Ops thread, 12 Dec 10:41' })} />)
   expect(screen.getByText(CONTEXT_DRAFTED)).toBeTruthy()
