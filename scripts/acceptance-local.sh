@@ -71,6 +71,8 @@ mk_token() { # mk_token <name> <scopes> [source] -> sets TOKEN_OUT, inserts row
 mk_token acceptance-rw read,write; RW="$TOKEN_OUT"
 mk_token acceptance-ingest ingest kanban; export LB_INGEST_TOKEN="$TOKEN_OUT"
 mk_token acceptance-asks ingest asks; export LB_ASKS_TOKEN="$TOKEN_OUT"
+mk_token acceptance-github ingest github; LB_GITHUB_TOKEN="$TOKEN_OUT"
+mk_token acceptance-orca ingest orca; LB_ORCA_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
@@ -375,6 +377,18 @@ tasks = json.load(open(sys.argv[1]))["tasks"]
 assert tasks and all(t["parked"] is True and t["stalled"] is False for t in tasks), tasks
 PY
 [ $? = 0 ] && ok "11 backlog epic task has parked true, stalled false" || fail "11 parked task flags"
+
+# 12: an Orca item gets its own task and files its PR and its worker into it.
+ing12() { # ing12 <token> <source> <items json> -> ingest response
+  curl -s -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
+    -d "{\"source\":\"$2\",\"items\":$3}" "$BASE/api/ingest"
+}
+T12="$(ts_ago 60)"
+r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#12\",\"title\":\"Acceptance PR\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
+[ "$(printf '%s' "$r" | jget "d['created']" 2>/dev/null)" = 1 ] && ok "12 github PR ingested unfiled" || fail "12 github PR -> $r"
+r="$(ing12 "$LB_ORCA_TOKEN" orca "[{\"external_id\":\"helper#12/ctx_a\",\"title\":\"Worker\",\"status_category\":\"done\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"},{\"external_id\":\"helper#12\",\"title\":\"Acceptance Orca item\",\"status_category\":\"in_progress\",\"waiting_on\":\"agent:helper\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"own_task\":true,\"task_done_when\":\"The PR is merged.\",\"claims\":[\"github:acme/app#12\",\"orca:helper#12/ctx_a\"]}]")"
+[ "$(printf '%s' "$r" | jget "(d['own_tasks'], d['claims_filed'])" 2>/dev/null)" = "(1, 2)" ] \
+  && ok "12 orca item -> own_tasks 1, claims_filed 2" || fail "12 orca item -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

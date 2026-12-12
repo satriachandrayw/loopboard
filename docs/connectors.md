@@ -201,17 +201,62 @@ listings over 100 asks are posted in batches of 100.
 Deploy the Worker first: a Worker that predates the ask fields refuses them (`extra="forbid"`), so
 the run exits 3 with ingest rejected (HTTP 422).
 
+## Orca items
+
+```
+loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
+```
+
+Reads the items of one Orca bot and posts them as source `orca` (design:
+[design-lifecycle-connectors.md](design-lifecycle-connectors.md), Part 1). It runs three read-only
+Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all --json --limit 100
+[--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
+worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
+The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
+comments, events and close notes are never read.
+
+Each Orca item is one item (`<prefix>#<number>`, `owner` `agent:<prefix>`) that asks for its own
+task (`own_task`), with the description and done-means as the task text, and claims its PRs
+(`github:<owner/repo>#<n>`) and its workers. Each worker dispatch is one more item
+(`<prefix>#<number>/<dispatch ref>`), posted before the Orca items.
+
+| Orca status | Column | waiting_on | next_step |
+|---|---|---|---|
+| `planned` | To do | `agent:<prefix>` | |
+| `in_progress` | In progress | `agent:<running worker's agent>`, else `agent:<prefix>` | `Worker <agent> running: <title>` |
+| `waiting` | In progress | `source:orca` | the wait text |
+| `needs_you` | Blocked (needs input) | `human:<human>` | the question's first prompt |
+| `done` | Done | none | |
+| `canceled` | Canceled | none | |
+
+Any other status fails the run (exit 1). A worker that is `working` is In progress, `completed` is
+Done, `failed` or `stopped` is Canceled, any other state is Done with its raw state kept. The item
+never sends `question`: Orca questions arrive as decision asks with their own Needs you row; the
+item sends the `D-<n>` codes in its question and description as `decision_codes` instead.
+
+Project, first match: the repos of its PR links, then GitHub URL links, then the repo most of its
+workers ran in (a tie goes to the newest worker), each through the repo map. Otherwise the item has
+no project and stays in Unfiled with no task (its workers are not sent); items are never filed by
+their chat siblings. A worker's repo comes from `worker-show` (its workspace's Orca repo id), then
+the repo's recorded remote identity, its upstream, or its folder's `origin` remote.
+
+A closed item is sent until `closed_days` after it closed; `--closed-days 0` sends every item (the
+first import).
+
 ## CLI
 
 ```
 loopboard sync kanban --config PATH [--board SLUG] [--events-db PATH] [--cli-replay DIR] [--dry-run]
 loopboard sync github --config PATH [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
+loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
 ```
 
 It prints one JSON summary line, for example
 `{"connector":"kanban","collected":8,"accepted":8,"created":8,"updated":0,"skipped_older":0,"unknown_epic":0,"linked_task":0,"auto_tasks":0,"unknown_task":0,"ask_tasks":0,"posts":1,"dry_run":false}`.
-`--cli-replay DIR` reads `list.json` and `show-<id>.json` from DIR instead of calling `hermes`.
+`--cli-replay DIR` reads `list.json` and `show-<id>.json` from DIR instead of calling `hermes` (for
+`orca`: `list-1.json`, `list-<cursor>.json`, `repos.json` and `worker-<dispatch>.json`). The `orca`
+summary also has `items`, `workers` and `unfiled` (the Orca items with no project).
 `--dry-run` collects and maps but posts nothing and needs no token.
 `--events-db PATH` reads card events from the Hermes Kanban SQLite file (see `[kanban] events_db`);
 it wins over the config key and cannot be combined with `--cli-replay`.
@@ -242,5 +287,27 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[asks] source`: ingest source name (default `asks`).
 - `[asks] default_project`: project key for open asks whose project is empty or unmapped, and for closed asks with no decision keys (required). A closed decision with an unmapped project is sent with no project (Unsorted).
 - `[asks.projects]`: project name to project key (for example `"demo app" = "DEMO"`).
+- `[orca] bot`: the Orca bot whose items are read (required). `[orca] id_prefix`: the `external_id`
+  prefix (default the bot name in lower case; pin it so a bot rename keeps the ids). `[orca] cli`:
+  the Orca CLI binary (default `orca`). `[orca] closed_days`: default 30. `[orca] cache`: a JSON file
+  caching each worker's Orca repo id (rebuilt when missing or unreadable). `[orca] repos_from`: the
+  GitHub connector's config, whose `[github.repos]` is the repo map (one map for both connectors).
+- `[orca.repos]`: extra `"owner/repo" = "KEY"` entries the GitHub connector does not watch.
+- `[orca.repo_aliases]`: a repo's name in Orca to its name in the repo map (`"acme/old" = "acme/app"`),
+  for a renamed repo.
+
+```toml
+[orca]
+bot = "helper"
+cli = "orca"
+repos_from = "connectors-github.toml"
+cache = "orca-cache.json"
+
+[orca.repos]
+"acme/notes" = "DEMO"
+
+[orca.repo_aliases]
+"acme/old-name" = "acme/app"
+```
 
 `config.toml` is git-ignored; copy `connectors/config.example.toml`.

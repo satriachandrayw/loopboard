@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, kanban
+from . import asks, github, kanban, orca
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -191,6 +191,88 @@ def _sync_asks(args, env, post) -> int:
     return 0
 
 
+_REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
+
+
+def _orca_config(cfg: dict, config_path, args) -> dict:
+    ocfg = cfg.get("orca", {})
+    bot = ocfg.get("bot")
+    if not isinstance(bot, str) or not bot.strip():
+        raise ConfigError("[orca] bot is not set")
+    prefix = ocfg.get("id_prefix") or orca.slug(bot)
+    if not isinstance(prefix, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,31}", prefix):
+        raise ConfigError("[orca] id_prefix must be lowercase letters, digits, '.', '_' or '-'")
+    binary = ocfg.get("cli", "orca")
+    if not isinstance(binary, str) or not binary:
+        raise ConfigError("[orca] cli must be a path string")
+    closed = args.closed_days if args.closed_days is not None else ocfg.get("closed_days", 30)
+    if not isinstance(closed, int) or isinstance(closed, bool) or closed < 0:
+        raise ConfigError("[orca] closed_days must be 0 or a positive integer")
+
+    def path(v):
+        p = Path(v).expanduser()
+        return p if p.is_absolute() else Path(config_path).parent / p
+    # The repo map: [github.repos] of the repos_from file, else of this file; then [orca.repos].
+    base = load_config(path(ocfg["repos_from"])) if ocfg.get("repos_from") else cfg
+    repos: dict = dict(base.get("github", {}).get("repos", {}))
+    repos.update(ocfg.get("repos", {}))
+    if not all(isinstance(k, str) and _REPO.match(k) and isinstance(v, str) and _PROJECT.match(v)
+               for k, v in repos.items()):
+        raise ConfigError("[orca.repos] (and the repos_from map) must map owner/repo to project keys")
+    aliases = ocfg.get("repo_aliases", {})
+    if not all(isinstance(k, str) and isinstance(v, str) and _REPO.match(k) and _REPO.match(v)
+               for k, v in aliases.items()):
+        raise ConfigError("[orca.repo_aliases] must map owner/repo to owner/repo")
+    cache = ocfg.get("cache")
+    return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
+            "aliases": aliases, "cache": path(cache) if cache else None}
+
+
+def _sync_orca(args, env, post, run_cli, now) -> int:
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token = None if args.dry_run else resolve_token(cfg, env)
+        o = _orca_config(cfg, args.config, args)
+    except ConfigError as e:
+        _emit({"connector": "orca", "error": str(e)})
+        return 2
+    if run_cli is None:
+        if args.cli_replay:
+            run_cli = orca.replay_runner(args.cli_replay)
+        else:
+            names = {cfg.get("loopboard", {}).get("token_env"), "GITHUB_TOKEN"}
+            exclude = tuple(n for n in names if n)
+            run_cli = lambda argv: orca.run_cli_subprocess(argv, exclude=exclude)  # noqa: E731
+    human = cfg.get("general", {}).get("human", "owner")
+    try:
+        items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
+                             repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
+                             closed_days=o["closed_days"], now=int(time.time()) if now is None else now)
+    except SourceError as e:
+        _emit({"connector": "orca", "error": _scrub(str(e), token)})
+        return 1
+    own = [i for i in items if i.own_task]
+    extra = {"items": len(own), "workers": len(items) - len(own),
+             "unfiled": [i.external_id for i in own if i.project_key is None]}
+    totals = {k: 0 for k in COUNTS}
+    posts = 0
+    if items and not args.dry_run:
+        client = IngestClient(url, token, post=post)
+        try:
+            totals = client.send("orca", items)
+        except IngestRejected as e:
+            _emit({"connector": "orca", "error": f"ingest rejected (HTTP {e.status})"})
+            return 3
+        posts = client.posts
+    _emit({"connector": "orca", "collected": len(items), **extra, **totals, "posts": posts,
+           "dry_run": bool(args.dry_run)})
+    return 0
+
+
 def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, now=None) -> int:
     p = argparse.ArgumentParser(prog="loopboard")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -207,7 +289,14 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     a = sp.add_parser("asks")
     a.add_argument("--config", required=True)
     a.add_argument("--dry-run", action="store_true")
+    o = sp.add_parser("orca")
+    o.add_argument("--config", required=True)
+    o.add_argument("--cli-replay", metavar="DIR")
+    o.add_argument("--closed-days", type=int, metavar="N", help="0 sends every closed item (first import)")
+    o.add_argument("--dry-run", action="store_true")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.connector == "orca":
+        return _sync_orca(args, env, post, run_cli, now)
     if args.connector == "asks":
         return _sync_asks(args, env, post)
     if args.connector == "github":

@@ -34,3 +34,17 @@ default_project = "DEMO"     # project key for open asks whose project is empty 
 
 [asks.projects]              # project name -> Loopboard project key; names match ignoring case, spaces, - and _
 "demo app" = "DEMO"
+
+[orca]
+bot = "helper"                 # the Orca bot whose items are read
+# id_prefix = "helper"         # external_id prefix; defaults to the bot name in lower case
+# cli = "orca"                 # path of the Orca CLI
+# closed_days = 30             # closed items are sent this many days after closing; 0 = all
+cache = "orca-cache.json"      # worker dispatch -> Orca repo id; relative to this file
+# repos_from = "github.toml"   # another config whose [github.repos] is the repo map; here [github.repos] is used
+
+[orca.repos]                   # extra repos the GitHub connector does not watch
+# "acme/notes" = "DEMO"
+
+[orca.repo_aliases]            # a repo's name in Orca -> its name in the repo map (renamed repos)
+# "acme/old-name" = "acme/app"

@@ -307,3 +307,132 @@ def test_summary_carries_task_counters_defaulting_to_zero(tmp_path, capsys):
         return {"accepted": n, "created": n, "linked_task": 1, "auto_tasks": 2, "unknown_task": 3}
     code, out, _ = run(tmp_path, capsys, post=post)
     assert (summary(out)["linked_task"], summary(out)["auto_tasks"], summary(out)["unknown_task"]) == (1, 2, 3)
+
+
+# --- sync orca ---
+
+ORCA_FIX = Path(__file__).parent / "fixtures" / "orca"
+ORCA_NOW = 1_800_000_000
+
+
+def orca_cfg(tmp_path, extra=""):
+    gh = tmp_path / "github.toml"
+    gh.write_text('[github]\ntoken_env = "GH"\n[github.repos]\n"acme/app" = "DEMO"\n')
+    p = tmp_path / "orca.toml"
+    p.write_text('[loopboard]\nurl = "https://lb.example.test/"\ntoken_env = "LB_TOKEN"\n'
+                 '[general]\nhuman = "owner"\n'
+                 '[orca]\nbot = "Helper"\nrepos_from = "github.toml"\ncache = "orca-cache.json"\n'
+                 f'{extra}'
+                 '[orca.repos]\n"acme/site" = "SITE"\n[orca.repo_aliases]\n"acme/legacy" = "acme/app"\n')
+    return p
+
+
+def run_orca(tmp_path, capsys, *extra, env=None, post=None, run_cli=None, replay=ORCA_FIX, cfg_extra=""):
+    argv = ["sync", "orca", "--config", str(orca_cfg(tmp_path, cfg_extra))]
+    if replay is not None:
+        argv += ["--cli-replay", str(replay)]
+    argv += list(extra)
+    e = {"LB_TOKEN": TOKEN} if env is None else env
+    code = cli.main(argv, env=e, post=post, run_cli=run_cli, now=ORCA_NOW)
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def test_orca_happy_path(tmp_path, capsys):
+    post = Poster()
+    code, out, _ = run_orca(tmp_path, capsys, "--closed-days", "0", post=post)
+    assert code == 0
+    s = summary(out)
+    assert (s["connector"], s["collected"], s["posts"], s["dry_run"]) == ("orca", 12, 1, False)
+    assert s["own_tasks"] == 0 and s["claims_filed"] == 0  # counters default to 0
+    _, payload, headers = post.calls[0]
+    assert payload["source"] == "orca" and headers["User-Agent"].startswith("loopboard-connectors/")
+    ids = [i["external_id"] for i in payload["items"]]
+    assert ids.index("helper#2/ctx_aaa1") < ids.index("helper#1")  # workers come first
+    two = next(i for i in payload["items"] if i["external_id"] == "helper#2")
+    assert two["own_task"] is True and two["claims"] == ["github:acme/app#7", "orca:helper#2/ctx_aaa1"]
+    assert (tmp_path / "orca-cache.json").exists()
+
+
+def test_pages_follow_next_cursor(tmp_path, capsys):
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run", "--closed-days", "0")
+    listed = sum(len(json.loads((ORCA_FIX / f).read_text())["result"]["items"]) for f in ("list-1.json", "list-2.json"))
+    s = summary(out)
+    assert code == 0 and s["items"] == listed and s["collected"] == listed + s["workers"]
+
+
+def test_orca_closed_days_default_is_30(tmp_path, capsys):
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run")
+    assert code == 0 and summary(out)["items"] == 6
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run", cfg_extra="closed_days = 0\n")
+    assert summary(out)["items"] == 7
+
+
+def test_orca_dry_run_posts_nothing_and_needs_no_token(tmp_path, capsys):
+    post = Poster()
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run", env={}, post=post)
+    assert code == 0 and post.calls == [] and summary(out)["dry_run"] is True
+    assert summary(out)["unfiled"] == ["helper#1", "helper#7"]
+
+
+def test_orca_config_errors(tmp_path, capsys):
+    p = orca_cfg(tmp_path)
+    p.write_text(p.read_text().replace('bot = "Helper"\n', ""))
+    code = cli.main(["sync", "orca", "--config", str(p), "--dry-run"], env={}, now=ORCA_NOW)
+    assert code == 2 and summary(capsys.readouterr().out)["error"] == "[orca] bot is not set"
+    p = orca_cfg(tmp_path)
+    p.write_text(p.read_text().replace('"acme/site" = "SITE"', '"acme/site" = "site"'))
+    code = cli.main(["sync", "orca", "--config", str(p), "--dry-run"], env={}, now=ORCA_NOW)
+    assert code == 2 and "[orca.repos]" in summary(capsys.readouterr().out)["error"]
+    p = orca_cfg(tmp_path)
+    p.write_text(p.read_text().replace('repos_from = "github.toml"', 'repos_from = "missing.toml"'))
+    code = cli.main(["sync", "orca", "--config", str(p), "--dry-run"], env={}, now=ORCA_NOW)
+    assert code == 2
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run", "--closed-days", "-1")
+    assert code == 2
+
+
+def test_orca_source_error_exit_1(tmp_path, capsys):
+    post = Poster()
+
+    def bad(argv):
+        raise SourceError("orca exited 1")
+    code, out, _ = run_orca(tmp_path, capsys, post=post, run_cli=bad, replay=None)
+    assert code == 1 and post.calls == [] and summary(out)["error"] == "orca exited 1"
+
+
+def test_orca_ingest_rejected_exit_3(tmp_path, capsys):
+    def reject(url, body, headers):
+        raise IngestRejected(422, "bad")
+    code, out, _ = run_orca(tmp_path, capsys, post=reject)
+    assert code == 3 and summary(out)["error"] == "ingest rejected (HTTP 422)"
+
+
+def test_orca_token_never_printed(tmp_path, capsys):
+    def reject(url, body, headers):
+        raise IngestRejected(401, f"bad token {TOKEN}")
+    code, out, err = run_orca(tmp_path, capsys, post=reject)
+    assert TOKEN not in out + err
+
+
+def test_orca_repo_map_from_the_same_file(tmp_path, capsys):
+    p = orca_cfg(tmp_path)
+    p.write_text(p.read_text().replace('repos_from = "github.toml"\n', "") + '[github.repos]\n"acme/app" = "DEMO"\n')
+    code = cli.main(["sync", "orca", "--config", str(p), "--dry-run", "--cli-replay", str(ORCA_FIX)], env={},
+                    now=ORCA_NOW)
+    assert code == 0 and summary(capsys.readouterr().out)["unfiled"] == ["helper#1", "helper#7"]
+
+
+def test_example_config_parses_for_orca(tmp_path, capsys):
+    from loopboard_connectors import orca
+    example = tmp_path / "config.toml"
+    example.write_text((Path(__file__).parent.parent / "config.example.toml").read_text())
+    replay = orca.replay_runner(ORCA_FIX)
+
+    def run_cli(argv):
+        try:
+            return replay(argv)
+        except SourceError:  # a worker the fixtures don't record: no workspace
+            return json.dumps({"ok": True, "result": {"workspace": ""}})
+    code = cli.main(["sync", "orca", "--config", str(example), "--dry-run"], env={}, run_cli=run_cli, now=ORCA_NOW)
+    assert code == 0, capsys.readouterr().out
