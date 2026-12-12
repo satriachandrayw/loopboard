@@ -8,6 +8,12 @@ export const DECISION_VIA_LABEL = 'via'
 export const DECISION_TARGET_LABEL = 'target'
 export const DECISION_EVIDENCE_LABEL = 'outcome'
 
+// Decision context (why it is asked, what each option means, where it came from).
+export const CONTEXT_HEADING = 'Context'
+export const CONTEXT_NONE = 'No context recorded'
+export const CONTEXT_DRAFTED = 'drafted from chat'
+export const CONTEXT_SOURCE_LABEL = 'Source'
+
 export const DECISION_STATUS_TEXT: Record<string, string> = {
   open: 'open', answered: 'answered', done: 'done', failed: 'failed', moot: 'moot',
   expired: 'expired', dropped: 'dropped',

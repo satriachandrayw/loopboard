@@ -55,7 +55,8 @@ def parse_ts(value: str) -> int:
 # --- ingest payload models (pydantic) ---
 from typing import Annotated, Literal  # noqa: E402
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator  # noqa: E402
+from pydantic import (  # noqa: E402
+    BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator)
 
 from .decisions import ANSWERED_VIA, INGEST_STATUSES  # noqa: E402
 
@@ -84,6 +85,11 @@ class DecisionIn(BaseModel):
     created_at: StrictInt | None = Field(default=None, ge=0)
     closed_at: StrictInt | None = Field(default=None, ge=0)
     outcome_evidence: str | None = None
+    # Why it is asked, what the options mean, where it came from (cut to decisions.CONTEXT_MAX); a
+    # context drafted from the chat afterwards says so, with its source line.
+    context: str | None = None
+    context_source: str | None = None
+    context_drafted: StrictBool | None = None
 
 
 class ItemIn(BaseModel):

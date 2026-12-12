@@ -22,7 +22,8 @@ STATUSES = ("open", "answered", "resolved", "expired", "dropped")
 DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
 DECISION_VIAS = ("loopboard", "telegram")
 DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer", "answered_by",
-                 "answered_via", "answered_at", "outcome_evidence")
+                 "answered_via", "answered_at", "outcome_evidence", "context", "context_source",
+                 "context_drafted")
 TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
 TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
 PICK_LETTER = re.compile(r"^[a-z]{1,2}$")
@@ -32,6 +33,8 @@ OPTIONS_MAX = 6
 BY_MAX = 100
 ANSWER_HOW = "Reply to your agent in chat with the code and your answer."
 TEXT_MAX = 300
+CONTEXT_MAX = 1000
+CONTEXT_SOURCE_MAX = 200
 CODE_MAX = 40
 URL_MAX = 500
 _STRIP = re.compile(r"[\s_-]+")
@@ -151,6 +154,19 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
             drop()
         else:
             d["answered_at"] = at
+    # Context (light Markdown, line breaks kept), its one-line source and the drafted mark travel together.
+    context = text("context", CONTEXT_MAX)
+    source = text("context_source", CONTEXT_SOURCE_MAX)
+    drafted = ask.get("context_drafted")
+    if drafted is not None and not isinstance(drafted, bool):
+        drop()
+        drafted = None
+    if context is not None:
+        d["context"] = context
+        if source is not None:
+            d["context_source"] = " ".join(source.split())
+        if drafted is not None:
+            d["context_drafted"] = drafted
     for k in ("created_at", "closed_at"):  # the ask's own times; not decision keys (no decision for an open ask)
         v = ask.get(k)
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0:

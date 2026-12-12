@@ -232,6 +232,9 @@ when `decision_status` is present; the key is omitted otherwise. Other decision 
 | `answered_via` | `answered_via` | `loopboard` or `telegram`; unknown fails the run |
 | `answered_at` | `answered_at` | integer epoch seconds (not a boolean, not ISO 8601); otherwise dropped |
 | `outcome_evidence` | `outcome_evidence` | cut to 300 characters |
+| `context` | `context` | why it is asked, what the options mean, where it came from; plain text or light Markdown, trimmed at the ends (line breaks kept), cut to 1000 characters |
+| `context_source` | `context_source` | one line, whitespace collapsed, cut to 200 characters; sent only with a `context` |
+| `context_drafted` | `context_drafted` | a boolean (true: drafted afterwards from the chat, not by the asker); otherwise dropped; sent only with a `context` |
 
 Content is lenient so one old row never stalls a sync: every dropped or cut value is counted, and the
 connector prints `decision_fields_dropped: <n>` on stderr. History files from the asks writer

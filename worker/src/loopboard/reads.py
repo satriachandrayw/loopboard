@@ -22,7 +22,7 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merg
 # A decision as REST shows it (the `events` list is added).
 DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "status", "answer", "answered_by",
                    "answered_via", "answered_at", "target", "link_how", "outcome_evidence", "status_at",
-                   "project_key", "task_key", "epic_key")
+                   "project_key", "task_key", "epic_key", "context", "context_source")
 OPEN_DECISIONS = ("open", "answered", "picked_up")
 DECISION_EVENTS_SHOWN = 20
 DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key "
@@ -307,6 +307,7 @@ async def decision_views(
                 (json.dumps([r["id"] for r in rows]), DECISION_EVENTS_SHOWN)):
             events.setdefault(ev.pop("decision_id"), []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
+             "context_drafted": bool(r["context_drafted"]),
              "asked_at": r["created_at"], "events": events.get(r["id"], [])} for r in rows]
 
 
@@ -681,6 +682,10 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0):
     epic = await repo.first("select next_step from epics where id = ?", (t["epic_id"],)) if t["epic_id"] else None
     out["epic_next_step"] = epic and epic["next_step"]
     out["ask"] = await _detail_ask(repo, row, now)
+    if out["ask"] and out["ask"].get("reply_code"):
+        # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
+        views = await _decision_views_by_code(repo, [out["ask"]["reply_code"]])
+        out["ask"]["decision"] = views.get(out["ask"]["reply_code"])
     out["links"] = [_link_entry(i, now, th, row["parked"]) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "

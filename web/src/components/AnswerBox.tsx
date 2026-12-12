@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
 import AnswerControls from './AnswerControls'
 import CopyCode from './CopyCode'
+import DecisionContext from './DecisionContext'
 import type { Ask } from '../types'
 
 export const KIND_LABEL: Record<string, string> = {
@@ -46,6 +47,7 @@ export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; 
       <section className="box ans" aria-label="Your answer">
         <h2 className="bh">Your answer</h2>
         <Question ask={ask}>
+          {ask.decision && <DecisionContext decision={ask.decision} />}
           {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
         </Question>
         {action && <div className="btns">{action}</div>}

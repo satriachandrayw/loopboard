@@ -9,6 +9,10 @@ OPTIONS_MAX = 6
 OPTION_MAX = 80
 TEXT_MAX = 300
 BY_MAX = 100
+# Context: why the decision is asked, what its options mean, where it came from. Plain text or light
+# Markdown, so line breaks are kept; the source line is one line.
+CONTEXT_MAX = 1000
+CONTEXT_SOURCE_MAX = 200
 
 DECISION_STATUSES = ("open", "answered", "picked_up", "done", "failed", "moot", "expired", "dropped")
 INGEST_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
@@ -66,8 +70,8 @@ def _cut(text, limit):
 
 def clean(raw: dict) -> tuple[dict, int]:
     """Lenient wire values: cut or drop, never an error. Returns the cleaned fields (options, pick,
-    target, answer, answered_by, outcome_evidence; a dropped one is None, options an empty list) and
-    how many values were dropped or cut."""
+    target, answer, answered_by, outcome_evidence, context, context_source, context_drafted; a dropped
+    one is None, options an empty list) and how many values were dropped or cut."""
     dropped = 0
     options = []
     for o in raw.get("options") or []:
@@ -93,6 +97,15 @@ def clean(raw: dict) -> tuple[dict, int]:
     if by is not None and not (len(by) <= BY_MAX and ANSWERED_BY_RE.fullmatch(by)):
         by, dropped = None, dropped + 1
     out["answered_by"] = by
+    # The context, its source line and the drafted mark travel together: no context, none of them.
+    context, cut = _cut(raw.get("context"), CONTEXT_MAX)
+    dropped += cut
+    source, cut = _cut(" ".join(raw["context_source"].split()) if isinstance(raw.get("context_source"), str)
+                       else None, CONTEXT_SOURCE_MAX)
+    dropped += cut if context is not None else 0
+    out["context"] = context
+    out["context_source"] = source if context is not None else None
+    out["context_drafted"] = bool(raw.get("context_drafted")) if context is not None else False
     return out, dropped
 
 

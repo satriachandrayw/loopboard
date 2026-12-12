@@ -502,7 +502,7 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
 DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "options", "pick", "status",
                  "answer", "answered_by", "answered_via", "answered_at", "target", "outcome_evidence",
-                 "link_how")
+                 "link_how", "context", "context_source", "context_drafted")
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 CANDIDATES_SQL = (
     "select i.source, i.external_id, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
@@ -643,7 +643,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
                "question": it.question, "answer_how": it.answer_how, "options": json.dumps(f["options"]),
                "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],
                "answered_via": raw["answered_via"], "answered_at": raw["answered_at"], "target": target,
-               "outcome_evidence": f["outcome_evidence"], "link_how": how}
+               "outcome_evidence": f["outcome_evidence"], "link_how": how, "context": f["context"],
+               "context_source": f["context_source"], "context_drafted": int(f["context_drafted"])}
         cols = [*DECISION_COLS, "source", "external_id", "created_at", "updated_at", "status_at"]
         stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
                       f"(?, {', '.join('?' * len(cols))}, {SEQ})",
@@ -695,6 +696,13 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
                      ("target", f["target"]), ("options", json.dumps(f["options"]) if f["options"] else None)):
             if v is not None and v != cur[k]:
                 changes[k] = v
+        # A sent context replaces the stored one with its source and mark (a drafted one gives way to the
+        # asker's own); a payload without context keeps what is stored.
+        if f["context"] is not None:
+            ctx = {"context": f["context"], "context_source": f["context_source"],
+                   "context_drafted": int(f["context_drafted"])}
+            if any(cur.get(k) != v for k, v in ctx.items()):
+                changes.update(ctx)
     elif f["answer"] is not None and cur["answer"] is not None and f["answer"] != cur["answer"]:
         # Answered again with other text: the answer stands, the new one is only recorded.
         stmts.append(ev("decision.follow_up", {"answer": f["answer"], "answered_by": f["answered_by"],

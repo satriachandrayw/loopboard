@@ -337,3 +337,27 @@ def test_closed_ask_with_known_project_keeps_it():
 
 def test_open_decision_on_a_closed_ask_keeps_default_project():
     assert m(a(project="nobody", status="answered", decision_status="open")).project_key == "INBOX"
+
+
+# --- decision context ---
+
+def test_context_maps_into_the_decision_with_its_source_and_mark():
+    ctx = "Why: CI is red.\n\n- a) ship: the fix is small\n- b) wait: CI is slow"
+    d = m(a(decision_status="open", context=f"  {ctx} ", context_source="Ops thread, 12 Dec",
+            context_drafted=True)).decision
+    assert (d["context"], d["context_source"], d["context_drafted"]) == (ctx, "Ops thread, 12 Dec", True)
+
+
+def test_context_alone_with_decision_status_is_a_decision():
+    d = m(a(decision_status="open", context="Why it is asked.")).decision
+    assert d == {"status": "open", "context": "Why it is asked."}
+
+
+def test_context_is_lenient():
+    stats = {}
+    d = m(a(decision_status="open", context="c" * 1200, context_source="s" * 300, context_drafted="yes"),
+          stats=stats).decision
+    assert (len(d["context"]), len(d["context_source"])) == (1000, 200) and "context_drafted" not in d
+    assert stats["decision_fields_dropped"] == 3
+    d = m(a(decision_status="open", context="   ", context_source="chat", context_drafted=True)).decision
+    assert d == {"status": "open"}  # no context: no source and no mark either

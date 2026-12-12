@@ -2,6 +2,7 @@ import {
   DECISION_EVIDENCE_LABEL, DECISION_PICK_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
 } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
+import DecisionContext from './DecisionContext'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 
@@ -26,6 +27,8 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
         <span className={`status st-${d.status}`}>{DECISION_STATUS_TEXT[d.status] ?? d.status}</span>
       </div>
       <p className="goal">{d.question}</p>
+      {/* An open decision always says what context it has (or that it has none); a closed one only when it has some. */}
+      {!compact && (d.status === 'open' || d.context?.trim()) && <DecisionContext decision={d} />}
       {(d.options ?? []).length > 0 && (
         <ul className="options">
           {(d.options ?? []).map((o) => (

@@ -251,7 +251,8 @@ Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 
 A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`, `updated_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `epic_next_step`
 (the epic's next step, or null), `ask` (the task's own Needs you ask as its row shows it:
-`{ask_kind, question, answer_how, reply_code, auto, missing_question}`; a task with no own row whose
+`{ask_kind, question, answer_how, reply_code, auto, missing_question}`, plus `decision`, the
+[decision view](#decisions) of its reply code or null when the code has no decision; a task with no own row whose
 merged-not-live work folds gets its project's Release ask; null when nothing waits on the human;
 a task with no stored question can still carry the `missing_question` fallback here although the
 Needs you list omits its row),
@@ -284,8 +285,8 @@ and how, status and outcome. Its code is the ask item's `reply_code`; one row pe
 Ingest: an item with `question` and `reply_code` may carry `decision`, an object with keys `task`
 (`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
 expired, dropped`; default `open`), `answer`, `answered_by`, `answered_via` (`loopboard` or
-`telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused) and
-`outcome_evidence`. Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
+`telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused),
+`outcome_evidence`, `context`, `context_source` and `context_drafted` (a boolean; other types are 422). Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
 Content is lenient and never an error: `options` are stripped, blanks dropped, each cut to 80
 characters, the first 6 kept; `pick` is kept when it is one of the options or an option letter
 (`^[a-z]{1,2}$`), else dropped; `answer` and `outcome_evidence` are cut to 300 characters;
@@ -293,6 +294,16 @@ characters, the first 6 kept; `pick` is kept when it is one of the options or an
 dropped; a `target` outside the grammar (`thread`, `kanban:<id>`, `paperclip:<id>`,
 `github:<owner>/<repo>#<n>`) is dropped. Each dropped or cut value adds one to
 `decision_fields_dropped`. A `task` outside the key pattern counts as an unknown task.
+
+Context: `context` says why the decision is asked, what each option means and where it came from, in
+plain text or light Markdown (paragraphs, `- ` lists, `**bold**`, `` `code` ``). It is trimmed at the
+ends, line breaks are kept, and it is cut to 1000 characters. `context_source` is one line (whitespace
+collapsed, cut to 200) naming where it came from; `context_drafted` is true when the context was drafted
+afterwards from the chat message that asked, not written by the asker. The three travel together: a
+blank or missing `context` stores none of them (`context_drafted` false), and a decision with no context
+is shown as having none, never a guess. An open decision takes a later `context` with its source and
+mark (an identical one writes nothing, so a drafted context gives way to the asker's own), and a payload
+without `context` keeps the stored one. A decision that is no longer open keeps its context.
 
 Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
 yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs
@@ -330,7 +341,8 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, asked_at, events` (`asked_at` is the decision's `created_at`, the ask's real created time; the newest 20 as `{at, kind, actor, via, payload}`).
+epic_key, context, context_source, context_drafted, asked_at, events` (`context` and `context_source`
+null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's real created time; the newest 20 as `{at, kind, actor, via, payload}`).
 
 ### POST /api/decisions/{reply_code}/answer
 

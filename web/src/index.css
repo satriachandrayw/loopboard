@@ -426,6 +426,17 @@ table.t a { color: var(--text); }
 .lnk a { color: var(--text); }
 .box.ans { background: var(--tint-you); border: 1px solid var(--you-line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .ans .q { margin-top: 0; }
+/* Decision context: why it is asked, what the options mean, where it came from. Neutral colours: amber stays for
+   "waiting on you". */
+.dctx { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--foreground); }
+.dctx-h { display: flex; align-items: center; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); font-weight: 600; }
+.dctx-mark { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--secondary); color: var(--mute); border: 1px solid var(--line); }
+.dctx-body p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.dctx-body ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.dctx-body li { margin: 2px 0; overflow-wrap: anywhere; }
+.dctx-body code { font: 12px ui-monospace, monospace; background: var(--code-bg); border-radius: 4px; padding: 0 4px; }
+.dctx-src { margin: 4px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.dctx-none { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
 .bh { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); font-weight: 600; }
 .ans .bh { color: var(--you); }
 .task-detail .card.box { border-radius: 10px; }

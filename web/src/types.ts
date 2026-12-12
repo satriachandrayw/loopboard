@@ -41,6 +41,8 @@ export interface Ask {
   reply_code: string | null
   auto: boolean
   missing_question: boolean
+  // The ask's own decision view (task page): null when its reply code has no decision; absent from older servers.
+  decision?: Decision | null
 }
 
 export interface ReleaseItem {
@@ -207,6 +209,11 @@ export interface Decision {
   answered_via: 'loopboard' | 'telegram' | null
   answered_at: number | null
   outcome_evidence: string | null
+  // Why it is asked, what the options mean, where it came from (plain text or light Markdown); null when none.
+  context?: string | null
+  context_source?: string | null
+  // True when the context was drafted afterwards from the chat message that asked.
+  context_drafted?: boolean
   link_note?: string | null
   trail?: DecisionTrailEntry[]
   updated_at?: number
