@@ -441,8 +441,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   for a renamed repo.
 - `[paperclip] url`: the Paperclip server (https). `[paperclip] key_env`: the variable holding the
   read-only key (required unless `--replay`). `[paperclip] state`: the state file (relative paths are
-  from the config file). `[paperclip] issue_url`: an issue link with `{identifier}`; `[paperclip]
-  approval_url`: an approval link with `{id}` (both optional). `[paperclip] scope`: `non_routine`
+  from the config file). `[paperclip] issue_url`: an issue link with `{identifier}`
+  (`<server>/issues/{identifier}` redirects to the issue's company); `[paperclip] approval_url`: an
+  approval link with `{id}` (it needs a company prefix, so it fits one company; both optional). `[paperclip] scope`: `non_routine`
   (default) or `v1`; `[paperclip] extra`: identifiers always sent in `v1`. `[paperclip] closed_days`:
   default 14. The Loopboard token is `[loopboard] token_env`, bound to source `paperclip`.
 - `[paperclip.companies]`: Paperclip company id (lowercase) to project key; other companies are never

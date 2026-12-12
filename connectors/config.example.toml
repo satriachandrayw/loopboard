@@ -58,8 +58,8 @@ cache = "orca-cache.json"      # worker dispatch -> Orca repo id; relative to th
 url = "https://paperclip.example.test"   # the Paperclip server (https)
 key_env = "PAPERCLIP_READ_KEY"           # env var holding a Paperclip key of a Viewer-only board user
 state = "paperclip-state.json" # last activity row seen per company, and what the feed said per issue (mode 600)
-issue_url = "https://paperclip.example.test/OPS/issues/{identifier}"  # an issue's link; {identifier} = OPS-1
-# approval_url = "https://paperclip.example.test/OPS/approvals/{id}"  # an approval's link
+issue_url = "https://paperclip.example.test/issues/{identifier}"  # an issue's link; {identifier} = OPS-1 (redirects to its company)
+# approval_url = "https://paperclip.example.test/OPS/approvals/{id}"  # an approval's link (one company: the path has its prefix)
 # scope = "non_routine"        # every issue with an issue.created row; "v1" = only `extra` and issues that turned blocked
 # extra = ["OPS-12"]           # identifiers always sent in scope v1
 # closed_days = 14             # closed issues are sent this many days after closing
