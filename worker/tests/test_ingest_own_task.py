@@ -104,3 +104,150 @@ async def test_new_fields_validate(make_app, client_for):
     for b in bad:
         r = await post(client_for, app, t, [b], source="orca")
         assert r.status_code == 422, b
+
+
+# --- Task 2: claims and joining ---
+
+def pr(ext="acme/app#7", **over):
+    d = dict(external_id=ext, project_key="DEMO", status_category="review", waiting_on="human:owner")
+    d.update(over)
+    return item(**d)
+
+
+def worker(ext="helper#1/ctx_a", **over):
+    d = dict(external_id=ext, project_key="DEMO", status_category="done", waiting_on=None)
+    d.update(over)
+    return item(**d)
+
+
+async def two_sources(make_app, client_for):
+    app, repo, orca_t = await orca_app(make_app, client_for)
+    gh = await add_token(repo, name="gh", scopes="ingest", source="github")
+    return app, repo, orca_t, gh
+
+
+async def task_ids(repo):
+    return {x["external_id"]: x["task_id"] for x in await repo.query("select external_id, task_id from items")}
+
+
+async def test_claims_file_pr_and_workers_into_own_task(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await post(client_for, app, gh, [pr()], source="github")
+    r = await post(client_for, app, o, [worker(), orca(claims=["github:acme/app#7", "orca:helper#1/ctx_a"])],
+                   source="orca")
+    assert (r.json()["claims_filed"], r.json()["own_tasks"]) == (2, 1)
+    ids = await task_ids(repo)
+    assert len(set(ids.values())) == 1 and None not in ids.values()
+    assert await n_tasks(repo) == 1
+    x = await row(repo, "acme/app#7")
+    assert x["filing"] == "standalone"
+    (e,) = await repo.query("select payload from events where kind = 'item.filed' and subject_id = ?", (x["id"],))
+    assert json.loads(e["payload"])["claimed_by"] == "orca:helper#1"
+    r = await post(client_for, app, o, [worker(), orca(claims=["github:acme/app#7", "orca:helper#1/ctx_a"])],
+                   source="orca")
+    assert (r.json()["claims_filed"], r.json()["claims_elsewhere"], r.json()["own_tasks"]) == (0, 0, 0)
+
+
+async def test_claim_resolves_on_a_later_ingest(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    payload = [orca(claims=["github:acme/app#7"])]
+    r = await post(client_for, app, o, payload, source="orca")
+    assert (r.json()["claims_filed"], r.json()["own_tasks"]) == (0, 1)
+    await post(client_for, app, gh, [pr()], source="github")
+    assert (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+    r = await post(client_for, app, o, payload, source="orca")  # unchanged item: claims still run
+    assert r.json()["claims_filed"] == 1
+    ids = await task_ids(repo)
+    assert ids["acme/app#7"] == ids["helper#1"] is not None
+
+
+async def test_claim_never_moves_a_filed_item(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1
+    await post(client_for, app, gh, [pr(title="[DEMO-1] fix", task_key="DEMO-1"), pr("acme/app#8")],
+               source="github")
+    r = await post(client_for, app, o, [orca(claims=["github:acme/app#7", "github:acme/app#8"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"], r.json()["claims_elsewhere"]) == (1, 1, 1)
+    ids = await task_ids(repo)
+    assert ids["acme/app#8"] == ids["helper#1"] != ids["acme/app#7"]
+
+
+async def test_join_when_every_claimed_item_is_on_one_task(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await mk_task(repo, epic_id=1)  # DEMO-1, made by hand
+    await post(client_for, app, gh, [pr(task_key="DEMO-1"), pr("acme/app#8", task_key="DEMO-1")], source="github")
+    r = await post(client_for, app, o, [worker(), orca(claims=["github:acme/app#7", "github:acme/app#8",
+                                                               "orca:helper#1/ctx_a"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["linked_task"], r.json()["claims_filed"]) == (0, 1, 1)
+    assert (await task_of(repo, "helper#1"))["key"] == "DEMO-1"
+    assert (await task_of(repo, "helper#1/ctx_a"))["key"] == "DEMO-1"
+
+
+async def test_partial_overlap_gets_own_task(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await mk_task(repo, epic_id=1)
+    await mk_task(repo, epic_id=1)
+    await post(client_for, app, gh, [pr(task_key="DEMO-1"), pr("acme/app#8", task_key="DEMO-2")], source="github")
+    r = await post(client_for, app, o, [orca(claims=["github:acme/app#7", "github:acme/app#8"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_elsewhere"]) == (1, 2)
+
+
+async def test_unfiled_claim_blocks_join(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await mk_task(repo, epic_id=1)
+    await post(client_for, app, gh, [pr(task_key="DEMO-1"), pr("acme/app#8")], source="github")
+    r = await post(client_for, app, o, [orca(claims=["github:acme/app#7", "github:acme/app#8"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"], r.json()["claims_elsewhere"]) == (1, 1, 1)
+
+
+async def test_no_join_into_a_task_made_from_the_same_source(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await post(client_for, app, gh, [pr()], source="github")
+    await post(client_for, app, o, [orca(claims=["github:acme/app#7"])], source="orca")
+    r = await post(client_for, app, o, [orca("helper#2", claims=["github:acme/app#7"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_elsewhere"]) == (1, 1)
+    ids = await task_ids(repo)
+    assert ids["acme/app#7"] == ids["helper#1"] != ids["helper#2"]
+
+
+async def test_claim_ignores_other_project(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await mk_epic(repo, "OTHER-E1", "OTHER")
+    await post(client_for, app, gh, [pr(project_key="OTHER")], source="github")
+    r = await post(client_for, app, o, [orca(claims=["github:acme/app#7"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"]) == (1, 0)
+    assert (await row(repo, "acme/app#7"))["filing"] == "unfiled"
+
+
+async def test_claims_of_an_unfiled_item_do_nothing(make_app, client_for):
+    app, repo, o, gh = await two_sources(make_app, client_for)
+    await post(client_for, app, gh, [pr()], source="github")
+    r = await post(client_for, app, o, [orca(project_key=None, claims=["github:acme/app#7"])], source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"]) == (0, 0)
+
+
+async def test_orca_shaped_ingest_d1_budget(client_for):
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+    from tests.test_ingest import CountingD1
+
+    db = FakeD1()
+    db.apply_migrations()
+    repo = Repo(db)
+    app = build_app(db=db, clock=lambda: 1_800_000_000)
+    o = await add_token(repo, name="orca", scopes="ingest", source="orca")
+    gh = await add_token(repo, name="gh", scopes="ingest", source="github")
+    await mk_epic(repo)
+    await post(client_for, app, gh, [pr(f"acme/app#{n}") for n in range(50)], source="github")
+    items = [worker(f"helper#{n}/ctx_{n}") for n in range(50)] + [
+        orca(f"helper#{n}", claims=[f"github:acme/app#{n}", f"orca:helper#{n}/ctx_{n}"],
+             decision_codes=[f"D-{n}"]) for n in range(50)]
+    counter = CountingD1(db)
+    r = await post(client_for, app, o, items, source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"]) == (50, 100)
+    assert counter.calls <= 12, counter.calls
+    counter.calls = 0
+    r = await post(client_for, app, o, items, source="orca")
+    assert (r.json()["own_tasks"], r.json()["claims_filed"], r.json()["created"]) == (0, 0, 0)
+    assert counter.calls <= 12, counter.calls

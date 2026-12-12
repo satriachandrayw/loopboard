@@ -73,6 +73,15 @@ the auto default), owner and `waiting_on` from the item, reporter = the ingest t
 origin. An item without a project stays `unfiled` until a later post brings one. When it matched an
 `epic_key`, the task made under the epic takes the same text.
 
+`claims` (at most 50 of `<source>:<external_id>`) lists items of any source that belong to the
+item's task, such as its PRs and workers. Before making an `own_task` task, the item **joins** an
+existing task when every stored claimed item of another source is filed to that one task, none of
+them is `unfiled`, the task is not canceled, is in the item's project and was not made from an item
+of the same source; a partial overlap never joins. Then, on every ingest of the item (changed or
+not), each claimed item that is stored, `unfiled` and in the same project is filed to the item's task
+(`item.filed` event with `claimed_by`); one filed to another task is left there and counted in
+`claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
@@ -81,8 +90,9 @@ Response 200: `{"accepted","created","updated","skipped_older","unknown_epic","l
 "unknown_decision_task","decision_rejected","decision_fields_dropped","own_tasks","claims_filed",
 "claims_elsewhere","decisions_linked","decision_link_refused"}`. `unknown_epic` / `unknown_task` count the items whose key was
 unknown or canceled, `linked_task` the items linked by key or ref, `auto_tasks` the tasks made
-from epic keys, `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items (each 0
-when none). Ingest is idempotent; a
+from epic keys, `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items,
+`claims_filed` the claimed items filed, `claims_elsewhere` the claimed items left on another task
+(each 0 when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.
 See [connectors.md](connectors.md).
 

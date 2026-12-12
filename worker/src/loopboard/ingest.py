@@ -146,6 +146,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         r["project_id"] for r in state.values() if r["project_id"] and r["filing"] == "unfiled"}
     refs, seqs = await _refs_and_seqs(repo, ref_projects) if ref_projects else ({}, {})
     epic_keys_by_id = {e["id"]: k for k, e in epics.items()}
+    # Items claimed by an item of this request (`<source>:<external_id>`): one select, only when
+    # some item sends claims, so plain payloads keep their D1 budget.
+    claim_refs = {c for it in items for c in it.claims or ()}
+    claimed = await _claimed(repo, claim_refs) if claim_refs else {}
 
     out = {"accepted": len(items), "created": 0, "updated": 0, "skipped_older": 0,
            "unknown_epic": sum(1 for it in items if it.epic_key and it.epic_key not in epics),
@@ -157,6 +161,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "decision_link_refused": 0}
     touched: set[int] = set()
     stmts: list = []
+    made: dict[str, str] = {}  # external_id -> key of the task made for it in this request
     guarded: list[int] = []  # indexes of conditional update statements in stmts
     for it in items:
         ts = parse_ts(it.last_activity_at)
@@ -185,6 +190,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         task = tasks.get(it.task_key) if eligible else None
         if task is None and eligible and project_id in refs:
             task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
+        if task is None and eligible and it.own_task and it.claims and it.project_key:
+            task = _join(it, source=source, claimed=claimed, project_id=projects[it.project_key]["id"])
         epic = epics.get(it.epic_key) if eligible and task is None else None
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
             and not keeps_project
@@ -221,6 +228,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                  "where key = ? and origin_item_id is null", (source, it.external_id, task_key)),
             ]
             out["ask_tasks" if ask else "own_tasks" if epic is None else "auto_tasks"] += 1
+            made[it.external_id] = task_key
         elif asked and stored is None:
             new["filing"] = "ignored"  # an ask already closed when first seen needs no task
         linked = task is not None or epic is not None or ask_task or own
@@ -279,6 +287,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             if eid:
                 touched.add(eid)
 
+    # Claims run on every ingest of a claiming item, changed or not (outside the gates above).
+    if claimed:
+        _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
+                     touched=touched, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out,
@@ -291,6 +303,81 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     return out
+
+
+CLAIMED_SQL = (
+    "select i.id, i.source, i.external_id, i.filing, i.project_id, i.epic_id, i.task_id, "
+    "t.key as task_key, t.project_id as task_project_id, t.epic_id as task_epic_id, t.status as task_status, "
+    "o.source as origin_source from items i left join tasks t on t.id = i.task_id "
+    "left join items o on o.id = t.origin_item_id "
+    "where i.source || ':' || i.external_id in (select value from json_each(?))")
+
+
+async def _claimed(repo, refs) -> dict:
+    """Stored items by `<source>:<external_id>`, with their task (one select)."""
+    rows = await repo.query(CLAIMED_SQL, (json.dumps(sorted(refs)),))
+    return {f"{r['source']}:{r['external_id']}": r for r in rows}
+
+
+def _join(it, *, source, claimed, project_id):
+    """The open task every stored claimed item of another source is filed to, when there is exactly
+    one, it is in the item's project, none of them is unfiled, and the task was not made from an
+    item of this source (a sibling's own task). Else None: a partial overlap never joins."""
+    others = [claimed[c] for c in it.claims if not c.startswith(source + ":") and c in claimed]
+    if not others or any(r["filing"] == "unfiled" or r["task_id"] is None for r in others):
+        return None
+    if len({r["task_id"] for r in others}) != 1:
+        return None
+    r = others[0]
+    if r["task_status"] == "canceled" or r["task_project_id"] != project_id or r["origin_source"] == source:
+        return None
+    return {"id": r["task_id"], "key": r["task_key"], "project_id": r["task_project_id"],
+            "epic_id": r["task_epic_id"]}
+
+
+def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, actor, via, now):
+    """File each claimed item that is unfiled and in the same project to the claiming item's task;
+    count one filed to another task. Same-source claims see this request's writes through `state`."""
+    last = {it.external_id: it for it in items if it.claims}
+    for ext, it in last.items():
+        mine = state.get(ext)
+        if mine is None or mine["project_id"] is None:
+            continue
+        if ext in made:
+            task_sql, arg, ref = "(select id from tasks where key = ?)", made[ext], ("key", made[ext])
+        elif mine["task_id"] is not None:
+            task_sql, arg, ref = "?", mine["task_id"], ("id", mine["task_id"])
+        else:
+            continue
+        epic_id = mine["epic_id"]
+        filing = "epic" if epic_id else "standalone"
+        for c in it.claims:
+            csrc, cext = c.split(":", 1)
+            cur = state.get(cext) if csrc == source and cext in state else claimed.get(c)
+            if cur is None:
+                continue
+            cref = cur.get("_task_ref") or (("id", cur["task_id"]) if cur["task_id"] is not None else None)
+            if cur["filing"] == "unfiled" and cur["project_id"] == mine["project_id"]:
+                payload = {"filing": filing, "epic_id": epic_id, "project_id": mine["project_id"],
+                           f"task_{ref[0]}": ref[1], "claimed_by": f"{source}:{ext}"}
+                stmts += [
+                    (f"update items set task_id = {task_sql}, epic_id = ?, project_id = ?, filing = ?, "
+                     "updated_at = ? where source = ? and external_id = ? and filing = 'unfiled'",
+                     (arg, epic_id, mine["project_id"], filing, now, csrc, cext)),
+                    (EVENT + "select ?, ?, ?, 'item', id, 'item.filed', ? from items "
+                     "where source = ? and external_id = ? and changes() > 0",
+                     (now, actor, via, json.dumps(payload), csrc, cext)),
+                ]
+                upd = {"filing": filing, "epic_id": epic_id, "task_id": mine["task_id"], "_task_ref": ref}
+                if csrc == source and cext in state:
+                    state[cext] = {**cur, **upd}
+                else:
+                    claimed[c] = {**cur, **upd}
+                out["claims_filed"] += 1
+                if epic_id:
+                    touched.add(epic_id)
+            elif cref is not None and cref != ref and not (cref[0] == "id" and cur["task_id"] == mine["task_id"]):
+                out["claims_elsewhere"] += 1
 
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
