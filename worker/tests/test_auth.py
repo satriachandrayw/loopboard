@@ -254,10 +254,11 @@ async def test_jwks_fetched_when_empty(make_app, client_for):
     assert calls == [ACCESS.team_domain]
 
 
-async def test_concurrent_cold_requests_share_one_jwks_fetch(make_app, client_for):
+async def test_concurrent_cold_requests_all_authenticate(make_app, client_for):
     # A cold isolate gets several requests at once (the page loads its screen and
-    # nav badges together). Waiters must reuse the in-flight fetch, not hit the
-    # refetch throttle with an empty key table and answer 401.
+    # nav badges together). None may hit the refetch throttle with an empty key
+    # table and answer 401. Each runs its own fetch: waiting on another request's
+    # in-flight fetch is what Workers cancels as hung (see the test below).
     calls = []
 
     async def slow_fetch(team):
@@ -269,8 +270,39 @@ async def test_concurrent_cold_requests_share_one_jwks_fetch(make_app, client_fo
     h = {"Cf-Access-Jwt-Assertion": sign(claims())}
     async with client_for(app) as c:
         rs = await asyncio.gather(*[c.get("/api/health", headers=h) for _ in range(4)])
-    assert [r.status_code for r in rs] == [200] * 4
-    assert calls == [ACCESS.team_domain]
+        assert [r.status_code for r in rs] == [200] * 4
+        assert calls == [ACCESS.team_domain] * 4
+        # Warm now: later requests reuse the cached table without fetching.
+        assert (await c.get("/api/health", headers=h)).status_code == 200
+    assert len(calls) == 4
+
+
+async def test_cold_request_never_waits_on_another_requests_certs_fetch(make_app, client_for):
+    # Workers cancels a request as hung (Error 1101) when it awaits something only another
+    # request can resolve: a lock or future woken from the other request's I/O. So a cold
+    # request must authenticate through its own certs fetch, even while another request's
+    # fetch is still in flight. Here the first fetch never finishes; the rest must not wait.
+    calls = []
+    first_started = asyncio.Event()
+
+    async def fetch(team):
+        calls.append(team)
+        if len(calls) == 1:
+            first_started.set()
+            await asyncio.Event().wait()
+        return {"k1": jwk_of(KEY)}
+
+    app, _ = make_app(access=ACCESS, verify_sig=rsa_verify, clock=lambda: NOW, fetch_certs=fetch)
+    h = {"Cf-Access-Jwt-Assertion": sign(claims())}
+    async with client_for(app) as c:
+        stuck = asyncio.create_task(c.get("/api/health", headers=h))
+        await first_started.wait()
+        try:
+            rs = await asyncio.wait_for(asyncio.gather(*[c.get("/api/health", headers=h) for _ in range(3)]), 2)
+        finally:
+            stuck.cancel()
+            await asyncio.gather(stuck, return_exceptions=True)
+    assert [r.status_code for r in rs] == [200] * 3
 
 
 async def test_jwks_fetch_failure_is_401_but_bearer_still_works(make_app, client_for):
