@@ -7,6 +7,11 @@ describe('linksText', () => {
     expect(linksText({ orca: { count: 1, state: 'running' } })).toBe('◎ 1 Orca link running')
   })
 
+  it('names GitHub issue links', () => {
+    expect(linksText({ 'github-issues': { count: 1, state: 'todo' } })).toBe('◉ 1 issue todo')
+    expect(linksText({ 'github-issues': { count: 2, state: 'done' } })).toBe('◉ 2 issues done')
+  })
+
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
       .toBe('⑂ 1 PR merged · 3 other open')

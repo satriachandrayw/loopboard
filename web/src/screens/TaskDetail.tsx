@@ -17,7 +17,7 @@ import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } fr
 import './taskDetail.css'
 
 const SOURCE: Record<string, [string, string]> = {
-  kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'],
+  kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'], 'github-issues': ['◉', 'Issue'],
 }
 
 // The link's own state as the mockup words it: merged PRs say whether they are live yet.

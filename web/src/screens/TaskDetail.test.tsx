@@ -165,3 +165,14 @@ it('test_task_detail_without_decisions_shows_empty_state', async () => {
   expect(screen.getByText('No decisions linked.')).toBeTruthy()
   expect(document.querySelectorAll('.decisions button')).toHaveLength(0)
 })
+
+it('test_issue_link_is_named_issue', async () => {
+  stubApi({ '/api/tasks/DEMO-41': noLinks({
+    links_summary: { 'github-issues': { count: 1, state: 'todo' } },
+    links: [link(3, 'github-issues', 'Export fails', 'todo')],
+  }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  const rows = within(screen.getByRole('table')).getAllByRole('row')
+  expect(within(rows[0]).getByRole('link').textContent).toBe('◉ Issue "Export fails"')
+})

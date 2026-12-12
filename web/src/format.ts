@@ -89,6 +89,7 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
   kanban: ['🗂', 'card', 'cards'],
   github: ['⑂', 'PR', 'PRs'],
   orca: ['◎', 'Orca link', 'Orca links'],
+  'github-issues': ['◉', 'issue', 'issues'],
 }
 
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name.
