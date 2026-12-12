@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, kanban, orca
+from . import asks, github, github_issues, kanban, orca
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -129,6 +129,79 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
             return 3
         posts = client.posts
     _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
+           "dry_run": bool(args.dry_run)})
+    return 0
+
+
+_WAITING = re.compile(r"^(agent|human|source):[A-Za-z0-9._-]{1,64}$")
+
+
+def _sync_github_issues(args, env, post, graphql, now) -> int:
+    name = "github-issues"
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        gcfg = cfg.get("github", {})
+        icfg = gcfg.get("issues", {})
+        token = None
+        if not args.dry_run:  # the leg's own ingest token, bound to source github-issues
+            tname = icfg.get("token_env")
+            if not tname:
+                raise ConfigError("[github.issues] token_env is not configured")
+            token = env.get(tname)
+            if not token:
+                raise ConfigError("[github.issues] token environment variable is not set")
+        gname = gcfg.get("token_env")
+        if not gname:
+            raise ConfigError("[github] token_env is not configured")
+        gtoken = env.get(gname)
+        if not gtoken:
+            raise ConfigError("GitHub token environment variable is not set")
+        repos = gcfg.get("repos", {})
+        if not repos:
+            raise ConfigError("[github.repos] is empty")
+        agents = gcfg.get("agents", {})
+        if not all(isinstance(k, str) and _REPO.match(k) and isinstance(v, str) for k, v in repos.items()):
+            raise ConfigError("[github.repos] values must be strings")
+        if not all(isinstance(v, str) for v in agents.values()):
+            raise ConfigError("[github.agents] values must be strings")
+        lookback = args.lookback_days if args.lookback_days is not None else icfg.get("lookback_days", 14)
+        if not isinstance(lookback, int) or isinstance(lookback, bool) or lookback < 1:
+            raise ConfigError("[github.issues] lookback_days must be a positive integer")
+        human = cfg.get("general", {}).get("human", "owner")
+        waiting = icfg.get("triage_waiting_on", f"human:{human}")
+        if not isinstance(waiting, str) or not _WAITING.match(waiting):
+            raise ConfigError("[github.issues] triage_waiting_on must look like human:<name>, agent:<name> "
+                              "or source:<name>")
+    except ConfigError as e:
+        _emit({"connector": name, "error": str(e)})
+        return 2
+    if graphql is None:
+        graphql = github.default_graphql(gtoken)
+    try:
+        items = github_issues.collect(graphql, repos=repos, human=human, agent_logins=agents,
+                                      lookback_days=lookback, triage_waiting_on=waiting,
+                                      now=int(time.time()) if now is None else now)
+    except SourceError as e:
+        _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
+        return 1
+    extra = {"open": sum(not (i.raw_status or "").startswith("closed:") for i in items),
+             "own_task": sum(bool(i.own_task) for i in items),
+             "claims": sum(len(i.claims or ()) for i in items)}
+    totals = {k: 0 for k in COUNTS}
+    posts = 0
+    if items and not args.dry_run:
+        client = IngestClient(url, token, post=post)
+        try:
+            totals = client.send(github_issues.SOURCE, items)
+        except IngestRejected as e:
+            _emit({"connector": name, "error": f"ingest rejected (HTTP {e.status})"})
+            return 3
+        posts = client.posts
+    _emit({"connector": name, "collected": len(items), **extra, **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
 
@@ -273,7 +346,7 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     return 0
 
 
-def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, now=None) -> int:
+def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, graphql=None, now=None) -> int:
     p = argparse.ArgumentParser(prog="loopboard")
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sync").add_subparsers(dest="connector", required=True)
@@ -286,6 +359,11 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     g = sp.add_parser("github")
     g.add_argument("--config", required=True)
     g.add_argument("--dry-run", action="store_true")
+    gi = sp.add_parser("github-issues")
+    gi.add_argument("--config", required=True)
+    gi.add_argument("--lookback-days", type=int, metavar="N",
+                    help="send issues closed within N days (default [github.issues] lookback_days, 14)")
+    gi.add_argument("--dry-run", action="store_true")
     a = sp.add_parser("asks")
     a.add_argument("--config", required=True)
     a.add_argument("--dry-run", action="store_true")
@@ -301,6 +379,8 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
         return _sync_asks(args, env, post)
     if args.connector == "github":
         return _sync_github(args, env, post, fetch_json, now)
+    if args.connector == "github-issues":
+        return _sync_github_issues(args, env, post, graphql, now)
     return _sync_kanban(args, env, post, run_cli)
 
 

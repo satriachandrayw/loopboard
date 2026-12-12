@@ -141,6 +141,57 @@ API budget: per repo, one listing call per page, plus check-runs and reviews (ea
 
 Requests send `User-Agent: loopboard-connectors/<version>`, since Cloudflare's Browser Integrity Check rejects the default `Python-urllib` agent (error 1010). Titles are cut at 300 characters.
 
+## GitHub issues
+
+```
+loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
+```
+
+Reads the issues of every repo in `[github.repos]` and posts them as source `github-issues`, the
+ingest and triage stages of the work (design: [design-lifecycle-connectors.md](design-lifecycle-connectors.md),
+Part 3). Issues have their own source and ingest token because the reads treat every `github` link
+as a pull request. The leg uses the same config file, GitHub token, `[github.repos]` and
+`[github.agents]` as the pull request leg; its Loopboard token comes from `[github.issues] token_env`.
+
+It reads GitHub GraphQL only (`POST https://api.github.com/graphql`, the same `User-Agent`, retries
+and redirect rule as the REST reads): per repo, every open issue (oldest first), then closed issues,
+most recently updated first, until a page ends before `now - lookback_days` (default 14). A closed
+issue is sent only when it closed within that window. Pages hold 100 issues; a repo that needs more
+than 20 pages of either kind (2,000 issues) fails the run, which posts nothing. Fields read: number,
+title, url, state and state reason, update and close times, author, the first 20 labels, the first
+5 assignees and the first 10 pull requests that close the issue. The issue body and comments are
+never read. A GraphQL error fails the run (exit 1) and posts nothing.
+
+Each issue is one item, `external_id` `<owner/repo>#<n>` (the repo as written in `[github.repos]`),
+its title (a leading `[KEY-n]`/`[KEY-En]` files it), its URL, `owner` the first assignee (`agent:`
+for a login in `[github.agents]`, else `human:<login>`) and `last_activity_at` its update time.
+Labels match ignoring case; the first matching row sets the status:
+
+| Issue | Column | waiting_on | blocked_reason |
+|---|---|---|---|
+| closed as completed | Done | none | |
+| closed otherwise, or open with label `wontfix` | Canceled | none | |
+| label `blocked` | Blocked | `source:github` | `other` |
+| label `needs-info` | Blocked (needs input) | the author (`agent:` or `human:`), else `human:<human>` | `needs_input` |
+| label `ready-for-agent` | To do | the first assignee that is an agent, else `source:github` | |
+| label `ready-for-human` | To do | the first human assignee, else `human:<human>` | |
+| open with an assignee | To do | the first assignee | |
+| otherwise (`needs-triage` or no triage label) | Backlog | `[github.issues] triage_waiting_on` | |
+
+**Triaged issues get a task.** An issue is triaged when it has a label among `blocked`,
+`needs-info`, `ready-for-agent` and `ready-for-human`, an assignee, or at least one pull request
+that closes it. A triaged issue sends `own_task` with `task_description` `Created from <url>` (the
+done-when is the automatic default) and claims each closing pull request in a watched repo
+(`github:<owner/repo>#<n>`). Ingest then files the issue and its pull requests to one task: the
+issue joins the task its claimed pull requests are already on, or gets its own task and files its
+still-unfiled pull requests there (see [api.md](api.md#post-apiingest), `own_task` and `claims`).
+An untriaged issue sends neither and stays in Unfiled, the triage inbox, until it is triaged or
+filed by hand. Only the closing reference links an issue to a pull request; titles, bodies and
+branch names are never used to guess one.
+
+The summary line also has `open` (issues that are open at GitHub), `own_task` (triaged issues) and
+`claims` (closing pull requests claimed).
+
 ## Asks file
 
 ```
@@ -261,6 +312,7 @@ first import).
 ```
 loopboard sync kanban --config PATH [--board SLUG] [--events-db PATH] [--cli-replay DIR] [--dry-run]
 loopboard sync github --config PATH [--dry-run]
+loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
 ```
@@ -296,6 +348,10 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
   file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
+- `[github.issues] token_env`: name of the variable holding the `github-issues` ingest token
+  (required unless `--dry-run`). `[github.issues] lookback_days`: closed issues are sent this many
+  days after closing (default 14; `--lookback-days N` overrides it for one run). `[github.issues]
+  triage_waiting_on`: who untriaged issues wait on (default `human:<human>`).
 - `[asks] file`: path of the asks file; a relative path is relative to the config file.
 - `[asks] source`: ingest source name (default `asks`).
 - `[asks] default_project`: project key for open asks whose project is empty or unmapped, and for closed asks with no decision keys (required). A closed decision with an unmapped project is sent with no project (Unsorted).

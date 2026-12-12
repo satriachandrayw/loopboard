@@ -1,0 +1,105 @@
+{
+ "data": {
+  "repository": {
+   "issues": {
+    "pageInfo": {
+     "hasNextPage": true,
+     "endCursor": "c2"
+    },
+    "nodes": [
+     {
+      "number": 12,
+      "title": "Login loop",
+      "url": "https://github.com/acme/app/issues/12",
+      "state": "CLOSED",
+      "stateReason": "COMPLETED",
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": "2027-01-14T08:00:00Z",
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": [
+        {
+         "number": 21,
+         "repository": {
+          "nameWithOwner": "acme/app"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "number": 13,
+      "title": "Old idea",
+      "url": "https://github.com/acme/app/issues/13",
+      "state": "CLOSED",
+      "stateReason": "NOT_PLANNED",
+      "updatedAt": "2027-01-13T08:00:00Z",
+      "closedAt": "2027-01-13T08:00:00Z",
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 14,
+      "title": "Closed long ago",
+      "url": "https://github.com/acme/app/issues/14",
+      "state": "CLOSED",
+      "stateReason": "COMPLETED",
+      "updatedAt": "2027-01-12T08:00:00Z",
+      "closedAt": "2026-12-26T08:00:00Z",
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 15,
+      "title": "Outside the window",
+      "url": "https://github.com/acme/app/issues/15",
+      "state": "CLOSED",
+      "stateReason": "COMPLETED",
+      "updatedAt": "2026-12-26T08:00:00Z",
+      "closedAt": "2026-12-26T08:00:00Z",
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     }
+    ]
+   }
+  }
+ }
+}

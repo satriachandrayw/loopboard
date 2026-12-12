@@ -73,6 +73,7 @@ mk_token acceptance-ingest ingest kanban; export LB_INGEST_TOKEN="$TOKEN_OUT"
 mk_token acceptance-asks ingest asks; export LB_ASKS_TOKEN="$TOKEN_OUT"
 mk_token acceptance-github ingest github; LB_GITHUB_TOKEN="$TOKEN_OUT"
 mk_token acceptance-orca ingest orca; LB_ORCA_TOKEN="$TOKEN_OUT"
+mk_token acceptance-issues ingest github-issues; LB_ISSUES_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
@@ -389,6 +390,11 @@ r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#12\",\"title\
 r="$(ing12 "$LB_ORCA_TOKEN" orca "[{\"external_id\":\"helper#12/ctx_a\",\"title\":\"Worker\",\"status_category\":\"done\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"},{\"external_id\":\"helper#12\",\"title\":\"Acceptance Orca item\",\"status_category\":\"in_progress\",\"waiting_on\":\"agent:helper\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"own_task\":true,\"task_done_when\":\"The PR is merged.\",\"claims\":[\"github:acme/app#12\",\"orca:helper#12/ctx_a\"]}]")"
 [ "$(printf '%s' "$r" | jget "(d['own_tasks'], d['claims_filed'])" 2>/dev/null)" = "(1, 2)" ] \
   && ok "12 orca item -> own_tasks 1, claims_filed 2" || fail "12 orca item -> $r"
+
+# 13: a triaged issue joins the task its closing PR is on; an untriaged one stays Unfiled.
+r="$(ing12 "$LB_ISSUES_TOKEN" github-issues "[{\"external_id\":\"acme/app#30\",\"title\":\"Acceptance issue\",\"status_category\":\"todo\",\"waiting_on\":\"source:github\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"own_task\":true,\"task_description\":\"Created from an acceptance issue\",\"claims\":[\"github:acme/app#12\"]},{\"external_id\":\"acme/app#31\",\"title\":\"Untriaged issue\",\"status_category\":\"backlog\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
+[ "$(printf '%s' "$r" | jget "(d['created'], d['own_tasks'], d['linked_task'])" 2>/dev/null)" = "(2, 0, 1)" ] \
+  && ok "13 issues -> triaged one joins its PR's task, untriaged one unfiled" || fail "13 issues -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

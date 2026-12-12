@@ -263,14 +263,32 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
 FETCH_ATTEMPTS = 3  # GETs are idempotent; a dropped connection or a GitHub 5xx is retried
 
 
+GRAPHQL_URL = API + "/graphql"
+
+
 def default_fetch_json(token: str, *, allowed_prefix: str = API + "/",
                        sleep: Callable[[float], None] = time.sleep) -> Callable[[str], Any]:
+    request = _requester(token, allowed_prefix=allowed_prefix, sleep=sleep)
+    return lambda url: request(url, None)
+
+
+def default_graphql(token: str, *, url: str = GRAPHQL_URL, allowed_prefix: str = API + "/",
+                    sleep: Callable[[float], None] = time.sleep) -> Callable[[str, dict], Any]:
+    """A read-only GraphQL query as a POST, with the GETs' User-Agent, retries and redirect rule."""
+    request = _requester(token, allowed_prefix=allowed_prefix, sleep=sleep)
+    return lambda query, variables: request(url, json.dumps({"query": query, "variables": variables}).encode())
+
+
+def _requester(token: str, *, allowed_prefix: str,
+               sleep: Callable[[float], None]) -> Callable[[str, bytes | None], Any]:
     opener = urllib.request.build_opener(_SameHostRedirects(allowed_prefix))
 
-    def fetch_once(url: str) -> Any:
-        req = urllib.request.Request(url, headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": USER_AGENT})
+    def fetch_once(url: str, body: bytes | None) -> Any:
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": USER_AGENT}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=body, headers=headers, method="GET" if body is None else "POST")
         try:
             with opener.open(req, timeout=30) as resp:
                 if resp.status != 200:
@@ -285,10 +303,11 @@ def default_fetch_json(token: str, *, allowed_prefix: str = API + "/",
         except ValueError:
             raise SourceError("GitHub returned invalid JSON") from None
 
-    def fetch(url: str) -> Any:
+    def fetch(url: str, body: bytes | None) -> Any:
+        # A GraphQL query is a read, so retrying its POST is as safe as retrying a GET.
         for attempt in range(1, FETCH_ATTEMPTS + 1):
             try:
-                return fetch_once(url)
+                return fetch_once(url, body)
             except _TransientFetchError:
                 if attempt == FETCH_ATTEMPTS:
                     raise SourceError("GitHub request failed") from None

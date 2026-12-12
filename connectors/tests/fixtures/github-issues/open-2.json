@@ -1,0 +1,173 @@
+{
+ "data": {
+  "repository": {
+   "issues": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    },
+    "nodes": [
+     {
+      "number": 6,
+      "title": "Retry uploads",
+      "url": "https://github.com/acme/app/issues/6",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "ready-for-agent"
+        }
+       ]
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 7,
+      "title": "Pick a pricing page",
+      "url": "https://github.com/acme/app/issues/7",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "ready-for-human"
+        }
+       ]
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 8,
+      "title": "Fix the footer",
+      "url": "https://github.com/acme/app/issues/8",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": [
+        {
+         "login": "alice"
+        },
+        {
+         "login": "builder-bot"
+        }
+       ]
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 9,
+      "title": "Dark mode for print",
+      "url": "https://github.com/acme/app/issues/9",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": [
+        {
+         "name": "wontfix"
+        }
+       ]
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": []
+      }
+     },
+     {
+      "number": 10,
+      "title": "Typo on home",
+      "url": "https://github.com/acme/app/issues/10",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": [
+        {
+         "number": 20,
+         "repository": {
+          "nameWithOwner": "Acme/App"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "number": 11,
+      "title": "Shared header",
+      "url": "https://github.com/acme/app/issues/11",
+      "state": "OPEN",
+      "stateReason": null,
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "closedAt": null,
+      "author": {
+       "login": "alice"
+      },
+      "labels": {
+       "nodes": []
+      },
+      "assignees": {
+       "nodes": []
+      },
+      "closedByPullRequestsReferences": {
+       "nodes": [
+        {
+         "number": 4,
+         "repository": {
+          "nameWithOwner": "acme/site"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

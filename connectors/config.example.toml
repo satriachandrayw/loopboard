@@ -27,6 +27,11 @@ builder-bot = "builder"
 [github.live_branches]       # PRs merged into these base branches count as live
 "owner/app" = ["main"]
 
+[github.issues]              # `loopboard sync github-issues`: the same repos' issues, source github-issues
+token_env = "LOOPBOARD_TOKEN_ISSUES"  # its own ingest token, bound to source github-issues
+# lookback_days = 14         # closed issues are sent this many days after closing; open ones always
+# triage_waiting_on = "human:owner"  # who untriaged issues wait on; defaults to human:<[general] human>
+
 [asks]
 file = "asks.json"           # asks file written by your assistant; relative paths are from this config
 # source = "asks"            # ingest source name (bind the ingest token to it)
