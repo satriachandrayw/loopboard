@@ -3,11 +3,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from loopboard import reads
-from loopboard.app import get_now, get_repo
+from loopboard.app import get_evidence_since, get_now, get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
 Group = Literal["agent", "human", "source"]
+Stage = Literal["backlog", "ready", "in_progress", "review"]
+Fixer = Literal["agent", "human"]
+Since = Depends(get_evidence_since)
 
 
 @router.get("/api/projects")
@@ -44,8 +47,8 @@ async def unfiled(project: str | None = None, p: Principal = require("read"), re
 
 @router.get("/api/epics/{key}")
 async def epic_detail(key: str, p: Principal = require("read"), repo=Depends(get_repo),
-                      now: int = Depends(get_now)):
-    out = await reads.epic_detail(repo, key=key, now=now)
+                      now: int = Depends(get_now), since: int | None = Since):
+    out = await reads.epic_detail(repo, key=key, now=now, since=since)
     if out is None:
         raise HTTPException(404, f"epic {key} not found")
     return out
@@ -53,8 +56,8 @@ async def epic_detail(key: str, p: Principal = require("read"), repo=Depends(get
 
 @router.get("/api/projects/{project_key}/tasks")
 async def tasks_board(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
-                      now: int = Depends(get_now)):
-    out = await reads.tasks_board(repo, project_key=project_key, now=now)
+                      now: int = Depends(get_now), since: int | None = Since):
+    out = await reads.tasks_board(repo, project_key=project_key, now=now, since=since)
     if out is None:
         raise HTTPException(404, f"project {project_key} not found")
     return out
@@ -63,9 +66,16 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
 @router.get("/api/tasks/{key}")
 async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
                       activity_offset: int = Query(0, ge=0), p: Principal = require("read"),
-                      repo=Depends(get_repo), now: int = Depends(get_now)):
+                      repo=Depends(get_repo), now: int = Depends(get_now), since: int | None = Since):
     out = await reads.task_detail(repo, key=key, now=now, activity_limit=activity_limit,
-                                  activity_offset=activity_offset)
+                                  activity_offset=activity_offset, since=since)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
     return out
+
+
+@router.get("/api/evidence")
+async def evidence(project: str | None = None, stage: Stage | None = None, fixer: Fixer | None = None,
+                   p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
+                   since: int | None = Since):
+    return await reads.evidence(repo, now=now, since=since, project_key=project, stage=stage, fixer=fixer)

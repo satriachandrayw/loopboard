@@ -30,7 +30,7 @@ class ApiHeaders:
 
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
-              answer_enabled=None) -> FastAPI:
+              answer_enabled=None, evidence_since=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -41,6 +41,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.verify_sig = verify_sig
     app.state.fetch_certs = fetch_certs
     app.state.answer_enabled = answer_enabled
+    app.state.evidence_since = evidence_since
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -94,6 +95,21 @@ def get_answer_enabled(request: Request) -> bool:
         return bool(override)
     env = request.scope.get("env")
     return getattr(env, "DECISIONS_ANSWER_ENABLED", "") == "true"
+
+
+def parse_since(value) -> int | None:
+    """EVIDENCE_SINCE as epoch seconds; unset, blank or not a whole number >= 0 is None (every task)."""
+    v = (value or "").strip() if isinstance(value, str) else ""
+    return int(v) if v.isdigit() else None
+
+
+def get_evidence_since(request: Request) -> int | None:
+    """Tasks created before EVIDENCE_SINCE (epoch seconds) skip the durable evidence rules (tracker, design,
+    plan); unset, every open task gets them."""
+    override = getattr(request.app.state, "evidence_since", None)
+    if override is not None:
+        return int(override)
+    return parse_since(getattr(request.scope.get("env"), "EVIDENCE_SINCE", None))
 
 
 def get_verify_sig(request: Request):

@@ -792,3 +792,42 @@ async def test_open_ask_shows_on_needs_you_until_it_arrives_done(make_app, clien
                source="asks")
     assert await reads.needs_you(repo, now=NOW) == []
     assert (await repo.query("select id from tasks")).__len__() == 1
+
+
+async def test_ingest_budget_with_doc_links(client_for):
+    """Doc links on every task change neither the ingest's D1 budget nor what it writes."""
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+
+    async def run(with_docs):
+        db = FakeD1()
+        db.apply_migrations()
+        repo = Repo(db)
+        app = build_app(db=db, clock=lambda: NOW)
+        t = await add_token(repo, name="bot", scopes="ingest", source="kanban")
+        await mk_epic(repo)
+        await mk_epic(repo, "DEMO-E2")
+        items = [item(external_id=f"i{n}", project_key="DEMO", **({"epic_key": f"DEMO-E{1 + n % 2}"} if n % 3 == 0 else {}))
+                 for n in range(100)]
+        await post(client_for, app, t, items)
+        if with_docs:
+            for table, stype in (("tasks", "task"), ("epics", "epic")):
+                await repo.execute(
+                    "insert into doc_links(subject_type, subject_id, kind, ref, title, role, added_by, added_at) "
+                    f"select '{stype}', id, 'note', 'plans/P.md', 'P', 'plan', 'w', 1 from {table}")
+            assert (await repo.first("select count(*) as n from doc_links"))["n"] == 36
+        counter = CountingD1(db)
+        r = await post(client_for, app, t, [dict(x, title="new", last_activity_at=T2)
+                                            for x in items])
+        assert r.status_code == 200 and r.json()["updated"] == 100
+        calls = counter.calls
+        state = {tb: await repo.query(f"select * from {tb} order by id") for tb in ("items", "tasks", "epics")}
+        state["events"] = await repo.query("select at, actor, via, subject_type, subject_id, kind, payload "
+                                           "from events order by id")
+        return calls, state
+
+    calls_plain, plain = await run(False)
+    calls_docs, docs = await run(True)
+    assert calls_docs <= 10 and calls_docs == calls_plain
+    assert docs == plain

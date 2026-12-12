@@ -1,6 +1,7 @@
 """Read API logic: board, needs-you, stalled, unfiled, epic and task detail, tasks board, projects."""
 import json
 
+from . import evidence as ev
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, REVIEW_WARN_AT
 from .recompute import _qs, chunks
@@ -54,12 +55,14 @@ async def thresholds(repo) -> dict:
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
-                     with_epic=False) -> list[dict]:
+                     with_epic=False, with_docs=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
     with epic ids or keys, `open_only` (only tasks that may derive open, MAYBE_OPEN), `with_epic` (only
-    tasks in an epic)."""
+    tasks in an epic). `with_docs` (only for reads that show evidence; the ingest path never sets it) adds
+    `docs`, `epic_docs` and `has_repo` to each row: one doc_links select and one select of the projects
+    that have a repo (_attach_docs)."""
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
         parts = [([f"{col} in ({_qs(len(p))})"], p) for p in chunks(vals)]
@@ -86,7 +89,48 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     parked_epics = await _parked_epics(repo, rows, partial=keys is not None) if with_parked else set()
     for r in rows:
         r["parked"] = r["task"]["epic_id"] in parked_epics
+    if with_docs:
+        await _attach_docs(repo, rows)
     return rows
+
+
+DOC_FIELDS = ("kind", "ref", "title", "role", "added_by", "added_at")
+REPO_SOURCES = ("github", "github-issues")
+
+
+async def _attach_docs(repo, rows, *, epic_ids=()) -> dict[int, list[dict]]:
+    """Set each load_tasks row's `docs` (its own doc links), `epic_docs` (its epic's; [] with no epic) and
+    `has_repo` (its project has a github or github-issues item). Two selects, whatever the row count. Returns
+    the doc links of every epic read (the rows' epics and `epic_ids`), by epic id."""
+    task_ids = [r["task"]["id"] for r in rows]
+    eids = sorted({r["task"]["epic_id"] for r in rows if r["task"]["epic_id"] is not None} | set(epic_ids))
+    by_task: dict[int, list[dict]] = {}
+    by_epic: dict[int, list[dict]] = {}
+    if task_ids or eids:
+        for d in await repo.query(
+                f"select subject_type, subject_id, {', '.join(DOC_FIELDS)} from doc_links "
+                "where (subject_type = 'task' and subject_id in (select value from json_each(?))) "
+                "or (subject_type = 'epic' and subject_id in (select value from json_each(?))) order by id",
+                (json.dumps(task_ids), json.dumps(eids))):
+            out = by_task if d["subject_type"] == "task" else by_epic
+            out.setdefault(d["subject_id"], []).append({k: d[k] for k in DOC_FIELDS})
+    with_repo = set()
+    if rows:
+        with_repo = {r["project_id"] for r in await repo.query(
+            "select distinct coalesce(i.project_id, t.project_id) as project_id from items i "
+            f"left join tasks t on t.id = i.task_id where i.source in ({_qs(len(REPO_SOURCES))})", REPO_SOURCES)}
+    for r in rows:
+        t = r["task"]
+        r["docs"] = by_task.get(t["id"], [])
+        r["epic_docs"] = by_epic.get(t["epic_id"], []) if t["epic_id"] is not None else []
+        r["has_repo"] = t["project_id"] in with_repo
+    return by_epic
+
+
+def row_evidence(row, since):
+    """The row's evidence.Evidence (None for a decision, done or canceled task); needs a with_docs row."""
+    return ev.task_evidence(row["task"], row["items"], row["derived"], parked=row["parked"], docs=row["docs"],
+                            epic_docs=row["epic_docs"], has_repo=row["has_repo"], since=since)
 
 
 async def _parked_epics(repo, rows, *, partial) -> set:
@@ -224,7 +268,8 @@ def task_waiting_since(task, items) -> int:
     return max([task["last_activity_at"]] + [i["last_activity_at"] for i in open_links])
 
 
-def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0) -> dict:
+def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
+              evidence_missing=None) -> dict:
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
@@ -238,14 +283,18 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "parked": parked,
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
+        "evidence_missing": list(evidence_missing or []),
         "last_activity_at": task_activity(task, items),
     }, decisions_open)
 
 
-def _view(row, now, th, dc=None) -> dict:
+def _view(row, now, th, dc=None, since=None) -> dict:
+    """The task view of a load_tasks row; `evidence_missing` needs a with_docs row (else [])."""
     t = row["task"]
+    e = row_evidence(row, since) if "docs" in row else None
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
-                     now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0))
+                     now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0),
+                     evidence_missing=e.missing if e else [])
 
 
 async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
@@ -634,19 +683,21 @@ def _events(rows):
     return rows
 
 
-async def epic_detail(repo, *, key, now):
+async def epic_detail(repo, *, key, now, since=None):
     e = await repo.first(
         "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id "
         "where e.key = ?", (key,))
     if e is None:
         return None
     th = await thresholds(repo)
-    row = _epic_row(e, await load_tasks(repo, epic_ids=[e["id"]]))
+    rows = await load_tasks(repo, epic_ids=[e["id"]])
+    epic_docs = await _attach_docs(repo, rows, epic_ids=[e["id"]])
+    row = _epic_row(e, rows)
     d = _derive(row, now)
     dc = await decision_counts(repo)
     card = _card(e, row["items"], row["tasks"], d, now, th, dc)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    tasks = [_view(t, now, th, dc) for t in row["tasks"] if t["derived"].status != "canceled"]
+    tasks = [_view(t, now, th, dc, since) for t in row["tasks"] if t["derived"].status != "canceled"]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -663,18 +714,21 @@ async def epic_detail(repo, *, key, now):
         repo, f"(d.task_id is null and d.epic_id = ?) or d.task_id in ({tsub} and status != 'canceled')",
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
     events = _events(events)
-    return {"epic": card, "tasks": tasks, "relations": relations, "events": events,
-            "decisions": decisions, "activity": _activity(events, decisions)}
+    return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
+            "events": events, "decisions": decisions, "activity": _activity(events, decisions)}
 
 
-async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0):
-    rows = await load_tasks(repo, keys=[key])
+async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None):
+    rows = await load_tasks(repo, keys=[key], with_docs=True)
     if not rows:
         return None
     row = rows[0]
     th = await thresholds(repo)
     t = row["task"]
-    out = _view(row, now, th, await decision_counts(repo))
+    out = _view(row, now, th, await decision_counts(repo), since)
+    e = row_evidence(row, since)
+    out.update({"docs": row["docs"], "epic_docs": row["epic_docs"], "work_kind": t["work_kind"],
+                "evidence": e.as_dict() if e else None})
     out["merged_into"] = t["merged_into_key"]
     out["created_at"], out["updated_at"] = t["created_at"], t["updated_at"]
     out["done_confirmed_at"] = t["done_confirmed_at"]
@@ -712,13 +766,13 @@ async def _detail_ask(repo, row, now):
     return a and {k: v for k, v in a.items() if k != "url"}
 
 
-async def task_card(repo, *, key, now):
+async def task_card(repo, *, key, now, since=None):
     """The task as the boards show it (task_view), or None."""
-    rows = await load_tasks(repo, keys=[key])
-    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo)) if rows else None
+    rows = await load_tasks(repo, keys=[key], with_docs=True)
+    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo), since) if rows else None
 
 
-async def tasks_board(repo, *, project_key, now):
+async def tasks_board(repo, *, project_key, now, since=None):
     """One project's tasks in swimlanes: its shown epics in board order, then No epic."""
     p = await repo.first("select id from projects where key = ?", (project_key,))
     if p is None:
@@ -743,15 +797,51 @@ async def tasks_board(repo, *, project_key, now):
         lanes.append(lane_of[eid])
     lane_of[None] = {"epic": None, "tasks": {c: [] for c in TASK_COLUMNS}}
     lanes.append(lane_of[None])
-    for row in await load_tasks(repo, project_id=p["id"]):
+    for row in await load_tasks(repo, project_id=p["id"], with_docs=True):
         t, d = row["task"], row["derived"]
         lane = lane_of.get(t["epic_id"])
         if lane is None or d.status not in TASK_COLUMNS:
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue
-        lane["tasks"][d.status].append(_view(row, now, th, dc))
+        lane["tasks"][d.status].append(_view(row, now, th, dc, since))
     return {"project": project_key, "columns": list(TASK_COLUMNS), "lanes": lanes}
+
+
+# --- Evidence gaps (docs/design-lifecycle-evidence.md) ---
+
+EVIDENCE_STAGES = ev.STAGES
+FIXERS = ("agent", "human")
+
+
+async def evidence(repo, *, now, since=None, project_key=None, stage=None, fixer=None) -> dict:
+    """Open tasks that lack evidence at their stage: `rows` sorted by stage, then oldest `since` first, and
+    `counts` per stage. Decision tasks, done and canceled tasks and tasks of canceled epics never list. The
+    counts follow the project and fixer filters; `stage` narrows only the rows. `fixer` `human` = the task's
+    owner is `human:<login>`, else `agent`."""
+    pid = await _project_id(repo, project_key)
+    rows = await load_tasks(repo, project_id=pid, open_only=True, with_docs=True)
+    canceled = {e["id"] for e in await repo.query("select id from epics where manual_column = 'canceled'")}
+    out = []
+    for row in rows:
+        t = row["task"]
+        if t["epic_id"] in canceled:
+            continue
+        e = row_evidence(row, since)
+        if e is None or not e.missing:
+            continue
+        who = "human" if _human(t["owner"]) else "agent"
+        if fixer and who != fixer:
+            continue
+        out.append({"key": t["key"], "summary": t["summary"], "project_key": t["project_key"],
+                    "epic_key": t["epic_key"], "stage": e.stage, "owner": t["owner"], "waiting_on": t["waiting_on"],
+                    "missing": e.missing, "labels": [ev.LABELS[m] for m in e.missing],
+                    "since": task_waiting_since(t, row["items"]), "_id": t["id"]})
+    out.sort(key=lambda r: (EVIDENCE_STAGES.index(r["stage"]), r["since"], r["_id"]))
+    counts = {s: sum(1 for r in out if r["stage"] == s) for s in EVIDENCE_STAGES}
+    if stage:
+        out = [r for r in out if r["stage"] == stage]
+    return {"counts": counts, "rows": [{k: v for k, v in r.items() if k != "_id"} for r in out]}
 
 
 STATUS_GROUPS = {"decided": ("answered", "done", "failed"), "unanswered": ("open", "expired", "dropped")}

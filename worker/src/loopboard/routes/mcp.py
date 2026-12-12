@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from loopboard import reads
-from loopboard.app import get_now, get_repo
+from loopboard.app import get_evidence_since, get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES
 
@@ -56,6 +56,12 @@ class KeyArgs(_Args):
 
 class RequiredProjectArgs(_Args):
     project: str
+
+
+class EvidenceArgs(_Args):
+    project: str | None = None
+    stage: Literal["backlog", "ready", "in_progress", "review"] | None = None
+    fixer: Literal["agent", "human"] | None = None
 
 
 DecisionFilter = Literal["decided", "unanswered", *DECISION_STATUSES]
@@ -113,6 +119,14 @@ TOOLS = [
                               "description": "decided = answered, done, failed; unanswered = open, expired, dropped."},
                    "q": {"type": "string", "description": "Text to find in the question or answer."},
                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50."}})),
+    _tool("get_evidence_gaps",
+          "Open tasks missing the evidence their stage needs (tracker issue, design and plan notes, the agent, "
+          "a pull request or artifact), by stage.",
+          _schema({"project": _PROJECT,
+                   "stage": {"type": "string", "enum": ["backlog", "ready", "in_progress", "review"],
+                             "description": "Only this stage's rows."},
+                   "fixer": {"type": "string", "enum": ["agent", "human"],
+                             "description": "human = tasks the owner does himself; agent = the rest."}})),
 ]
 
 _MODELS = {
@@ -125,6 +139,7 @@ _MODELS = {
     "get_task": KeyArgs,
     "get_project_tasks": RequiredProjectArgs,
     "list_decisions": DecisionArgs,
+    "get_evidence_gaps": EvidenceArgs,
 }
 
 
@@ -161,7 +176,7 @@ def _tool_result(data):
     }
 
 
-async def _run(name, a, repo, now):
+async def _run(name, a, repo, now, since=None):
     if name == "list_projects":
         return _tool_result(await reads.projects(repo))
     if name == "get_board":
@@ -173,10 +188,10 @@ async def _run(name, a, repo, now):
     if name == "get_unfiled":
         return _tool_result(await reads.unfiled(repo, now=now, project_key=a.project))
     if name == "get_epic":
-        out = await reads.epic_detail(repo, key=a.key, now=now)
+        out = await reads.epic_detail(repo, key=a.key, now=now, since=since)
         return _tool_result(out) if out is not None else _tool_error(f"epic {a.key} not found")
     if name == "get_task":
-        out = await reads.task_detail(repo, key=a.key, now=now)
+        out = await reads.task_detail(repo, key=a.key, now=now, since=since)
         return _tool_result(out) if out is not None else _tool_error(f"task {a.key} not found")
     if name == "list_decisions":
         out = await reads.decision_log(repo, project_key=a.project, task_key=a.task, status=a.status, q=a.q,
@@ -184,13 +199,16 @@ async def _run(name, a, repo, now):
         if out is None:
             return _tool_error(f"project {a.project} or task {a.task} not found")
         return _tool_result({"decisions": out})
-    out = await reads.tasks_board(repo, project_key=a.project, now=now)
+    if name == "get_evidence_gaps":
+        return _tool_result(await reads.evidence(repo, now=now, since=since, project_key=a.project, stage=a.stage,
+                                                 fixer=a.fixer))
+    out = await reads.tasks_board(repo, project_key=a.project, now=now, since=since)
     return _tool_result(out) if out is not None else _tool_error(f"project {a.project} not found")
 
 
 @router.post("/api/mcp")
 async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get_repo),
-              now: int = Depends(get_now)):
+              now: int = Depends(get_now), since: int | None = Depends(get_evidence_since)):
     try:
         msg = json.loads(await request.body())
     except (ValueError, RecursionError):  # ValueError includes bad UTF-8; RecursionError is deep nesting
@@ -244,5 +262,5 @@ async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get
             return _err(id_, -32602, f"invalid arguments: {loc + ': ' if loc else ''}{first['msg']}")
         except ValueError as e:
             return _err(id_, -32602, f"invalid arguments: {e}")
-        return _ok(id_, await _run(name, args, repo, now))
+        return _ok(id_, await _run(name, args, repo, now, since))
     return _err(id_, -32601, f"method not found: {method}")

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from loopboard import reads, writes
-from loopboard.app import get_now, get_repo
+from loopboard.app import get_evidence_since, get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.model import (DeployedIn, DocLinksPut, EpicIn, EpicPatch, FilingIn, LinkIn, MergeIn, ProjectIn,
                              RelationIn, SourceIn, TaskIn, TaskPatch, TaskStatusIn, ValidationError, parse_ts)
@@ -100,45 +100,50 @@ async def put_source(name: str, body: SourceIn, p: Principal = require("write"),
     return await _run(writes.put_source(repo, name=name, stall_hours=body.stall_hours, actor=p.name, now=now))
 
 
-async def _task_card(repo, key: str, now: int) -> dict:
-    return await reads.task_card(repo, key=key, now=now)
+async def _task_card(repo, key: str, now: int, since: int | None = None) -> dict:
+    return await reads.task_card(repo, key=key, now=now, since=since)
 
 
 @router.post("/api/projects/{project_key}/tasks", status_code=201)
 async def create_task(project_key: str, body: TaskIn, p: Principal = require("write"),
-                      repo=Depends(get_repo), now: int = Depends(get_now)):
+                      repo=Depends(get_repo), now: int = Depends(get_now),
+                      since: int | None = Depends(get_evidence_since)):
     t = await _run(writes.create_task(repo, project_key=project_key, body=body, actor=p.name, now=now))
-    return await _task_card(repo, t["key"], now)
+    return await _task_card(repo, t["key"], now, since)
 
 
 @router.patch("/api/tasks/{key}")
 async def patch_task(key: str, body: TaskPatch, p: Principal = require("write"),
-                     repo=Depends(get_repo), now: int = Depends(get_now)):
+                     repo=Depends(get_repo), now: int = Depends(get_now),
+                     since: int | None = Depends(get_evidence_since)):
     t = await _run(writes.patch_task(repo, key=key, changes=body, actor=p.name, now=now))
-    return await _task_card(repo, t["key"], now)
+    return await _task_card(repo, t["key"], now, since)
 
 
 @router.post("/api/tasks/{key}/status")
 async def set_task_status(key: str, body: TaskStatusIn, p: Principal = require("write"),
-                          repo=Depends(get_repo), now: int = Depends(get_now)):
+                          repo=Depends(get_repo), now: int = Depends(get_now),
+                          since: int | None = Depends(get_evidence_since)):
     t = await _run(writes.set_task_status(repo, key=key, status=body.status, actor=p.name,
                                           human=p.is_human, now=now))
-    return await _task_card(repo, t["key"], now)
+    return await _task_card(repo, t["key"], now, since)
 
 
 @router.post("/api/tasks/{key}/confirm-done")
 async def confirm_task_done(key: str, request: Request, p: Principal = require("write"),
-                            repo=Depends(get_repo), now: int = Depends(get_now)):
+                            repo=Depends(get_repo), now: int = Depends(get_now),
+                            since: int | None = Depends(get_evidence_since)):
     _json_only(request)
     t = await _run(writes.confirm_task_done(repo, key=key, actor=p.name, human=p.is_human, now=now))
-    return await _task_card(repo, t["key"], now)
+    return await _task_card(repo, t["key"], now, since)
 
 
 @router.post("/api/tasks/{key}/merge")
 async def merge_tasks(key: str, body: MergeIn, p: Principal = require("write"),
-                      repo=Depends(get_repo), now: int = Depends(get_now)):
+                      repo=Depends(get_repo), now: int = Depends(get_now),
+                      since: int | None = Depends(get_evidence_since)):
     t = await _run(writes.merge_tasks(repo, key=key, into=body.into, actor=p.name, now=now))
-    return await _task_card(repo, t["key"], now)
+    return await _task_card(repo, t["key"], now, since)
 
 
 @router.post("/api/items/{item_id}/link")

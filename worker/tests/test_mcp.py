@@ -79,7 +79,7 @@ async def test_mcp_tools_list(make_app, client_for):
     tools = res["tools"]
     assert [t["name"] for t in tools] == [
         "list_projects", "get_board", "get_needs_you", "get_stalled", "get_unfiled",
-        "get_epic", "get_task", "get_project_tasks", "list_decisions"]
+        "get_epic", "get_task", "get_project_tasks", "list_decisions", "get_evidence_gaps"]
     for t in tools:
         assert t["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
         assert t["inputSchema"]["type"] == "object" and t["inputSchema"]["additionalProperties"] is False
@@ -254,3 +254,26 @@ async def test_mcp_jsonrpc_errors(make_app, client_for):
 
     r = await req(client_for, app, h, "GET", "/api/mcp")
     assert r.status_code == 405
+
+
+async def test_mcp_evidence_matches_rest(make_app, client_for):
+    from tests.test_reads_evidence import seed as seed_evidence
+
+    app, repo = make_app(clock=lambda: NOW)
+    await seed_evidence(repo)
+    h = await reader(repo)
+    base = None
+    for args in ({}, {"project": "OPS"}, {"project": "DEMO"}, {"stage": "review"}, {"fixer": "human"},
+                 {"fixer": "agent"}, {"project": "DEMO", "stage": "in_progress", "fixer": "agent"}):
+        query = "&".join(f"{k}={v}" for k, v in args.items())
+        rest = await req(client_for, app, h, "GET", "/api/evidence" + (f"?{query}" if query else ""))
+        assert rest.status_code == 200
+        res = (await call(client_for, app, h, "get_evidence_gaps", args))["result"]
+        assert res["isError"] is False
+        assert res["structuredContent"] == {"result": rest.json()}, args
+        assert json.loads(res["content"][0]["text"]) == rest.json(), args
+        if base is None:
+            base = rest.json()
+            assert base["rows"]
+    bad = await call(client_for, app, h, "get_evidence_gaps", {"stage": "done"})
+    assert bad["error"]["code"] == -32602

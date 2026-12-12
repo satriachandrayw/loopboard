@@ -222,7 +222,8 @@ live review item counts as `done`), `merged_at, live_at`. 200.
 
 ### GET /api/epics/{key}
 
-Epic card (its `column` is the derived board column, the only column field) plus links, `tasks`
+Epic card (its `column` is the derived board column, the only column field) plus links, `docs` (the
+epic's [doc links](#doc-links-scope-docs): `{kind, ref, title, role, added_by, added_at}`, oldest first), `tasks`
 (the epic's non-canceled tasks as task cards, by key), `relations` and the newest 50 `events`
 (of the epic, its tasks and their linked items), `decisions` (decisions linked to the epic, or to
 one of its non-canceled tasks) and `activity` (events and decisions interleaved, newest first, as on
@@ -241,7 +242,9 @@ per shown epic of the project in board order (canceled and hidden Done epics lef
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
 A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
 flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
-links_summary, last_activity_at`. `parked` (boolean) is `true` when the task's epic is in Backlog
+links_summary, evidence_missing, last_activity_at`. `evidence_missing` lists the evidence rules the task
+fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
+missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
 (its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
 most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
 project.
@@ -257,7 +260,9 @@ auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unch
 Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`.
 
 A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`, `updated_at`,
-the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `epic_next_step`
+the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `work_kind`
+(`code`, `other` or null), `docs` (the task's own doc links) and `epic_docs` (its epic's; `[]` with no
+epic), `evidence` (below), `epic_next_step`
 (the epic's next step, or null), `ask` (the task's own Needs you ask as its row shows it:
 `{ask_kind, question, answer_how, reply_code, auto, missing_question}`, plus `decision`, the
 [decision view](#decisions) of its reply code or null when the code has no decision; a task with no own row whose
@@ -284,6 +289,47 @@ manual `done` no human confirmed shows as `review` with flag `awaiting_confirmat
 auto-task (one created from a linked item) with at least one non-ignored link, all canceled at the
 source, is `canceled` with reason `Its work was closed at the source.`; its epic still sees the
 manual status.
+
+`evidence` is null for a decision task (one with a `reply_code`) and a done or canceled one, else
+`{"stage", "missing", "checks", "exempt"}`: `checks` has one `{rule, ok}` per rule that applies at the
+stage, with `ref` (the linked item as `source:external_id`, or the doc link's ref) and, for doc rules,
+`from` (`task` or `epic`) when ok; `exempt` lists `{rule, why}` for rules skipped (`owner_work`,
+`no_repo`, `before_rules`). Example:
+`{"stage": "review", "missing": ["plan"], "checks": [{"rule": "tracker", "ok": true, "ref":
+"github-issues:acme/app#12"}, {"rule": "design", "ok": true, "ref": "designs/Checkout - Design.md",
+"from": "epic"}, {"rule": "plan", "ok": false}, {"rule": "pr", "ok": true, "ref": "github:acme/app#14"}],
+"exempt": []}`.
+
+### GET /api/evidence
+
+Query: `project`?, `stage`? (`backlog|ready|in_progress|review`), `fixer`? (`agent|human`); another
+value is 422. Open tasks that lack the evidence their stage needs: `{"counts": {"backlog", "ready",
+"in_progress", "review"}, "rows": [...]}`. Rows are sorted by stage, then oldest first; each has `key,
+summary, project_key, epic_key, stage, owner, waiting_on, missing, labels, since` (`labels` are the
+texts of `missing`, `since` the task's `waiting_since`). The counts follow `project` and `fixer`, not
+`stage`. `fixer=human` keeps tasks whose owner is `human:<login>`, `agent` the rest. Loopboard only
+shows the gaps: no write, ingest or status move is refused because of them, and nothing is sent.
+
+Stages: `backlog` = open and parked (its epic is in Backlog); `ready` = status `todo`; `in_progress`;
+`review` (including merged-not-live and awaiting confirmation). Done and canceled tasks, decision tasks
+and tasks of canceled epics never list.
+
+| Rule | Applies | Satisfied by | Label |
+|---|---|---|---|
+| `tracker` | every stage | a linked `github-issues` item (not ignored) | No tracker issue linked |
+| `design` | ready and later (not a `bug`) | a `design` doc link on the task or its epic | No design note linked |
+| `plan` | ready and later | a `plan` doc link on the task or its epic | No plan note linked |
+| `agent` | in_progress only | an open (`backlog, todo, in_progress, blocked, review`) linked item of `kanban`, `orca` or `paperclip` (not an `approval:` item) | No agent linked to the running work |
+| `pr` | review, code work | a linked `github` item, not canceled | No pull request linked |
+| `artifact` | review, other work | an `artifact` doc link on the task | No artifact linked |
+| `pr_or_artifact` | review, kind unknown | an `artifact` doc link on the task | No pull request or artifact linked |
+
+Work kind: the task's `work_kind`; unset, a task with any `github` link is `code`, else unknown.
+Exemptions: the owner's own task (`human:<login>`) skips `agent` (`owner_work`, "Done by the owner: no
+agent needed"); a project with no `github` or `github-issues` item skips `tracker` (`no_repo`, "This
+project has no repo: no tracker issue needed"); with the Worker variable `EVIDENCE_SINCE` (epoch
+seconds) set, a task created before it skips `tracker`, `design` and `plan` (`before_rules`,
+"Created before the evidence rules"); unset, no task skips them.
 
 ## Decisions
 
@@ -482,6 +528,7 @@ missing epic, task or project is a tool result with `isError: true` and the REST
 | `get_task` | `key` | `GET /api/tasks/{key}` |
 | `get_project_tasks` | `project` | `GET /api/projects/{project_key}/tasks` |
 | `list_decisions` | `project?`, `task?`, `status?`, `q?`, `limit?` | `GET /api/projects/{project_key}/decisions` (`task` narrows it; with no `project` it spans every project) |
+| `get_evidence_gaps` | `project?`, `stage?`, `fixer?` | `GET /api/evidence` |
 
 ```
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
