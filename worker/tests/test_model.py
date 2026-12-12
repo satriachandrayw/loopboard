@@ -163,3 +163,43 @@ def test_item_question_needs_a_project_unless_closed():
     ):
         with pytest.raises(PydanticError):
             ItemIn(**bad)
+
+
+def test_doc_link_refs():
+    from pydantic import ValidationError as PydanticError
+
+    from loopboard.model import DocLinkIn, DocLinksPut
+
+    def link(**kw):
+        return {"kind": "note", "ref": "designs/Checkout - Design.md", "title": "Checkout", "role": "design", **kw}
+
+    assert DocLinkIn(**link()).ref == "designs/Checkout - Design.md"
+    assert DocLinkIn(**link(ref="  designs/A.md ", title=" A ")).title == "A"
+    assert DocLinkIn(**link(kind="url", ref="https://acme.test/a")).kind == "url"
+    for bad in (link(ref="/etc/x.md"), link(ref="a/../b.md"), link(ref="notes/x.txt"), link(ref="../a.md"),
+                link(kind="url", ref="ftp://x"), link(kind="url", ref="designs/A.md"), link(title="x" * 201),
+                link(title=" "), link(ref=""), link(ref="x" * 498 + ".md"), link(role="idea"), link(kind="file"),
+                link(extra=1)):
+        with pytest.raises(PydanticError):
+            DocLinkIn(**bad)
+    assert DocLinksPut(subject="DEMO-12", links=[link()] * 20).subject == "DEMO-12"
+    assert DocLinksPut(subject="DEMO-E2", links=[]).links == []
+    with pytest.raises(PydanticError):
+        DocLinksPut(subject="DEMO-12", links=[link()] * 21)
+    for subject in ("demo-1", "DEMO", "DEMO-E"):
+        with pytest.raises(PydanticError):
+            DocLinksPut(subject=subject, links=[])
+
+
+def test_task_patch_work_kind():
+    from pydantic import ValidationError as PydanticError
+
+    from loopboard.model import WORK_KINDS, TaskPatch
+
+    assert WORK_KINDS == ("code", "other")
+    assert TaskPatch(work_kind="code").work_kind == "code"
+    assert TaskPatch(work_kind="other").work_kind == "other"
+    p = TaskPatch(work_kind=None)
+    assert p.work_kind is None and "work_kind" in p.model_fields_set
+    with pytest.raises(PydanticError):
+        TaskPatch(work_kind="docs")

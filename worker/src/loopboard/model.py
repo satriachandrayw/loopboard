@@ -15,6 +15,8 @@ STALL_DEFAULT_HOURS = 24.0
 PLANNED_SOURCE = "planned"
 PLANNED_STALL_HOURS = 168.0
 TASK_TYPES = ("task", "bug")
+# What a task delivers: code (reviewed as a pull request) or other work (an artifact doc link).
+WORK_KINDS = ("code", "other")
 TASK_STATUSES = ("todo", "in_progress", "review", "done", "canceled")
 PRIORITIES = ("high", "medium", "low")
 TASK_KEY = r"^[A-Z][A-Z0-9]{1,9}-[0-9]+$"
@@ -341,10 +343,43 @@ class TaskPatch(BaseModel):
     reply_code: str | None = Field(default=None, max_length=80)
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
+    work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)
     _ask = field_validator(*_ASK_TEXT, mode="before")(_ask_text)
+
+
+DOC_ROLES = ("design", "plan", "artifact", "adr", "research", "other")
+DOC_KINDS = ("note", "url")
+DOC_LINKS_MAX = 20
+SUBJECT_KEY = r"^[A-Z][A-Z0-9]{1,9}-E?[0-9]+$"
+
+
+class DocLinkIn(BaseModel):
+    """One doc link (docs/api.md, Doc links): a note path in the owner's notes or an http(s) URL."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal[DOC_KINDS]  # type: ignore[valid-type]
+    ref: str = Field(min_length=1, max_length=500)
+    title: str = Field(min_length=1, max_length=200)
+    role: Literal[DOC_ROLES]  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def _ref(self):
+        if self.kind == "url":
+            _http_url(self.ref)
+        elif (not self.ref.endswith(".md") or self.ref.startswith("/")
+              or ".." in self.ref.replace("\\", "/").split("/")):
+            raise ValueError("a note ref is a relative path ending in .md, with no .. segment")
+        return self
+
+
+class DocLinksPut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str = Field(pattern=SUBJECT_KEY)
+    links: list[DocLinkIn] = Field(max_length=DOC_LINKS_MAX)
 
 
 class TaskStatusIn(BaseModel):
