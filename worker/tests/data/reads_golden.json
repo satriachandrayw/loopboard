@@ -1,0 +1,4047 @@
+{
+ "/api/needs-you": [
+  {
+   "kind": "epic",
+   "id": 4,
+   "ref": "DEMO-E4",
+   "title": "Parked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E4?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 16,
+   "ref": "DEMO-16",
+   "title": "parked ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Parked?",
+   "answer_how": "Reply:",
+   "reply_code": "D-4",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 2,
+   "ref": "DEMO-2",
+   "title": "stored ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799928000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Which plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-2",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-2",
+    "question": "Q D-2?",
+    "answer_how": null,
+    "options": [
+     "a",
+     "b"
+    ],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-2",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 50,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 2
+   }
+  },
+  {
+   "kind": "task",
+   "id": 5,
+   "ref": "DEMO-5",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799942400,
+   "reasons": [
+    "waiting on you",
+    "blocked: needs your input"
+   ],
+   "ask_kind": "decide",
+   "question": "What should card t_blocked do next?",
+   "answer_how": "Read the block reason on the card, then reply to your agent:",
+   "reply_code": "t_blocked: <answer>",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 26,
+   "ref": "DEMO-26",
+   "title": "no epic",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799974800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Standalone?",
+   "answer_how": "Reply:",
+   "reply_code": "D-5",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 3,
+   "ref": "DEMO-E3",
+   "title": "Spec",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E3",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799985600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E3?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 2,
+   "ref": "DEMO-E2",
+   "title": "Unasked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E2",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799989200,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E2?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 27,
+   "ref": "EMPTY-1",
+   "title": "empty ask",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999500,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "decide",
+   "question": "Empty?",
+   "answer_how": "Reply:",
+   "reply_code": "D-6",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 1,
+   "ref": "DEMO-E1",
+   "title": "Asked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999700,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Approve the plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-1",
+   "auto": false,
+   "missing_question": false,
+   "context": "Epic goal",
+   "items": null,
+   "decision": {
+    "reply_code": "D-1",
+    "question": "Approve the plan?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "project",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": null,
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 122,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 121,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 120,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 119,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 118,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 117,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 116,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 115,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 114,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 113,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 112,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 111,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 110,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 109,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 108,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 107,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 106,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 105,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 104,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 103,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 1
+   }
+  },
+  {
+   "kind": "task",
+   "id": 11,
+   "ref": "DEMO-11",
+   "title": "ignored link",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Ignored?",
+   "answer_how": "Reply:",
+   "reply_code": null,
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799740800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR other#2?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge other#2",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 4,
+   "ref": "DEMO-4",
+   "title": "pr",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799938800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#7?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#7",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799946000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Approve card t_review?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "push t_review",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 9,
+   "ref": "DEMO-9",
+   "title": "merged and open",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#3?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#3",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 2,
+   "ref": "release:SAMPLE",
+   "title": "Sample app: 1 change merged, not live",
+   "project_key": "SAMPLE",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999300,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Sample app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release sample",
+   "auto": true,
+   "missing_question": false,
+   "context": "sample change",
+   "items": [
+    {
+     "ref": "github:owner/sample#20",
+     "title": "sample change",
+     "url": null,
+     "project_key": "SAMPLE"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 3,
+   "ref": "release:EMPTY",
+   "title": "No epics: 1 change merged, not live",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999500,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release No epics to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release empty",
+   "auto": true,
+   "missing_question": false,
+   "context": "empty change",
+   "items": [
+    {
+     "ref": "github:owner/other#1",
+     "title": "empty change",
+     "url": null,
+     "project_key": "EMPTY"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 1,
+   "ref": "release:DEMO",
+   "title": "Demo app: 2 changes merged, not live",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999700,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Demo app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release demo",
+   "auto": true,
+   "missing_question": false,
+   "context": "first change, second change",
+   "items": [
+    {
+     "ref": "github:owner/sample#1",
+     "title": "first change",
+     "url": null,
+     "project_key": "DEMO"
+    },
+    {
+     "ref": "github:owner/sample#2",
+     "title": "second change",
+     "url": null,
+     "project_key": "DEMO"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 1,
+   "ref": "DEMO-1",
+   "title": "said done",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "agent:a",
+   "waiting_since": 1799892000,
+   "reasons": [
+    "awaiting your confirmation"
+   ],
+   "ask_kind": "confirm",
+   "question": "The agent says this is done. Is it?",
+   "answer_how": "Press Confirm done, or tell your agent what is missing.",
+   "reply_code": null,
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 3,
+   "ref": "DEMO-3",
+   "title": "later ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799931600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "later",
+   "question": "Later?",
+   "answer_how": "Reply:",
+   "reply_code": "D-3",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-3",
+    "question": "Q D-3?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-3",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [],
+    "seq": 3
+   }
+  }
+ ],
+ "/api/needs-you?sort=desc": [
+  {
+   "kind": "task",
+   "id": 11,
+   "ref": "DEMO-11",
+   "title": "ignored link",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Ignored?",
+   "answer_how": "Reply:",
+   "reply_code": null,
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 1,
+   "ref": "DEMO-E1",
+   "title": "Asked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999700,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Approve the plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-1",
+   "auto": false,
+   "missing_question": false,
+   "context": "Epic goal",
+   "items": null,
+   "decision": {
+    "reply_code": "D-1",
+    "question": "Approve the plan?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "project",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": null,
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 122,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 121,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 120,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 119,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 118,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 117,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 116,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 115,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 114,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 113,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 112,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 111,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 110,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 109,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 108,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 107,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 106,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 105,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 104,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 103,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 1
+   }
+  },
+  {
+   "kind": "task",
+   "id": 27,
+   "ref": "EMPTY-1",
+   "title": "empty ask",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999500,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "decide",
+   "question": "Empty?",
+   "answer_how": "Reply:",
+   "reply_code": "D-6",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 2,
+   "ref": "DEMO-E2",
+   "title": "Unasked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E2",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799989200,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E2?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 3,
+   "ref": "DEMO-E3",
+   "title": "Spec",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E3",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799985600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E3?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 26,
+   "ref": "DEMO-26",
+   "title": "no epic",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799974800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Standalone?",
+   "answer_how": "Reply:",
+   "reply_code": "D-5",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 5,
+   "ref": "DEMO-5",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799942400,
+   "reasons": [
+    "waiting on you",
+    "blocked: needs your input"
+   ],
+   "ask_kind": "decide",
+   "question": "What should card t_blocked do next?",
+   "answer_how": "Read the block reason on the card, then reply to your agent:",
+   "reply_code": "t_blocked: <answer>",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 2,
+   "ref": "DEMO-2",
+   "title": "stored ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799928000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Which plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-2",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-2",
+    "question": "Q D-2?",
+    "answer_how": null,
+    "options": [
+     "a",
+     "b"
+    ],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-2",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 50,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 2
+   }
+  },
+  {
+   "kind": "epic",
+   "id": 4,
+   "ref": "DEMO-E4",
+   "title": "Parked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E4?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 16,
+   "ref": "DEMO-16",
+   "title": "parked ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Parked?",
+   "answer_how": "Reply:",
+   "reply_code": "D-4",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 9,
+   "ref": "DEMO-9",
+   "title": "merged and open",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#3?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#3",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799946000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Approve card t_review?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "push t_review",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 4,
+   "ref": "DEMO-4",
+   "title": "pr",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799938800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#7?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#7",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799740800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR other#2?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge other#2",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 1,
+   "ref": "release:DEMO",
+   "title": "Demo app: 2 changes merged, not live",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999700,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Demo app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release demo",
+   "auto": true,
+   "missing_question": false,
+   "context": "first change, second change",
+   "items": [
+    {
+     "ref": "github:owner/sample#1",
+     "title": "first change",
+     "url": null,
+     "project_key": "DEMO"
+    },
+    {
+     "ref": "github:owner/sample#2",
+     "title": "second change",
+     "url": null,
+     "project_key": "DEMO"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 3,
+   "ref": "release:EMPTY",
+   "title": "No epics: 1 change merged, not live",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999500,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release No epics to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release empty",
+   "auto": true,
+   "missing_question": false,
+   "context": "empty change",
+   "items": [
+    {
+     "ref": "github:owner/other#1",
+     "title": "empty change",
+     "url": null,
+     "project_key": "EMPTY"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 2,
+   "ref": "release:SAMPLE",
+   "title": "Sample app: 1 change merged, not live",
+   "project_key": "SAMPLE",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999300,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Sample app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release sample",
+   "auto": true,
+   "missing_question": false,
+   "context": "sample change",
+   "items": [
+    {
+     "ref": "github:owner/sample#20",
+     "title": "sample change",
+     "url": null,
+     "project_key": "SAMPLE"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 1,
+   "ref": "DEMO-1",
+   "title": "said done",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "agent:a",
+   "waiting_since": 1799892000,
+   "reasons": [
+    "awaiting your confirmation"
+   ],
+   "ask_kind": "confirm",
+   "question": "The agent says this is done. Is it?",
+   "answer_how": "Press Confirm done, or tell your agent what is missing.",
+   "reply_code": null,
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 3,
+   "ref": "DEMO-3",
+   "title": "later ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799931600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "later",
+   "question": "Later?",
+   "answer_how": "Reply:",
+   "reply_code": "D-3",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-3",
+    "question": "Q D-3?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-3",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [],
+    "seq": 3
+   }
+  }
+ ],
+ "/api/needs-you?project=DEMO": [
+  {
+   "kind": "epic",
+   "id": 4,
+   "ref": "DEMO-E4",
+   "title": "Parked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E4?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 16,
+   "ref": "DEMO-16",
+   "title": "parked ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E4",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799222400,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Parked?",
+   "answer_how": "Reply:",
+   "reply_code": "D-4",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 2,
+   "ref": "DEMO-2",
+   "title": "stored ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799928000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Which plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-2",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-2",
+    "question": "Q D-2?",
+    "answer_how": null,
+    "options": [
+     "a",
+     "b"
+    ],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-2",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 50,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 2
+   }
+  },
+  {
+   "kind": "task",
+   "id": 5,
+   "ref": "DEMO-5",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799942400,
+   "reasons": [
+    "waiting on you",
+    "blocked: needs your input"
+   ],
+   "ask_kind": "decide",
+   "question": "What should card t_blocked do next?",
+   "answer_how": "Read the block reason on the card, then reply to your agent:",
+   "reply_code": "t_blocked: <answer>",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 26,
+   "ref": "DEMO-26",
+   "title": "no epic",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799974800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Standalone?",
+   "answer_how": "Reply:",
+   "reply_code": "D-5",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 3,
+   "ref": "DEMO-E3",
+   "title": "Spec",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E3",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799985600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E3?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 2,
+   "ref": "DEMO-E2",
+   "title": "Unasked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E2",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799989200,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "No question recorded yet.",
+   "answer_how": "Ask your agent about this task:",
+   "reply_code": "DEMO-E2?",
+   "auto": true,
+   "missing_question": true,
+   "context": null,
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "epic",
+   "id": 1,
+   "ref": "DEMO-E1",
+   "title": "Asked",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999700,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Approve the plan?",
+   "answer_how": "Reply:",
+   "reply_code": "D-1",
+   "auto": false,
+   "missing_question": false,
+   "context": "Epic goal",
+   "items": null,
+   "decision": {
+    "reply_code": "D-1",
+    "question": "Approve the plan?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "project",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": null,
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [
+     {
+      "at": 122,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 121,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 120,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 119,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 118,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 117,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 116,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 115,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 114,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 113,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 112,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 111,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 110,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 109,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 108,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 107,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 106,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 105,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 104,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     },
+     {
+      "at": 103,
+      "actor": "bot",
+      "via": "ingest",
+      "kind": "decision.created",
+      "payload": {
+       "x": 1
+      }
+     }
+    ],
+    "seq": 1
+   }
+  },
+  {
+   "kind": "task",
+   "id": 11,
+   "ref": "DEMO-11",
+   "title": "ignored link",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "decide",
+   "question": "Ignored?",
+   "answer_how": "Reply:",
+   "reply_code": null,
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 4,
+   "ref": "DEMO-4",
+   "title": "pr",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799938800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#7?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#7",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799946000,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Approve card t_review?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "push t_review",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 9,
+   "ref": "DEMO-9",
+   "title": "merged and open",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E8",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1800000000,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR sample#3?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge sample#3",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 1,
+   "ref": "release:DEMO",
+   "title": "Demo app: 2 changes merged, not live",
+   "project_key": "DEMO",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999700,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Demo app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release demo",
+   "auto": true,
+   "missing_question": false,
+   "context": "first change, second change",
+   "items": [
+    {
+     "ref": "github:owner/sample#1",
+     "title": "first change",
+     "url": null,
+     "project_key": "DEMO"
+    },
+    {
+     "ref": "github:owner/sample#2",
+     "title": "second change",
+     "url": null,
+     "project_key": "DEMO"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 1,
+   "ref": "DEMO-1",
+   "title": "said done",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "agent:a",
+   "waiting_since": 1799892000,
+   "reasons": [
+    "awaiting your confirmation"
+   ],
+   "ask_kind": "confirm",
+   "question": "The agent says this is done. Is it?",
+   "answer_how": "Press Confirm done, or tell your agent what is missing.",
+   "reply_code": null,
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 3,
+   "ref": "DEMO-3",
+   "title": "later ask",
+   "project_key": "DEMO",
+   "epic_key": "DEMO-E1",
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799931600,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "later",
+   "question": "Later?",
+   "answer_how": "Reply:",
+   "reply_code": "D-3",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": {
+    "reply_code": "D-3",
+    "question": "Q D-3?",
+    "answer_how": null,
+    "options": [],
+    "pick": null,
+    "status": "open",
+    "answer": null,
+    "answered_by": null,
+    "answered_via": null,
+    "answered_at": null,
+    "target": "thread",
+    "link_how": "task",
+    "outcome_evidence": null,
+    "status_at": 10,
+    "project_key": "DEMO",
+    "task_key": "DEMO-3",
+    "epic_key": "DEMO-E1",
+    "asked_at": 10,
+    "events": [],
+    "seq": 3
+   }
+  }
+ ],
+ "/api/needs-you?project=SAMPLE": [
+  {
+   "kind": "release",
+   "id": 2,
+   "ref": "release:SAMPLE",
+   "title": "Sample app: 1 change merged, not live",
+   "project_key": "SAMPLE",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999300,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release Sample app to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release sample",
+   "auto": true,
+   "missing_question": false,
+   "context": "sample change",
+   "items": [
+    {
+     "ref": "github:owner/sample#20",
+     "title": "sample change",
+     "url": null,
+     "project_key": "SAMPLE"
+    }
+   ],
+   "decision": null
+  }
+ ],
+ "/api/needs-you?project=EMPTY": [
+  {
+   "kind": "task",
+   "id": 27,
+   "ref": "EMPTY-1",
+   "title": "empty ask",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799999500,
+   "reasons": [
+    "waiting on you",
+    "merged, not live"
+   ],
+   "ask_kind": "decide",
+   "question": "Empty?",
+   "answer_how": "Reply:",
+   "reply_code": "D-6",
+   "auto": false,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": "human:owner",
+   "waiting_since": 1799740800,
+   "reasons": [
+    "waiting on you"
+   ],
+   "ask_kind": "review",
+   "question": "Merge PR other#2?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "merge other#2",
+   "auto": true,
+   "missing_question": false,
+   "context": "d",
+   "items": null,
+   "decision": null
+  },
+  {
+   "kind": "release",
+   "id": 3,
+   "ref": "release:EMPTY",
+   "title": "No epics: 1 change merged, not live",
+   "project_key": "EMPTY",
+   "epic_key": null,
+   "url": null,
+   "waiting_on": null,
+   "waiting_since": 1799999500,
+   "reasons": [
+    "merged, not live"
+   ],
+   "ask_kind": "release",
+   "question": "Release No epics to its live branch?",
+   "answer_how": "Reply to your agent:",
+   "reply_code": "release empty",
+   "auto": true,
+   "missing_question": false,
+   "context": "empty change",
+   "items": [
+    {
+     "ref": "github:owner/other#1",
+     "title": "empty change",
+     "url": null,
+     "project_key": "EMPTY"
+    }
+   ],
+   "decision": null
+  }
+ ],
+ "/api/needs-you?project=NOPE": [],
+ "/api/needs-you?limit=1": {
+  "rows": [
+   {
+    "kind": "epic",
+    "id": 4,
+    "ref": "DEMO-E4",
+    "title": "Parked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E4",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799222400,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E4?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   }
+  ],
+  "total": 19,
+  "to_answer": 18
+ },
+ "/api/needs-you?limit=2&offset=1": {
+  "rows": [
+   {
+    "kind": "task",
+    "id": 16,
+    "ref": "DEMO-16",
+    "title": "parked ask",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E4",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799222400,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Parked?",
+    "answer_how": "Reply:",
+    "reply_code": "D-4",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 2,
+    "ref": "DEMO-2",
+    "title": "stored ask",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799928000,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Which plan?",
+    "answer_how": "Reply:",
+    "reply_code": "D-2",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": {
+     "reply_code": "D-2",
+     "question": "Q D-2?",
+     "answer_how": null,
+     "options": [
+      "a",
+      "b"
+     ],
+     "pick": null,
+     "status": "open",
+     "answer": null,
+     "answered_by": null,
+     "answered_via": null,
+     "answered_at": null,
+     "target": "thread",
+     "link_how": "task",
+     "outcome_evidence": null,
+     "status_at": 10,
+     "project_key": "DEMO",
+     "task_key": "DEMO-2",
+     "epic_key": "DEMO-E1",
+     "asked_at": 10,
+     "events": [
+      {
+       "at": 50,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      }
+     ],
+     "seq": 2
+    }
+   }
+  ],
+  "total": 19,
+  "to_answer": 18
+ },
+ "/api/needs-you?limit=3&offset=2&sort=desc": {
+  "rows": [
+   {
+    "kind": "task",
+    "id": 27,
+    "ref": "EMPTY-1",
+    "title": "empty ask",
+    "project_key": "EMPTY",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799999500,
+    "reasons": [
+     "waiting on you",
+     "merged, not live"
+    ],
+    "ask_kind": "decide",
+    "question": "Empty?",
+    "answer_how": "Reply:",
+    "reply_code": "D-6",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 2,
+    "ref": "DEMO-E2",
+    "title": "Unasked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E2",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799989200,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E2?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 3,
+    "ref": "DEMO-E3",
+    "title": "Spec",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E3",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799985600,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E3?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   }
+  ],
+  "total": 19,
+  "to_answer": 18
+ },
+ "/api/needs-you?limit=100": {
+  "rows": [
+   {
+    "kind": "epic",
+    "id": 4,
+    "ref": "DEMO-E4",
+    "title": "Parked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E4",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799222400,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E4?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 16,
+    "ref": "DEMO-16",
+    "title": "parked ask",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E4",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799222400,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Parked?",
+    "answer_how": "Reply:",
+    "reply_code": "D-4",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 2,
+    "ref": "DEMO-2",
+    "title": "stored ask",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799928000,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Which plan?",
+    "answer_how": "Reply:",
+    "reply_code": "D-2",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": {
+     "reply_code": "D-2",
+     "question": "Q D-2?",
+     "answer_how": null,
+     "options": [
+      "a",
+      "b"
+     ],
+     "pick": null,
+     "status": "open",
+     "answer": null,
+     "answered_by": null,
+     "answered_via": null,
+     "answered_at": null,
+     "target": "thread",
+     "link_how": "task",
+     "outcome_evidence": null,
+     "status_at": 10,
+     "project_key": "DEMO",
+     "task_key": "DEMO-2",
+     "epic_key": "DEMO-E1",
+     "asked_at": 10,
+     "events": [
+      {
+       "at": 50,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      }
+     ],
+     "seq": 2
+    }
+   },
+   {
+    "kind": "task",
+    "id": 5,
+    "ref": "DEMO-5",
+    "title": "t",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799942400,
+    "reasons": [
+     "waiting on you",
+     "blocked: needs your input"
+    ],
+    "ask_kind": "decide",
+    "question": "What should card t_blocked do next?",
+    "answer_how": "Read the block reason on the card, then reply to your agent:",
+    "reply_code": "t_blocked: <answer>",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 26,
+    "ref": "DEMO-26",
+    "title": "no epic",
+    "project_key": "DEMO",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799974800,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Standalone?",
+    "answer_how": "Reply:",
+    "reply_code": "D-5",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 3,
+    "ref": "DEMO-E3",
+    "title": "Spec",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E3",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799985600,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E3?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 2,
+    "ref": "DEMO-E2",
+    "title": "Unasked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E2",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799989200,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E2?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 27,
+    "ref": "EMPTY-1",
+    "title": "empty ask",
+    "project_key": "EMPTY",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799999500,
+    "reasons": [
+     "waiting on you",
+     "merged, not live"
+    ],
+    "ask_kind": "decide",
+    "question": "Empty?",
+    "answer_how": "Reply:",
+    "reply_code": "D-6",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 1,
+    "ref": "DEMO-E1",
+    "title": "Asked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799999700,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Approve the plan?",
+    "answer_how": "Reply:",
+    "reply_code": "D-1",
+    "auto": false,
+    "missing_question": false,
+    "context": "Epic goal",
+    "items": null,
+    "decision": {
+     "reply_code": "D-1",
+     "question": "Approve the plan?",
+     "answer_how": null,
+     "options": [],
+     "pick": null,
+     "status": "open",
+     "answer": null,
+     "answered_by": null,
+     "answered_via": null,
+     "answered_at": null,
+     "target": "thread",
+     "link_how": "project",
+     "outcome_evidence": null,
+     "status_at": 10,
+     "project_key": "DEMO",
+     "task_key": null,
+     "epic_key": "DEMO-E1",
+     "asked_at": 10,
+     "events": [
+      {
+       "at": 122,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 121,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 120,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 119,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 118,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 117,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 116,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 115,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 114,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 113,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 112,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 111,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 110,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 109,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 108,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 107,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 106,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 105,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 104,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 103,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      }
+     ],
+     "seq": 1
+    }
+   },
+   {
+    "kind": "task",
+    "id": 11,
+    "ref": "DEMO-11",
+    "title": "ignored link",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E8",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Ignored?",
+    "answer_how": "Reply:",
+    "reply_code": null,
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 29,
+    "ref": "EMPTY-2",
+    "title": "stale pr",
+    "project_key": "EMPTY",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799740800,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "review",
+    "question": "Merge PR other#2?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "merge other#2",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 4,
+    "ref": "DEMO-4",
+    "title": "pr",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799938800,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "review",
+    "question": "Merge PR sample#7?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "merge sample#7",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 6,
+    "ref": "DEMO-6",
+    "title": "t",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799946000,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "review",
+    "question": "Approve card t_review?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "push t_review",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 9,
+    "ref": "DEMO-9",
+    "title": "merged and open",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E8",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "reasons": [
+     "waiting on you",
+     "merged, not live"
+    ],
+    "ask_kind": "review",
+    "question": "Merge PR sample#3?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "merge sample#3",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "release",
+    "id": 2,
+    "ref": "release:SAMPLE",
+    "title": "Sample app: 1 change merged, not live",
+    "project_key": "SAMPLE",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": null,
+    "waiting_since": 1799999300,
+    "reasons": [
+     "merged, not live"
+    ],
+    "ask_kind": "release",
+    "question": "Release Sample app to its live branch?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "release sample",
+    "auto": true,
+    "missing_question": false,
+    "context": "sample change",
+    "items": [
+     {
+      "ref": "github:owner/sample#20",
+      "title": "sample change",
+      "url": null,
+      "project_key": "SAMPLE"
+     }
+    ],
+    "decision": null
+   },
+   {
+    "kind": "release",
+    "id": 3,
+    "ref": "release:EMPTY",
+    "title": "No epics: 1 change merged, not live",
+    "project_key": "EMPTY",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": null,
+    "waiting_since": 1799999500,
+    "reasons": [
+     "merged, not live"
+    ],
+    "ask_kind": "release",
+    "question": "Release No epics to its live branch?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "release empty",
+    "auto": true,
+    "missing_question": false,
+    "context": "empty change",
+    "items": [
+     {
+      "ref": "github:owner/other#1",
+      "title": "empty change",
+      "url": null,
+      "project_key": "EMPTY"
+     }
+    ],
+    "decision": null
+   },
+   {
+    "kind": "release",
+    "id": 1,
+    "ref": "release:DEMO",
+    "title": "Demo app: 2 changes merged, not live",
+    "project_key": "DEMO",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": null,
+    "waiting_since": 1799999700,
+    "reasons": [
+     "merged, not live"
+    ],
+    "ask_kind": "release",
+    "question": "Release Demo app to its live branch?",
+    "answer_how": "Reply to your agent:",
+    "reply_code": "release demo",
+    "auto": true,
+    "missing_question": false,
+    "context": "first change, second change",
+    "items": [
+     {
+      "ref": "github:owner/sample#1",
+      "title": "first change",
+      "url": null,
+      "project_key": "DEMO"
+     },
+     {
+      "ref": "github:owner/sample#2",
+      "title": "second change",
+      "url": null,
+      "project_key": "DEMO"
+     }
+    ],
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 1,
+    "ref": "DEMO-1",
+    "title": "said done",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "agent:a",
+    "waiting_since": 1799892000,
+    "reasons": [
+     "awaiting your confirmation"
+    ],
+    "ask_kind": "confirm",
+    "question": "The agent says this is done. Is it?",
+    "answer_how": "Press Confirm done, or tell your agent what is missing.",
+    "reply_code": null,
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 3,
+    "ref": "DEMO-3",
+    "title": "later ask",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799931600,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "later",
+    "question": "Later?",
+    "answer_how": "Reply:",
+    "reply_code": "D-3",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": {
+     "reply_code": "D-3",
+     "question": "Q D-3?",
+     "answer_how": null,
+     "options": [],
+     "pick": null,
+     "status": "open",
+     "answer": null,
+     "answered_by": null,
+     "answered_via": null,
+     "answered_at": null,
+     "target": "thread",
+     "link_how": "task",
+     "outcome_evidence": null,
+     "status_at": 10,
+     "project_key": "DEMO",
+     "task_key": "DEMO-3",
+     "epic_key": "DEMO-E1",
+     "asked_at": 10,
+     "events": [],
+     "seq": 3
+    }
+   }
+  ],
+  "total": 19,
+  "to_answer": 18
+ },
+ "/api/needs-you?limit=5&project=DEMO&sort=desc": {
+  "rows": [
+   {
+    "kind": "task",
+    "id": 11,
+    "ref": "DEMO-11",
+    "title": "ignored link",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E8",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Ignored?",
+    "answer_how": "Reply:",
+    "reply_code": null,
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 1,
+    "ref": "DEMO-E1",
+    "title": "Asked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799999700,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Approve the plan?",
+    "answer_how": "Reply:",
+    "reply_code": "D-1",
+    "auto": false,
+    "missing_question": false,
+    "context": "Epic goal",
+    "items": null,
+    "decision": {
+     "reply_code": "D-1",
+     "question": "Approve the plan?",
+     "answer_how": null,
+     "options": [],
+     "pick": null,
+     "status": "open",
+     "answer": null,
+     "answered_by": null,
+     "answered_via": null,
+     "answered_at": null,
+     "target": "thread",
+     "link_how": "project",
+     "outcome_evidence": null,
+     "status_at": 10,
+     "project_key": "DEMO",
+     "task_key": null,
+     "epic_key": "DEMO-E1",
+     "asked_at": 10,
+     "events": [
+      {
+       "at": 122,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 121,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 120,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 119,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 118,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 117,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 116,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 115,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 114,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 113,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 112,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 111,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 110,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 109,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 108,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 107,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 106,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 105,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 104,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      },
+      {
+       "at": 103,
+       "actor": "bot",
+       "via": "ingest",
+       "kind": "decision.created",
+       "payload": {
+        "x": 1
+       }
+      }
+     ],
+     "seq": 1
+    }
+   },
+   {
+    "kind": "epic",
+    "id": 2,
+    "ref": "DEMO-E2",
+    "title": "Unasked",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E2",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799989200,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E2?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "epic",
+    "id": 3,
+    "ref": "DEMO-E3",
+    "title": "Spec",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E3",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799985600,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "No question recorded yet.",
+    "answer_how": "Ask your agent about this task:",
+    "reply_code": "DEMO-E3?",
+    "auto": true,
+    "missing_question": true,
+    "context": null,
+    "items": null,
+    "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 26,
+    "ref": "DEMO-26",
+    "title": "no epic",
+    "project_key": "DEMO",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799974800,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Standalone?",
+    "answer_how": "Reply:",
+    "reply_code": "D-5",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   }
+  ],
+  "total": 15,
+  "to_answer": 14
+ },
+ "/api/needs-you?limit=5&offset=99": {
+  "rows": [],
+  "total": 19,
+  "to_answer": 18
+ },
+ "/api/needs-you?limit=1&project=EMPTY": {
+  "rows": [
+   {
+    "kind": "task",
+    "id": 27,
+    "ref": "EMPTY-1",
+    "title": "empty ask",
+    "project_key": "EMPTY",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799999500,
+    "reasons": [
+     "waiting on you",
+     "merged, not live"
+    ],
+    "ask_kind": "decide",
+    "question": "Empty?",
+    "answer_how": "Reply:",
+    "reply_code": "D-6",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   }
+  ],
+  "total": 3,
+  "to_answer": 3
+ },
+ "/api/stalled": [
+  {
+   "kind": "task",
+   "id": 17,
+   "ref": "DEMO-17",
+   "title": "planned",
+   "waiting_on": "agent:a",
+   "waiting_group": "agent",
+   "waiting_since": 1799136000,
+   "stalled_for_hours": 240.0,
+   "epic_key": "DEMO-E2"
+  },
+  {
+   "kind": "task",
+   "id": 28,
+   "ref": "DEMO-27",
+   "title": "old human",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799136000,
+   "stalled_for_hours": 240.0,
+   "epic_key": null
+  },
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799740800,
+   "stalled_for_hours": 72.0,
+   "epic_key": null
+  },
+  {
+   "kind": "task",
+   "id": 30,
+   "ref": "SAMPLE-1",
+   "title": "t",
+   "waiting_on": "agent:a",
+   "waiting_group": "agent",
+   "waiting_since": 1799740800,
+   "stalled_for_hours": 72.0,
+   "epic_key": "SAMPLE-E1"
+  },
+  {
+   "kind": "epic",
+   "id": 9,
+   "ref": "SAMPLE-E1",
+   "title": "Sample epic",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799992800,
+   "stalled_for_hours": 2.0
+  }
+ ],
+ "/api/stalled?waiting_on=human": [
+  {
+   "kind": "task",
+   "id": 28,
+   "ref": "DEMO-27",
+   "title": "old human",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799136000,
+   "stalled_for_hours": 240.0,
+   "epic_key": null
+  },
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799740800,
+   "stalled_for_hours": 72.0,
+   "epic_key": null
+  },
+  {
+   "kind": "epic",
+   "id": 9,
+   "ref": "SAMPLE-E1",
+   "title": "Sample epic",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799992800,
+   "stalled_for_hours": 2.0
+  }
+ ],
+ "/api/stalled?project=DEMO": [
+  {
+   "kind": "task",
+   "id": 17,
+   "ref": "DEMO-17",
+   "title": "planned",
+   "waiting_on": "agent:a",
+   "waiting_group": "agent",
+   "waiting_since": 1799136000,
+   "stalled_for_hours": 240.0,
+   "epic_key": "DEMO-E2"
+  },
+  {
+   "kind": "task",
+   "id": 28,
+   "ref": "DEMO-27",
+   "title": "old human",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799136000,
+   "stalled_for_hours": 240.0,
+   "epic_key": null
+  }
+ ],
+ "/api/stalled?project=EMPTY": [
+  {
+   "kind": "task",
+   "id": 29,
+   "ref": "EMPTY-2",
+   "title": "stale pr",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799740800,
+   "stalled_for_hours": 72.0,
+   "epic_key": null
+  }
+ ],
+ "/api/stalled?project=NOPE": [],
+ "/api/board": {
+  "columns": [
+   {
+    "column": "backlog",
+    "label": "Backlog",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 4,
+      "key": "DEMO-E4",
+      "title": "Parked",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "backlog",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799222400,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   },
+   {
+    "column": "todo",
+    "label": "Todo",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 2,
+      "key": "DEMO-E2",
+      "title": "Unasked",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "todo",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799989200,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   },
+   {
+    "column": "in_progress",
+    "label": "In progress",
+    "count": 3,
+    "warn": false,
+    "cards": [
+     {
+      "id": 1,
+      "key": "DEMO-E1",
+      "title": "Asked",
+      "goal": "Epic goal",
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 1,
+       "total": 8
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799999700,
+      "stalled": false,
+      "flags": [
+       "awaiting_confirmation",
+       "blocked",
+       "blocked_needs_input",
+       "merged_not_live"
+      ],
+      "review_owner": null,
+      "decisions_open": 3
+     },
+     {
+      "id": 3,
+      "key": "DEMO-E3",
+      "title": "Spec",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "spec",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799985600,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     },
+     {
+      "id": 9,
+      "key": "SAMPLE-E1",
+      "title": "Sample epic",
+      "goal": null,
+      "project_key": "SAMPLE",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 2
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799992800,
+      "stalled": true,
+      "flags": [
+       "merged_not_live"
+      ],
+      "review_owner": null,
+      "decisions_open": 1
+     }
+    ]
+   },
+   {
+    "column": "review",
+    "label": "Review",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 8,
+      "key": "DEMO-E8",
+      "title": "Agent work",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "review",
+      "stage": "build",
+      "progress": {
+       "done": 8,
+       "total": 11
+      },
+      "owner": null,
+      "waiting_on": "agent:a",
+      "waiting_since": 1799999910,
+      "stalled": false,
+      "flags": [
+       "merged_not_live"
+      ],
+      "review_owner": "human"
+     }
+    ]
+   },
+   {
+    "column": "done",
+    "label": "Done",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 7,
+      "key": "DEMO-E7",
+      "title": "Shipped",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "done",
+      "stage": "build",
+      "progress": {
+       "done": 1,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1800000000,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   }
+  ]
+ },
+ "/api/board?waiting_on=human": {
+  "columns": [
+   {
+    "column": "backlog",
+    "label": "Backlog",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 4,
+      "key": "DEMO-E4",
+      "title": "Parked",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "backlog",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799222400,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   },
+   {
+    "column": "todo",
+    "label": "Todo",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 2,
+      "key": "DEMO-E2",
+      "title": "Unasked",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "todo",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799989200,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   },
+   {
+    "column": "in_progress",
+    "label": "In progress",
+    "count": 3,
+    "warn": false,
+    "cards": [
+     {
+      "id": 1,
+      "key": "DEMO-E1",
+      "title": "Asked",
+      "goal": "Epic goal",
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 1,
+       "total": 8
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799999700,
+      "stalled": false,
+      "flags": [
+       "awaiting_confirmation",
+       "blocked",
+       "blocked_needs_input",
+       "merged_not_live"
+      ],
+      "review_owner": null,
+      "decisions_open": 3
+     },
+     {
+      "id": 3,
+      "key": "DEMO-E3",
+      "title": "Spec",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "spec",
+      "progress": {
+       "done": 0,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799985600,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     },
+     {
+      "id": 9,
+      "key": "SAMPLE-E1",
+      "title": "Sample epic",
+      "goal": null,
+      "project_key": "SAMPLE",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 2
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799992800,
+      "stalled": true,
+      "flags": [
+       "merged_not_live"
+      ],
+      "review_owner": null,
+      "decisions_open": 1
+     }
+    ]
+   },
+   {
+    "column": "review",
+    "label": "Review",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "done",
+    "label": "Done",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 7,
+      "key": "DEMO-E7",
+      "title": "Shipped",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "done",
+      "stage": "build",
+      "progress": {
+       "done": 1,
+       "total": 1
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1800000000,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null
+     }
+    ]
+   }
+  ]
+ },
+ "/api/board?project=SAMPLE": {
+  "columns": [
+   {
+    "column": "backlog",
+    "label": "Backlog",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "todo",
+    "label": "Todo",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "in_progress",
+    "label": "In progress",
+    "count": 1,
+    "warn": false,
+    "cards": [
+     {
+      "id": 9,
+      "key": "SAMPLE-E1",
+      "title": "Sample epic",
+      "goal": null,
+      "project_key": "SAMPLE",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 2
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799992800,
+      "stalled": true,
+      "flags": [
+       "merged_not_live"
+      ],
+      "review_owner": null,
+      "decisions_open": 1
+     }
+    ]
+   },
+   {
+    "column": "review",
+    "label": "Review",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "done",
+    "label": "Done",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   }
+  ]
+ },
+ "/api/board?project=NOPE": {
+  "columns": [
+   {
+    "column": "backlog",
+    "label": "Backlog",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "todo",
+    "label": "Todo",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "in_progress",
+    "label": "In progress",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "review",
+    "label": "Review",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   },
+   {
+    "column": "done",
+    "label": "Done",
+    "count": 0,
+    "warn": false,
+    "cards": []
+   }
+  ]
+ }
+}

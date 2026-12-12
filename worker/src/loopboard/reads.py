@@ -30,6 +30,13 @@ DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(
                  "left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
                  "left join epics e on e.id = d.epic_id")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
+# A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
+# only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
+_LIVE_LINK = "l.task_id = t.id and l.filing != 'ignored' and l.status_category != 'canceled'"
+_DONE_LINK = ("(l.status_category = 'done' or (l.status_category = 'review' and coalesce(l.merged_at, 0) != 0 "
+              "and coalesce(l.live_at, 0) != 0))")
+MAYBE_OPEN = (f"t.status != 'canceled' and (not exists (select 1 from items l where {_LIVE_LINK}) "
+              f"or exists (select 1 from items l where {_LIVE_LINK} and not {_DONE_LINK}))")
 
 
 def group_of(waiting_on) -> str:
@@ -46,17 +53,27 @@ async def thresholds(repo) -> dict:
     return {r["name"]: r["stall_hours"] for r in rows}
 
 
-async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True) -> list[dict]:
+async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
+                     with_epic=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
-    derived board column is backlog (one epics select per 99 epic ids)."""
+    derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
+    with epic ids or keys, `open_only` (only tasks that may derive open, MAYBE_OPEN), `with_epic` (only
+    tasks in an epic)."""
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
-        parts = [(f" where {col} in ({_qs(len(p))})", p) for p in chunks(vals)]
-    elif project_id is not None:
-        parts = [(" where t.project_id = ?", [project_id])]
+        parts = [([f"{col} in ({_qs(len(p))})"], p) for p in chunks(vals)]
     else:
-        parts = [("", [])]
+        parts = [([], [])]
+    extra, extra_args = [], []
+    if project_id is not None:
+        extra.append("t.project_id = ?")
+        extra_args.append(project_id)
+    if open_only:
+        extra.append(MAYBE_OPEN)
+    if with_epic:
+        extra.append("t.epic_id is not null")
+    parts = [((" where " + " and ".join(c + extra)) if c + extra else "", [*a, *extra_args]) for c, a in parts]
     tasks, items = [], []
     for where, args in parts:
         tasks += await repo.query(TASKS_SQL + where + " order by t.project_id, t.seq", args)
@@ -90,21 +107,31 @@ async def _parked_epics(repo, rows, *, partial) -> set:
     return out
 
 
-async def load_epics(repo, *, project_key=None) -> list[dict]:
-    """Epics (with project_key), each with its tasks (load_tasks rows), their derived states and
-    the items linked to its non-canceled tasks."""
+async def _epics(repo, project_key=None) -> list[dict]:
+    """Epic rows (with project_key) of the project filter, by id."""
     sql = "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id"
     args: tuple = ()
     if project_key:
         sql += " where p.key = ?"
         args = (project_key,)
-    epics = await repo.query(sql + " order by e.id", args)
+    return await repo.query(sql + " order by e.id", args)
+
+
+async def load_epics(repo, *, project_key=None, with_parked=True) -> list[dict]:
+    """Epics (with project_key), each with its tasks (load_tasks rows), their derived states and
+    the items linked to its non-canceled tasks. Only tasks in an epic are read."""
+    epics = await _epics(repo, project_key)
     if project_key and epics:
-        tasks = await load_tasks(repo, project_id=epics[0]["project_id"])
+        tasks = await load_tasks(repo, project_id=epics[0]["project_id"], with_epic=True, with_parked=with_parked)
     elif project_key:
         tasks = []
     else:
-        tasks = await load_tasks(repo)
+        tasks = await load_tasks(repo, with_epic=True, with_parked=with_parked)
+    return _epic_rows(epics, tasks)
+
+
+def _epic_rows(epics, tasks) -> list[dict]:
+    """load_epics rows from epic rows and load_tasks rows (tasks outside these epics are left out)."""
     by_epic: dict[int, list[dict]] = {}
     for t in tasks:
         if t["task"]["epic_id"] is not None:
@@ -191,8 +218,13 @@ def acceptance_criteria(done_when) -> list[str]:
     return out
 
 
-def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0) -> dict:
+def task_waiting_since(task, items) -> int:
+    """The newest of the task and its open live links."""
     open_links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled")]
+    return max([task["last_activity_at"]] + [i["last_activity_at"] for i in open_links])
+
+
+def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0) -> dict:
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
@@ -201,7 +233,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "project_key": project_key, "epic_key": epic_key,
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
         "priority": task["priority"], "owner": task["owner"], "waiting_on": task["waiting_on"],
-        "waiting_since": max([task["last_activity_at"]] + [i["last_activity_at"] for i in open_links]),
+        "waiting_since": task_waiting_since(task, items),
         "stalled": task_stalled(task, items, derived, now, th, parked),
         "parked": parked,
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
@@ -220,7 +252,7 @@ async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
     th = await thresholds(repo)
     dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
-    for row in await load_epics(repo, project_key=project_key):
+    for row in await load_epics(repo, project_key=project_key, with_parked=False):
         e, items = row["epic"], row["items"]
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
@@ -296,15 +328,6 @@ async def _project_id(repo, project_key):
         return None
     p = await repo.first("select id from projects where key = ?", (project_key,))
     return p["id"] if p else -1
-
-
-async def _shown_tasks(repo, project_key, now):
-    """Open-epic tasks and No-epic tasks of the project filter, with their epic's derived state."""
-    rows = await load_epics(repo, project_key=project_key)
-    hidden = {r["epic"]["id"] for r in rows if _derive(r, now).hidden}
-    pid = await _project_id(repo, project_key)
-    tasks = await load_tasks(repo, project_id=pid) if pid is not None else await load_tasks(repo)
-    return [t for t in tasks if t["task"]["epic_id"] not in hidden]
 
 
 # --- Needs you: every row carries its question (docs/design-needs-you-questions.md) ---
@@ -437,33 +460,44 @@ def _task_reasons(t, d) -> list[str]:
     return reasons
 
 
-async def _project_names(repo) -> dict[str, str]:
-    return {p["key"]: p["name"] for p in await repo.query("select key, name from projects")}
-
-
-async def _decision_views_by_code(repo, codes) -> dict[str, dict]:
-    """The decision view of each reply code that has a decision row, as GET /api/decisions/{code} shows it
-    (decision_views plus `seq`; `events` are the newest 20). One decision_views read per 90 codes, so a page
-    of rows costs one query for its decisions and one for their events. A code with no decision row is not
-    in the map."""
+async def _decision_states(repo, codes) -> dict[str, dict]:
+    """`status` and `seq` of each reply code that has a decision row (one read per 90 codes)."""
     out: dict[str, dict] = {}
     for part in chunks(sorted({c for c in codes if c}), 90):
-        seq = {r["reply_code"]: r["seq"] for r in await repo.query(
-            f"select reply_code, seq from decisions where reply_code in ({_qs(len(part))})", part)}
-        for v in await decision_views(repo, f"d.reply_code in ({_qs(len(part))})", part):
-            out[v["reply_code"]] = {**v, "seq": seq.get(v["reply_code"])}
+        for r in await repo.query(
+                f"select reply_code, status, seq from decisions where reply_code in ({_qs(len(part))})", part):
+            out[r["reply_code"]] = r
     return out
 
 
-async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[dict]:
-    """Rows waiting on the human, each with its question (rules in docs/api.md), grouped by answer kind
-    (ASK_ORDER), oldest first inside each group (`sort="desc"`: newest first). Epic rows only for an epic's own
-    human wait."""
+async def _attach_decisions(repo, rows, known: dict[str, dict]) -> None:
+    """Set each row's `decision`: the decision view of its reply code as GET /api/decisions/{code} shows it
+    (decision_views plus `seq`; `events` are the newest 20), or None. Only codes in `known` (the reply codes
+    of the list's epic and task rows that have a decision row) get one. One decision_views read per 90
+    codes, so the rows cost one query for their decisions and one for their events."""
+    views: dict[str, dict] = {}
+    for part in chunks(sorted({r["reply_code"] for r in rows if r.get("reply_code") in known}), 90):
+        for v in await decision_views(repo, f"d.reply_code in ({_qs(len(part))})", part):
+            views[v["reply_code"]] = {**v, "seq": known[v["reply_code"]]["seq"]}
+    for r in rows:
+        r["decision"] = views.get(r.get("reply_code"))
+
+
+async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], dict[str, dict]]:
+    """Every Needs-you row in order, without its `decision`, and the decision states of the epic and task
+    rows' reply codes (for _attach_decisions). Reads only what can list: the epics, every task of the epics
+    waiting on the human, and the tasks that may derive open (MAYBE_OPEN) with their links."""
+    projects = await repo.query("select id, key, name from projects")
+    pid = (next((p["id"] for p in projects if p["key"] == project_key), -1) if project_key else None)
+    epics = await _epics(repo, project_key)
     rows = []
-    for row in await load_epics(repo, project_key=project_key):
+    asking = [e for e in epics if _human(e["waiting_on"]) and e["manual_column"] != "canceled"]
+    tasks = (await load_tasks(repo, epic_ids=[e["id"] for e in asking], project_id=pid, with_parked=False)
+             if asking else [])
+    for row in _epic_rows(asking, tasks):
         e, items = row["epic"], row["items"]
         d = _derive(row, now)
-        if d.hidden or d.board_column in ("done", "canceled") or not _human(e["waiting_on"]):
+        if d.hidden or d.board_column in ("done", "canceled"):
             continue
         reasons = ["waiting on you"]
         if "awaiting_approval" in d.flags:
@@ -475,11 +509,13 @@ async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[d
                      "waiting_on": e["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
                      "reasons": reasons, **{k: v for k, v in a.items() if k != "url"},
                      "context": e["goal"], "items": None})
-    th = await thresholds(repo)
+    # Tasks of hidden epics don't list. An epic is hidden when canceled, or done and old; a done epic has no
+    # open task (derive_epic), so for open tasks only canceled epics of the project filter hide them.
+    hidden = {e["id"] for e in epics if e["manual_column"] == "canceled"}
     open_tasks = []
-    for row in await _shown_tasks(repo, project_key, now):
+    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False):
         t, d = row["task"], row["derived"]
-        if d.status not in OPEN_TASK:
+        if t["epic_id"] in hidden or d.status not in OPEN_TASK:
             continue
         open_tasks.append(row)
         reasons = _task_reasons(t, d)
@@ -488,34 +524,43 @@ async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[d
         a = resolve_ask(t, row["items"], d.flags, now)
         if a is None or a["missing_question"]:
             continue
-        v = _view(row, now, th)
         rows.append({"kind": "task", "id": t["id"], "ref": t["key"], "title": t["summary"],
                      "project_key": t["project_key"], "epic_key": t["epic_key"], "url": a["url"],
-                     "waiting_on": t["waiting_on"], "waiting_since": v["waiting_since"], "reasons": reasons,
-                     **{k: v for k, v in a.items() if k != "url"}, "context": t["description"], "items": None})
+                     "waiting_on": t["waiting_on"], "waiting_since": task_waiting_since(t, row["items"]),
+                     "reasons": reasons, **{k: v for k, v in a.items() if k != "url"}, "context": t["description"],
+                     "items": None})
     # One decision read for the whole list: a task or epic ask whose decision was answered here (or moved on)
     # leaves the list at once, before the connector closes its task; a reply code with no decision row keeps
-    # listing. Each kept row carries its decision view (`decision`, None without one), so the list needs no
-    # per-card read.
-    views = await _decision_views_by_code(repo, [r["reply_code"] for r in rows])
-    rows = [r for r in rows if views.get(r["reply_code"], {}).get("status", "open") == "open"]
-    rows += release_rows(open_tasks, await _project_names(repo))
-    for r in rows:
-        r["decision"] = views.get(r.get("reply_code"))
+    # listing. Each row shown carries its decision view (`decision`, None without one, _attach_decisions), so
+    # the list needs no per-card read.
+    known = await _decision_states(repo, [r["reply_code"] for r in rows])
+    rows = [r for r in rows if known.get(r["reply_code"], {}).get("status", "open") == "open"]
+    rows += release_rows(open_tasks, {p["key"]: p["name"] for p in projects})
     kinds = ("epic", "task", "release")
     # The answer-kind groups keep their order; only the date inside each group flips for sort=desc.
     sign = -1 if sort == "desc" else 1
-    return sorted(rows, key=lambda r: (ASK_ORDER.index(r["ask_kind"]), sign * r["waiting_since"],
-                                       kinds.index(r["kind"]), r["id"]))
+    rows.sort(key=lambda r: (ASK_ORDER.index(r["ask_kind"]), sign * r["waiting_since"], kinds.index(r["kind"]),
+                             r["id"]))
+    return rows, known
+
+
+async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[dict]:
+    """Rows waiting on the human, each with its question (rules in docs/api.md), grouped by answer kind
+    (ASK_ORDER), oldest first inside each group (`sort="desc"`: newest first). Epic rows only for an epic's own
+    human wait."""
+    rows, known = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
+    await _attach_decisions(repo, rows, known)
+    return rows
 
 
 async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int = 0, sort: str = "asc") -> dict:
     """One page of the Needs-you list (same order and rules as needs_you): `rows`, `total` (every row) and
     `to_answer` (the rows that are not `later`, which is the sidebar count). The filter and sort apply before
-    the page is cut, so paging stays correct."""
-    rows = await needs_you(repo, now=now, project_key=project_key, sort=sort)
-    return {"rows": rows[offset:offset + limit], "total": len(rows),
-            "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
+    the page is cut, so paging stays correct; only the page's rows read their decision views."""
+    rows, known = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
+    page = rows[offset:offset + limit]
+    await _attach_decisions(repo, page, known)
+    return {"rows": page, "total": len(rows), "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
 
 
 async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]:
@@ -531,7 +576,10 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
                      "stalled_for_hours": round((now - since) / 3600, 1), **extra})
 
     canceled = set()
-    for row in await load_epics(repo, project_key=project_key):
+    # One tasks read for both passes: the epics' rows are those of load_epics.
+    epics = await _epics(repo, project_key)
+    tasks = await load_tasks(repo, project_id=await _project_id(repo, project_key))
+    for row in _epic_rows(epics, tasks):
         e, items = row["epic"], row["items"]
         if e["manual_column"] == "canceled":
             canceled.add(e["id"])
@@ -539,8 +587,7 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
         if epic_stalled(e, items, row["tasks"], d, now, th):
             add("epic", e["id"], e["key"], e["title"], e["waiting_on"],
                 _waiting_since(e, items, row["tasks"]), {})
-    pid = await _project_id(repo, project_key)
-    for row in await load_tasks(repo, project_id=pid) if pid is not None else await load_tasks(repo):
+    for row in tasks:
         t = row["task"]
         if row["parked"] or t["epic_id"] in canceled or not task_stalled(t, row["items"], row["derived"], now, th):
             continue
