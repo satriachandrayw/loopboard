@@ -10,6 +10,9 @@ task resolves to its survivor), to the open task of its project whose ref appear
 a whole token, or to a new task made under the epic its `epic_key` names. Unknown keys are counted,
 never an error.
 
+A new or unfiled item that sends `own_task` and a project, and matched none of those, gets its own
+standalone task carrying `task_description` and `task_done_when`.
+
 An item with a `question` (an ask) skips that linking: a new open one gets its own standalone task
 carrying the question, a new closed one is filed `ignored`, and a known one is only upserted.
 """
@@ -149,7 +152,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "linked_task": 0, "auto_tasks": 0, "ask_tasks": 0,
            "unknown_task": sum(1 for it in items if it.task_key and it.task_key not in tasks),
            "decisions_created": 0, "decisions_updated": 0, "unknown_decision_task": 0,
-           "decision_rejected": 0, "decision_fields_dropped": 0}
+           "decision_rejected": 0, "decision_fields_dropped": 0,
+           "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
+           "decision_link_refused": 0}
     touched: set[int] = set()
     stmts: list = []
     guarded: list[int] = []  # indexes of conditional update statements in stmts
@@ -181,6 +186,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if task is None and eligible and project_id in refs:
             task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
         epic = epics.get(it.epic_key) if eligible and task is None else None
+        own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
+            and not keeps_project
         pre: list = []  # auto-task statements, before the item's own
         post: list = []  # statements after the item's (and its events)
         task_key = None
@@ -189,10 +196,12 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new.update(task_id=task["id"], project_id=task["project_id"], epic_id=task["epic_id"],
                        filing="epic" if task["epic_id"] else "standalone")
             out["linked_task"] += 1
-        elif epic is not None or ask_task:
+        elif epic is not None or ask_task or own:
             if epic is not None:
                 pid, epic_id, ask = epic["project_id"], epic["id"], None
                 prefix = epic_keys_by_id[epic["id"]].rsplit("-E", 1)[0]
+            elif own:
+                pid, epic_id, ask, prefix = projects[it.project_key]["id"], None, None, it.project_key
             else:
                 pid, epic_id, prefix = projects[it.project_key]["id"], None, it.project_key
                 ask = {"question": it.question, "answer_how": it.answer_how, "reply_code": it.reply_code,
@@ -202,7 +211,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             src = {"source": source, "external_id": it.external_id, "title": it.title, "url": it.url,
                    "owner": it.owner, "waiting_on": it.waiting_on}
             pre = auto_task_stmts(src, project_id=pid, epic_id=epic_id, seq=seqs[pid], key=task_key,
-                                  actor=actor, now=now, via=via, ask=ask)
+                                  actor=actor, now=now, via=via, ask=ask,
+                                  description=it.task_description, done_when=it.task_done_when)
             new.update(project_id=pid, epic_id=epic_id, filing="epic" if epic_id else "standalone")
             post = [
                 ("update items set task_id = (select id from tasks where key = ?) where source = ? "
@@ -210,10 +220,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 ("update tasks set origin_item_id = (select id from items where source = ? and external_id = ?) "
                  "where key = ? and origin_item_id is null", (source, it.external_id, task_key)),
             ]
-            out["ask_tasks" if ask else "auto_tasks"] += 1
+            out["ask_tasks" if ask else "own_tasks" if epic is None else "auto_tasks"] += 1
         elif asked and stored is None:
             new["filing"] = "ignored"  # an ask already closed when first seen needs no task
-        linked = task is not None or epic is not None or ask_task
+        linked = task is not None or epic is not None or ask_task or own
 
         if stored is None:
             new.setdefault("filing", "unfiled")

@@ -23,6 +23,8 @@ LABEL_SLUG = r"^[a-z0-9-]{1,32}$"
 LABELS_MAX = 10
 # The done_when the worker writes for a task made from a linked item; reads show it as no criteria.
 AUTO_DONE_WHEN = "The linked work is live."
+# An ingest item's claim on another item: `<source>:<external_id>`.
+CLAIM = r"^[a-z][a-z0-9_-]{1,31}:.{1,200}$"
 
 
 # How many merged_into hops a merged-away task key is followed to its survivor.
@@ -51,7 +53,7 @@ def parse_ts(value: str) -> int:
 
 
 # --- ingest payload models (pydantic) ---
-from typing import Literal  # noqa: E402
+from typing import Annotated, Literal  # noqa: E402
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator  # noqa: E402
 
@@ -108,6 +110,16 @@ class ItemIn(BaseModel):
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=40)
     decision: DecisionIn | None = None
+    # An item that is itself a piece of work with a task of its own (Orca items, docs/api.md):
+    # a new or unfiled one with a project gets a standalone task carrying this text.
+    own_task: bool | None = None
+    task_description: str | None = Field(default=None, min_length=1, max_length=2000)
+    task_done_when: str | None = Field(default=None, min_length=1, max_length=300)
+    # Items of any source (`<source>:<external_id>`) that belong to this item's task.
+    claims: list[Annotated[str, Field(pattern=CLAIM)]] | None = Field(default=None, max_length=50)
+    # Reply codes of decisions to link to this item's task.
+    decision_codes: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(
+        default=None, max_length=20)
 
     _url = field_validator("url")(_http_url)
 

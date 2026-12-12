@@ -64,14 +64,25 @@ An ask may carry a `decision` object (a decision record, see [Decisions](#decisi
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
 says. A payload without `decision` is handled as before.
 
+An item may ask for **its own task** (the [Orca connector](connectors.md#orca-items) sends these; all
+optional, other payloads are unchanged): `own_task` (bool), `task_description` (1–2000 chars) and
+`task_done_when` (1–300). A new or `unfiled` item with `own_task` and a `project_key` that matched no
+task key, title ref or epic key gets a new standalone task in its project: summary = title,
+description = `task_description` (else "Created from <origin>"), done when = `task_done_when` (else
+the auto default), owner and `waiting_on` from the item, reporter = the ingest token; the item is its
+origin. An item without a project stays `unfiled` until a later post brings one. When it matched an
+`epic_key`, the task made under the epic takes the same text.
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
 Response 200: `{"accepted","created","updated","skipped_older","unknown_epic","linked_task",
 "auto_tasks","unknown_task","ask_tasks","decisions_created","decisions_updated",
-"unknown_decision_task","decision_rejected","decision_fields_dropped"}`. `unknown_epic` / `unknown_task` count the items whose key was
+"unknown_decision_task","decision_rejected","decision_fields_dropped","own_tasks","claims_filed",
+"claims_elsewhere","decisions_linked","decision_link_refused"}`. `unknown_epic` / `unknown_task` count the items whose key was
 unknown or canceled, `linked_task` the items linked by key or ref, `auto_tasks` the tasks made
-from epic keys, `ask_tasks` the tasks made for new open asks (each 0 when none). Ingest is idempotent; a
+from epic keys, `ask_tasks` the tasks made for new open asks, `own_tasks` the tasks made for `own_task` items (each 0
+when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.
 See [connectors.md](connectors.md).
 

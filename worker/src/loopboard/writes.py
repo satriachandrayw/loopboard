@@ -297,10 +297,12 @@ def item_origin(item: dict) -> str:
     return item.get("url") or f"{item['source']}:{item['external_id']}"
 
 
-def auto_task_stmts(item: dict, *, project_id, epic_id, seq, key, actor, now, via="api", ask=None) -> list:
-    """Insert a task made from an item (epic tag, filing, ask) and its task.created event. The item is
-    found by (source, external_id), so it may be inserted later in the same batch. `ask` sets the
-    task's question, answer_how, reply_code and ask_kind."""
+def auto_task_stmts(item: dict, *, project_id, epic_id, seq, key, actor, now, via="api", ask=None,
+                    description=None, done_when=None) -> list:
+    """Insert a task made from an item (epic tag, filing, ask, own task) and its task.created event.
+    The item is found by (source, external_id), so it may be inserted later in the same batch. `ask`
+    sets the task's question, answer_how, reply_code and ask_kind; `description` and `done_when`
+    replace the defaults ("Created from <origin>", the auto done when)."""
     ask = ask or {}
     owner = ((item.get("owner") or "").strip() or item["source"])[:100]
     summary = item["title"].strip()[:300] or key
@@ -312,7 +314,8 @@ def auto_task_stmts(item: dict, *, project_id, epic_id, seq, key, actor, now, vi
          ", question, answer_how, reply_code, ask_kind) "
          "values (?, ?, ?, ?, 'task', ?, ?, ?, 'todo', 'medium', ?, ?, ?, '[]', "
          "(select id from items where source = ? and external_id = ?), ?, ?, ?, ?, ?, ?, ?)",
-         (project_id, epic_id, seq, key, summary, f"Created from {item_origin(item)}", AUTO_DONE_WHEN, owner,
+         (project_id, epic_id, seq, key, summary, description or f"Created from {item_origin(item)}",
+          done_when or AUTO_DONE_WHEN, owner,
           item.get("waiting_on") or f"source:{item['source']}", actor, item["source"], item["external_id"], now, now, now,
           *(ask.get(c) for c in ("question", "answer_how", "reply_code", "ask_kind")))),
         ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
