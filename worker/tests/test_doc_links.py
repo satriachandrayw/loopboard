@@ -65,6 +65,8 @@ async def test_put_replaces_only_own_links(make_app, client_for):
     r = await put(client_for, app, a, "DEMO-1", [PLAN, DESIGN])
     assert [(x["role"], x["added_by"]) for x in await rows(repo)] == [("plan", "writer-b"), ("design", "writer-a")]
     assert [x["role"] for x in r.json()["links"]] == ["design"]
+    # the event names only what this writer added: B's plan was not added by A
+    assert (await doc_events(repo))[-1]["payload"] == {"writer": "writer-a", "added": [DESIGN["ref"]], "removed": []}
 
 
 async def test_put_is_idempotent(make_app, client_for):

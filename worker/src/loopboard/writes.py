@@ -605,12 +605,15 @@ async def put_doc_links(repo, principal, body: DocLinksPut, *, now: int) -> dict
     writer = principal.name
     stype, row = await _doc_subject(repo, body.subject)
     sid = row["id"]
+    current = await doc_links_of(repo, stype, sid)
+    before = [r for r in current if r["added_by"] == writer]
+    others = {(r["role"], r["ref"]) for r in current if r["added_by"] != writer}
     links, seen = [], set()
     for link in body.links:
         if (link.role, link.ref) not in seen:
             seen.add((link.role, link.ref))
-            links.append(link)
-    before = await doc_links_of(repo, stype, sid, writer)
+            if (link.role, link.ref) not in others:
+                links.append(link)
     old = {(r["role"], r["ref"]) for r in before}
     added = [link.ref for link in links if (link.role, link.ref) not in old]
     removed = [r["ref"] for r in before if (r["role"], r["ref"]) not in seen]
