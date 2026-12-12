@@ -187,3 +187,28 @@ it('test_paperclip_link_is_named_paperclip', async () => {
   const rows = within(screen.getByRole('table')).getAllByRole('row')
   expect(within(rows[0]).getByRole('link').textContent).toBe('📎 Paperclip "Fix the login page"')
 })
+
+it('test_task_detail_evidence_above_links', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail({
+    evidence_missing: ['plan'],
+    evidence: { stage: 'review', missing: ['plan'], checks: [
+      { rule: 'tracker', ok: true, ref: 'github-issues:acme/app#12' }, { rule: 'design', ok: true, ref: 'designs/Pin - Design.md', from: 'epic' },
+      { rule: 'plan', ok: false }, { rule: 'pr', ok: true, ref: 'github:2' }], exempt: [] },
+  }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  const side = screen.getByRole('complementary', { name: 'Properties' })
+  const block = within(side).getByRole('list', { name: 'Evidence' })
+  expect(within(block).getByText('No plan note linked')).toBeTruthy()
+  expect(within(block).getByText('designs/Pin - Design.md')).toBeTruthy()
+  const names = [...side.querySelectorAll('dt')].map((d) => d.textContent)
+  expect(names.indexOf('Evidence')).toBe(names.indexOf('Links') - 1)
+})
+
+it('test_task_detail_without_evidence_has_no_block', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail({ evidence: null }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  expect(screen.queryByRole('list', { name: 'Evidence' })).toBeNull()
+  expect([...document.querySelectorAll('.td-side dt')].map((d) => d.textContent)).not.toContain('Evidence')
+})

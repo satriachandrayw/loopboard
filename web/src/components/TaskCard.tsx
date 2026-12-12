@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
+import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
@@ -70,6 +71,11 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
   const onYou = waitKind(task.waiting_on) === 'human'
   const stalled = Boolean(task.stalled && !task.parked)
   const badge = projectBadgeColor(task.project_key)
+  // Missing evidence: one muted chip (never amber, never the stalled red), the rules as its tooltip.
+  const missing = task.evidence_missing ?? []
+  const evChip = missing.length > 0 && (
+    <span className="ev-chip" title={missing.map(evidenceLabel).join('\n')}>{`${missing.length} missing`}</span>
+  )
   return (
     <article
       className={`card task-card${task.stalled && !task.parked ? ' stalled' : ''}${task.status === 'done' ? ' done' : ''}`}
@@ -92,10 +98,11 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
       </div>
       <h3 className="ti"><a href={taskHref(task.key)}>{task.summary}</a></h3>
       {goal && <p className="goal">{goal}</p>}
-      {(labels.length > 0 || (task.epic_key && epicTitle)) && (
+      {(labels.length > 0 || (task.epic_key && epicTitle) || evChip) && (
         <div className="meta">
           {task.epic_key && epicTitle && <EpicChip epicKey={task.epic_key} title={epicTitle} color={badge} />}
           <LabelPills labels={labels} max={MAX_LABELS} />
+          {evChip}
         </div>
       )}
       <p className="links">{linksLine(task)}</p>

@@ -61,3 +61,21 @@ it('test_counts_refresh_on_write_event', async () => {
   act(() => { window.dispatchEvent(new Event(REFRESH_EVENT)) })
   await waitFor(() => expect(result.current.stalled).toBe(2))
 })
+
+it('test_evidence_count_is_its_own_not_in_the_inbox_count', async () => {
+  stubApi({
+    '/api/needs-you': [needsRow('DEMO-1', 'decide')],
+    '/api/unfiled': [unfiled(1, 1)],
+    '/api/evidence': { counts: { backlog: 1, ready: 2, in_progress: 3, review: 4 }, rows: [] },
+  })
+  const { result } = renderHook(() => useNav())
+  await waitFor(() => expect(result.current.evidence).toBe(10))
+  expect(result.current.inbox).toBe(2)
+})
+
+it('test_failed_evidence_read_hides_only_its_count', async () => {
+  stubApi({ '/api/needs-you': [needsRow('DEMO-1', 'decide')], '/api/unfiled': [], '/api/evidence': json({}, 500) })
+  const { result } = renderHook(() => useNav())
+  await waitFor(() => expect(result.current.inbox).toBe(1))
+  expect(result.current.evidence).toBeNull()
+})

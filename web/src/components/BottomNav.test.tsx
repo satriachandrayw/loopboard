@@ -25,7 +25,7 @@ const routes = {
 }
 
 const NAV: Nav = {
-  needs: 2, unfiled: 1, inbox: 3, stalled: 4,
+  needs: 2, unfiled: 1, inbox: 3, evidence: 99, stalled: 4,
   projects: [{ key: 'DEMO', name: 'Demo', open: 1, parked: 0, done: 0, epics: [{ key: 'DEMO-E1', title: 'Epic 1', column: 'todo' }] }],
 }
 const route = (r: Partial<Route> = {}): Route => ({ screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null, ...r })

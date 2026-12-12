@@ -57,3 +57,18 @@ it('test_task_card_shows_the_open_decision_marker', () => {
   cleanup()
   expect(show({}).container.querySelector('.decisions-open')).toBeNull()
 })
+
+it('test_task_card_evidence_chip', () => {
+  const { container } = show({ evidence_missing: ['plan', 'agent'] })
+  const chip = screen.getByText('2 missing')
+  expect(chip.getAttribute('title')).toContain('No plan note linked')
+  expect(chip.getAttribute('title')).toContain('No agent linked to the running work')
+  expect(chip.className).not.toMatch(/you|amber|red|stalled/)
+  expect(container.querySelector('.ev-chip')).toBe(chip)
+  cleanup()
+  expect(show({ evidence_missing: ['tracker'] }).getByText('1 missing')).toBeTruthy()
+  cleanup()
+  expect(show({ evidence_missing: [] }).container.querySelector('.ev-chip')).toBeNull()
+  cleanup()
+  expect(show({}).container.querySelector('.ev-chip')).toBeNull()
+})

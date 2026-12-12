@@ -177,8 +177,53 @@ export interface TaskView {
   refs: string[]
   reporter: string
   links_summary: Record<string, LinkSummary>
+  // The evidence rules the task fails at its stage, in rule order (docs/api.md, GET /api/evidence).
+  evidence_missing?: string[]
   last_activity_at: number
   decisions_open?: number
+}
+
+// One evidence rule at the task's stage: ok with what satisfies it (`ref`; `from` for doc rules), or missing.
+export interface EvidenceCheck {
+  rule: string
+  ok: boolean
+  ref?: string
+  from?: 'task' | 'epic'
+}
+
+export interface TaskEvidence {
+  stage: 'backlog' | 'ready' | 'in_progress' | 'review'
+  missing: string[]
+  checks: EvidenceCheck[]
+  exempt: { rule: string; why: string }[]
+}
+
+export interface DocLink {
+  kind: 'note' | 'url'
+  ref: string
+  title: string
+  role: string
+  added_by: string
+  added_at: number
+}
+
+// One row of GET /api/evidence.
+export interface EvidenceRow {
+  key: string
+  summary: string
+  project_key: string
+  epic_key: string | null
+  stage: TaskEvidence['stage']
+  owner: string
+  waiting_on: string | null
+  missing: string[]
+  labels: string[]
+  since: number
+}
+
+export interface EvidenceResponse {
+  counts: Record<TaskEvidence['stage'], number>
+  rows: EvidenceRow[]
 }
 
 export type DecisionStatus = 'open' | 'answered' | 'done' | 'failed' | 'moot' | 'expired' | 'dropped'
@@ -269,4 +314,9 @@ export interface TaskDetailResponse extends TaskView {
   epic_next_step?: string | null
   ask?: Ask | null
   decisions?: Decision[]
+  work_kind?: 'code' | 'other' | null
+  docs?: DocLink[]
+  epic_docs?: DocLink[]
+  // null for a decision task and a done or canceled one.
+  evidence?: TaskEvidence | null
 }

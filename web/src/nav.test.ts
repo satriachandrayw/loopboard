@@ -34,3 +34,10 @@ it('test_malformed_escape_falls_back_to_board', () => {
   expect(parseRoute('#/epic/%E0%A4%A', '').screen).toBe('board')
   expect(redirectFor('#/board?project=%E0%A4%A')).toBe('#/board')
 })
+
+it('test_inbox_evidence_tab_route', () => {
+  expect(parseRoute('#/inbox?tab=evidence', '').tab).toBe('evidence')
+  expect(parseRoute('#/inbox?tab=nope', '').tab).toBe('needs')
+  expect(navHref({ screen: 'inbox', tab: 'evidence', project: 'DEMO' })).toBe('#/inbox?project=DEMO&tab=evidence')
+  expect(redirectFor('#/inbox?tab=evidence')).toBeNull()
+})

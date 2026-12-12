@@ -1,12 +1,14 @@
 // Hash routes and the filters kept in them.
 export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task'
+export type InboxTab = 'needs' | 'unfiled' | 'evidence'
+const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence']
 
 export interface Route {
   screen: Screen
   key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>
   project: string // '' = all projects
   epic: string // '' unless screen is 'board'
-  tab: 'needs' | 'unfiled'
+  tab: InboxTab
   sel: string | null
 }
 
@@ -65,7 +67,7 @@ export function parseRoute(hash: string, stored: string): Route {
     key,
     project,
     epic: screen === 'board' ? (q.epic ?? '') : '',
-    tab: screen === 'inbox' && q.tab === 'unfiled' ? 'unfiled' : 'needs',
+    tab: screen === 'inbox' && TABS.includes(q.tab as InboxTab) ? (q.tab as InboxTab) : 'needs',
     sel: screen === 'inbox' ? q.sel || null : null,
   }
 }

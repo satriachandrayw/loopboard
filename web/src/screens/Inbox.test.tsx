@@ -7,7 +7,7 @@ import type { Nav } from '../useNav'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = '' })
 
-const NAV: Nav = { needs: 2, unfiled: 1, inbox: 3, stalled: 0, projects: [] }
+const NAV: Nav = { needs: 2, unfiled: 1, inbox: 3, evidence: 5, stalled: 0, projects: [] }
 
 it('test_inbox_tabs_show_counts_and_switch_via_url', async () => {
   stubApi({})
@@ -29,4 +29,16 @@ it('test_inbox_has_one_title_and_no_project_chips', async () => {
   render(<Inbox nav={NAV} />)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.queryByRole('group', { name: 'Project' })).toBeNull()
+})
+
+it('test_inbox_evidence_tab', async () => {
+  stubApi({ '/api/evidence': { counts: { backlog: 0, ready: 0, in_progress: 0, review: 0 }, rows: [] } })
+  window.location.hash = '#/inbox?tab=evidence'
+  render(<Inbox nav={NAV} />)
+  const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+  expect(tabs).toEqual(['Needs you 2', 'Unfiled 1', 'Evidence 5'])
+  expect(screen.getByRole('tab', { name: 'Evidence 5' }).getAttribute('aria-selected')).toBe('true')
+  expect(await screen.findByText('Every open task has its evidence.')).toBeTruthy()
+  await userEvent.click(screen.getByRole('tab', { name: 'Needs you 2' }))
+  expect(window.location.hash).toBe('#/inbox?tab=needs')
 })
