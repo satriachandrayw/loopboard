@@ -1,0 +1,24 @@
+{"id": "r1", "ok": true, "result": {"botId": "b-1", "botName": "Helper", "counts": {"planned": 1, "in_progress": 2, "waiting": 1, "needs_you": 1, "done": 1, "canceled": 1}, "nextCursor": "2", "items": [
+  {"uid": "u-1", "number": 1, "title": "[DEMO-E2] Plan the thing", "description": "", "doneMeans": null,
+   "status": "planned", "question": null, "wait": null, "links": [],
+   "lastActivityAt": 1799990000000, "createdAt": 1799980000000, "updatedAt": 1799990000000, "closedAt": null},
+  {"uid": "u-2", "number": 2, "title": "Build the app change", "description": "Why: users asked.", "doneMeans": "The PR is merged.",
+   "status": "in_progress", "question": null, "wait": null,
+   "links": [
+     {"kind": "dispatch", "ref": "ctx_aaa1", "latest": null, "title": "Build it", "state": "working", "agent": "claude",
+      "startedAt": 1799991000000, "settledAt": null, "report": null},
+     {"kind": "pr", "ref": "acme/app#7", "pr": null}],
+   "lastActivityAt": 1799992000000, "createdAt": 1799980000000, "updatedAt": 1799991500000, "closedAt": null},
+  {"uid": "u-3", "number": 3, "title": "Site copy", "description": "Copy update.", "doneMeans": "Live.",
+   "status": "waiting", "question": null, "wait": {"text": "Waiting for review on the preview", "at": 1799993000000},
+   "links": [
+     {"kind": "url", "ref": "https://github.com/acme/site/tree/preview"},
+     {"kind": "automation", "ref": "a-1", "name": "Check later", "active": true}],
+   "lastActivityAt": 1799993000000, "createdAt": 1799980000000, "updatedAt": 1799993000000, "closedAt": null},
+  {"uid": "u-4", "number": 4, "title": "Pick the pricing shape", "description": "Started by D-10. See also D-11.", "doneMeans": "Owner picks.",
+   "status": "needs_you",
+   "question": {"text": "Pick D-11 or D-12?", "gist": "Pricing shape", "decisions": [{"question": "Which pricing shape?"}]},
+   "wait": null,
+   "links": [{"kind": "pr", "ref": "acme/legacy#3", "pr": null}],
+   "lastActivityAt": 1799994000000, "createdAt": 1799980000000, "updatedAt": 1799994000000, "closedAt": null}
+]}}

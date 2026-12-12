@@ -65,11 +65,18 @@ class Item:
     answer_how: str | None = None
     reply_code: str | None = None
     decision: dict | None = None
+    # Own-task fields (Orca connector), omitted when None like the ask fields.
+    own_task: bool | None = None
+    task_description: str | None = None
+    task_done_when: str | None = None
+    claims: list[str] | None = None
+    decision_codes: list[str] | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
-        for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision"):
+        for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
+                  "task_description", "task_done_when", "claims", "decision_codes"):
             if d[k] is None:
                 del d[k]
         return d

@@ -1,0 +1,21 @@
+{"id": "r2", "ok": true, "result": {"botId": "b-1", "botName": "Helper", "counts": {}, "nextCursor": null, "items": [
+  {"uid": "u-5", "number": 5, "title": "Old site fix", "description": "Done long ago.", "doneMeans": "Live.",
+   "status": "done", "question": null, "wait": null,
+   "links": [
+     {"kind": "dispatch", "ref": "ctx_bbb2", "latest": "ctx_bbb9", "title": "Fix it", "state": "completed", "agent": "codex",
+      "startedAt": 1796500000000, "settledAt": 1796501000000, "report": {"subject": "x", "body": "never read"}}],
+   "lastActivityAt": 1796501000000, "createdAt": 1796400000000, "updatedAt": 1796501000000, "closedAt": 1796502000000},
+  {"uid": "u-6", "number": 6, "title": "Two-repo spike", "description": "", "doneMeans": "",
+   "status": "canceled", "question": null, "wait": null,
+   "links": [
+     {"kind": "dispatch", "ref": "ctx_ccc3", "latest": null, "title": "Spike A", "state": "failed", "agent": "claude",
+      "startedAt": 1799981000000, "settledAt": 1799982000000, "report": null},
+     {"kind": "dispatch", "ref": "ctx_ddd4", "latest": null, "title": null, "state": "stopped", "agent": "claude",
+      "startedAt": 1799983000000, "settledAt": 1799984000000, "report": null},
+     {"kind": "dispatch", "ref": "ctx_eee5", "latest": null, "title": "Odd state", "state": "handed_off", "agent": "",
+      "startedAt": 1799985000000, "settledAt": null, "report": null}],
+   "lastActivityAt": 1799986000000, "createdAt": 1799980000000, "updatedAt": 1799986000000, "closedAt": 1799986000000},
+  {"uid": "u-7", "number": 7, "title": "Waiting for a worker slot", "description": "Nothing runs yet.", "doneMeans": null,
+   "status": "in_progress", "question": null, "wait": null, "links": [],
+   "lastActivityAt": null, "createdAt": 1799980000000, "updatedAt": 1799987000000, "closedAt": null}
+]}}

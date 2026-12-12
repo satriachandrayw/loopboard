@@ -1,0 +1,307 @@
+"""Orca bot item connector (read-only; docs/design-lifecycle-connectors.md, Part 1).
+
+Runs three Orca CLI reads only: `bot item list`, `repo list` and `orchestration worker-show`. Each
+Orca item becomes one item that asks for its own task; each of its worker dispatches becomes one
+more item that the Orca item claims, as are its PRs. Free text read: title, description, done-means,
+the wait text, the question's first prompt and its decision codes, worker titles. Worker reports,
+item comments, events and close notes are never read.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from collections import Counter
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .contract import Item, SourceError, split_key_prefix
+
+# Orca status -> (status_category, who it waits on)
+STATUS = {
+    "planned": ("todo", "bot"),
+    "in_progress": ("in_progress", "worker"),
+    "waiting": ("in_progress", "source"),
+    "needs_you": ("blocked", "human"),
+    "done": ("done", None),
+    "canceled": ("canceled", None),
+}
+WORKER = {"working": "in_progress", "completed": "done", "failed": "canceled", "stopped": "canceled"}
+DCODE = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
+GH_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)(?:/|$)")
+PR_REF = re.compile(r"^([\w.-]+/[\w.-]+)#([0-9]+)$")
+REMOTE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_ARG = r"[A-Za-z0-9][A-Za-z0-9._=+/-]{0,199}"
+# The only Orca commands this connector runs (argv after the binary), matched in full.
+ALLOWED = (
+    re.compile(rf"bot\x00item\x00list\x00--bot\x00{_ARG}\x00--all\x00--json\x00--limit\x00100(\x00--cursor\x00{_ARG})?"),
+    re.compile(r"repo\x00list\x00--json"),
+    re.compile(r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json"),
+)
+MAX_CLAIMS = 50
+MAX_CODES = 20
+MAX_PAGES = 50
+
+
+def slug(s: str) -> str:
+    return _NAME.sub("-", (s or "").strip()).strip("-").lower()[:64]
+
+
+def _iso(ms) -> str:
+    return datetime.fromtimestamp(int(ms) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _text(v, n) -> str | None:
+    v = (v or "").strip() if isinstance(v, str) else ""
+    return v[:n] or None
+
+
+def _dispatches(raw) -> list[dict]:
+    return [link for link in raw.get("links") or [] if link.get("kind") == "dispatch"]
+
+
+def _norm(repo: str, aliases: dict) -> str:
+    return aliases.get(repo, repo)
+
+
+def pr_claims(raw, *, aliases: dict) -> list[str]:
+    out = []
+    for link in raw.get("links") or []:
+        m = PR_REF.match(link.get("ref") or "") if link.get("kind") == "pr" else None
+        if m:
+            out.append(f"github:{_norm(m.group(1), aliases)}#{m.group(2)}")
+    return list(dict.fromkeys(out))
+
+
+def project_for(raw, *, repos: dict, aliases: dict, worker_repo: Callable[[dict], str | None]):
+    """(project key, how): the PRs' repos, else GitHub URL links, else the repo most workers ran in
+    (a tie goes to the newest worker); (None, None) when none maps."""
+    prs = [c.split(":", 1)[1].rsplit("#", 1)[0] for c in pr_claims(raw, aliases=aliases)]
+    mapped = [repos[r] for r in prs if r in repos]
+    if mapped:
+        return Counter(mapped).most_common(1)[0][0], "pr"
+    urls = [GH_URL.match(link.get("ref") or "") for link in raw.get("links") or [] if link.get("kind") == "url"]
+    mapped = [repos[_norm(m.group(1), aliases)] for m in urls if m and _norm(m.group(1), aliases) in repos]
+    if mapped:
+        return Counter(mapped).most_common(1)[0][0], "url"
+    votes: Counter = Counter()
+    newest: dict[str, int] = {}
+    for d in sorted(_dispatches(raw), key=lambda d: d.get("startedAt") or 0):
+        r = worker_repo(d)
+        r = _norm(r, aliases) if r else None
+        if r in repos:
+            votes[repos[r]] += 1
+            newest[repos[r]] = d.get("startedAt") or 0
+    if votes:
+        return max(votes, key=lambda k: (votes[k], newest[k])), "worker"
+    return None, None
+
+
+def decision_codes(raw) -> list[str] | None:
+    q = raw.get("question") or {}
+    text = " ".join(t for t in (q.get("text"), raw.get("description")) if isinstance(t, str))
+    codes = list(dict.fromkeys(DCODE.findall(text)))[:MAX_CODES]
+    return codes or None
+
+
+def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: list[str],
+             aliases: dict | None = None) -> Item:
+    status = raw.get("status")
+    if status not in STATUS:
+        raise SourceError(f"unknown status: {status}")
+    category, waits = STATUS[status]
+    running = [d for d in _dispatches(raw) if d.get("state") == "working"]
+    next_step = None
+    if waits == "bot":
+        waiting = f"agent:{prefix}"
+    elif waits == "worker":
+        agent = slug(running[0].get("agent") or "") if running else ""
+        waiting = f"agent:{agent or prefix}"
+        if running:
+            next_step = f"Worker {running[0].get('agent') or prefix} running: {running[0].get('title') or ''}".strip()
+    elif waits == "source":
+        waiting = "source:orca"
+        next_step = (raw.get("wait") or {}).get("text")
+    elif waits == "human":
+        waiting = f"human:{human}"
+        q = raw.get("question") or {}
+        first = ((q.get("decisions") or [{}])[0] or {}).get("question")
+        next_step = first or q.get("gist") or q.get("text")
+    else:
+        waiting = None
+    stamps = [s for s in (raw.get("lastActivityAt"), raw.get("updatedAt"), raw.get("createdAt")) if s]
+    if not stamps:
+        raise SourceError(f"no timestamps on item {raw.get('number')}")
+    epic_key, task_key, title = split_key_prefix(str(raw["title"]))
+    claims = (pr_claims(raw, aliases=aliases or {}) + worker_ids)[:MAX_CLAIMS] if project else []
+    return Item(
+        source="orca", external_id=f"{prefix}#{raw['number']}", title=title.strip()[:300] or f"Item {raw['number']}",
+        url=None, status_category=category, raw_status=status, owner=f"agent:{prefix}", waiting_on=waiting,
+        blocked_reason="needs_input" if status == "needs_you" else None,
+        next_step=_text(next_step, 200), project_key=project, epic_key=epic_key, task_key=task_key,
+        last_activity_at=_iso(max(stamps)), own_task=True,
+        task_description=_text(raw.get("description"), 2000), task_done_when=_text(raw.get("doneMeans"), 300),
+        claims=claims or None, decision_codes=decision_codes(raw))
+
+
+def map_worker(d: dict, *, item: dict, prefix: str, project: str | None) -> Item:
+    state = d.get("state") or "completed"
+    category = WORKER.get(state, "done")
+    agent = f"agent:{slug(d.get('agent') or '') or prefix}"
+    stamps = [s for s in (d.get("settledAt"), d.get("startedAt"), item.get("createdAt")) if s]
+    return Item(
+        source="orca", external_id=f"{prefix}#{item['number']}/{d['ref']}",
+        title=(_text(d.get("title"), 300) or d["ref"]), url=None, status_category=category, raw_status=state,
+        owner=agent, waiting_on=agent if category == "in_progress" else None, blocked_reason=None,
+        next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)))
+
+
+def git_origin(path: str) -> str | None:
+    """`owner/repo` of a local folder's GitHub origin remote (read-only), else None."""
+    try:
+        p = subprocess.run(["git", "-C", path, "config", "--get", "remote.origin.url"], capture_output=True,
+                           text=True, timeout=10, env=_child_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = REMOTE.search(p.stdout.strip()) if p.returncode == 0 else None
+    return m.group(1) if m else None
+
+
+def repo_name(rec: dict, *, git_remote) -> str | None:
+    """`owner/repo` of an Orca repo record: its recorded remote identity, its upstream, else the
+    folder's origin remote."""
+    key = ((rec.get("gitRemoteIdentity") or {}).get("canonicalKey") or "")
+    if key.startswith("github.com/"):
+        return key.split("github.com/", 1)[1]
+    up = rec.get("upstream") or {}
+    if up.get("owner") and up.get("repo"):
+        return f"{up['owner']}/{up['repo']}"
+    if git_remote and rec.get("path"):
+        return git_remote(rec["path"])
+    return None
+
+
+def _envelope(out: str):
+    try:
+        d = json.loads(out)
+    except (TypeError, ValueError):
+        raise SourceError("orca returned invalid JSON") from None
+    if not isinstance(d, dict) or not d.get("ok"):
+        err = d.get("error") if isinstance(d, dict) else None
+        code = err.get("code") if isinstance(err, dict) else err
+        raise SourceError(f"orca error: {code or 'unknown'}")
+    return d.get("result")
+
+
+def _load_cache(path) -> dict:
+    if not path:
+        return {}
+    try:
+        d = json.loads(Path(path).read_text())
+        return {k: v for k, v in d.items() if isinstance(k, str) and (v is None or isinstance(v, str))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
+            aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin) -> list[Item]:
+    """Workers first, then Orca items (a claim is filed once both are stored)."""
+    raws, cursor = [], None
+    for _ in range(MAX_PAGES):
+        page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
+                                  *(["--cursor", cursor] if cursor else [])]))
+        if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+            raise SourceError("unexpected item list shape")
+        raws += page["items"]
+        cursor = page.get("nextCursor")
+        if not cursor:
+            break
+    else:
+        raise SourceError("too many item pages")
+    if closed_days:
+        raws = [r for r in raws if not r.get("closedAt") or now - r["closedAt"] / 1000 <= closed_days * 86400]
+    seen: dict = _load_cache(cache)
+    loaded = dict(seen)
+    records = None
+
+    def worker_repo(d: dict) -> str | None:
+        nonlocal records
+        ref = d.get("latest") or d.get("ref")
+        if not ref:
+            return None
+        if ref not in seen:
+            res = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
+            ws = (res or {}).get("workspace") or "" if isinstance(res, dict) else ""
+            seen[ref] = ws.split("::", 1)[0] or None
+        if seen[ref] is None:
+            return None
+        if records is None:
+            listed = _envelope(run_cli([cli, "repo", "list", "--json"]))
+            records = {r.get("id"): r for r in (listed or {}).get("repos") or []}
+        rec = records.get(seen[ref])
+        return repo_name(rec, git_remote=git_remote) if rec else None
+
+    workers, items = [], []
+    try:
+        for r in raws:
+            if r.get("status") not in STATUS:
+                raise SourceError(f"unknown status: {r.get('status')}")
+            project, _ = project_for(r, repos=repos, aliases=aliases, worker_repo=worker_repo)
+            ws = [map_worker(d, item=r, prefix=prefix, project=project) for d in _dispatches(r)] if project else []
+            workers += ws
+            items.append(map_item(r, prefix=prefix, human=human, project=project,
+                                  worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases))
+    except SourceError:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise SourceError("malformed orca item") from None
+    if cache and seen != loaded:
+        Path(cache).write_text(json.dumps(seen, sort_keys=True))
+    return workers + items
+
+
+def check_argv(args: list[str]) -> None:
+    joined = "\x00".join(args)
+    if not any(p.fullmatch(joined) for p in ALLOWED):
+        raise SourceError("refused orca command")
+
+
+def _child_env(exclude=()) -> dict[str, str]:
+    """Minimal environment for a child process: never a Loopboard or GitHub token."""
+    return {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG") and k not in exclude}
+
+
+def run_cli_subprocess(argv: list[str], *, exclude=()) -> str:
+    check_argv(argv[1:])
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=120, env=_child_env(exclude))
+    except (OSError, subprocess.SubprocessError):
+        raise SourceError("cannot run orca") from None
+    if p.returncode != 0:
+        raise SourceError(f"orca exited {p.returncode}")
+    return p.stdout
+
+
+def replay_runner(directory) -> Callable[[list[str]], str]:
+    """Answers from recorded files: list-1.json (then list-<cursor>.json), repos.json and
+    worker-<dispatch>.json."""
+    d = Path(directory)
+
+    def run(argv: list[str]) -> str:
+        args = argv[1:]
+        check_argv(args)
+        if args[:3] == ["bot", "item", "list"]:
+            name = f"list-{args[-1]}.json" if "--cursor" in args else "list-1.json"
+        elif args[:2] == ["repo", "list"]:
+            name = "repos.json"
+        else:
+            name = f"worker-{args[3]}.json"
+        try:
+            return (d / name).read_text()
+        except OSError:
+            raise SourceError(f"missing replay file {name}") from None
+
+    return run

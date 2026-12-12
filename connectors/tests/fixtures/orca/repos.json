@@ -1,0 +1,5 @@
+{"id": "r3", "ok": true, "result": {"repos": [
+  {"id": "repo-1", "path": "/nonexistent/app", "gitRemoteIdentity": {"canonicalKey": "github.com/acme/app"}, "upstream": null},
+  {"id": "repo-2", "path": "/nonexistent/site", "gitRemoteIdentity": null, "upstream": {"owner": "acme", "repo": "site"}},
+  {"id": "repo-3", "path": "/nonexistent/other", "gitRemoteIdentity": null, "upstream": null}
+]}}
