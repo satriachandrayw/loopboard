@@ -50,7 +50,7 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
   const inProject = (route.screen === 'board' && Boolean(route.project || route.epic)) || route.screen === 'epic'
   return (
     <>
-      <nav aria-label="Bottom navigation" className="bottom-nav border-t bg-card">
+      <nav aria-label="Bottom navigation" className="bottom-nav border-t border-border bg-card">
         <ul className="mx-auto flex max-w-[560px]">
           <li className="flex-1">
             <TabLink href={navHref({ screen: 'inbox' })} Icon={Inbox} label="Inbox" n={nav.inbox} you current={route.screen === 'inbox'} />
@@ -71,8 +71,8 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
       </nav>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" aria-describedby={undefined}
-          className="mx-auto max-h-[80dvh] max-w-[560px] gap-0 rounded-t-xl bg-card p-0 pb-[env(safe-area-inset-bottom)]">
-          <div className="flex items-center justify-between border-b px-4 py-2">
+          className="mx-auto max-h-[80dvh] max-w-[560px] gap-0 rounded-t-xl border-border bg-card p-0 pb-[env(safe-area-inset-bottom)]">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2">
             <SheetTitle className="font-mono text-[11px] font-medium uppercase tracking-widest text-muted-foreground">Projects</SheetTitle>
             <SheetClose asChild>
               <button type="button" aria-label="Close"
@@ -86,7 +86,7 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
             {nav.projects ? <Tree projects={nav.projects} route={route} />
               : <p className="px-2 text-sm text-muted-foreground">Loading projects…</p>}
           </div>
-          <div className="border-t p-3"><ThemeToggle /></div>
+          <div className="border-t border-border p-3"><ThemeToggle /></div>
         </SheetContent>
       </Sheet>
     </>
