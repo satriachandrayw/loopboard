@@ -684,8 +684,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0):
     out["ask"] = await _detail_ask(repo, row, now)
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
-        views = await _decision_views_by_code(repo, [out["ask"]["reply_code"]])
-        out["ask"]["decision"] = views.get(out["ask"]["reply_code"])
+        await _attach_decisions(repo, [out["ask"]], await _decision_states(repo, [out["ask"]["reply_code"]]))
     out["links"] = [_link_entry(i, now, th, row["parked"]) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "

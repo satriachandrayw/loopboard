@@ -88,6 +88,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-2",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -259,6 +262,9 @@
     "project_key": "DEMO",
     "task_key": null,
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -719,6 +725,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-3",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [],
     "seq": 3
@@ -788,6 +797,9 @@
     "project_key": "DEMO",
     "task_key": null,
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -1133,6 +1145,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-2",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -1445,6 +1460,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-3",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [],
     "seq": 3
@@ -1540,6 +1558,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-2",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -1687,6 +1708,9 @@
     "project_key": "DEMO",
     "task_key": null,
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [
      {
@@ -2064,6 +2088,9 @@
     "project_key": "DEMO",
     "task_key": "DEMO-3",
     "epic_key": "DEMO-E1",
+    "context": null,
+    "context_source": null,
+    "context_drafted": false,
     "asked_at": 10,
     "events": [],
     "seq": 3
@@ -2278,6 +2305,9 @@
      "project_key": "DEMO",
      "task_key": "DEMO-2",
      "epic_key": "DEMO-E1",
+     "context": null,
+     "context_source": null,
+     "context_drafted": false,
      "asked_at": 10,
      "events": [
       {
@@ -2463,6 +2493,9 @@
      "project_key": "DEMO",
      "task_key": "DEMO-2",
      "epic_key": "DEMO-E1",
+     "context": null,
+     "context_source": null,
+     "context_drafted": false,
      "asked_at": 10,
      "events": [
       {
@@ -2634,6 +2667,9 @@
      "project_key": "DEMO",
      "task_key": null,
      "epic_key": "DEMO-E1",
+     "context": null,
+     "context_source": null,
+     "context_drafted": false,
      "asked_at": 10,
      "events": [
       {
@@ -3094,6 +3130,9 @@
      "project_key": "DEMO",
      "task_key": "DEMO-3",
      "epic_key": "DEMO-E1",
+     "context": null,
+     "context_source": null,
+     "context_drafted": false,
      "asked_at": 10,
      "events": [],
      "seq": 3
@@ -3167,6 +3206,9 @@
      "project_key": "DEMO",
      "task_key": null,
      "epic_key": "DEMO-E1",
+     "context": null,
+     "context_source": null,
+     "context_drafted": false,
      "asked_at": 10,
      "events": [
       {
