@@ -3,7 +3,12 @@ export const DECISIONS_HEADING = 'Decisions'
 export const DECISION_OPEN_ONE = '1 decision open'
 export const DECISION_OPEN_MANY = '{n} decisions open'
 
-export const DECISION_PICK_LABEL = 'picked'
+// The agent's pick, tagged on that option (or a line of its own when the decision has no options). It is a
+// recommendation, never a choice: he still taps to choose.
+export const RECOMMENDED = 'Recommended'
+export const recommendedLine = (pick: string) => `${RECOMMENDED}: ${pick}`
+// On an answered decision, the option he chose.
+export const YOUR_ANSWER = 'Your answer'
 export const DECISION_VIA_LABEL = 'via'
 export const DECISION_TARGET_LABEL = 'target'
 export const DECISION_EVIDENCE_LABEL = 'outcome'

@@ -221,7 +221,66 @@ it('test_decision_row_shows_the_typed_answer_and_marks_no_option', () => {
   const { container } = render(<DecisionRow decision={dec({ status: 'answered', answer: words, pick: null,
     answered_by: 'human:owner', answered_via: 'loopboard', answered_at: 1 })} />)
   expect(container.querySelector('.answer')!.textContent).toBe(words)
-  expect(container.querySelector('.options .picked')).toBeNull()
+  expect(container.querySelector('.options .rec-tag')).toBeNull()
+})
+
+// The agent's pick is tagged on its own choice, in words; nothing is chosen for him.
+const optionLabels = (form: HTMLElement) =>
+  Array.from(form.querySelectorAll('.answer-option')).map((l) => ({
+    text: l.textContent, tagged: l.querySelector('.rec-tag')?.textContent ?? null,
+    checked: (l.querySelector('input') as HTMLInputElement).checked,
+  }))
+
+it('test_the_agents_pick_shows_a_recommended_tag_on_that_choice_only', async () => {
+  stub({}, dec({ options: ['a) CSV', 'b) JSON', 'c) Both'], pick: 'b' }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await screen.findByRole('radio', { name: 'b) JSON Recommended' })
+  expect(optionLabels(container.querySelector('form')!)).toEqual([
+    { text: 'a) CSV', tagged: null, checked: false },
+    { text: 'b) JSON Recommended', tagged: 'Recommended', checked: false },
+    { text: 'c) Both', tagged: null, checked: false },
+    { text: OTHER, tagged: null, checked: false },
+  ])
+  expect((send() as HTMLButtonElement).disabled).toBe(true) // not preselected: he still taps to choose
+})
+
+it('test_a_text_pick_tags_the_option_with_that_text', async () => {
+  stub({}, dec({ pick: 'a) CSV' }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await screen.findByRole('radio', { name: 'a) CSV Recommended' })
+  expect(container.querySelectorAll('.rec-tag')).toHaveLength(1)
+})
+
+it('test_no_tag_when_there_is_no_pick_or_it_names_nothing', async () => {
+  for (const pick of [null, 'd', 'maybe']) {
+    stub({}, dec({ pick }))
+    const { container } = render(<AnswerControls code="D-1" />)
+    await screen.findByLabelText('a) CSV')
+    expect(container.querySelector('.rec-tag')).toBeNull()
+    cleanup()
+    resetAnswerFlag()
+  }
+})
+
+it('test_decision_row_tags_the_pick_on_the_open_and_the_answered_row_alike', async () => {
+  const opts = { options: ['a) CSV', 'b) JSON', 'c) Both'], pick: 'b' }
+  const tagged = (c: HTMLElement) => Array.from(c.querySelectorAll('.options li')).map((li) =>
+    li.querySelector('.rec-tag') ? li.textContent : null)
+  const done = render(<DecisionRow decision={dec({ ...opts, status: 'answered', answer: 'JSON',
+    answered_by: 'human:owner', answered_via: 'telegram', answered_at: 1 })} />)
+  expect(tagged(done.container)).toEqual([null, 'b) JSON Recommended', null])
+  expect(done.container.textContent).not.toContain('picked')
+  cleanup()
+  stub({}, dec(opts))
+  const open = render(<DecisionRow decision={dec(opts)} />)
+  await screen.findByRole('radio', { name: 'b) JSON Recommended' })
+  expect(tagged(open.container)).toEqual([null, 'b) JSON Recommended', null])
+})
+
+it('test_decision_row_says_a_text_only_pick_is_recommended', () => {
+  const { container } = render(<DecisionRow decision={dec({ options: [], pick: 'ship it Friday', status: 'answered',
+    answer: 'ok', answered_at: 1 })} />)
+  expect(container.querySelector('.rec-text')!.textContent).toBe('Recommended: ship it Friday')
 })
 
 it('the task and epic Decisions rows get the same controls when the decision is open', async () => {

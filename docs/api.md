@@ -334,7 +334,10 @@ seconds) set, a task created before it skips `tracker`, `design` and `plan` (`be
 ## Decisions
 
 A decision record is the ADR-style record of one ask: question, options, pick, answer, who answered
-and how, status and outcome. Its code is the ask item's `reply_code`; one row per code.
+and how, status and outcome. Its code is the ask item's `reply_code`; one row per code. `pick` is the
+asking agent's recommendation (an option's text or letter), never the owner's choice: the answer route leaves
+it alone. The web tags that option "Recommended" (on the answer form and the read-only rows, nothing
+preselected) and, once answered, tags the option the `answer` names "Your answer".
 
 Ingest: an item with `question` and `reply_code` may carry `decision`, an object with keys `task`
 (`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
@@ -423,8 +426,8 @@ them is needed. `text` alone is allowed on any decision: on one with options it 
 web's "Other" choice), stored as `answer` with no `pick`. `expected_seq` (0 or more) is the
 decision's change sequence the caller saw; when sent, the write is a compare-and-set on it (a mismatch is
 409 `stale_seq`), so the first answer wins across both channels. It sets `status` `answered`, `answer` (the
-text when given, else the chosen option's text), `pick` (the letter), `answered_by`, `answered_via`,
-`answered_at` and `status_at`, moves the sequence above every other row so [the mirror](#get-apidecisions)
+text when given, else the chosen option's text), `answered_by`, `answered_via`,
+`answered_at` and `status_at` (never `pick`: it stays the agent's recommendation), moves the sequence above every other row so [the mirror](#get-apidecisions)
 returns it, and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
 `telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
 Returns the decision view.

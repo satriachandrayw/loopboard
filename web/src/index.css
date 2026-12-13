@@ -528,6 +528,12 @@ table.t a { color: var(--text); }
 .answer-text { display: flex; flex-direction: column; gap: 4px; }
 .answer-text textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--chip-on-line); border-radius: 6px; background: transparent; color: var(--text); }
 .answer-count { align-self: flex-end; font-size: 11px; color: var(--mute); }
+/* The agent's pick: a word on that option, not a colour (neutral; amber stays for "waiting on you"). */
+.rec-tag, .ans-tag { display: inline-block; flex: none; font-size: 10.5px; font-weight: 500; line-height: 1.5; padding: 0 6px;
+  border-radius: 5px; border: 1px solid var(--chip-on-line); background: var(--chip-on); color: var(--text);
+  white-space: nowrap; vertical-align: 1px; }
+/* His own choice: the same shape, outlined only, so the two tags tell apart without colour. */
+.ans-tag { background: transparent; border-color: var(--mute); }
 .answer-done, .answer-stale { margin-top: 10px; }
 .answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 

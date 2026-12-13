@@ -3,9 +3,11 @@ import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
 import { ANSWER, ANSWER_AT, ANSWER_TEXT_MAX } from '../decisionCopy'
+import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 import CopyCode from './CopyCode'
+import { RecommendedTag } from './DecisionTags'
 
 type Outcome =
   | { kind: 'form' }
@@ -101,6 +103,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
   }
   const options = view.options ?? []
   const hasOptions = options.length > 0
+  // The agent's pick gets a tag on its own choice; nothing is preselected, he still taps to choose.
+  const rec = optionIndex(options, view.pick)
 
   if (outcome.kind === 'answered') {
     return <p className="s answer-done" role="status">{outcome.line}</p>
@@ -178,7 +182,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
             <label key={o} className="answer-option">
               <input type="radio" name={`answer-${code}`} value={letter(i)} checked={pick === letter(i)}
                 onChange={() => setPick(letter(i))} />
-              <span>{o}</span>
+              {/* The tag flows inline after the text, so a wrapped option keeps it beside its last word. */}
+              <span>{o}{i === rec && <>{' '}<RecommendedTag /></>}</span>
             </label>
           ))}
           <label className="answer-option">

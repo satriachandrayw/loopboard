@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from loopboard import reads
 from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
-from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, option_index, transition
+from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
@@ -104,17 +104,16 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         raise HTTPException(422, refusal)
     if body.expected_seq is not None and d["seq"] != body.expected_seq:
         return JSONResponse({"error": "stale_seq", "seq": d["seq"], "decision": await view()}, status_code=409)
-    i = option_index(body.option, options)
-    pick = body.option if i is not None else None
+    # pick stays the agent's recommendation: his choice is the answer (and the event's option).
     value = answer_value(body.option, body.text, options)
     seq_guard, seq_args = ("and seq = ?", (body.expected_seq,)) if body.expected_seq is not None else ("", ())
     payload = {"option": body.option, "text": body.text, "expected_seq": body.expected_seq,
                "who": who.removeprefix("human:")}
     res = await repo.batch([
-        ("update decisions set status = 'answered', answer = ?, pick = ?, answered_by = ?, answered_via = ?, "
+        ("update decisions set status = 'answered', answer = ?, answered_by = ?, answered_via = ?, "
          "answered_at = ?, status_at = ?, updated_at = ?, seq = (select coalesce(max(seq), 0) + 1 from decisions) "
          f"where id = ? and status = 'open' {seq_guard}",
-         (value, pick, who, via, now, now, now, d["id"], *seq_args)),
+         (value, who, via, now, now, now, d["id"], *seq_args)),
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, ?, 'decision.answered', ? where changes() > 0",
          (d["id"], now, p.name, via, json.dumps(payload, sort_keys=True))),

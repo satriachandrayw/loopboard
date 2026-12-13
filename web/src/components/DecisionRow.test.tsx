@@ -18,7 +18,9 @@ it('test_decision_row_renders_each_field', () => {
   expect(screen.getByText('D-1')).toBeTruthy()
   expect(screen.getByText('Ship the demo on Friday?')).toBeTruthy()
   expect(screen.getByText('answered')).toBeTruthy()
-  expect(screen.getByText('picked: a) yes').className).toBe('picked')
+  const yes = screen.getByText('a) yes').closest('li')!
+  expect(yes.querySelector('.rec-tag')!.textContent).toBe('Recommended')
+  expect(container.textContent).not.toContain('picked')
   expect(screen.getByText('b) no')).toBeTruthy()
   expect(screen.getByText('Yes, ship it.')).toBeTruthy()
   expect(screen.getByText('human:owner · via telegram')).toBeTruthy()
@@ -26,6 +28,34 @@ it('test_decision_row_renders_each_field', () => {
   expect(screen.getByText('outcome: PR merged')).toBeTruthy()
   expect(screen.getByText('Linked to DEMO-1')).toBeTruthy()
   expect(container.querySelectorAll('.trail li')).toHaveLength(1)
+})
+
+// An answered row shows both: the agent's pick and what he chose, so going against the pick is plain to see.
+const tagsOf = (c: HTMLElement) => Array.from(c.querySelectorAll('.options li')).map((li) =>
+  Array.from(li.querySelectorAll('.rec-tag, .ans-tag')).map((t) => t.textContent).join(' + '))
+
+it('test_answered_row_tags_his_answer_apart_from_the_agents_pick', () => {
+  const d = { ...decision, options: ['a) CSV', 'b) JSON', 'c) Both'], pick: 'b', answer: 'a) CSV' }
+  const { container } = render(<DecisionRow decision={d} />)
+  expect(tagsOf(container)).toEqual(['Your answer', 'Recommended', ''])
+})
+
+it('test_answer_on_the_pick_carries_both_tags', () => {
+  const d = { ...decision, options: ['a) CSV', 'b) JSON'], pick: 'b', answer: 'b) JSON' }
+  const { container } = render(<DecisionRow decision={d} />)
+  expect(tagsOf(container)).toEqual(['', 'Recommended + Your answer'])
+})
+
+it('test_no_answer_tag_for_own_words_an_open_row_or_an_agents_answer', () => {
+  for (const extra of [
+    { answer: 'neither: ship both formats' },
+    { status: 'open' as const, answer: null },
+    { answer: 'a) yes', answered_by: 'agent:bot' },
+  ]) {
+    const { container } = render(<DecisionRow decision={{ ...decision, ...extra }} />)
+    expect(container.querySelector('.ans-tag')).toBeNull()
+    cleanup()
+  }
 })
 
 it('test_decision_row_compact_hides_the_trail', () => {

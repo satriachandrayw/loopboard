@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPut, ApiError, AuthError } from '../api'
-import { DECISION_PICK_LABEL, DECISION_STATUS_TEXT } from '../decisionCopy'
+import { DECISION_STATUS_TEXT } from '../decisionCopy'
 import { ageSince } from '../format'
 import type { Decision, Project, TasksBoardResponse } from '../types'
+import DecisionOptions from './DecisionOptions'
 import './DecisionFile.css'
 
 interface Props {
@@ -13,9 +14,6 @@ interface Props {
 }
 
 interface TaskOption { key: string; label: string }
-
-const isPicked = (option: string, pick: string | null) =>
-  !!pick && (option === pick || option.toLowerCase().startsWith(`${pick.toLowerCase()})`))
 
 // One unsorted decision with its filing form. The selects are local state; only File writes.
 export default function DecisionFile({ decision: d, projects, onFiled, onAuth }: Props) {
@@ -60,7 +58,6 @@ export default function DecisionFile({ decision: d, projects, onFiled, onAuth }:
     }
   }
 
-  const options = d.options ?? []
   const asked = ageSince(d.asked_at)
   return (
     <li className={`card urow decision${d.status === 'moot' ? ' moot' : ''}`}>
@@ -70,16 +67,7 @@ export default function DecisionFile({ decision: d, projects, onFiled, onAuth }:
         {asked && <span className="meta">{`Asked ${asked}`}</span>}
       </div>
       <p className="ti">{d.question}</p>
-      {options.length > 0 && (
-        <ul className="options">
-          {options.map((o) => (
-            <li key={o} className={isPicked(o, d.pick) ? 'picked' : undefined}>
-              {isPicked(o, d.pick) ? `${DECISION_PICK_LABEL}: ${o}` : o}
-            </li>
-          ))}
-        </ul>
-      )}
-      {d.pick && options.length === 0 && <p className="s">{`${DECISION_PICK_LABEL}: ${d.pick}`}</p>}
+      <DecisionOptions decision={d} />
       {d.answer && <p className="s answer">{d.answer}</p>}
       <div className="btns dfile">
         <select aria-label="Project" value={project} disabled={busy} onChange={(e) => setProject(e.target.value)}>

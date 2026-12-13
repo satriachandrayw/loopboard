@@ -105,7 +105,7 @@ async def test_owner_answers_an_option(make_app, client_for):
     assert r.status_code == 200
     out = r.json()
     assert (out["status"], out["answer"], out["pick"], out["answered_via"], out["answered_at"]) == (
-        "answered", "no", "b", "loopboard", NOW)
+        "answered", "no", None, "loopboard", NOW)  # pick stays the agent's (none here); his choice is the answer
     assert out["answered_by"] == "human:owner@example.com" and out["status_at"] == NOW
     (ev,) = await events(repo)
     assert (ev["via"], ev["actor"], ev["at"]) == ("loopboard", "owner@example.com", NOW)
@@ -154,7 +154,24 @@ async def test_second_answer_is_409_and_the_first_wins(make_app, client_for):
     assert r.status_code == 409 and r.json()["error"] == "already_answered"
     assert r.json()["decision"]["answer"] == "yes"
     row = await repo.first("select answer, pick from decisions")
-    assert (row["answer"], row["pick"]) == ("yes", "a") and len(await events(repo)) == 1
+    assert (row["answer"], row["pick"]) == ("yes", None) and len(await events(repo)) == 1
+
+
+async def test_an_answer_keeps_the_agents_pick(make_app, client_for):
+    # pick is the agent's recommendation: answering with another option, his own words, or by the relay never
+    # moves or clears it. His choice is the answer (and the decision.answered event's option).
+    cases = [({"option": "a", "expected_seq": 1}, "owner", "yes"),
+             ({"option": None, "text": "neither", "expected_seq": 1}, "owner", "neither"),
+             ({"option": "c", "answered_by": "human:owner"}, "relay", "later")]
+    for body, who, answer in cases:
+        app, repo = await setup(make_app)
+        await repo.execute("update decisions set pick = 'b' where reply_code = 'D-1'")
+        h = owner() if who == "owner" else await relay(repo)
+        r = await post(client_for, app, h, "D-1", body)
+        assert r.status_code == 200, (body, r.text)
+        assert (r.json()["answer"], r.json()["pick"]) == (answer, "b"), body
+        row = await repo.first("select answer, pick from decisions")
+        assert (row["answer"], row["pick"]) == (answer, "b"), body
 
 
 async def test_stale_seq_on_an_open_decision_is_409_and_writes_nothing(make_app, client_for):
