@@ -23,7 +23,17 @@ export const DECISION_STATUS_TEXT: Record<string, string> = {
 export const ANSWER_DELIVERY = {
   waiting: 'answered, waiting for the agent',
   delivered: (when: string) => `answered, delivered at ${when}`,
+  tooLate: 'answered, arrived too late: the agent had already closed this question',
 }
+
+// A decision owned by its source is answered there, not here.
+export const ANSWER_AT = {
+  lead: 'Answer this at its source:',
+  label: (source: string, ref: string) => `${SOURCE_NAME[source] ?? source} ${ref}`,
+}
+const SOURCE_NAME: Record<string, string> = { kanban: 'Kanban card', github: 'GitHub', paperclip: 'Paperclip' }
+// A Needs-you row whose question lives on a card, PR or approval links there.
+export const OPEN_AT_SOURCE = 'Open at the source ↗'
 
 // Answer controls (owner answers in the web UI).
 export const ANSWER_TEXT_MAX = 300

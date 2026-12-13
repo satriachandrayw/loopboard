@@ -18,12 +18,14 @@ function isPicked(option: string, pick: string | null): boolean {
   return option === pick || option.toLowerCase().startsWith(`${pick.toLowerCase()})`)
 }
 
-// An answer given in Loopboard still owed to the agent that asked: delivered (and when) or waiting. Nothing for
+// An answer given in Loopboard still owed to the agent that asked: delivered (and when), too late (its ask had
+// closed) or waiting. Nothing for
 // Telegram answers (forwarded at once), settled decisions, or a server that does not send delivered_at.
 function deliveryLine(d: Decision): string | null {
   if (d.answered_via !== 'loopboard' || (d.status !== 'answered' && d.status !== 'picked_up')) return null
   if (d.delivered_at === undefined) return null
-  return d.delivered_at === null ? ANSWER_DELIVERY.waiting : ANSWER_DELIVERY.delivered(fmtWib(d.delivered_at))
+  if (d.delivered_at !== null) return ANSWER_DELIVERY.delivered(fmtWib(d.delivered_at))
+  return d.too_late_at != null ? ANSWER_DELIVERY.tooLate : ANSWER_DELIVERY.waiting
 }
 
 // One decision, read-only: no control of any kind.

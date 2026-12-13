@@ -2,7 +2,8 @@ import json
 
 from loopboard import reads
 from tests.test_mcp import call, reader
-from tests.test_reads import NOW, ask, mk_epic, mk_task, pick
+from tests.test_auth import access_app
+from tests.test_reads import NOW, ask, mk_epic, mk_item, mk_task, pick
 
 
 async def mk_decision(repo, code, *, task_id=None, epic_id=None, project_id=None, status="open", at=10, **kw):
@@ -34,7 +35,8 @@ async def test_task_shows_its_decision(repo):
     assert (dv["task_key"], dv["epic_key"], dv["project_key"]) == ("DEMO-1", "DEMO-E1", "DEMO")
     assert dv["events"] == [{"at": 11, "kind": "decision.created", "actor": "bot", "via": "ingest",
                              "payload": {"x": 1}}]
-    assert set(dv) == {*reads.DECISION_FIELDS, "context_drafted", "asked_at", "delivered_at", "events"}
+    assert set(dv) == {*reads.DECISION_FIELDS, "context_drafted", "asked_at", "delivered_at", "too_late_at", "answer_at",
+                       "events"}
     assert out["decisions_open"] == 1
 
 
@@ -170,3 +172,26 @@ async def test_closed_decisions_hide_rows_past_one_chunk(repo):
     t = await _asked_task(repo, "C-open", key="DEMO-96")
     await mk_decision(repo, "C-open", task_id=t, status="open")
     assert [r["reply_code"] for r in await reads.needs_you(repo, now=NOW)] == ["C-open"]
+
+
+async def test_view_says_where_a_source_owned_decision_is_answered(make_app, client_for):
+    """`answer_at`: null for a thread decision; for a Kanban, Paperclip or GitHub target, its source, ref and the
+    linked item's URL (GitHub falls back to the public issue URL, which GitHub redirects for a PR)."""
+    app, repo = access_app(make_app)
+    await mk_epic(repo)
+    for code, target in (("D-1", "thread"), ("D-2", "kanban:t_abc12345"), ("D-3", "github:acme/web#7"),
+                         ("D-4", "paperclip:ACME-12"), ("D-5", "github:acme/api#9")):
+        await mk_decision(repo, code)
+        await repo.execute("update decisions set target = ? where reply_code = ?", (target, code))
+    await mk_item(repo, "acme/web#7", source="github")
+    await mk_item(repo, "ACME-12", source="paperclip")
+    await repo.execute("update items set url = 'https://github.com/acme/web/pull/7' where external_id = 'acme/web#7'")
+    await repo.execute("update items set url = 'https://pc.example/ACME-12' where external_id = 'ACME-12'")
+    views = {d["reply_code"]: d for d in await reads.decision_views(repo)}
+    assert views["D-1"]["answer_at"] is None
+    assert views["D-2"]["answer_at"] == {"source": "kanban", "ref": "t_abc12345", "url": None}
+    assert views["D-3"]["answer_at"] == {"source": "github", "ref": "acme/web#7",
+                                         "url": "https://github.com/acme/web/pull/7"}
+    assert views["D-4"]["answer_at"] == {"source": "paperclip", "ref": "ACME-12", "url": "https://pc.example/ACME-12"}
+    assert views["D-5"]["answer_at"] == {"source": "github", "ref": "acme/api#9",
+                                         "url": "https://github.com/acme/api/issues/9"}

@@ -5,6 +5,7 @@ import AnswerBox from './AnswerBox'
 import AnswerControls from './AnswerControls'
 import DecisionRow from './DecisionRow'
 import { resetAnswerFlag } from '../answerFlag'
+import { ANSWER_AT } from '../decisionCopy'
 import { json, posts, stubApi, urls } from '../test/api'
 import type { Decision } from '../types'
 
@@ -174,4 +175,28 @@ it('after an answer the hint and the Copy chip are gone', async () => {
   await screen.findByRole('status')
   expect(screen.queryByText(/Pick one/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Copy D-1' })).toBeNull()
+})
+
+// A decision owned by its source (Kanban card, Paperclip issue, GitHub PR) is answered there: a link, no form.
+it('test_source_owned_decision_links_out_instead_of_a_form', async () => {
+  const d = dec({ target: 'github:acme/web#7',
+    answer_at: { source: 'github', ref: 'acme/web#7', url: 'https://github.com/acme/web/pull/7' } })
+  const f = stub({}, d)
+  const onLive = vi.fn()
+  const { container } = render(<AnswerControls code="D-1" onLive={onLive} />)
+  const link = await screen.findByRole('link', { name: 'GitHub acme/web#7 ↗' })
+  expect(link.getAttribute('href')).toBe('https://github.com/acme/web/pull/7')
+  expect(link.getAttribute('target')).toBe('_blank')
+  expect(container.querySelector('.answer-at')!.textContent).toBe(`${ANSWER_AT.lead} GitHub acme/web#7 ↗`)
+  expect(container.querySelector('form')).toBeNull()
+  expect(onLive).not.toHaveBeenCalledWith(true) // the plain how line (reply in Telegram) stays
+  expect(posts(f)).toHaveLength(0)
+})
+
+it('test_source_owned_decision_without_a_url_names_the_source', async () => {
+  stub({}, dec({ target: 'kanban:t_abc12345', answer_at: { source: 'kanban', ref: 't_abc12345', url: null } }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await waitFor(() => expect(container.querySelector('.answer-at')).not.toBeNull())
+  expect(container.querySelector('.answer-at')!.textContent).toBe(`${ANSWER_AT.lead} Kanban card t_abc12345`)
+  expect(container.querySelector('a')).toBeNull()
 })

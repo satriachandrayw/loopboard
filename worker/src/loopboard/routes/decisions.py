@@ -33,12 +33,14 @@ class DecisionAnswerIn(BaseModel):
 
 
 ACK_STATUS = {"decision.picked_up": "picked_up", "decision.done": "done", "decision.failed": "failed"}
+# Delivery reports that leave the status: the answer reached the agent, or came after the agent's ask had closed.
+REPORT_KINDS = ("decision.delivered", "decision.too_late")
 
 
 class DecisionEventIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["decision.delivered", "decision.picked_up", "decision.done", "decision.failed"]
+    kind: Literal["decision.delivered", "decision.too_late", "decision.picked_up", "decision.done", "decision.failed"]
     evidence: str | None = Field(default=None, max_length=500)
     target_status: Literal["picked_up", "done", "failed"] | None = None
 
@@ -82,7 +84,7 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         via, who = "telegram", body.answered_by
     else:
         raise HTTPException(403, "answering needs a signed-in session or the answer:relay token")
-    d = await repo.first("select id, status, options, seq from decisions where reply_code = ?", (reply_code,))
+    d = await repo.first("select id, status, options, seq, target from decisions where reply_code = ?", (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
 
@@ -92,6 +94,10 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
 
     if d["status"] != "open":
         return _conflict("already_answered", await view())
+    # A decision owned by its source (a Kanban card, Paperclip issue, GitHub PR) is answered there: nothing carries
+    # an owner's Loopboard answer to it. The relay's Telegram answer goes to the asking thread at once, so it stays.
+    if p.kind == "access" and reads.answer_at(d["target"], None) is not None:
+        return _conflict("answer_at_source", await view())
     options = json.loads(d["options"] or "[]")
     refusal = answer_refusal(d["status"], body.option, body.text, options)
     if refusal is not None:
@@ -168,10 +174,10 @@ async def decision_event(reply_code: str, body: DecisionEventIn, p: Principal = 
     if d["status"] not in ("answered", "picked_up"):
         raise HTTPException(422, f"decision is {d['status']}")
     payload = json.dumps({"evidence": body.evidence}, sort_keys=True)
-    if body.kind == "decision.delivered":
+    if body.kind in REPORT_KINDS:  # a delivery report: the status stays, recorded once per evidence
         new_status, status_at, evidence = d["status"], d["status_at"], None
         seen = await repo.first("select id from decision_events where decision_id = ? "
-                                "and kind = 'decision.delivered' and payload = ?", (d["id"], payload))
+                                "and kind = ? and payload = ?", (d["id"], body.kind, payload))
         if seen is not None:
             return await view()
     else:

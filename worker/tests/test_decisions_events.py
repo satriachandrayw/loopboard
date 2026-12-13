@@ -5,7 +5,7 @@ from tests.test_reads import mk_epic
 from tests.test_reads_decisions import mk_decision, mk_event
 
 ANSWER_COLS = "answer, pick, answered_by, answered_at, answered_via"
-KINDS = ("decision.delivered", "decision.picked_up", "decision.done", "decision.failed")
+KINDS = ("decision.delivered", "decision.too_late", "decision.picked_up", "decision.done", "decision.failed")
 
 
 async def setup(make_app, status="answered"):
@@ -241,3 +241,32 @@ async def test_view_shows_when_the_answer_was_first_delivered(make_app, client_f
     app.state.clock = clock
     out = (await get_one(client_for, app, owner)).json()
     assert out["delivered_at"] == first  # the earliest delivery, not the latest
+
+
+async def test_too_late_is_recorded_once_and_leaves_the_status(make_app, client_for):
+    """The router's report that the answer came after the agent's ask had closed: recorded once per evidence, the
+    status stays, and the view shows when (`too_late_at`); `delivered_at` stays null."""
+    app, repo = await setup(make_app)
+    owner = {"Cf-Access-Jwt-Assertion": sign(claims())}
+    assert (await get_one(client_for, app, owner)).json()["too_late_at"] is None
+    h = await ack_h(repo)
+    before = await row(repo)
+    body = {"kind": "decision.too_late", "evidence": "ask expired"}
+    first = await ack(client_for, app, h, body)
+    assert first.status_code == 200 and first.json()["status"] == "answered"
+    assert (await ack(client_for, app, h, body)).status_code == 200
+    assert await ev_count(repo) == 1
+    after = await row(repo)
+    assert (after["status"], after["outcome_evidence"]) == (before["status"], None)
+    assert after["seq"] == before["seq"] + 1  # moved once, so a mirror sees the report
+    out = (await get_one(client_for, app, owner)).json()
+    assert out["too_late_at"] is not None and out["delivered_at"] is None
+    assert [e["kind"] for e in out["events"]] == ["decision.too_late"]
+    assert out["events"][0]["payload"] == {"evidence": "ask expired"}
+
+
+async def test_too_late_needs_the_ack_token(make_app, client_for):
+    app, repo = await setup(make_app)
+    owner = {"Cf-Access-Jwt-Assertion": sign(claims())}
+    r = await ack(client_for, app, owner, {"kind": "decision.too_late", "evidence": "ask expired"})
+    assert r.status_code == 403 and await ev_count(repo) == 0

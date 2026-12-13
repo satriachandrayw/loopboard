@@ -52,6 +52,12 @@ export interface ReleaseItem {
   project_key: string
 }
 
+export interface AnswerAt {
+  source: string
+  ref: string
+  url: string | null
+}
+
 export interface NeedsYouRow extends Ask {
   kind: 'epic' | 'task' | 'release'
   id: number
@@ -256,6 +262,11 @@ export interface Decision {
   // When the answer reached the agent that asked (the first decision.delivered event), null while it waits.
   // Absent from older servers.
   delivered_at?: number | null
+  // When the router reported that the agent's ask had closed before the answer came (first decision.too_late).
+  too_late_at?: number | null
+  // Where a decision owned by its source (Kanban card, Paperclip issue, GitHub PR) is answered; null for a thread
+  // decision. A Loopboard answer reaches none of them.
+  answer_at?: AnswerAt | null
   outcome_evidence: string | null
   // Why it is asked, what the options mean, where it came from (plain text or light Markdown); null when none.
   context?: string | null

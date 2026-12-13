@@ -264,3 +264,19 @@ async def test_only_the_bare_relay_token_is_accepted(make_app, client_for):
         assert r.status_code == 403, scopes
     assert (await repo.first("select status from decisions"))["status"] == "open"
     assert await events(repo) == []
+
+
+async def test_owner_answer_to_a_decision_owned_by_its_source_is_refused(make_app, client_for):
+    """A decision whose target is a Kanban card, a Paperclip issue or a GitHub PR is answered there: nothing carries
+    a Loopboard answer to it, so the owner gets 409 answer_at_source and nothing is written. The relay (a Telegram
+    answer, forwarded to the asking thread at once) still answers."""
+    app, repo = await setup(make_app)
+    await repo.execute("update decisions set target = 'kanban:t_abc12345'")
+    before = await seq_of(repo, "D-1")
+    r = await post(client_for, app, owner(), "D-1", {"option": "a", "expected_seq": before})
+    assert r.status_code == 409 and r.json()["error"] == "answer_at_source"
+    assert r.json()["decision"]["answer_at"] == {"source": "kanban", "ref": "t_abc12345", "url": None}
+    assert await seq_of(repo, "D-1") == before and await events(repo) == []
+    h = await relay(repo)
+    r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": "human:owner"})
+    assert r.status_code == 200 and r.json()["answered_via"] == "telegram"

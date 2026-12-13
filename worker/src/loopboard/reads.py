@@ -26,8 +26,14 @@ DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "s
                    "project_key", "task_key", "epic_key", "context", "context_source")
 OPEN_DECISIONS = ("open", "answered", "picked_up")
 DECISION_EVENTS_SHOWN = 20
-DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key "
+# `answer_at_url`: the URL of the item a source-owned target names (`kanban:<id>`, `paperclip:<id>`,
+# `github:<owner/repo#n>`), by the items' (source, external_id) key; null for a thread decision.
+DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
+                 "si.url as answer_at_url "
                  "from decisions d left join projects p on p.id = d.project_id "
+                 "left join items si on d.target != 'thread' "
+                 "and si.source = substr(d.target, 1, instr(d.target, ':') - 1) "
+                 "and si.external_id = substr(d.target, instr(d.target, ':') + 1) "
                  "left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
                  "left join epics e on e.id = d.epic_id")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
@@ -340,8 +346,8 @@ async def decision_counts(repo) -> dict:
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at` and `events`, the newest 20),
-    in `order`. Two selects: the decisions, then the events of all of them."""
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at`, `too_late_at`, `answer_at`
+    and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
@@ -349,25 +355,45 @@ async def decision_views(
     events: dict[int, list] = {}
     # `delivered_at`: when the router first reported the answer delivered to the agent that asked (the earliest
     # decision.delivered event, of all the decision's events, not only the newest 20), null while it waits.
-    # Taken in the same events read: a window over the rows that read already ranks.
+    # `too_late_at`: likewise the first decision.too_late, the router's report that the agent's ask had closed
+    # before the answer came. Both taken in the same events read: a window over the rows that read already ranks.
     delivered: dict[int, int] = {}
+    too_late: dict[int, int] = {}
     if rows:
         for ev in await repo.query(
-                "select decision_id, at, actor, via, kind, payload, first_delivered from ("
+                "select decision_id, at, actor, via, kind, payload, first_delivered, first_too_late from ("
                 "select e.*, row_number() over (partition by decision_id order by at desc, id desc) as rn, "
                 "min(case when kind = 'decision.delivered' then at end) over (partition by decision_id) "
-                "as first_delivered "
+                "as first_delivered, "
+                "min(case when kind = 'decision.too_late' then at end) over (partition by decision_id) "
+                "as first_too_late "
                 "from decision_events e where decision_id in (select value from json_each(?))) "
                 "where rn <= ? order by decision_id, at desc, id desc",
                 (json.dumps([r["id"] for r in rows]), DECISION_EVENTS_SHOWN)):
-            did, first = ev.pop("decision_id"), ev.pop("first_delivered")
+            did, first, late = ev.pop("decision_id"), ev.pop("first_delivered"), ev.pop("first_too_late")
             if first is not None:
                 delivered[did] = first
+            if late is not None:
+                too_late[did] = late
             events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
-             "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "events": events.get(r["id"], [])}
+             "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
+             "answer_at": answer_at(r["target"], r["answer_at_url"]), "events": events.get(r["id"], [])}
             for r in rows]
+
+
+def answer_at(target, url) -> dict | None:
+    """Where a decision owned by its source is answered: `{source, ref, url}` for a Kanban, Paperclip or GitHub
+    target (a Loopboard answer reaches none of them), None for a thread decision. A GitHub target with no linked
+    item gets the public issue URL, which GitHub redirects to the PR."""
+    if not target or target == "thread" or ":" not in target:
+        return None
+    source, _, ref = target.partition(":")
+    if url is None and source == "github" and "#" in ref:
+        repo_name, _, n = ref.rpartition("#")
+        url = f"https://github.com/{repo_name}/issues/{n}"
+    return {"source": source, "ref": ref, "url": url}
 
 
 def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
-import { ANSWER, ANSWER_TEXT_MAX } from '../decisionCopy'
+import { ANSWER, ANSWER_AT, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 import CopyCode from './CopyCode'
@@ -79,12 +79,22 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
   }, [enc, decision])
 
   const live = enabled && !!view && (outcome.kind === 'answered' || outcome.kind === 'already' ||
-    (outcome.kind === 'form' && view.status === 'open'))
+    (outcome.kind === 'form' && view.status === 'open' && !view.answer_at))
   // Layout effect: the parent swaps its plain how line out in the same commit as the form appears, so the
   // two never show together (no one-frame flash, and no test race on a slow machine).
   useLayoutEffect(() => { onLive?.(live) }, [live, onLive])
 
   if (!enabled || !view) return null
+  if (view.answer_at && outcome.kind === 'form') {
+    const at = view.answer_at
+    const label = ANSWER_AT.label(at.source, at.ref)
+    return (
+      <p className="s answer-at">
+        {ANSWER_AT.lead}{' '}
+        {at.url ? <a href={at.url} target="_blank" rel="noopener noreferrer">{`${label} ↗`}</a> : label}
+      </p>
+    )
+  }
   const options = view.options ?? []
   const hasOptions = options.length > 0
 
@@ -133,6 +143,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
         const { answered_by: by, answered_via: via } = b.decision
         const answer = b.decision.answer ?? ''
         setOutcome({ kind: 'already', line: ANSWER.already(by, via, answer) })
+      } else if (status === 409 && b.error === 'answer_at_source' && b.decision) {
+        setView(b.decision) // its answer_at replaces the form with the link to the source
       } else if (status === 409 && b.error === 'stale_seq') {
         setOutcome({ kind: 'stale' })
       } else if (status === 404) {

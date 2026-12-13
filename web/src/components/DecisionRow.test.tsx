@@ -70,3 +70,9 @@ it('test_decision_row_has_no_delivery_line_where_it_does_not_apply', () => {
     cleanup()
   }
 })
+
+it('test_decision_row_says_an_answer_came_too_late', () => {
+  const { container } = render(<DecisionRow decision={{ ...lbAnswered, too_late_at: 5 }} />)
+  expect(container.querySelector('.delivery')!.textContent).toBe(ANSWER_DELIVERY.tooLate)
+  expect(ANSWER_DELIVERY.tooLate).toBe('answered, arrived too late: the agent had already closed this question')
+})

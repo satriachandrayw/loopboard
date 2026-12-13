@@ -4,6 +4,7 @@ import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import TokenPrompt from '../components/TokenPrompt'
+import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
 import { navHref } from '../nav'
 import { setProject, useHash, useProjects, useRoute } from '../project'
@@ -100,6 +101,9 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         </ControlsHere.Provider>
       ) : (
         <Question ask={r}>{r.context && <p className="ctx">{r.context}</p>}</Question>
+      )}
+      {r.url && r.kind !== 'release' && (
+        <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
       )}
       {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">

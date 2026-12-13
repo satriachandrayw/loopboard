@@ -214,3 +214,18 @@ it('test_loading_text_before_data', async () => {
   expect(await screen.findByText('Loading…')).toBeTruthy()
   expect(screen.queryByText('0 items waiting on you · oldest first')).toBeNull()
 })
+
+it('test_a_row_with_a_source_url_links_out_to_answer_there', async () => {
+  stubApi({ '/api/needs-you': [
+    needsRow('DEMO-7', 'decide', { question: 'What should card t_abc12345 do next?', reply_code: 't_abc12345: <answer>',
+      url: 'https://kanban.example/t_abc12345' }),
+    needsRow('DEMO-8', 'decide'),
+  ] })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-7')).closest('li')!
+  const link = within(li).getByRole('link', { name: 'Open at the source ↗' })
+  expect(link.getAttribute('href')).toBe('https://kanban.example/t_abc12345')
+  expect(link.getAttribute('target')).toBe('_blank')
+  const other = screen.getByText('Title DEMO-8').closest('li')!
+  expect(within(other).queryByRole('link', { name: 'Open at the source ↗' })).toBeNull()
+})

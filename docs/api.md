@@ -395,11 +395,15 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, context, context_source, context_drafted, asked_at, delivered_at, events` (`context` and `context_source`
-null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's real created time;
-`delivered_at` is the time of the decision's first `decision.delivered` event, the router's report that the answer
-reached the agent that asked (see [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)),
-null until then; the newest 20 as `{at, kind, actor, via, payload}`).
+epic_key, context, context_source, context_drafted, asked_at, delivered_at, too_late_at, answer_at, events` (`context`
+and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
+real created time; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
+that the answer reached the agent that asked (see
+[POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
+the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`
+is null for a `thread` target, else `{source, ref, url}` for a decision owned by its source (`kanban:`, `paperclip:`
+or `github:` target), where it is answered: `url` is the linked item's URL, for GitHub the public issue URL when no
+item is linked, else null; `events` the newest 20 as `{at, kind, actor, via, payload}`).
 
 ### POST /api/decisions/{reply_code}/answer
 
@@ -423,7 +427,10 @@ text when given, else the chosen option's text), `pick` (the letter), `answered_
 returns it, and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
 `telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
 Returns the decision view.
-Follow-up answers on an answered decision are not handled: they are 409.
+Follow-up answers on an answered decision are not handled: they are 409. A decision whose `answer_at` is set (its
+target is a Kanban card, Paperclip issue or GitHub PR) is answered at that source: an Access answer is 409
+`{"error": "answer_at_source", "decision": view}` and writes nothing, because nothing carries it there. The relay's
+answer is still taken (Telegram forwards it to the asking thread itself).
 
 Status codes: 200 answered; 403 neither an Access session nor the relay token; 404 flag off or unknown code; 409
 `{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),
@@ -465,14 +472,17 @@ becomes null, at most 500 characters. `target_status`, when given, must be the s
 | kind | status change | needs | `target_status` |
 | --- | --- | --- | --- |
 | `decision.delivered` | none (an event only) | status `answered` or `picked_up` | not allowed |
+| `decision.too_late` | none (an event only) | status `answered` or `picked_up` | not allowed |
 | `decision.picked_up` | `answered` to `picked_up` | status `answered` | `picked_up` |
 | `decision.done` | `answered` or `picked_up` to `done` | `evidence` (stored as `outcome_evidence`) | `done` |
 | `decision.failed` | `answered` or `picked_up` to `failed` | `evidence` (stored as `outcome_evidence`) | `failed` |
 
-`decision.delivered` is idempotent: when an event of that kind with the same payload (`{"evidence": ...}`)
-exists, the route returns 200 with the current view and writes nothing. Every other accepted write is
+`decision.too_late` is the router's report that the answer came after the agent's ask had closed (expired,
+dropped or answered elsewhere), so no agent was given it; `evidence` says how the ask closed (`ask expired`).
+`decision.delivered` and `decision.too_late` are idempotent: when an event of that kind with the same payload
+(`{"evidence": ...}`) exists, the route returns 200 with the current view and writes nothing. Every other accepted write is
 one batch: a compare-and-set on the decision's `seq` and status, then one event (actor the token's name,
-via `api`, payload `{"evidence": ...}`). Each accepted write, a delivered event included, moves `seq` above
+via `api`, payload `{"evidence": ...}`). Each accepted write, a delivered or too-late event included, moves `seq` above
 every other row so [the mirror](#get-apidecisions) shows the row again. The route never writes `answer`,
 `pick`, `answered_by`, `answered_at` or `answered_via`; it only updates `status`, `status_at`,
 `updated_at`, `outcome_evidence` and `seq`, and it cannot answer, re-open or drop a decision.

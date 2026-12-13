@@ -93,6 +93,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 50,
@@ -268,6 +270,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 122,
@@ -732,6 +736,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [],
     "seq": 3
    }
@@ -805,6 +811,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 122,
@@ -1154,6 +1162,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 50,
@@ -1470,6 +1480,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [],
     "seq": 3
    }
@@ -1569,6 +1581,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 50,
@@ -1720,6 +1734,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [
      {
       "at": 122,
@@ -2101,6 +2117,8 @@
     "context_drafted": false,
     "asked_at": 10,
     "delivered_at": null,
+    "too_late_at": null,
+    "answer_at": null,
     "events": [],
     "seq": 3
    }
@@ -2319,6 +2337,8 @@
      "context_drafted": false,
      "asked_at": 10,
      "delivered_at": null,
+     "too_late_at": null,
+     "answer_at": null,
      "events": [
       {
        "at": 50,
@@ -2508,6 +2528,8 @@
      "context_drafted": false,
      "asked_at": 10,
      "delivered_at": null,
+     "too_late_at": null,
+     "answer_at": null,
      "events": [
       {
        "at": 50,
@@ -2683,6 +2705,8 @@
      "context_drafted": false,
      "asked_at": 10,
      "delivered_at": null,
+     "too_late_at": null,
+     "answer_at": null,
      "events": [
       {
        "at": 122,
@@ -3147,6 +3171,8 @@
      "context_drafted": false,
      "asked_at": 10,
      "delivered_at": null,
+     "too_late_at": null,
+     "answer_at": null,
      "events": [],
      "seq": 3
     }
@@ -3224,6 +3250,8 @@
      "context_drafted": false,
      "asked_at": 10,
      "delivered_at": null,
+     "too_late_at": null,
+     "answer_at": null,
      "events": [
       {
        "at": 122,

@@ -21,7 +21,7 @@ ANSWERED_VIA = ("loopboard", "telegram")
 LINK_HOW = ("task", "text", "card_id", "pr", "tracker_key", "project", "manual", "none")
 EVENT_KINDS = ("decision.created", "decision.linked", "decision.answered", "decision.updated",
                "decision.follow_up", "decision.rejected", "decision.corrected",
-               "decision.delivered", "decision.picked_up", "decision.done", "decision.failed")
+               "decision.delivered", "decision.too_late", "decision.picked_up", "decision.done", "decision.failed")
 
 TARGET_RE = re.compile(
     r"thread|kanban:[A-Za-z0-9_.-]{1,64}|paperclip:[A-Za-z0-9_.-]{1,64}|github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+")
