@@ -135,7 +135,7 @@ async def test_a_paperclip_task_has_no_queue(make_app, client_for):
         page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
         r = await queue(c, key, {"kind": "send_back", "text": "redo"})
     assert page == {"runner": None, "target": None, "tracked_only": True,
-                    "source_url": "https://paperclip.example/ACME-12", "can_send": True, "messages": []}
+                    "source_url": "https://paperclip.example/ACME-12", "review": None, "can_send": True, "messages": []}
     assert r.status_code == 409 and r.json()["detail"] == "tracked_only"
     assert (await repo.first("select count(*) as n from runner_messages"))["n"] == 0
 
@@ -276,3 +276,84 @@ def test_runner_tokens_go_alone():
     assert mint("--scopes", "runner:orca,read").returncode != 0
     assert mint("--scopes", "runner:orca,runner:hermes").returncode != 0
     assert mint("--scopes", "runner:paperclip").returncode != 0
+
+
+# --- a PR waiting on the owner gets review actions (Merge, Send back, Close) ------------------------------------
+
+def pr(i, ext="acme/app#5", cat="review", merged=None, url="https://github.com/acme/app/pull/5", last=1):
+    return {**link(i, "github", ext, cat=cat, last=last, url=url), "merged_at": merged}
+
+
+def test_review_is_offered_for_an_open_pr_of_a_task_waiting_on_a_human():
+    task = {"waiting_on": "human:owner", "origin_item_id": 1}
+    assert rq.review_of([pr(1)], task) == {"pr": "github:acme/app#5", "url": "https://github.com/acme/app/pull/5",
+                                           "runner": "hermes", "target": "github:acme/app#5", "relay": None}
+    assert rq.review_of([pr(1)], {**task, "waiting_on": "agent:x"}) is None
+    assert rq.review_of([pr(1, merged=5)], task) is None
+    assert rq.review_of([pr(1, cat="canceled")], task) is None
+
+
+def test_a_review_goes_to_the_open_runner_record_else_hermes_relays():
+    task = {"waiting_on": "human:owner", "origin_item_id": 1}
+    orca_open = link(2, "orca", "helper#3", cat="in_progress")
+    assert rq.review_of([pr(1), orca_open], task)["target"] == "orca:helper#3"
+    assert rq.review_of([pr(1), orca_open], task)["runner"] == "orca"
+    closed = rq.review_of([pr(1), {**orca_open, "status_category": "done"}], task)  # a closed record owns no PR
+    assert (closed["runner"], closed["target"]) == ("hermes", "github:acme/app#5")
+    paper = rq.review_of([pr(1), link(3, "paperclip", "OPS-14")], task)
+    assert (paper["runner"], paper["target"], paper["relay"]) == ("hermes", "github:acme/app#5", "paperclip:OPS-14")
+
+
+async def pr_task(repo, e, *, paperclip=False, waiting="human:owner"):
+    t = await mk_task(repo, epic_id=e, summary="Add the court cases", waiting_on=waiting)
+    i = await mk_item(repo, "acme/app#5", epic_id=e, source="github", task_id=t, cat="review", title="PR five",
+                      waiting_on=waiting)
+    await repo.execute("update items set url = 'https://github.com/acme/app/pull/5' where id = ?", (i,))
+    await repo.execute("update tasks set origin_item_id = ? where id = ?", (i, t))
+    if paperclip:
+        await mk_item(repo, "OPS-14", epic_id=e, source="paperclip", task_id=t)
+    return await key_of(repo, t)
+
+
+async def test_merge_send_back_and_close_on_a_paperclip_pr_are_queued_to_hermes(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    key = await pr_task(repo, e, paperclip=True)
+    async with client_for(app) as c:
+        page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
+        assert page["tracked_only"] is True and page["review"] == {
+            "pr": "github:acme/app#5", "url": "https://github.com/acme/app/pull/5", "runner": "hermes",
+            "target": "github:acme/app#5", "relay": "paperclip:OPS-14"}
+        sent = []
+        for body in ({"kind": "send_back", "text": "Add a test for the empty list"}, {"kind": "merge"},
+                     {"kind": "close", "text": "Superseded"}):
+            r = await queue(c, key, body)
+            assert r.status_code == 201, r.text
+            sent.append(r.json())
+        assert (await queue(c, key, {"kind": "revise", "text": "x"})).status_code == 409  # tracked only otherwise
+        assert (await queue(c, key, {"kind": "merge", "text": "x" * (rq.TEXT_MAX + 1)})).status_code == 422
+    assert [(m["kind"], m["runner"], m["target"], m["pr"], m["relay"]) for m in sent] == [
+        (k, "hermes", "github:acme/app#5", "github:acme/app#5", "paperclip:OPS-14")
+        for k in ("send_back", "merge", "close")]
+    assert sent[1]["pr_url"] == "https://github.com/acme/app/pull/5"
+
+
+async def test_merge_needs_an_open_pr_waiting_on_the_owner(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    key = await key_of(repo, await orca_task(repo, e))
+    agent_key = await pr_task(repo, e, waiting="agent:helper")
+    async with client_for(app) as c:
+        r1 = await queue(c, key, {"kind": "merge"})
+        r2 = await queue(c, agent_key, {"kind": "close"})
+        page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
+    assert (r1.status_code, r1.json()["detail"]) == (409, "no_review")
+    assert (r2.status_code, r2.json()["detail"]) == (409, "no_review")
+    assert page["review"] is None
+
+
+async def test_an_agent_token_cannot_merge(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    key = await pr_task(repo, e)
+    agent = await add_token(repo, name="agent", scopes="read,write")
+    async with client_for(app) as c:
+        assert (await queue(c, key, {"kind": "merge"}, bearer(agent))).status_code == 403
+    assert (await repo.first("select count(*) as n from runner_messages"))["n"] == 0

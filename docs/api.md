@@ -878,9 +878,18 @@ Who owns a task comes from its links. The task's origin item decides first, then
 A task with a Paperclip origin, or only Paperclip links, is tracked only: it has no queue and shows its
 source link instead. A task with none of these links has no runner.
 
-A message view is `{"id", "runner", "kind", "target", "task_key", "task_summary", "decision_code", "text",
-"created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence", "state"}`.
-`kind` is `answer`, `send_back`, `revise` or `cancel`; `state` is `queued`, `delivered` or `acted`.
+Reviews: a task waiting on a human (`waiting_on` `human:*`) with an open PR (a `github` link not merged, done or
+canceled) gets review actions, with or without a decision: `merge`, `send_back` and `close`, each about that PR.
+A review goes to the runner whose open record (an open Kanban card or Orca item, origin first) owns the work, with
+that record as `target`. A PR that no open runner record owns, such as a Paperclip agent's PR or one with no runner
+link, goes to `hermes` with the PR itself as `target` (`github:<owner>/<repo>#<n>`); when the task has a Paperclip
+link, `relay` names it (`paperclip:<issue>`) and Hermes relays the message there, since Paperclip is tracked only.
+Merging stays the owner's act and is only queued: the runner merges, Loopboard never does.
+
+A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
+"decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
+"acted_evidence", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge` or `close`; `pr`, `pr_url`
+and `relay` are set on review messages only; `state` is `queued`, `delivered` or `acted`.
 
 Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
 decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target
@@ -897,7 +906,9 @@ copy of the `/api/ingest` one), so a runner's bearer token reaches the Worker; t
 
 ### GET /api/tasks/{key}/messages
 
-Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_url", "can_send", "messages"}`.
+Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_url", "review", "can_send",
+"messages"}`. `review` is `{"pr", "url", "runner", "target", "relay"}` when the task offers review actions (see
+[Runner queue](#runner-queue)), else null.
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
 link) for a Paperclip task. `can_send` says whether this caller may queue (a human: an Access session or a
 `human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
@@ -905,11 +916,13 @@ link) for a Paperclip task. `can_send` says whether this caller may queue (a hum
 ### POST /api/tasks/{key}/messages
 
 Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
-`{"kind": "send_back" | "revise" | "cancel", "text"?}`. `text` is trimmed (inner spaces folded), at most 500
-characters; `send_back` and `revise` need it (422 without), a `cancel` may go without. Queues one message for
-the task's runner and records one `task.message_queued` event (`{kind, message, runner, target}`). Returns 201
-with the message view. 404 unknown task; 409 `tracked_only` (Paperclip), `no_runner` (no runner link) or
-`merged` (a merged-away task); 422 bad body.
+`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close", "text"?}`. `text` is trimmed (inner spaces
+folded), at most 500 characters; `send_back` and `revise` need it (422 without), the others may go without. On a
+task with a review, `send_back`, `merge` and `close` are about its PR and go where the review goes (a Paperclip
+task included); every other message goes to the task's runner. Queues one message and records one
+`task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
+message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review), `no_runner` (no runner link),
+`no_review` (`merge` or `close` with no open PR waiting on a human) or `merged` (a merged-away task); 422 bad body.
 
 ### GET /api/runners/{runner}/messages
 

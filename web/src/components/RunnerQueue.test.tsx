@@ -5,6 +5,7 @@ import { activityText } from '../format'
 import { clearToken } from '../token'
 import { json, stubApi, taskView } from '../test/api'
 import TaskDetail from '../screens/TaskDetail'
+import type { TaskReview } from '../types'
 import RunnerQueue from './RunnerQueue'
 import { QUEUE } from '../runnerQueueCopy'
 
@@ -128,8 +129,8 @@ function detail(links: Record<string, unknown>[]) {
 const LINK = { id: 9, ref: 'orca:helper#7', external_id: 'helper#7', title: 'Ship it', url: null, status_category: 'in_progress',
   category: 'in_progress', owner: null, waiting_on: null, merged_at: null, live_at: null }
 
-it('test_task_page_loads_the_queue_only_for_an_agent_owned_task', async () => {
-  const f = stubApi({ 'GET /api/tasks/DEMO-41': detail([{ ...LINK, source: 'github' }]), 'GET /api/tasks/DEMO-41/messages': queue() })
+it('test_task_page_loads_the_queue_only_for_a_task_an_agent_or_a_pr_owns', async () => {
+  const f = stubApi({ 'GET /api/tasks/DEMO-41': detail([{ ...LINK, source: 'github-issues' }]), 'GET /api/tasks/DEMO-41/messages': queue() })
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByRole('complementary', { name: 'Properties' })
   expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/tasks/DEMO-41/messages'))).toBe(false)
@@ -144,4 +145,41 @@ it('test_activity_words_for_the_queue', () => {
   expect(activityText('task.message_queued', { kind: 'revise', runner: 'hermes' })).toBe('Asked for revision (Hermes)')
   expect(activityText('task.message_delivered', {})).toBe('Delivered to the agent')
   expect(activityText('task.message_acted', {})).toBe('Agent acted on it')
+})
+
+const REVIEW: TaskReview = { pr: 'github:acme/app#5', url: 'https://github.com/acme/app/pull/5', runner: 'hermes',
+  target: 'github:acme/app#5', relay: 'paperclip:OPS-14' }
+
+it('test_a_pr_waiting_on_me_gets_merge_send_back_and_close_even_on_a_paperclip_task', async () => {
+  const f = stubApi({
+    'GET /api/tasks/DEMO-41/messages': queue({ runner: null, target: null, tracked_only: true,
+      source_url: 'https://paperclip.example/OPS-14', review: REVIEW }),
+    'POST /api/tasks/DEMO-41/messages': () => json(msg({ kind: 'merge', text: null, ...REVIEW }), 201),
+  })
+  render(<RunnerQueue taskKey="DEMO-41" />)
+  const r = await region()
+  expect(within(r).getByRole('link', { name: QUEUE.reviewLink('github:acme/app#5') }).getAttribute('href'))
+    .toBe('https://github.com/acme/app/pull/5')
+  expect(within(r).getByText(QUEUE.reviewGoesTo(REVIEW), { exact: false })).toBeTruthy()
+  expect(within(r).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Send back', 'Close'])
+  await userEvent.click(within(r).getByRole('button', { name: 'Merge' }))
+  await userEvent.click(within(r).getByRole('button', { name: QUEUE.send.merge }))
+  await waitFor(() => expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/messages', body: { kind: 'merge' } }]))
+})
+
+it('test_a_pr_on_an_agent_owned_task_adds_review_actions_to_the_task_actions', async () => {
+  stubApi({ 'GET /api/tasks/DEMO-41/messages': queue({ review: { ...REVIEW, runner: 'orca', target: 'orca:helper#7', relay: null } }) })
+  render(<RunnerQueue taskKey="DEMO-41" />)
+  const r = await region()
+  expect(within(r).getAllByRole('button').map((b) => b.textContent))
+    .toEqual(['Merge', 'Send back', 'Close', 'Ask for revision', 'Cancel'])
+})
+
+it('test_a_review_line_names_its_pr', async () => {
+  stubApi({ 'GET /api/tasks/DEMO-41/messages': queue({ messages: [msg({ kind: 'close', text: 'Superseded', ...REVIEW })] }) })
+  render(<RunnerQueue taskKey="DEMO-41" />)
+  const r = await region()
+  const [line] = within(r).getAllByRole('listitem')
+  expect(within(line).getByText('Close acme/app#5')).toBeTruthy()
+  expect(activityText('task.message_queued', { kind: 'merge', runner: 'hermes' })).toBe('Asked to merge (Hermes)')
 })

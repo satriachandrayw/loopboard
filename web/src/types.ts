@@ -426,13 +426,16 @@ export interface TaskDetailResponse extends TaskView {
 }
 
 // The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
-export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel'
+export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close'
 
 export interface RunnerMessage {
   id: number
   runner: 'hermes' | 'orca'
   kind: RunnerMessageKind
   target: string
+  pr: string | null
+  pr_url: string | null
+  relay: string | null
   task_key: string | null
   task_summary: string | null
   decision_code: string | null
@@ -451,6 +454,16 @@ export interface TaskMessagesResponse {
   target: string | null
   tracked_only: boolean
   source_url: string | null
+  // An open PR on a task waiting on the owner: Merge, Send back and Close go to `runner`.
+  review: TaskReview | null
   can_send: boolean
   messages: RunnerMessage[]
+}
+
+export interface TaskReview {
+  pr: string
+  url: string | null
+  runner: 'hermes' | 'orca'
+  target: string
+  relay: string | null
 }

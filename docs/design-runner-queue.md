@@ -17,7 +17,11 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
 - **One path for answers.** Decision answers already reach the asking session through the Hermes router, which
   posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
   events, so the queue shows answers next to send-backs without a second delivery path.
-- **Paperclip is tracked only.** A task owned by a Paperclip issue offers no send-back; it links to its source.
+- **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
+- **Reviews need no decision.** A task waiting on the owner with an open PR offers Merge, Send back (with text) and
+  Close, whether or not an agent asked a question. Merge stays the owner's act and is only queued to the runner that
+  owns the work (its open card or item); Loopboard never merges. A PR no open runner record owns, such as a
+  Paperclip agent's PR, goes to Hermes, which acts on the PR and relays the message to the Paperclip issue.
 
 ## Who owns a task
 
@@ -29,6 +33,7 @@ The task's origin item decides first; else its newest open link that a runner ow
 | Hermes ask | hermes | `hermes-ask:<reply code>` |
 | Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
 | Paperclip issue | none (tracked only) | |
+| Open PR waiting on the owner (review) | the open record's runner, else hermes | that record, else `github:<owner>/<repo>#<n>` (+ `relay` `paperclip:<issue>`) |
 
 ## Data
 

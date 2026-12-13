@@ -9,12 +9,19 @@ Who owns a task comes from its links. The task's origin item decides first, then
 - a Kanban card, or a Hermes ask (`hermes-asks`) -> the Hermes runner;
 - an Orca item or one of its workers -> the Orca runner, addressed by the item;
 - a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source.
+
+A task waiting on the owner with an open PR also gets review actions (merge, send back, close), with or without a
+decision. A review goes to the runner whose open record (card, item) owns the work; a PR no open runner record owns
+(a Paperclip agent's PR, or one with no runner link) goes to Hermes, which acts on the PR itself and relays to
+Paperclip. Merging stays the owner's act and is only queued: Loopboard never merges.
 """
 import json
 
 RUNNERS = ("hermes", "orca")
-KINDS = ("answer", "send_back", "revise", "cancel")
-OWNER_KINDS = ("send_back", "revise", "cancel")  # what the owner queues from a task
+KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close")
+OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close")  # what the owner queues from a task
+REVIEW_KINDS = ("send_back", "merge", "close")  # on a task with a review: about its PR
+CLOSED = ("done", "canceled")
 NEEDS_TEXT = ("send_back", "revise")  # say what to change; a cancel may go without words
 TEXT_MAX = 500
 EVIDENCE_MAX = 300
@@ -63,10 +70,38 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     return none
 
 
+def review_of(items: list[dict], task: dict) -> dict | None:
+    """{pr, url, runner, target, relay} when the task waits on a human and has an open PR (a `github` link not
+    merged, done or canceled); else None. The runner is the one whose open record owns the work (origin first),
+    else Hermes acting on the PR itself, relaying to the task's Paperclip issue when it has one."""
+    if not str(task.get("waiting_on") or "").startswith("human:"):
+        return None
+    prs = [i for i in items if i["source"] == "github" and not i.get("merged_at")
+           and i["status_category"] not in CLOSED]
+    if not prs:
+        return None
+    p = max(prs, key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]))
+    ref = f"github:{p['external_id']}"
+    open_runs = sorted((i for i in items if i["source"] in RUNNER_SOURCES and i["source"] != "hermes-asks"
+                        and i["status_category"] not in CLOSED),
+                       key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]),
+                       reverse=True)
+    if open_runs:
+        r = open_runs[0]
+        return {"pr": ref, "url": p.get("url"), "runner": RUNNER_SOURCES[r["source"]],
+                "target": target_of(r["source"], r["external_id"]), "relay": None}
+    paper = next((i for i in items if i["source"] in TRACKED_ONLY), None)
+    return {"pr": ref, "url": p.get("url"), "runner": "hermes", "target": ref,
+            "relay": f"paperclip:{paper['external_id']}" if paper else None}
+
+
+async def task_links(repo, task: dict) -> list[dict]:
+    return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at "
+                            "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
+
+
 async def task_owner(repo, task: dict) -> dict:
-    items = await repo.query("select id, source, external_id, url, status_category, last_activity_at from items "
-                             "where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
-    return owner_of(items, task["origin_item_id"])
+    return owner_of(await task_links(repo, task), task["origin_item_id"])
 
 
 def state_of(row: dict) -> str:
@@ -76,7 +111,7 @@ def state_of(row: dict) -> str:
 VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, d.reply_code as decision_code "
             "from runner_messages m left join tasks t on t.id = m.task_id "
             "left join decisions d on d.id = m.decision_id ")
-VIEW_KEYS = ("id", "runner", "kind", "target", "task_key", "task_summary", "decision_code", "text", "created_by",
+VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary", "decision_code", "text", "created_by",
              "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence")
 
 

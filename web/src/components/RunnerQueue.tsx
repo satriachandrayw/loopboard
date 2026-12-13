@@ -15,7 +15,9 @@ function MessageLine({ m }: { m: RunnerMessage }) {
   return (
     <li className="rq-msg">
       <div className="rq-top">
-        <span className="rq-kind">{QUEUE.kind[m.kind] ?? m.kind}{m.decision_code ? ` ${m.decision_code}` : ''}</span>
+        <span className="rq-kind">
+          {QUEUE.kind[m.kind] ?? m.kind}{m.decision_code ? ` ${m.decision_code}` : ''}{m.pr ? ` ${QUEUE.prName(m.pr)}` : ''}
+        </span>
         <span className={`status ${STATE_CLASS[m.state]}`}>{QUEUE.state[m.state]}</span>
       </div>
       {m.text && <p className="rq-text">{m.text}</p>}
@@ -37,8 +39,12 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
   const [error, setError] = useState<string | null>(null)
   const textId = `rq-text-${useId()}`
   const q = data && !Array.isArray(data) ? data : null
-  if (!q || (!q.runner && !q.tracked_only && q.messages.length === 0)) return null
+  if (!q || (!q.runner && !q.tracked_only && !q.review && q.messages.length === 0)) return null
 
+  // An open PR waiting on the owner: Merge, Send back and Close first; the task's own actions when an agent owns it.
+  const kinds: SendKind[] = q.review
+    ? ['merge', 'send_back', 'close', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
+    : q.runner ? ['send_back', 'revise', 'cancel'] : []
   const needsText = kind === 'send_back' || kind === 'revise'
   const ready = !!kind && !sending && (!needsText || text.trim().length > 0) && text.length <= TEXT_MAX
 
@@ -67,7 +73,15 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
   return (
     <section className="td-sec runner-queue" aria-label={QUEUE.heading}>
       <h2 className="td-h">{QUEUE.heading}</h2>
-      {q.tracked_only ? (
+      {q.review && (
+        <p className="td-none">
+          {q.review.url
+            ? <a href={q.review.url} target="_blank" rel="noopener noreferrer">{QUEUE.reviewLink(q.review.pr)}</a>
+            : QUEUE.reviewLink(q.review.pr).replace(' ↗', '')}{' '}
+          {QUEUE.reviewGoesTo(q.review)}
+        </p>
+      )}
+      {q.tracked_only && !q.review ? (
         <p className="td-none">
           {QUEUE.tracked}{' '}
           {q.source_url && <a href={q.source_url} target="_blank" rel="noopener noreferrer">{QUEUE.answerAt}</a>}
@@ -75,10 +89,10 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
       ) : q.runner && q.target && (
         <p className="td-none">{QUEUE.goesTo(q.runner, q.target)}</p>
       )}
-      {q.runner && q.can_send && (
+      {kinds.length > 0 && q.can_send && (
         <form className="rq-form" aria-label={QUEUE.heading} onSubmit={(e) => { e.preventDefault(); void send() }}>
           <div className="btns" role="group" aria-label="What to send">
-            {(['send_back', 'revise', 'cancel'] as SendKind[]).map((x) => (
+            {kinds.map((x) => (
               <button key={x} type="button" className={`btn${kind === x ? '' : ' g'}`} aria-pressed={kind === x}
                 disabled={sending} onClick={() => { setKind(kind === x ? null : x); setError(null) }}>{QUEUE.kind[x]}</button>
             ))}
@@ -99,7 +113,7 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
       )}
       {q.messages.length > 0 ? (
         <ul className="rq-list">{q.messages.map((m) => <MessageLine key={m.id} m={m} />)}</ul>
-      ) : q.runner && <p className="td-none">{QUEUE.noMessages}</p>}
+      ) : kinds.length > 0 && <p className="td-none">{QUEUE.noMessages}</p>}
     </section>
   )
 }

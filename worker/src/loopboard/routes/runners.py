@@ -20,7 +20,7 @@ def _clean(v):
 class MessageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["send_back", "revise", "cancel"]
+    kind: Literal["send_back", "revise", "cancel", "merge", "close"]
     text: str | None = Field(default=None, max_length=rq.TEXT_MAX)
 
     @field_validator("text", mode="before")
@@ -61,7 +61,7 @@ def runner_token():
 
 
 async def _task(repo, key: str) -> dict:
-    t = await repo.first("select id, key, origin_item_id, merged_into from tasks where key = ?", (key,))
+    t = await repo.first("select id, key, origin_item_id, merged_into, waiting_on from tasks where key = ?", (key,))
     if t is None:
         raise HTTPException(404, f"task {key} not found")
     return t
@@ -70,9 +70,10 @@ async def _task(repo, key: str) -> dict:
 @router.get("/api/tasks/{key}/messages")
 async def task_messages(key: str, p: Principal = require("read"), repo=Depends(get_repo)):
     t = await _task(repo, key)
-    owner = await rq.task_owner(repo, t)
+    links = await rq.task_links(repo, t)
+    owner = rq.owner_of(links, t["origin_item_id"])
     msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50)
-    return {**owner, "can_send": p.is_human, "messages": msgs}
+    return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs}
 
 
 @router.post("/api/tasks/{key}/messages", status_code=201)
@@ -84,18 +85,31 @@ async def queue_message(key: str, body: MessageIn, p: Principal = require("write
     t = await _task(repo, key)
     if t["merged_into"] is not None:
         raise HTTPException(409, "merged")
-    owner = await rq.task_owner(repo, t)
-    if owner["tracked_only"]:
-        raise HTTPException(409, "tracked_only")
-    if owner["runner"] is None:
-        raise HTTPException(409, "no_runner")
+    links = await rq.task_links(repo, t)
+    review = rq.review_of(links, t)
+    if body.kind in rq.REVIEW_KINDS and review is not None:
+        # About the task's open PR: to the runner whose open record owns the work, else Hermes (who relays a
+        # Paperclip PR to Paperclip). Merging is only queued here; the runner merges, never Loopboard.
+        route = review
+    elif body.kind in ("merge", "close"):
+        raise HTTPException(409, "no_review")
+    else:
+        route = rq.owner_of(links, t["origin_item_id"])
+        if route["tracked_only"]:
+            raise HTTPException(409, "tracked_only")
+        if route["runner"] is None:
+            raise HTTPException(409, "no_runner")
+        route = {**route, "pr": None, "url": None, "relay": None}
     who = f"human:{p.name}"
     mid = await repo.execute(
-        "insert into runner_messages(runner, kind, task_id, target, text, created_by, created_at) "
-        "values (?, ?, ?, ?, ?, ?, ?)", (owner["runner"], body.kind, t["id"], owner["target"], body.text, who, now))
-    sql, args = rq.event_stmt(t["id"], "task.message_queued",
-                              {"kind": body.kind, "message": mid, "runner": owner["runner"],
-                               "target": owner["target"]}, actor=p.name, via="api", now=now)
+        "insert into runner_messages(runner, kind, task_id, target, pr, pr_url, relay, text, created_by, created_at) "
+        "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (route["runner"], body.kind, t["id"], route["target"], route["pr"], route["url"], route["relay"], body.text,
+         who, now))
+    payload = {"kind": body.kind, "message": mid, "runner": route["runner"], "target": route["target"]}
+    if route["pr"]:
+        payload["pr"] = route["pr"]
+    sql, args = rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now)
     await repo.execute(sql, args)
     [out] = await rq.views(repo, "m.id = ?", (mid,))
     return out

@@ -121,7 +121,9 @@ export const fmtWib = (seconds: number): string => `${WIB.format(new Date(second
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
-const QUEUED_WORDS: Record<string, string> = { send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel' }
+const QUEUED_WORDS: Record<string, string> = {
+  send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel', merge: 'Asked to merge', close: 'Asked to close',
+}
 const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca' }
 
 // Human wording for an activity event kind (`task.status_changed` -> `Moved to Review`).
