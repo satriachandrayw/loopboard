@@ -316,3 +316,19 @@ async def test_owner_answer_to_a_decision_owned_by_its_source_is_refused(make_ap
     h = await relay(repo)
     r = await post(client_for, app, h, "D-1", {"option": "a", "answered_by": "human:owner"})
     assert r.status_code == 200 and r.json()["answered_via"] == "telegram"
+
+
+async def test_owner_answers_a_hermes_ask_whose_answer_is_also_posted_to_a_pr(make_app, client_for):
+    """A Hermes ask registered with on_answer=github:... (source hermes-asks) is not owned by that PR: Hermes posts
+    the answer there after delivery, but the asking agent needs it from Loopboard. The owner's answer is taken."""
+    app, repo = access_app(lambda **kw: make_app(answer_enabled=True, **kw))
+    await mk_epic(repo)
+    await mk_decision(repo, "D-1", options=json.dumps(OPTS), source="hermes-asks")
+    await repo.execute("update decisions set target = 'github:o/r#1'")
+    r = await post(client_for, app, owner(), "D-1", {"option": "b", "expected_seq": await seq_of(repo, "D-1")})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["status"], out["answer"], out["answered_via"]) == ("answered", "no", "loopboard")
+    assert out["answer_at"] is None
+    assert out["answer_posted_to"] == {"source": "github", "ref": "o/r#1", "url": "https://github.com/o/r/issues/1"}
+    assert len(await events(repo)) == 1

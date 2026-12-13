@@ -398,15 +398,21 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, context, context_source, context_drafted, asked_at, delivered_at, too_late_at, answer_at, events` (`context`
+epic_key, context, context_source, context_drafted, asked_at, delivered_at, too_late_at, answer_at, answer_posted_to,
+events` (`context`
 and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
 real created time; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
 that the answer reached the agent that asked (see
 [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`
-is null for a `thread` target, else `{source, ref, url}` for a decision owned by its source (`kanban:`, `paperclip:`
-or `github:` target), where it is answered: `url` is the linked item's URL, for GitHub the public issue URL when no
-item is linked, else null; `events` the newest 20 as `{at, kind, actor, via, payload}`).
+is `{source, ref, url}` for a decision owned by its target, where it is answered: a `kanban:`, `paperclip:` or
+`github:` target of a decision that system's own connector sent (source `kanban`, `paperclip`, or `github` /
+`github-issues`); `url` is the linked item's URL, for GitHub the public issue URL when no item is linked, else null.
+It is null for a `thread` target and for any target its source does not own, such as a Hermes ask (source
+`hermes-asks`) registered with `on_answer`: that target only says where Hermes posts the answer after delivery,
+and the asking agent still gets the answer from Loopboard. `answer_posted_to` names such a target in the same
+`{source, ref, url}` shape, and is null when there is none or the target owns the decision; `events` the newest 20
+as `{at, kind, actor, via, payload}`).
 
 ### POST /api/decisions/{reply_code}/answer
 
@@ -432,9 +438,10 @@ returns it, and writes one `decision.answered` event (`option`, `text`, `expecte
 `telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
 Returns the decision view.
 Follow-up answers on an answered decision are not handled: they are 409. A decision whose `answer_at` is set (its
-target is a Kanban card, Paperclip issue or GitHub PR) is answered at that source: an Access answer is 409
+target is a Kanban card, Paperclip issue or GitHub PR whose own connector sent it) is answered at that source: an Access answer is 409
 `{"error": "answer_at_source", "decision": view}` and writes nothing, because nothing carries it there. The relay's
-answer is still taken (Telegram forwards it to the asking thread itself).
+answer is still taken (Telegram forwards it to the asking thread itself). A decision with only `answer_posted_to`
+(a Hermes ask whose answer is also posted to a card, PR or issue) is answered here like any other.
 
 Status codes: 200 answered; 403 neither an Access session nor the relay token; 404 flag off or unknown code; 409
 `{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),

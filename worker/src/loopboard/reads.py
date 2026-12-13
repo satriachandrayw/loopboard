@@ -26,8 +26,8 @@ DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "s
                    "project_key", "task_key", "epic_key", "context", "context_source")
 OPEN_DECISIONS = ("open", "answered", "picked_up")
 DECISION_EVENTS_SHOWN = 20
-# `answer_at_url`: the URL of the item a source-owned target names (`kanban:<id>`, `paperclip:<id>`,
-# `github:<owner/repo#n>`), by the items' (source, external_id) key; null for a thread decision.
+# `answer_at_url`: the URL of the item a target names (`kanban:<id>`, `paperclip:<id>`, `github:<owner/repo#n>`),
+# by the items' (source, external_id) key; null for a thread decision.
 DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
                  "si.url as answer_at_url "
                  "from decisions d left join projects p on p.id = d.project_id "
@@ -346,8 +346,8 @@ async def decision_counts(repo) -> dict:
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at`, `too_late_at`, `answer_at`
-    and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at`, `too_late_at`, `answer_at`,
+    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
@@ -379,14 +379,19 @@ async def decision_views(
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
              "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
-             "answer_at": answer_at(r["target"], r["answer_at_url"]), "events": events.get(r["id"], [])}
+             "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
+             "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
+             "events": events.get(r["id"], [])}
             for r in rows]
 
 
-def answer_at(target, url) -> dict | None:
-    """Where a decision owned by its source is answered: `{source, ref, url}` for a Kanban, Paperclip or GitHub
-    target (a Loopboard answer reaches none of them), None for a thread decision. A GitHub target with no linked
-    item gets the public issue URL, which GitHub redirects to the PR."""
+# The connector sources that are each target system itself: only a decision one of them sent is owned by its target.
+OWNER_SOURCES = {"kanban": ("kanban",), "paperclip": ("paperclip",), "github": ("github", "github-issues")}
+
+
+def target_item(target, url) -> dict | None:
+    """The item a `kanban:`, `paperclip:` or `github:` target names, as `{source, ref, url}`; None for a thread
+    target. A GitHub target with no linked item gets the public issue URL, which GitHub redirects to the PR."""
     if not target or target == "thread" or ":" not in target:
         return None
     source, _, ref = target.partition(":")
@@ -394,6 +399,27 @@ def answer_at(target, url) -> dict | None:
         repo_name, _, n = ref.rpartition("#")
         url = f"https://github.com/{repo_name}/issues/{n}"
     return {"source": source, "ref": ref, "url": url}
+
+
+def owned_by_target(target, source) -> bool:
+    """True when the decision came from its target's own system (a Kanban card's decision from the Kanban
+    connector, and so on). A Hermes ask's target (its `on_answer`) only says where Hermes posts the answer
+    afterwards: the asking agent still gets it from Loopboard, so it is never owned there."""
+    if not target or ":" not in target:
+        return False
+    return source in OWNER_SOURCES.get(target.partition(":")[0], ())
+
+
+def answer_at(target, url, source) -> dict | None:
+    """Where a decision owned by its target is answered (a Loopboard answer reaches none of them): the target item,
+    or None when the decision is answered in Loopboard (a thread target, or one its source does not own)."""
+    return target_item(target, url) if owned_by_target(target, source) else None
+
+
+def answer_posted_to(target, url, source) -> dict | None:
+    """Where the answer of a decision answered in Loopboard is also posted afterwards: the target item when its
+    source does not own it (a Hermes ask's `on_answer`), else None."""
+    return None if owned_by_target(target, source) else target_item(target, url)
 
 
 def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:

@@ -36,6 +36,8 @@ export const ANSWER_AT = {
   lead: 'Answer this at its source:',
   label: (source: string, ref: string) => `${SOURCE_NAME[source] ?? source} ${ref}`,
 }
+// A Hermes ask that names a card, PR or issue: answered here, and Hermes posts the answer there afterwards.
+export const ANSWER_POSTED_TO = { lead: 'Answer is also posted to' }
 const SOURCE_NAME: Record<string, string> = { kanban: 'Kanban card', github: 'GitHub', paperclip: 'Paperclip' }
 // A Needs-you row whose question lives on a card, PR or approval links there.
 export const OPEN_AT_SOURCE = 'Open at the source ↗'

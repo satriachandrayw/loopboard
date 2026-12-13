@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
-import { ANSWER, ANSWER_AT, ANSWER_TEXT_MAX } from '../decisionCopy'
+import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
@@ -103,6 +103,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
   }
   const options = view.options ?? []
   const hasOptions = options.length > 0
+  const postedTo = view.answer_posted_to
   // The agent's pick gets a tag on its own choice; nothing is preselected, he still taps to choose.
   const rec = optionIndex(options, view.pick)
 
@@ -206,6 +207,14 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
         <button type="submit" className="copy" disabled={!valid || sending}>{sending ? ANSWER.sending : ANSWER.send}</button>
       </div>
       {message && <p className="s" role="alert">{message}</p>}
+      {postedTo && (
+        <p className="s answer-posted-to">
+          {ANSWER_POSTED_TO.lead}{' '}
+          {postedTo.url
+            ? <a href={postedTo.url} target="_blank" rel="noopener noreferrer">{`${ANSWER_AT.label(postedTo.source, postedTo.ref)} ↗`}</a>
+            : ANSWER_AT.label(postedTo.source, postedTo.ref)}
+        </p>
+      )}
     </form>
   )
 }

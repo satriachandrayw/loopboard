@@ -84,7 +84,8 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         via, who = "telegram", body.answered_by
     else:
         raise HTTPException(403, "answering needs a signed-in session or the answer:relay token")
-    d = await repo.first("select id, status, options, seq, target from decisions where reply_code = ?", (reply_code,))
+    d = await repo.first("select id, status, options, seq, target, source from decisions where reply_code = ?",
+                         (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
 
@@ -94,9 +95,11 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
 
     if d["status"] != "open":
         return _conflict("already_answered", await view())
-    # A decision owned by its source (a Kanban card, Paperclip issue, GitHub PR) is answered there: nothing carries
-    # an owner's Loopboard answer to it. The relay's Telegram answer goes to the asking thread at once, so it stays.
-    if p.kind == "access" and reads.answer_at(d["target"], None) is not None:
+    # A decision owned by its target (a Kanban card, Paperclip issue, GitHub PR whose own connector sent it) is
+    # answered there: nothing carries an owner's Loopboard answer to it. A Hermes ask's target is only where Hermes
+    # posts the answer afterwards, so it is answered here. The relay's Telegram answer goes to the asking thread at
+    # once, so it stays.
+    if p.kind == "access" and reads.owned_by_target(d["target"], d["source"]):
         return _conflict("answer_at_source", await view())
     options = json.loads(d["options"] or "[]")
     refusal = answer_refusal(d["status"], body.option, body.text, options)

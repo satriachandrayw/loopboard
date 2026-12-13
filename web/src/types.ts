@@ -264,9 +264,12 @@ export interface Decision {
   delivered_at?: number | null
   // When the router reported that the agent's ask had closed before the answer came (first decision.too_late).
   too_late_at?: number | null
-  // Where a decision owned by its source (Kanban card, Paperclip issue, GitHub PR) is answered; null for a thread
-  // decision. A Loopboard answer reaches none of them.
+  // Where a decision owned by its target (Kanban card, Paperclip issue, GitHub PR whose own connector sent it) is
+  // answered; null when it is answered in Loopboard. A Loopboard answer reaches none of them.
   answer_at?: AnswerAt | null
+  // Where the answer of a decision answered in Loopboard is also posted afterwards (a Hermes ask's on_answer
+  // target); null when none. Absent from older servers.
+  answer_posted_to?: AnswerAt | null
   outcome_evidence: string | null
   // Why it is asked, what the options mean, where it came from (plain text or light Markdown); null when none.
   context?: string | null
