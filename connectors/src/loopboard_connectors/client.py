@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -8,6 +9,9 @@ from . import __version__
 from .contract import IngestRejected, SourceError
 
 CHUNK = 100
+# A timeout, a dropped connection (status 0) or a Worker 5xx is retried; a 4xx is not. Repeating an
+# ingest is safe: every sync sends the full state and the Worker upserts by external id (D-6181 a).
+INGEST_ATTEMPTS = 3
 COUNTS = ("accepted", "created", "updated", "skipped_older", "unknown_epic", "linked_task", "auto_tasks",
           "unknown_task", "ask_tasks", "own_tasks", "claims_filed", "claims_elsewhere", "decisions_linked",
           "decision_link_refused", "title_key_links")
@@ -35,11 +39,22 @@ def _urllib_post(url: str, body: bytes, headers: dict) -> dict:
 
 
 class IngestClient:
-    def __init__(self, base_url: str, token: str, *, post=None):
+    def __init__(self, base_url: str, token: str, *, post=None, sleep=time.sleep):
         self.url = base_url.rstrip("/") + "/api/ingest"
         self._token = token
         self._post = post or _urllib_post
+        self._sleep = sleep
         self.posts = 0
+
+    def _post_with_retry(self, body: bytes, headers: dict) -> dict:
+        for attempt in range(1, INGEST_ATTEMPTS + 1):
+            try:
+                return self._post(self.url, body, headers)
+            except IngestRejected as e:
+                if not (e.status == 0 or e.status >= 500) or attempt == INGEST_ATTEMPTS:
+                    raise
+            self._sleep(2 ** (attempt - 1))
+        raise AssertionError("unreachable")
 
     def send(self, source: str, items) -> dict:
         totals = {k: 0 for k in COUNTS}
@@ -48,7 +63,7 @@ class IngestClient:
                    "User-Agent": USER_AGENT}
         for i in range(0, len(items), CHUNK):
             body = json.dumps({"source": source, "items": [it.to_payload() for it in items[i:i + CHUNK]]}).encode()
-            res = self._post(self.url, body, headers)
+            res = self._post_with_retry(body, headers)
             self.posts += 1
             for k in COUNTS:
                 totals[k] += int(res.get(k, 0))
