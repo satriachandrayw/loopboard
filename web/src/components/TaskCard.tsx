@@ -6,6 +6,7 @@ import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
+import { ChangeTypeTag, FormatChip } from './ChangeType'
 import { EpicChip, LabelPills } from './TaskChips'
 
 // `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
@@ -91,6 +92,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
         <span className="key">{task.key}</span>
         <span className={`typ${task.type === 'bug' ? ' bug' : ''}`}>{task.type}</span>
         <span className={`ticon${task.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>
+        <ChangeTypeTag v={task} />
         {priority && (
           <span className={`picon ${priority.tone}`} role="img" aria-label={`${task.priority} priority`}><priority.Icon aria-hidden="true" /></span>
         )}
@@ -98,11 +100,12 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
       </div>
       <h3 className="ti"><a href={taskHref(task.key)}>{task.summary}</a></h3>
       {goal && <p className="goal">{goal}</p>}
-      {(labels.length > 0 || (task.epic_key && epicTitle) || evChip) && (
+      {(labels.length > 0 || (task.epic_key && epicTitle) || evChip || (task.format_missing ?? []).length > 0) && (
         <div className="meta">
           {task.epic_key && epicTitle && <EpicChip epicKey={task.epic_key} title={epicTitle} color={badge} />}
           <LabelPills labels={labels} max={MAX_LABELS} />
           {evChip}
+          <FormatChip missing={task.format_missing} v={task} />
         </div>
       )}
       <p className="links">{linksLine(task)}</p>

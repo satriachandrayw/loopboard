@@ -3,6 +3,7 @@ import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { ageSince, epicHref, FLAG_TEXT, initials, parkedText, RED_FLAGS, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { Card as CardT } from '../types'
+import { ChangeTypeTag, FormatChip } from './ChangeType'
 import Menu from './Menu'
 
 const MOVES: Record<string, { label: string; column: string }[]> = {
@@ -67,10 +68,12 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
       <div className="top">
         <span className="key">{card.key}</span>
         {card.stage && card.column !== 'done' && <span className="lbl">{card.stage}</span>}
+        <ChangeTypeTag v={card} />
         <span className="pbadge" style={{ background: badge }} aria-hidden="true">{card.project_key.slice(0, 1)}</span>
       </div>
       <h3 className="ti"><a href={epicHref(card.key)}>{card.title}</a></h3>
       {card.goal?.trim() && <p className="goal">{card.goal}</p>}
+      {(card.format_missing ?? []).length > 0 && <div className="meta"><FormatChip missing={card.format_missing} v={card} /></div>}
       {total > 0 && (
         <div className="pb" aria-hidden="true"><i style={{ width: `${Math.round((100 * done) / total)}%` }} /></div>
       )}

@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
+import { ChangeTypeSelect, ChangeTypeTag, FormatChip, FormatGaps } from '../components/ChangeType'
 import DecisionRow from '../components/DecisionRow'
 import EvidenceBlock from '../components/EvidenceBlock'
 import EvidenceForm from '../components/EvidenceForm'
@@ -41,7 +42,10 @@ function LinkRows({ links }: { links: TaskLink[] }) {
           const label = `${icon ? `${icon} ` : ''}${word} "${l.title}"`
           return (
             <tr key={l.id}>
-              <td>{l.url ? <a href={l.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</td>
+              <td>
+                {l.url ? <a href={l.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}
+                {' '}<FormatChip missing={l.format_missing} />
+              </td>
               <td className="st"><span className={`status st-${cat}`}>{state}</span></td>
             </tr>
           )
@@ -124,6 +128,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               <span className="key">{t.key}</span>
               <span className={`typ${t.type === 'bug' ? ' bug' : ''}`}>{t.type}</span>
               <span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>
+              <ChangeTypeTag v={t} />
               {PriIcon && <span className={`picon ${t.priority}`} role="img" aria-label={`${t.priority} priority`}><PriIcon aria-hidden="true" /></span>}
               <span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span>
               {t.epic_key && <DetailEpicChip epicKey={t.epic_key} color={badge} />}
@@ -192,6 +197,10 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               <dl className="props">
                 <Prop name="Status"><span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span></Prop>
                 <Prop name="Type"><span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>{` ${cap(t.type)}`}</Prop>
+                <Prop name="Change type">
+                  <ChangeTypeSelect path={`/api/tasks/${k}`} v={t} onAuth={() => setNeedsAuth(true)}
+                    onChanged={async () => { await load(); announceChange() }} />
+                </Prop>
                 <Prop name="Priority">
                   {PriIcon && <span className={`picon ${t.priority}`} aria-hidden="true"><PriIcon /></span>}
                   {` ${cap(t.priority)}`}
@@ -204,6 +213,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 <Prop name="Epic">{t.epic_key ? <DetailEpicChip epicKey={t.epic_key} color={badge} /> : 'No epic'}</Prop>
                 <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
                 <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
+                {t.status !== 'done' && t.status !== 'canceled' && !t.reply_code && (
+                  <Prop name="Format"><FormatGaps missing={t.format_missing} v={t} /></Prop>
+                )}
                 {t.evidence && (
                   <Prop name="Evidence">
                     <EvidenceBlock evidence={t.evidence} />

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { apiPost, AuthError } from '../api'
 import ActivityLog from '../components/ActivityLog'
 import BackLink from '../components/BackLink'
+import { ChangeTypeSelect, ChangeTypeTag, FormatGaps } from '../components/ChangeType'
 import DecisionRow from '../components/DecisionRow'
 import NewTaskForm from '../components/NewTaskForm'
 import Prop from '../components/Prop'
@@ -109,6 +110,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
             <div className="td-top">
               <span className="key">{epic.key}</span>
               {stageText && <span className="lbl">{stageText}</span>}
+              <ChangeTypeTag v={epic} />
             </div>
             <h1 className="td-title">{epic.title}</h1>
           </header>
@@ -175,6 +177,13 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
                     </div>
                   )}
                 </Prop>
+                <Prop name="Change type">
+                  <ChangeTypeSelect path={`/api/epics/${k}`} v={epic} onAuth={() => setNeedsAuth(true)}
+                    onChanged={async () => { await load(); announceChange() }} />
+                </Prop>
+                {epic.column !== 'done' && epic.column !== 'canceled' && (
+                  <Prop name="Format"><FormatGaps missing={epic.format_missing} v={epic} /></Prop>
+                )}
                 <Prop name="Owner">{epic.owner || '—'}</Prop>
                 <Prop name="Waiting on">
                   {epic.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(epic.waiting_on)}</span> : '—'}

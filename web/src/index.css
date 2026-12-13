@@ -589,3 +589,23 @@ table.t a { color: var(--text); }
 .ev-link { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
 .ev-missing { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .ev-gap { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }
+
+/* Change type and the filing format (docs/design-filing-format.md). The class is the tone: Initiative a soft
+   blue, Operational neutral; never amber (waiting on the owner) and never the stalled red. An AI value below
+   the cut has a dashed edge. The format chip is muted, like the evidence chip. */
+.ct { font-size: 10px; line-height: 1.4; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line);
+  white-space: nowrap; color: var(--mute); background: var(--col); }
+.ct-initiative { color: oklch(0.45 0.13 255); border-color: color-mix(in oklab, oklch(0.6 0.15 255) 45%, transparent);
+  background: color-mix(in oklab, oklch(0.6 0.15 255) 10%, transparent); }
+.dark .ct-initiative { color: oklch(0.82 0.09 255); }
+.ct-unsure { border-style: dashed; }
+.fmt-chip { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px dashed var(--line); color: var(--mute); white-space: nowrap; }
+.fmt-gaps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+  line-height: 1.4; overflow-wrap: anywhere; }
+.fmt-gaps li::before { content: "○ "; color: var(--mute); }
+.fmt-ok { font-size: 12px; color: var(--mute); }
+.ct-edit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ct-edit select { min-height: 32px; max-width: 200px; font: inherit; font-size: 13px; padding: 0 6px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.ct-src { font-size: 11px; color: var(--mute); overflow-wrap: anywhere; }
+@media (pointer: coarse) { .ct-edit select { min-height: 44px; font-size: 16px; } }

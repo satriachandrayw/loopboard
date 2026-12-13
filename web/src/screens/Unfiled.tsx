@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
+import { FormatChip } from '../components/ChangeType'
 import DecisionFile from '../components/DecisionFile'
 import { AutoFilings, ItemSuggestionLine, TasksWithoutEpic } from '../components/FilingSuggestions'
 import { useAct, useFilingSuggestions } from '../filingSuggestions'
@@ -249,6 +250,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
                 <span className="src">{r.source}</span>
                 {` ${r.external_id} · ${r.category.replaceAll('_', ' ')} · ${ageSince(r.last_activity_at) ?? ''}`}
                 {r.project_key && <span className="proj">{r.project_key}</span>}
+                {' '}<FormatChip missing={r.format_missing} />
               </div>
               <ItemSuggestionLine rows={byItem.get(r.id) ?? []} busy={busy} act={act}
                 onFiled={() => dropItem(r.id)} onDismissed={(id) => dropSuggestions([id])} />

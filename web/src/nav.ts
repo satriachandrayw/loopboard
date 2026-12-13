@@ -1,7 +1,7 @@
 // Hash routes and the filters kept in them.
 export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task'
-export type InboxTab = 'needs' | 'unfiled' | 'evidence'
-const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence']
+export type InboxTab = 'needs' | 'unfiled' | 'evidence' | 'format'
+const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence', 'format']
 
 export interface Route {
   screen: Screen

@@ -17,6 +17,13 @@ export interface Card {
   flags: string[]
   review_owner: 'human' | 'agent' | null
   decisions_open?: number
+  // Change type (docs/design-filing-format.md): not `type`. Absent from older servers.
+  change_type?: string | null
+  change_class?: 'initiative' | 'operational' | null
+  change_type_source?: 'label' | 'commit_prefix' | 'ai' | 'manual' | null
+  change_type_confidence?: number | null
+  // The filing template parts it misses (GET /api/format rules).
+  format_missing?: string[]
 }
 
 export interface ColumnData {
@@ -112,6 +119,8 @@ export interface UnfiledRow {
   category: string
   merged_at: number | null
   live_at: number | null
+  // ['key'] for an open PR that names no key and closes no issue. Absent from older servers.
+  format_missing?: string[]
 }
 
 // GET /api/filing-suggestions (docs/design-auto-filing.md).
@@ -233,8 +242,37 @@ export interface TaskView {
   links_summary: Record<string, LinkSummary>
   // The evidence rules the task fails at its stage, in rule order (docs/api.md, GET /api/evidence).
   evidence_missing?: string[]
+  // Change type (docs/design-filing-format.md): not `type`. Absent from older servers.
+  change_type?: string | null
+  change_class?: 'initiative' | 'operational' | null
+  change_type_source?: 'label' | 'commit_prefix' | 'ai' | 'manual' | null
+  change_type_confidence?: number | null
+  // The filing template parts it misses (GET /api/format rules).
+  format_missing?: string[]
+  // The standing task this per-revision task repeats (key), or null.
+  likely_duplicate_of?: string | null
   last_activity_at: number
   decisions_open?: number
+}
+
+// One row of GET /api/format.
+export interface FormatRow {
+  kind: 'task' | 'epic' | 'pr'
+  ref: string
+  title: string
+  project_key: string | null
+  epic_key: string | null
+  task_key: string | null
+  owner: string | null
+  url: string | null
+  missing: string[]
+  labels: string[]
+  created_at: number | null
+}
+
+export interface FormatResponse {
+  counts: Record<FormatRow['kind'], number>
+  rows: FormatRow[]
 }
 
 // One evidence rule at the task's stage: ok with what satisfies it (`ref`; `from` for doc rules), or missing.
@@ -355,6 +393,7 @@ export interface TaskLink {
   merged_at: number | null
   live_at: number | null
   stalled: boolean
+  format_missing?: string[]
 }
 
 // One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.

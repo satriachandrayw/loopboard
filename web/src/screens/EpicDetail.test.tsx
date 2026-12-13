@@ -155,7 +155,7 @@ it('test_epic_page_mirrors_task_page_layout', async () => {
   expect(container.querySelector('.td-head .td-title')!.textContent).toBe('Epic')
   const side = container.querySelector('aside.td-side')!
   expect(side.getAttribute('aria-label')).toBe('Properties')
-  expect([...side.querySelectorAll('.prop dt')].map((d) => d.textContent)).toEqual(['Stage', 'Progress', 'Owner', 'Waiting on', 'Project', 'Links'])
+  expect([...side.querySelectorAll('.prop dt')].map((d) => d.textContent)).toEqual(['Stage', 'Progress', 'Change type', 'Format', 'Owner', 'Waiting on', 'Project', 'Links'])
   expect(side.querySelector('.td-main')).toBeNull()
 })
 
