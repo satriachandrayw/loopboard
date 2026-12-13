@@ -75,6 +75,9 @@ it('test_activity_pages_with_offset', async () => {
 
 it('test_activity_wording_and_wib_time', () => {
   expect(activityText('task.status_changed', { to: 'review' })).toBe('Moved to Review')
+  // A move made by its decision says why (ask tasks follow their decision).
+  expect(activityText('task.status_changed', { to: 'done', reason: 'Decision D-12 answered' }))
+    .toBe('Moved to Done: Decision D-12 answered')
   expect(activityText('task.created')).toBe('Task created')
   expect(fmtWib(0)).toBe('1 Jan 1970, 07:00 WIB')
 })

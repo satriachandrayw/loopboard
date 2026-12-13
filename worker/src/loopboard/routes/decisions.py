@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import reads
+from loopboard import ask_tasks, reads
 from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
+from loopboard.recompute import recompute_epics
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
@@ -120,7 +121,12 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, ?, 'decision.answered', ? where changes() > 0",
          (d["id"], now, p.name, via, json.dumps(payload, sort_keys=True))),
+        # The ask's own task closes done (it follows the stored status, so a lost race moves nothing wrong).
+        *ask_tasks.task_stmts(reply_code, actor=p.name, via=via, now=now),
     ])
+    mirror = await repo.first(f"select {ask_tasks.MIRROR_EPIC} from decisions d where d.id = ?", (d["id"],))
+    if mirror and mirror["mirror_epic_id"]:
+        await recompute_epics(repo, {mirror["mirror_epic_id"]}, actor=p.name, via=via, now=now)
     out = await view()
     if res and res[0] is not None:
         won = res[0] == 1

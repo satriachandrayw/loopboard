@@ -21,6 +21,7 @@ carrying the question, a new closed one is filed `ignored`, and a known one is o
 import json
 import re
 
+from . import ask_tasks
 from . import decisions as dec
 from .derive import effective_category, live_links
 from .model import MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
@@ -334,7 +335,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                                 stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
-    await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out,
+    await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out, touched=touched,
                             source=source, actor=actor, via=via, now=now)
     if stmts:
         changes = await repo.batch(stmts)
@@ -561,16 +562,17 @@ def _by_items(n: dict, items: list[dict]):
     return None
 
 
-async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor, via, now):
+async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, source, actor, via, now):
     """Upsert the `decision` of each item that has one, in payload order, appending its statements to
     `stmts` (written by reply code, so they need no ids). At most three selects over an ingest without
     decisions: the stored decisions by code, the known task/epic keys, and the candidate items. The
-    link rule runs once per new decision."""
+    link rule runs once per new decision. A status change moves the decision's mirror task (ask_tasks),
+    whose epic is loaded with the stored decision and added to `touched`."""
     todo = [it for it in items if it.decision is not None]
     if not todo:
         return
     state = {r["reply_code"]: r for r in await repo.query(
-        "select * from decisions where reply_code in (select value from json_each(?))",
+        f"select d.*, {ask_tasks.MIRROR_EPIC} from decisions d where d.reply_code in (select value from json_each(?))",
         (_json_list({it.reply_code.strip() for it in todo}),))}
 
     prep: dict[int, dict] = {}  # id(item) -> cleaned fields
@@ -639,7 +641,10 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
         f, raw = p["f"], p["raw"]
         cur = state.get(code)
         if cur is not None:
-            _update_decision(cur, it, f, raw, stmts, out, source=source, actor=actor, via=via, now=now)
+            if _update_decision(cur, it, f, raw, stmts, out, source=source, actor=actor, via=via, now=now):
+                stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))
+                if cur.get("mirror_epic_id"):
+                    touched.add(cur["mirror_epic_id"])
             continue
         kind, linked_id, how = links[code]
         task_id, epic_id = (linked_id if kind == "task" else None), (linked_id if kind == "epic" else None)
@@ -664,12 +669,15 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, source, actor,
                       [code, *row.values(), source, it.external_id, asked, now, status_at]))
         stmts.append(_decision_event("decision.created", {"status": status, "link_how": how, "target": target},
                                      code, actor=actor, via=via, now=now))
+        if status != "open":  # first seen closed: an ask task made earlier closes (an open one is left alone)
+            stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))
         state[code] = {**row, "reply_code": code, "source": source, "external_id": it.external_id}
         out["decisions_created"] += 1
 
 
-def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
-    """One existing decision. A refused move changes nothing but its counter and one rejected event."""
+def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now) -> bool:
+    """One existing decision. A refused move changes nothing but its counter and one rejected event.
+    Returns whether its status changed."""
     code = cur["reply_code"]
 
     def ev(kind, payload, once=False):
@@ -687,15 +695,15 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
     ok, why = dec.transition(old, new)
     if not ok:
         return refuse(why)
-    if old in dec.TERMINAL:
-        return  # a final row is never edited
+    if old in dec.TERMINAL and new == old:
+        return False  # a final row is never edited; only an unanswered close may reopen (dec.transition)
     changes: dict = {}
     kind = "decision.updated"
     if new != old:
         if new in ("done", "failed") and not (f["outcome_evidence"] or cur["outcome_evidence"]):
             return refuse("done needs outcome_evidence" if new == "done"
                           else "failed needs a reason in outcome_evidence")
-        changes = {"status": new, "status_at": raw["closed_at"] or now}
+        changes = {"status": new, "status_at": (raw["closed_at"] if new != "open" else None) or now}
         if new == "answered":
             kind = "decision.answered"
             changes.update(answer=f["answer"], answered_by=f["answered_by"], answered_via=raw["answered_via"],
@@ -728,10 +736,11 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now):
             if v is not None and cur[k] is None:
                 changes[k] = v
     if not changes:
-        return
+        return False
     sets = ", ".join(f"{k} = ?" for k in changes)
     stmts.append((f"update decisions set {sets}, updated_at = ?, seq = {SEQ} where reply_code = ?",
                   [*changes.values(), now, code]))
     stmts.append(ev(kind, {"from": old, **changes}))
     cur.update(changes)
     out["decisions_updated"] += 1
+    return "status" in changes

@@ -128,7 +128,9 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'task.created': return 'Task created'
     case 'task.status_changed': {
       const to = str(p.to)
-      return to ? `Moved to ${STATUS_TEXT[to] ?? to.replaceAll('_', ' ')}` : 'Status changed'
+      const moved = to ? `Moved to ${STATUS_TEXT[to] ?? to.replaceAll('_', ' ')}` : 'Status changed'
+      const reason = str(p.reason) // set when its decision moved the task (`Decision D-12 answered`)
+      return reason ? `${moved}: ${reason}` : moved
     }
     case 'task.done_confirmed': return 'Confirmed done'
     case 'task.updated': return 'Task updated'

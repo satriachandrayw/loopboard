@@ -17,6 +17,8 @@ CONTEXT_SOURCE_MAX = 200
 DECISION_STATUSES = ("open", "answered", "picked_up", "done", "failed", "moot", "expired", "dropped")
 INGEST_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
 TERMINAL = ("done", "failed", "moot", "expired", "dropped")
+# Unanswered closes its asker may reopen (a wrong close undone in the asker's ledger): back to open.
+REOPENABLE = ("moot", "expired", "dropped")
 ANSWERED_VIA = ("loopboard", "telegram")
 LINK_HOW = ("task", "text", "card_id", "pr", "tracker_key", "project", "manual", "none")
 EVENT_KINDS = ("decision.created", "decision.linked", "decision.answered", "decision.updated",
@@ -37,6 +39,7 @@ _TRANSITIONS = {
     "open": ("answered", "moot", "expired", "dropped"),
     "answered": ("done", "failed", "picked_up"),
     "picked_up": ("done", "failed"),
+    **{s: ("open",) for s in REOPENABLE},
 }
 
 
@@ -46,11 +49,16 @@ def valid_target(v) -> bool:
 
 def transition(current: str, new: str) -> tuple[bool, str]:
     """May a decision move from `current` to `new`? Staying put is fine for a live row; a terminal
-    row is never edited (a later fix is a decision.corrected event)."""
+    row is never edited (a later fix is a decision.corrected event), except that an unanswered close
+    (REOPENABLE) may reopen."""
     if current not in DECISION_STATUSES or new not in DECISION_STATUSES:
         return False, "unknown status"
     if current in TERMINAL:
-        return (True, "unchanged") if new == current else (False, f"{current} is final")
+        if new == current:
+            return True, "unchanged"
+        if new in _TRANSITIONS.get(current, ()):
+            return True, "reopened"
+        return False, f"{current} is final"
     if new == current:
         return True, "unchanged"
     if new in _TRANSITIONS.get(current, ()):

@@ -64,6 +64,8 @@ to that task.
 - A known ask is upserted as usual: it never gets a second task, and its task's question fields are
   not rewritten. When it later arrives `done`, its task derives `done` from the link and leaves
   Needs you.
+- The task made from an ask (its *ask task*: its origin item is the decision's own ask item and it
+  carries the reply code) follows its decision's status, see [Decisions](#decisions).
 
 An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
@@ -376,11 +378,23 @@ without `context` keeps the stored one. A decision that is no longer open keeps 
 Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
 yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs
 `outcome_evidence`) or `failed` (needs a reason in `outcome_evidence`). A terminal row (`done, failed,
-moot, expired, dropped`) is never edited. Answering an answered row with other text writes
+moot, expired, dropped`) is never edited, with one exception: an unanswered close (`moot`, `expired`,
+`dropped`) moves back to `open` when its own source sends `open` again (the asker reopened a wrong close);
+its `status_at` is the time of the reopen. Answering an answered row with other text writes
 `decision.follow_up` and keeps the answer. Any other move changes nothing: `decision_rejected` goes
 up and one `decision.rejected` event is stored (the same refusal once). Replaying an identical
 payload writes no event. A decision first seen already decided with `answered_at` keeps that time
 as its `created_at` and `status_at`.
+
+Ask task: when a decision's status changes (by ingest, a decision first seen closed, or the answer route),
+the task made from its ask moves with it in the same batch: `answered` (and `picked_up`, `done`, `failed`)
+closes it `done` with `done_confirmed_at` set (the answer is the confirmation), `moot`, `expired` or
+`dropped` cancel it, and a reopened decision moves it back to `todo`. Only an open task closes and only a
+closed one reopens, so a task closed by hand while its decision is open stays closed; other tasks that
+carry the same reply code, and merged tasks, are left alone. Each move writes one `task.status_changed`
+event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and its outcome
+(`Decision D-12 answered`, `Decision D-12 reopened`). Migration 0009 closed the ask tasks of the
+`hermes-asks` source whose decision had already closed, the same way (actor `migration`).
 
 Link rule, on creation, stopping at the first step that gives exactly one task: the `task` key when it
 names a task or epic of the item's project; one known Loopboard key in the question or options
@@ -445,7 +459,7 @@ decision's change sequence the caller saw; when sent, the write is a compare-and
 409 `stale_seq`), so the first answer wins across both channels. It sets `status` `answered`, `answer` (the
 text when given, else the chosen option's text), `answered_by`, `answered_via`,
 `answered_at` and `status_at` (never `pick`: it stays the agent's recommendation), moves the sequence above every other row so [the mirror](#get-apidecisions)
-returns it, and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
+returns it, closes the decision's ask task `done` (see [Decisions](#decisions)), and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
 `telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
 Returns the decision view.
 Follow-up answers on an answered decision are not handled: they are 409. A decision whose `answer_at` is set (its
