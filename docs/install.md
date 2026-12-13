@@ -70,6 +70,24 @@ the Loopboard URL, tenant and repo mappings, and export the token named by `toke
 `uv run loopboard sync kanban --config connectors/config.toml`. See
 [connectors.md](connectors.md) for the contract and mappings, and [api.md](api.md) for the API.
 
+## Development branch and previews
+
+Cards land on the long-lived `development` branch; the owner merges `development` into `main`
+once per epic. Every push to `development` runs the test gate and the local acceptance check,
+then the `preview` CI step (`scripts/preview-ci.sh`) uploads a Worker version under the stable
+preview alias `development` and prints a clickable link in the step log.
+
+- A preview never changes production: it does not deploy, so live traffic keeps the current
+  version. Only a push to `main` deploys (`scripts/deploy-ci.sh`).
+- A preview shares the production D1 database and never applies migrations. Migrations ship only
+  from `main`, so the step refuses to run while `worker/migrations` on `development` has a file
+  that `main` does not have ("migration files on development that are not on main"). Merge the
+  epic into `main` first.
+- One-time owner setup: set `"preview_urls": true` in the private deploy config (the one in the
+  CI secret store). The step refuses with a plain message while it is off.
+- The step uses the same two secrets as deploy (`cloudflare_api_token`, `loopboard_wrangler_local`)
+  and not the read token.
+
 ## Rollout (not part of the v1a build)
 
 None of these steps is done by the v1a build. Each needs the owner's OK first.
