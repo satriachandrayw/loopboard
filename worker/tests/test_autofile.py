@@ -9,7 +9,7 @@ from tests.test_reads import NOW, mk_epic, mk_item, mk_task
 
 PR_TITLE = "ERP screens keep header and filters while reloading (loading audit unit C)"
 FILLER = ["Item pages batch 2: quote-led items", "Solution pages batch 1: material jobs",
-          "Footer links to the area pages", "Blog post on scaffold rental prices", "Hero photo shows the signboard",
+          "Footer links to the area pages", "Blog post on bike rental prices", "Hero photo shows the signboard",
           "Admin leads area backed by the database", "Share cards and maps landing page"]
 
 

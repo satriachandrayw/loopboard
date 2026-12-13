@@ -27,7 +27,7 @@ def epic(id, title, *, project=1, board="todo", manual="todo", key=None):
 
 # A project with an ERP epic and filler work, so common words carry little weight.
 FILLER = ["Item pages batch 2: quote-led items", "Solution pages batch 1: material jobs",
-          "Footer links to the area pages", "Blog post on scaffold rental prices", "Hero photo shows the signboard",
+          "Footer links to the area pages", "Blog post on bike rental prices", "Hero photo shows the signboard",
           "Admin leads area backed by the database", "Share cards and maps landing page"]
 
 
