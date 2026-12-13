@@ -112,8 +112,8 @@ revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number) and 
 an older per-revision task (the same normalized summary, or at least 80% of the shorter one's routine
 words, leaving out words such as `sync`, `live`, `routine`, `docs`, `group`) gets `likely_duplicate_of` =
 the oldest such task (not merged away, not a decision task). The first revision is the standing task; a
-design task that only mentions the routine is never the match. "sync backlog triage routine with live rev 13" and "sync CTO -
-GitHub Backlog Triage to live rev 16" match; "Replay Vision Triage rev 12" does not match the backlog
+design task that only mentions the routine is never the match. "sync backlog triage routine with live rev 13" and "sync
+Owner - Backlog Triage to live rev 16" match; "Release Notes Triage rev 12" does not match the backlog
 triage. The flag
 clears by itself when the task is merged into the standing task or closed.
 
