@@ -92,6 +92,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 50,
@@ -266,6 +267,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 122,
@@ -729,6 +731,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [],
     "seq": 3
    }
@@ -801,6 +804,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 122,
@@ -1149,6 +1153,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 50,
@@ -1464,6 +1469,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [],
     "seq": 3
    }
@@ -1562,6 +1568,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 50,
@@ -1712,6 +1719,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [
      {
       "at": 122,
@@ -2092,6 +2100,7 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "delivered_at": null,
     "events": [],
     "seq": 3
    }
@@ -2309,6 +2318,7 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "delivered_at": null,
      "events": [
       {
        "at": 50,
@@ -2497,6 +2507,7 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "delivered_at": null,
      "events": [
       {
        "at": 50,
@@ -2671,6 +2682,7 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "delivered_at": null,
      "events": [
       {
        "at": 122,
@@ -3134,6 +3146,7 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "delivered_at": null,
      "events": [],
      "seq": 3
     }
@@ -3210,6 +3223,7 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "delivered_at": null,
      "events": [
       {
        "at": 122,

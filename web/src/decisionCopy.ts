@@ -19,6 +19,12 @@ export const DECISION_STATUS_TEXT: Record<string, string> = {
   expired: 'expired', dropped: 'dropped',
 }
 
+// Whether an answer given in Loopboard has reached the agent that asked (its first decision.delivered event).
+export const ANSWER_DELIVERY = {
+  waiting: 'answered, waiting for the agent',
+  delivered: (when: string) => `answered, delivered at ${when}`,
+}
+
 // Answer controls (owner answers in the web UI).
 export const ANSWER_TEXT_MAX = 300
 

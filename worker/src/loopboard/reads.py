@@ -340,24 +340,34 @@ async def decision_counts(repo) -> dict:
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at` and `events`, the newest 20), in `order`. Two
-    selects: the decisions, then the events of all of them."""
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at` and `events`, the newest 20),
+    in `order`. Two selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
     rows = await repo.query(sql, args)
     events: dict[int, list] = {}
+    # `delivered_at`: when the router first reported the answer delivered to the agent that asked (the earliest
+    # decision.delivered event, of all the decision's events, not only the newest 20), null while it waits.
+    # Taken in the same events read: a window over the rows that read already ranks.
+    delivered: dict[int, int] = {}
     if rows:
         for ev in await repo.query(
-                "select decision_id, at, actor, via, kind, payload from ("
-                "select e.*, row_number() over (partition by decision_id order by at desc, id desc) as rn "
+                "select decision_id, at, actor, via, kind, payload, first_delivered from ("
+                "select e.*, row_number() over (partition by decision_id order by at desc, id desc) as rn, "
+                "min(case when kind = 'decision.delivered' then at end) over (partition by decision_id) "
+                "as first_delivered "
                 "from decision_events e where decision_id in (select value from json_each(?))) "
                 "where rn <= ? order by decision_id, at desc, id desc",
                 (json.dumps([r["id"] for r in rows]), DECISION_EVENTS_SHOWN)):
-            events.setdefault(ev.pop("decision_id"), []).append({**ev, "payload": json.loads(ev["payload"])})
+            did, first = ev.pop("decision_id"), ev.pop("first_delivered")
+            if first is not None:
+                delivered[did] = first
+            events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
-             "asked_at": r["created_at"], "events": events.get(r["id"], [])} for r in rows]
+             "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "events": events.get(r["id"], [])}
+            for r in rows]
 
 
 def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:

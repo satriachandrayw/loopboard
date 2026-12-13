@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import DecisionRow from './DecisionRow'
-import { DECISIONS_HEADING, DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
+import { ANSWER_DELIVERY, DECISIONS_HEADING, DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import type { Decision } from '../types'
 
 afterEach(cleanup)
@@ -42,4 +42,31 @@ it('test_decision_copy_is_pinned', () => {
   expect(DECISIONS_HEADING).toBe('Decisions')
   expect(DECISION_OPEN_ONE).toBe('1 decision open')
   expect(DECISION_OPEN_MANY).toBe('{n} decisions open')
+})
+
+// An answer given in Loopboard says whether it reached the agent that asked.
+const lbAnswered: Decision = { ...decision, answered_via: 'loopboard', delivered_at: null }
+
+it('test_decision_row_says_an_answer_waits_for_the_agent', () => {
+  const { container } = render(<DecisionRow decision={lbAnswered} />)
+  expect(container.querySelector('.delivery')!.textContent).toBe('answered, waiting for the agent')
+  expect(ANSWER_DELIVERY.waiting).toBe('answered, waiting for the agent')
+})
+
+it('test_decision_row_says_when_an_answer_was_delivered', () => {
+  const { container } = render(<DecisionRow decision={{ ...lbAnswered, status: 'picked_up', delivered_at: 0 }} />)
+  expect(container.querySelector('.delivery')!.textContent).toBe('answered, delivered at 1 Jan 1970, 07:00 WIB')
+})
+
+it('test_decision_row_has_no_delivery_line_where_it_does_not_apply', () => {
+  for (const d of [
+    { ...lbAnswered, answered_via: 'telegram' as const }, // Telegram answers are forwarded at once
+    { ...lbAnswered, status: 'done' as const, delivered_at: 5 },
+    { ...lbAnswered, status: 'open' as const },
+    { ...decision, answered_via: 'loopboard' as const }, // an older server without delivered_at
+  ]) {
+    const { container } = render(<DecisionRow decision={d} />)
+    expect(container.querySelector('.delivery')).toBeNull()
+    cleanup()
+  }
 })

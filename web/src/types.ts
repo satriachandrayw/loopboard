@@ -226,7 +226,7 @@ export interface EvidenceResponse {
   rows: EvidenceRow[]
 }
 
-export type DecisionStatus = 'open' | 'answered' | 'done' | 'failed' | 'moot' | 'expired' | 'dropped'
+export type DecisionStatus = 'open' | 'answered' | 'picked_up' | 'done' | 'failed' | 'moot' | 'expired' | 'dropped'
 
 export interface DecisionTrailEntry {
   at: number
@@ -253,6 +253,9 @@ export interface Decision {
   answered_by: string | null
   answered_via: 'loopboard' | 'telegram' | null
   answered_at: number | null
+  // When the answer reached the agent that asked (the first decision.delivered event), null while it waits.
+  // Absent from older servers.
+  delivered_at?: number | null
   outcome_evidence: string | null
   // Why it is asked, what the options mean, where it came from (plain text or light Markdown); null when none.
   context?: string | null

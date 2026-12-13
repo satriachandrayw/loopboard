@@ -224,3 +224,20 @@ async def test_ack_never_touches_answer_fields(make_app, client_for):
         now = await row(repo)
         for k in ("answer", "pick", "answered_by", "answered_at", "answered_via", "question", "options"):
             assert now[k] == before[k], (body, k)
+
+
+async def test_view_shows_when_the_answer_was_first_delivered(make_app, client_for):
+    """The decision view's `delivered_at`: the first decision.delivered event's time, null before one."""
+    app, repo = await setup(make_app)
+    owner = {"Cf-Access-Jwt-Assertion": sign(claims())}
+    assert (await get_one(client_for, app, owner)).json()["delivered_at"] is None
+    h = await ack_h(repo)
+    clock = app.state.clock
+    first = int(clock())
+    app.state.clock = lambda: first
+    assert (await ack(client_for, app, h, {"kind": "decision.delivered", "evidence": "wake:s1"})).status_code == 200
+    app.state.clock = lambda: first + 100
+    assert (await ack(client_for, app, h, {"kind": "decision.delivered", "evidence": "turn:s2"})).status_code == 200
+    app.state.clock = clock
+    out = (await get_one(client_for, app, owner)).json()
+    assert out["delivered_at"] == first  # the earliest delivery, not the latest

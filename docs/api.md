@@ -395,8 +395,11 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, context, context_source, context_drafted, asked_at, events` (`context` and `context_source`
-null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's real created time; the newest 20 as `{at, kind, actor, via, payload}`).
+epic_key, context, context_source, context_drafted, asked_at, delivered_at, events` (`context` and `context_source`
+null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's real created time;
+`delivered_at` is the time of the decision's first `decision.delivered` event, the router's report that the answer
+reached the agent that asked (see [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)),
+null until then; the newest 20 as `{at, kind, actor, via, payload}`).
 
 ### POST /api/decisions/{reply_code}/answer
 

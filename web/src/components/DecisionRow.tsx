@@ -1,9 +1,10 @@
 import {
-  DECISION_EVIDENCE_LABEL, DECISION_PICK_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
+  ANSWER_DELIVERY, DECISION_EVIDENCE_LABEL, DECISION_PICK_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL,
+  DECISION_VIA_LABEL,
 } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
 import DecisionContext from './DecisionContext'
-import { formatAge, nowSeconds } from '../format'
+import { fmtWib, formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 
 interface Props {
@@ -17,9 +18,18 @@ function isPicked(option: string, pick: string | null): boolean {
   return option === pick || option.toLowerCase().startsWith(`${pick.toLowerCase()})`)
 }
 
+// An answer given in Loopboard still owed to the agent that asked: delivered (and when) or waiting. Nothing for
+// Telegram answers (forwarded at once), settled decisions, or a server that does not send delivered_at.
+function deliveryLine(d: Decision): string | null {
+  if (d.answered_via !== 'loopboard' || (d.status !== 'answered' && d.status !== 'picked_up')) return null
+  if (d.delivered_at === undefined) return null
+  return d.delivered_at === null ? ANSWER_DELIVERY.waiting : ANSWER_DELIVERY.delivered(fmtWib(d.delivered_at))
+}
+
 // One decision, read-only: no control of any kind.
 export default function DecisionRow({ decision: d, compact = false }: Props) {
   const now = nowSeconds()
+  const delivery = deliveryLine(d)
   return (
     <div className={`decision-row${compact ? ' compact' : ''}`}>
       <div className="dh">
@@ -46,6 +56,7 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
           {[d.answered_by, d.answered_via ? `${DECISION_VIA_LABEL} ${d.answered_via}` : null].filter(Boolean).join(' · ')}
         </p>
       )}
+      {delivery && <p className={`s delivery${d.delivered_at == null ? ' waiting' : ''}`}>{delivery}</p>}
       {d.target && <p className="s">{`${DECISION_TARGET_LABEL}: ${d.target}`}</p>}
       {d.outcome_evidence && <p className="s">{`${DECISION_EVIDENCE_LABEL}: ${d.outcome_evidence}`}</p>}
       {d.link_note && <p className="s note">{d.link_note}</p>}
