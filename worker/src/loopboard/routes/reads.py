@@ -40,9 +40,9 @@ async def stalled(waiting_on: Group | None = None, project: str | None = None, p
 
 
 @router.get("/api/unfiled")
-async def unfiled(project: str | None = None, p: Principal = require("read"), repo=Depends(get_repo),
-                  now: int = Depends(get_now)):
-    return await reads.unfiled(repo, now=now, project_key=project)
+async def unfiled(project: str | None = None, state: Literal["open", "all"] = "open",
+                  p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    return await reads.unfiled(repo, now=now, project_key=project, state=state)
 
 
 @router.get("/api/epics/{key}")

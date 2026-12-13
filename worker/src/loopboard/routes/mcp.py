@@ -106,7 +106,7 @@ TOOLS = [
           _schema({"project": _PROJECT})),
     _tool("get_stalled", "Work that has gone quiet, optionally for one project or one waiting-on group.",
           _schema({"project": _PROJECT, "waiting_on": _WAITING})),
-    _tool("get_unfiled", "Linked items that are not filed under any epic or task yet.",
+    _tool("get_unfiled", "Open linked items that are not filed under any epic or task yet.",
           _schema({"project": _PROJECT})),
     _tool("get_epic", "One epic with its tasks, links and status, by key.", _schema({"key": _KEY}, ["key"])),
     _tool("get_task", "One task with its links, ask and status, by key.", _schema({"key": _KEY}, ["key"])),

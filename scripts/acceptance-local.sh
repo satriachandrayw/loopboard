@@ -135,12 +135,17 @@ r="$(api POST /api/projects/DEMO/epics '{"title":"Acceptance epic","goal":"Accep
 [ "${r##*$'\n'}" = 201 ] || fail "6 create epic -> ${r##*$'\n'}"
 EPIC="$(printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null || echo "")"
 if [ "$EPIC" != "DEMO-E1" ]; then fail "6 epic key is '$EPIC', expected DEMO-E1"; fi
-IDS="$(api GET /api/unfiled | sed '$d' | jget "' '.join(str(i['id']) for i in d)")" \
-  || { fail "6 GET /api/unfiled"; IDS=""; }
+IDS="$(api GET '/api/unfiled?state=all' | sed '$d' | jget "' '.join(str(i['id']) for i in d)")" \
+  || { fail "6 GET /api/unfiled?state=all"; IDS=""; }
 WANT_UNFILED="$(jget "d['unfiled']" <"$EXPECTED")"
 N_UNFILED="$(echo $IDS | wc -w)"
-[ "$N_UNFILED" = "$WANT_UNFILED" ] && ok "6 /api/unfiled count $N_UNFILED matches expected-board.json" \
-  || fail "6 /api/unfiled count $N_UNFILED, expected $WANT_UNFILED"
+[ "$N_UNFILED" = "$WANT_UNFILED" ] && ok "6 /api/unfiled?state=all count $N_UNFILED matches expected-board.json" \
+  || fail "6 /api/unfiled?state=all count $N_UNFILED, expected $WANT_UNFILED"
+# The default lists open items only: the done card is left out.
+WANT_OPEN="$(jget "d['unfiled'] - d['categories']['done']" <"$EXPECTED")"
+N_OPEN="$(api GET /api/unfiled | sed '$d' | jget "len(d)" 2>/dev/null || echo "")"
+[ "$N_OPEN" = "$WANT_OPEN" ] && ok "6 /api/unfiled lists $N_OPEN open items" \
+  || fail "6 /api/unfiled lists '$N_OPEN' items, expected $WANT_OPEN open"
 for id in $IDS; do
   r="$(api POST "/api/items/$id/filing" "{\"filing\":\"epic\",\"epic_key\":\"DEMO-E1\"}")"
   [ "${r##*$'\n'}" = 200 ] || fail "6 file item $id -> ${r##*$'\n'}"

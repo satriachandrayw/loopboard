@@ -591,7 +591,7 @@ async def test_unfiled_carries_project_and_effective_category(repo):
     pid = await _pid(repo, "DEMO")
     a = await mk_item(repo, "a", None, "review", merged=1, live=2, last=10, project_id=pid)
     b = await mk_item(repo, "b", None, "done", waiting_on=None, last=20)
-    rows = {r["id"]: r for r in await reads.unfiled(repo, now=NOW)}
+    rows = {r["id"]: r for r in await reads.unfiled(repo, now=NOW, state="all")}
     assert rows[a]["project_key"] == "DEMO" and rows[a]["category"] == "done"
     assert rows[a]["status_category"] == "review" and rows[a]["live_at"] == 2
     assert rows[b]["project_key"] is None and rows[b]["category"] == "done"

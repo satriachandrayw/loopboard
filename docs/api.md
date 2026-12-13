@@ -222,7 +222,11 @@ and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An
 
 ### GET /api/unfiled
 
-Query: `project` (key). Non-canceled items that are not yet filed, oldest first. A row has
+Query: `project` (key), `state` (`open`, the default, or `all`; anything else 422). Items that are
+not yet filed, oldest first. `open` lists what the Unfiled screen lists: items whose effective
+category is open (backlog, todo, in progress, blocked, review) and that are not live, so a merged and
+live PR (stored `review`) is left out. `all` adds the closed ones (done, merged and live), never
+canceled ones. A row has
 `id, source, external_id, title, url, owner, waiting_on, last_activity_at, project_key` (null when
 the item names no project), `status_category`, `category` (the effective category: a merged and
 live review item counts as `done`), `merged_at, live_at`. 200.
@@ -554,7 +558,7 @@ missing epic, task or project is a tool result with `isError: true` and the REST
 | `get_board` | `project?`, `waiting_on?` (agent\|human\|source) | `GET /api/board` |
 | `get_needs_you` | `project?` | `GET /api/needs-you` |
 | `get_stalled` | `project?`, `waiting_on?` | `GET /api/stalled` |
-| `get_unfiled` | `project?` | `GET /api/unfiled` |
+| `get_unfiled` | `project?` | `GET /api/unfiled` (open items) |
 | `get_epic` | `key` | `GET /api/epics/{key}` |
 | `get_task` | `key` | `GET /api/tasks/{key}` |
 | `get_project_tasks` | `project` | `GET /api/projects/{project_key}/tasks` |

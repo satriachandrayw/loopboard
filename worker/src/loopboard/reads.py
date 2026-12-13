@@ -3,7 +3,7 @@ import json
 
 from . import evidence as ev
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
-from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, REVIEW_WARN_AT
+from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .recompute import _qs, chunks
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 
@@ -708,11 +708,19 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
     return sorted(rows, key=lambda r: (r["waiting_since"], r["kind"], r["id"]))
 
 
-async def unfiled(repo, *, now, project_key=None) -> list[dict]:
+_OPEN_SQL = ", ".join(f"'{c}'" for c in OPEN_CATEGORIES)
+
+
+async def unfiled(repo, *, now, project_key=None, state="open") -> list[dict]:
+    """Unfiled items; `open` (the default) only those the Unfiled screen lists: an open effective
+    category and not live. A merged PR keeps the stored category `review`, so without this a reader
+    counting `status_category` takes merged-and-live history for open work. `all` adds the closed ones."""
     sql = ("select i.id, i.source, i.external_id, i.title, i.url, i.owner, i.waiting_on, "
            "i.last_activity_at, p.key as project_key, i.status_category, i.merged_at, i.live_at "
            "from items i left join projects p on p.id = i.project_id "
            "where i.filing = 'unfiled' and i.status_category != 'canceled'")
+    if state == "open":
+        sql += f" and i.status_category in ({_OPEN_SQL}) and coalesce(i.live_at, 0) = 0"
     args: tuple = ()
     if project_key:
         sql += " and p.key = ?"

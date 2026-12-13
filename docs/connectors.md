@@ -126,6 +126,13 @@ Lists the pull requests of each repo in `[github.repos]`, most recently updated 
 | merged elsewhere, and a `live_branches` branch contains the merge commit (D23a) | Done (`live_at` = the release PR's `merged_at`) | `human:<human>` |
 | closed, not merged | Canceled | none |
 
+Every merged PR is sent with `status_category = review` and `raw_status = merged`; the Done rows above
+are what the Worker derives (D19/D23): a `review` item with both `merged_at` and `live_at` counts as
+done everywhere (board, progress, Unfiled), and deploy evidence posted later (`POST
+/api/items/{id}/deployed`) only sets `live_at`. So the stored `status_category` alone does not say
+whether a PR is open: count the `category` field of `GET /api/unfiled` (which lists only open items by
+default), not raw D1 `status_category`.
+
 Card claim: a PR whose head branch is exactly `wt/t_<8 hex>` (the worktree branch of a Hermes Kanban
 card) sends `claims = ["kanban:t_<8 hex>"]`; any other branch sends no `claims` key. Ingest then
 joins the PR to the card's task once the card is filed, and a PR filed by its title key files its
