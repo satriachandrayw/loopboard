@@ -77,6 +77,7 @@ mk_token acceptance-issues ingest github-issues; LB_ISSUES_TOKEN="$TOKEN_OUT"
 mk_token acceptance-paperclip ingest paperclip; LB_PAPERCLIP_TOKEN="$TOKEN_OUT"
 mk_token acceptance-human read,write,human; LB_HUMAN_TOKEN="$TOKEN_OUT"
 mk_token acceptance-runner-orca runner:orca; LB_RUNNER_ORCA_TOKEN="$TOKEN_OUT"
+mk_token acceptance-runner-hermes runner:hermes; LB_RUNNER_HERMES_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
@@ -424,8 +425,9 @@ r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#15\",\"title\
 
 # 16: runner queue. The owner sends the Orca item's task back; the Orca runner pulls it once, acks it
 # delivered (twice: the first stands) and acted on; the task shows it acted on. A Paperclip task has no queue.
-LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY'
-import json, os, urllib.error, urllib.request
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" \
+  LB_RUNNER_HERMES="$LB_RUNNER_HERMES_TOKEN" LB_PAPERCLIP="$LB_PAPERCLIP_TOKEN" python3 - <<'PY'
+import json, os, time, urllib.error, urllib.request
 base = os.environ["LB_BASE"]
 def call(method, path, token, body=None):
     req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
@@ -457,8 +459,23 @@ st, q = call("GET", f"/api/tasks/{paper}/messages", os.environ["LB_RW"])
 assert q["tracked_only"] is True and q["runner"] is None, q
 st, r = call("POST", f"/api/tasks/{paper}/messages", os.environ["LB_HUMAN"], {"kind": "send_back", "text": "x"})
 assert st == 409 and r["detail"] == "tracked_only", (st, r)
+# Once the Paperclip task waits on the owner, its open PR (acme/app#14, linked by its branch) gets review actions
+# with no decision: a merge is queued to Hermes, which acts on the PR and relays to the Paperclip issue.
+st, out = call("POST", "/api/ingest", os.environ["LB_PAPERCLIP"], {"source": "paperclip", "items": [
+    {"external_id": "OPS-14", "title": "Acceptance Paperclip issue", "status_category": "review",
+     "waiting_on": "human:owner", "project_key": "DEMO",
+     "last_activity_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+     "own_task": True, "task_refs": ["OPS-14"]}]})
+assert st == 200, (st, out)
+st, q = call("GET", f"/api/tasks/{paper}/messages", os.environ["LB_RW"])
+assert q["review"] is not None and (q["review"]["runner"], q["review"]["target"], q["review"]["relay"]) == (
+    "hermes", "github:acme/app#14", "paperclip:OPS-14"), q
+st, m = call("POST", f"/api/tasks/{paper}/messages", os.environ["LB_HUMAN"], {"kind": "merge"})
+assert st == 201 and (m["runner"], m["kind"], m["pr"]) == ("hermes", "merge", "github:acme/app#14"), (st, m)
+st, page = call("GET", "/api/runners/hermes/messages", os.environ["LB_RUNNER_HERMES"])
+assert [x["id"] for x in page["messages"]] == [m["id"]], page
 PY
-[ $? = 0 ] && ok "16 runner queue: send-back pulled once, acked once, acted on; Paperclip tracked only" \
+[ $? = 0 ] && ok "16 runner queue: send-back pulled once, acked once, acted on; Paperclip tracked only; PR review merge queued to Hermes" \
   || fail "16 runner queue"
 set -e
 
