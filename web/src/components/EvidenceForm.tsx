@@ -151,11 +151,13 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
             const own = me !== null && d.added_by === me
             return (
               <li key={`${d.role} ${d.ref}`} className="ev-doc">
-                <span className="ev-role">{ROLE_NAME[d.role] ?? d.role}</span>
                 <span className="ev-doc-text">
-                  {d.kind === 'url'
-                    ? <a href={d.ref} target="_blank" rel="noopener noreferrer">{d.title}</a>
-                    : <span className="ev-doc-title" title={d.ref}>{d.title}</span>}
+                  <span className="ev-doc-head">
+                    <span className="ev-role">{ROLE_NAME[d.role] ?? d.role}</span>
+                    {d.kind === 'url'
+                      ? <a href={d.ref} target="_blank" rel="noopener noreferrer">{d.title}</a>
+                      : <span className="ev-doc-title" title={d.ref}>{d.title}</span>}
+                  </span>
                   {d.kind === 'note' && <span className="ev-doc-ref">{d.ref}</span>}
                   {!own && me !== null && (
                     <span className="ev-doc-by">{`added by ${writerName(d.added_by)}: only they can remove it`}</span>
