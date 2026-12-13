@@ -10,9 +10,20 @@ export function getTheme(): Theme {
 
 const media = () => (typeof window.matchMedia === 'function' ? window.matchMedia(QUERY) : null)
 
+// The browser bar and the installed app's status bar: index.html has one tag per OS scheme.
+const BAR = { light: '#ffffff', dark: '#09090b' }
+
+function paintBar(t: Theme): void {
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+    const own = m.media.includes('dark') ? BAR.dark : BAR.light
+    m.content = t === 'system' ? own : BAR[t]
+  })
+}
+
 function apply(t: Theme): void {
   const dark = t === 'dark' || (t === 'system' && !!media()?.matches)
   document.documentElement.classList.toggle('dark', dark)
+  paintBar(t)
 }
 
 export function setTheme(t: Theme): void {

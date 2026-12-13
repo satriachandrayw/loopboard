@@ -45,6 +45,22 @@ Set the Worker vars `ACCESS_TEAM_DOMAIN` (`<your-team>.cloudflareaccess.com`) an
   Loopboard bearer tokens instead.
 - Bearer tokens keep working either way, so connectors do not need Access.
 
+## Home-screen app
+
+The web app ships a manifest (`web/public/manifest.webmanifest`) and icons, so phones and tablets
+can add it to the home screen, where it opens full screen. There is no service worker: every
+screen reads live data from `/api`, so an offline copy would show nothing useful, and a cached
+page could hide the Access sign-in when the session ends.
+
+- Behind Access, the manifest link carries `crossorigin="use-credentials"`; without it the
+  browser fetches the manifest with no cookie and gets the sign-in page.
+- iOS honours the no-zoom viewport fully only in the installed app; in Safari's browser tab
+  pinch zoom stays available (form fields are 16 px on touch screens, so focusing one does not zoom).
+- The installed app shows the Access sign-in page whenever the Access session expires (the
+  session length set on the Access application).
+- The icons are generated from `favicon.svg` (192 and 512 px, a 512 px maskable one on white,
+  and a 180 px `apple-touch-icon.png` on white).
+
 ## Connectors
 
 Create every project first (`POST /api/projects`, see [api.md](api.md)): ingest rejects an
