@@ -419,7 +419,8 @@ Answers an open decision. Off unless the Worker var `DECISIONS_ANSWER_ENABLED` i
 Every other token is 403 whatever its scopes, including one that holds `answer:relay` with other scopes.
 Body `{"option"?, "text"?, "expected_seq"?, "answered_by"?}`, no other fields. `option` is a
 letter (`a` is the first option, up to six); `text` is trimmed, at most 300 characters. At least one of
-them is needed, and `text` alone only when the decision has no options. `expected_seq` (0 or more) is the
+them is needed. `text` alone is allowed on any decision: on one with options it is the owner's own answer (the
+web's "Other" choice), stored as `answer` with no `pick`. `expected_seq` (0 or more) is the
 decision's change sequence the caller saw; when sent, the write is a compare-and-set on it (a mismatch is
 409 `stale_seq`), so the first answer wins across both channels. It sets `status` `answered`, `answer` (the
 text when given, else the chosen option's text), `pick` (the letter), `answered_by`, `answered_via`,
@@ -435,8 +436,8 @@ answer is still taken (Telegram forwards it to the asking thread itself).
 Status codes: 200 answered; 403 neither an Access session nor the relay token; 404 flag off or unknown code; 409
 `{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),
 or `{"error": "stale_seq", "seq": <int>, "decision": view}` when it is open but its sequence is not
-`expected_seq` (nothing is written); 422 bad body, no answer given, an unknown option, or text alone on a decision that has
-options, `expected_seq` missing for Access, `answered_by` missing for the relay or sent by Access.
+`expected_seq` (nothing is written); 422 bad body, no answer given (no option and blank text), text over 300
+characters, an unknown option, `expected_seq` missing for Access, `answered_by` missing for the relay or sent by Access.
 
 ### GET /api/decisions
 

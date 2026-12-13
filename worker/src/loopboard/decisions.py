@@ -127,7 +127,8 @@ def clean_answer_text(text):
 
 def answer_refusal(status, option, text, options):
     """Why an answer is refused, or None when it is allowed. Only an open decision takes an answer. At
-    least one of `option` (a letter) and `text` is needed; text alone only when there are no options."""
+    least one of `option` (a letter) and `text` is needed. Text alone is allowed on any decision: with
+    options it is the owner's own answer (the "Other" choice), stored as his words with no pick."""
     if status != "open":
         return f"decision is {status}, not open"
     text = clean_answer_text(text)
@@ -136,7 +137,7 @@ def answer_refusal(status, option, text, options):
     if text is not None and len(text) > TEXT_MAX:
         return f"text is at most {TEXT_MAX} characters"
     if option is None:
-        return "choose one of the options" if options else None
+        return None
     if not options:
         return "this decision has no options"
     if option_index(option, options) is None:

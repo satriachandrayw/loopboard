@@ -14,6 +14,8 @@ type Outcome =
   | { kind: 'stale' }
 
 const letter = (i: number) => String.fromCharCode(97 + i)
+// The pick value of the Other choice: never a letter, so it can't name an option.
+const OTHER = 'other'
 
 // Send never waits forever: after this long the form says it failed and can be sent again (the server may
 // still have saved it, and a second send then reads as already answered).
@@ -115,16 +117,18 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
   if (view.status !== 'open') return null
 
   const trimmed = text.trim()
-  const valid = hasOptions ? pick !== null : trimmed.length >= 1 && trimmed.length <= ANSWER_TEXT_MAX
+  // Typing: a decision with no options, or the Other choice on one with options. Either sends text alone.
+  const typing = !hasOptions || pick === OTHER
+  const valid = typing ? trimmed.length >= 1 && trimmed.length <= ANSWER_TEXT_MAX : pick !== null
 
   const send = async () => {
     if (inFlight.current || !valid) return
     inFlight.current = true
     setSending(true)
     setMessage(null)
-    const body = hasOptions
-      ? { option: pick, text: null, expected_seq: view.seq }
-      : { option: null, text: trimmed, expected_seq: view.seq }
+    const body = typing
+      ? { option: null, text: trimmed, expected_seq: view.seq }
+      : { option: pick, text: null, expected_seq: view.seq }
     try {
       const out = await withTimeout(apiPost<Decision>(`/api/decisions/${enc}/answer`, body), SEND_TIMEOUT_MS)
       const age = nowSeconds() - (out.answered_at ?? nowSeconds())
@@ -165,7 +169,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
       <p className="s answer-hint">
         {hasOptions ? ANSWER.hint() : ANSWER.hintText()}{' '}<span className="answer-code"><CopyCode code={code} /></span>
       </p>
-      {hasOptions ? (
+      {hasOptions && (
         <fieldset className="answer-options" disabled={sending}>
           <legend>{ANSWER.pickLegend}</legend>
           {options.map((o, i) => (
@@ -175,11 +179,18 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
               <span>{o}</span>
             </label>
           ))}
+          <label className="answer-option">
+            <input type="radio" name={`answer-${code}`} value={OTHER} checked={pick === OTHER}
+              onChange={() => setPick(OTHER)} />
+            <span>{ANSWER.other}</span>
+          </label>
         </fieldset>
-      ) : (
+      )}
+      {typing && (
         <div className="answer-text">
           <label htmlFor={`answer-text-${code}`}>{ANSWER.textLabel}</label>
-          <textarea id={`answer-text-${code}`} value={text} disabled={sending} rows={3}
+          {/* Focus on Other: he just chose to type. A text-only decision does not grab focus on load. */}
+          <textarea id={`answer-text-${code}`} value={text} disabled={sending} rows={3} autoFocus={hasOptions}
             onChange={(e) => setText(e.target.value)} />
           <span className="s answer-count">{ANSWER.counter(trimmed.length)}</span>
         </div>

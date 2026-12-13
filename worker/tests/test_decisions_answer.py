@@ -58,7 +58,10 @@ def test_allowed_and_refused_answers():
     assert dm.answer_refusal("open", None, "free text", []) is None
     assert dm.answer_refusal("open", None, None, OPTS)
     assert dm.answer_refusal("open", None, "   ", [])
-    assert dm.answer_refusal("open", None, "text only", OPTS)  # options exist: pick one
+    assert dm.answer_refusal("open", None, "text only", OPTS) is None  # Other: his own words on an options decision
+    assert dm.answer_refusal("open", None, "  ", OPTS)  # blank Other text is no answer
+    assert dm.answer_refusal("open", None, "x" * (dm.TEXT_MAX + 1), OPTS)
+    assert dm.answer_refusal("open", None, "x" * dm.TEXT_MAX, OPTS) is None
     assert dm.answer_refusal("open", "a", None, [])  # no options to pick from
     assert dm.answer_refusal("open", "d", None, OPTS)
     assert dm.answer_refusal("open", None, "x" * (dm.TEXT_MAX + 1), [])
@@ -116,6 +119,21 @@ async def test_text_only_answer_on_a_decision_with_no_options(make_app, client_f
     assert (r.json()["answer"], r.json()["pick"], r.json()["status"]) == ("ship it", None, "answered")
 
 
+async def test_other_answer_on_a_decision_with_options_stores_his_words(make_app, client_for):
+    app, repo = await setup(make_app)
+    words = "a, but only for the demo project"
+    r = await post(client_for, app, owner(), "D-1", {"option": None, "text": f"  {words} ", "expected_seq": 1})
+    assert r.status_code == 200
+    out = r.json()
+    assert (out["status"], out["answer"], out["pick"], out["answered_via"]) == ("answered", words, None, "loopboard")
+    (ev,) = await events(repo)
+    assert json.loads(ev["payload"])["option"] is None and json.loads(ev["payload"])["text"] == f"  {words} "
+    h = bearer(await add_token(repo, name="ro", scopes="read"))
+    # The mirror Hermes reads carries his words as the answer, the only answer field it has.
+    [row] = [d for d in (await mirror(client_for, app, h))["decisions"] if d["reply_code"] == "D-1"]
+    assert (row["status"], row["answer"]) == ("answered", words)
+
+
 async def test_answered_row_appears_in_the_mirror_after_the_cursor(make_app, client_for):
     app, repo = await setup(make_app)
     await mk_decision(repo, "D-2")
@@ -153,7 +171,8 @@ async def test_unknown_code_and_bad_input(make_app, client_for):
     assert (await post(client_for, app, owner(), "NOPE", {"option": "a", "expected_seq": 1})).status_code == 404
     for body in (
         {"expected_seq": 1},                                  # nothing to answer with
-        {"text": "x", "expected_seq": 1},                     # text alone, but there are options
+        {"option": None, "text": "   ", "expected_seq": 1},   # blank Other text
+        {"option": None, "text": "x" * 301, "expected_seq": 1},  # Other text over the limit
         {"option": "z", "expected_seq": 1},                   # no such option
         {"option": "a", "text": "x" * 301, "expected_seq": 1},
         {"option": "a"},                                      # expected_seq missing

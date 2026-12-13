@@ -61,6 +61,8 @@ export const ANSWER = {
   formLabel: 'Answer this decision',
   pickLegend: 'Pick one',
   textLabel: 'Your answer',
+  // The last choice on a decision with options: answer in his own words instead.
+  other: 'Other (type your answer)',
   counter: (n: number) => `${n}/300`,
   failed: 'The answer did not send. Try again.',
   invalid: 'That answer was not accepted.',

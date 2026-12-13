@@ -145,6 +145,72 @@ it('text over 300 characters keeps send disabled', async () => {
   expect((send() as HTMLButtonElement).disabled).toBe(true)
 })
 
+// Other: on a decision with options he can still answer in his own words.
+const OTHER = 'Other (type your answer)'
+
+it('test_other_is_the_last_choice_only_when_there_are_options', async () => {
+  stub()
+  render(<AnswerControls code="D-1" />)
+  await screen.findByLabelText('a) CSV')
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['a) CSV', 'b) JSON', OTHER])
+  expect(screen.queryByLabelText('Your answer')).toBeNull() // no text box until Other is picked
+  cleanup()
+  stub({}, dec({ options: [] }))
+  render(<AnswerControls code="D-1" />)
+  await screen.findByLabelText('Your answer')
+  expect(screen.queryByLabelText(OTHER)).toBeNull()
+})
+
+it('test_other_needs_text_before_send_and_sends_his_words', async () => {
+  const words = 'a, but only for the demo project'
+  const f = stub({ 'POST /api/decisions/D-1/answer': { ...dec(), status: 'answered', answer: words,
+    answered_by: 'human:owner', answered_via: 'loopboard', answered_at: Math.floor(Date.now() / 1000) } })
+  const { container } = render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText(OTHER))
+  const box = screen.getByLabelText('Your answer')
+  expect((send() as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.type(box, '   ')
+  expect((send() as HTMLButtonElement).disabled).toBe(true) // blank is no answer
+  await userEvent.clear(box)
+  await userEvent.type(box, `  ${words} `)
+  expect(screen.getByText(`${words.length}/300`)).toBeTruthy()
+  await userEvent.click(send())
+  expect((await screen.findByRole('status')).textContent).toBe(`Answered: ${words} · in Loopboard · just now`)
+  expect(posts(f)).toEqual([{ url: '/api/decisions/D-1/answer', body: { option: null, text: words, expected_seq: 7 } }])
+  expect(container.querySelector('form')).toBeNull()
+})
+
+it('test_other_text_over_300_keeps_send_disabled', async () => {
+  stub()
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText(OTHER))
+  await userEvent.click(screen.getByLabelText('Your answer'))
+  await userEvent.paste('x'.repeat(301))
+  expect(screen.getByText('301/300')).toBeTruthy()
+  expect((send() as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('test_picking_an_option_after_other_hides_the_box_and_sends_the_option', async () => {
+  const f = stub()
+  render(<AnswerControls code="D-1" />)
+  await userEvent.click(await screen.findByLabelText(OTHER))
+  await userEvent.type(screen.getByLabelText('Your answer'), 'something else')
+  await userEvent.click(screen.getByLabelText('b) JSON'))
+  expect(screen.queryByLabelText('Your answer')).toBeNull()
+  await userEvent.click(send())
+  await screen.findByRole('status')
+  expect(posts(f)[0].body).toEqual({ option: 'b', text: null, expected_seq: 7 })
+})
+
+it('test_decision_row_shows_the_typed_answer_and_marks_no_option', () => {
+  const words = 'neither: ship both formats'
+  const { container } = render(<DecisionRow decision={dec({ status: 'answered', answer: words, pick: null,
+    answered_by: 'human:owner', answered_via: 'loopboard', answered_at: 1 })} />)
+  expect(container.querySelector('.answer')!.textContent).toBe(words)
+  expect(container.querySelector('.options .picked')).toBeNull()
+})
+
 it('the task and epic Decisions rows get the same controls when the decision is open', async () => {
   stub()
   render(<DecisionRow decision={dec()} />)
