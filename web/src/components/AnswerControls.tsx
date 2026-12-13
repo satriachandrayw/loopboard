@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
 import { ApiError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
@@ -51,6 +51,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'form' })
   const inFlight = useRef(false)
+  // Unique per form: the task page renders one decision twice (answer box and Decisions row).
+  const textId = `answer-text-${useId()}`
 
   useEffect(() => {
     let cancelled = false
@@ -188,9 +190,9 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
       )}
       {typing && (
         <div className="answer-text">
-          <label htmlFor={`answer-text-${code}`}>{ANSWER.textLabel}</label>
+          <label htmlFor={textId}>{ANSWER.textLabel}</label>
           {/* Focus on Other: he just chose to type. A text-only decision does not grab focus on load. */}
-          <textarea id={`answer-text-${code}`} value={text} disabled={sending} rows={3} autoFocus={hasOptions}
+          <textarea id={textId} value={text} disabled={sending} rows={3} autoFocus={hasOptions}
             onChange={(e) => setText(e.target.value)} />
           <span className="s answer-count">{ANSWER.counter(trimmed.length)}</span>
         </div>

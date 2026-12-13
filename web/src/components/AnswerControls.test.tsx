@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AnswerBox from './AnswerBox'
@@ -201,6 +201,19 @@ it('test_picking_an_option_after_other_hides_the_box_and_sends_the_option', asyn
   await userEvent.click(send())
   await screen.findByRole('status')
   expect(posts(f)[0].body).toEqual({ option: 'b', text: null, expected_seq: 7 })
+})
+
+// The task page shows one decision twice (the answer box and its Decisions row): each label names its own box.
+it('test_two_forms_for_one_code_label_their_own_text_box', async () => {
+  stub()
+  const { container } = render(<><AnswerControls code="D-1" /><AnswerControls code="D-1" /></>)
+  await waitFor(() => expect(container.querySelectorAll('form')).toHaveLength(2))
+  const [first, second] = Array.from(container.querySelectorAll('form'))
+  await userEvent.click(within(first).getByLabelText(OTHER))
+  await userEvent.click(within(second).getByLabelText(OTHER))
+  const boxes = screen.getAllByLabelText('Your answer')
+  expect(boxes).toHaveLength(2)
+  expect(first.contains(boxes[0]) && second.contains(boxes[1])).toBe(true)
 })
 
 it('test_decision_row_shows_the_typed_answer_and_marks_no_option', () => {
