@@ -17,6 +17,8 @@ PLANNED_STALL_HOURS = 168.0
 TASK_TYPES = ("task", "bug")
 # What a task delivers: code (reviewed as a pull request) or other work (an artifact doc link).
 WORK_KINDS = ("code", "other")
+# The kind of change a task or epic makes (docs/design-filing-format.md); not `type` and not `work_kind`.
+CHANGE_TYPES = ("enhancement", "bug", "tech-debt", "chore", "security")
 TASK_STATUSES = ("todo", "in_progress", "review", "done", "canceled")
 PRIORITIES = ("high", "medium", "low")
 TASK_KEY = r"^[A-Z][A-Z0-9]{1,9}-[0-9]+$"
@@ -135,6 +137,9 @@ class ItemIn(BaseModel):
     # PR body closes. Stored on the item; the auto-filing pass reads them.
     branch: str | None = Field(default=None, min_length=1, max_length=200)
     closes: list[Annotated[int, Field(strict=True, ge=1)]] | None = Field(default=None, max_length=20)
+    # The source's labels (GitHub issue and pull request labels): the change type rules read them
+    # (docs/design-filing-format.md).
+    labels: list[Annotated[str, Field(min_length=1, max_length=50)]] | None = Field(default=None, max_length=20)
 
     _url = field_validator("url")(_http_url)
 
@@ -222,6 +227,7 @@ class EpicIn(BaseModel):
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)
@@ -250,6 +256,8 @@ class EpicPatch(BaseModel):
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)
+    # A person's choice: stored as `manual` and never overwritten; null hands it back to the rules and the AI.
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)
@@ -315,6 +323,7 @@ class TaskIn(BaseModel):
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
     work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)
@@ -349,6 +358,7 @@ class TaskPatch(BaseModel):
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
     work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)

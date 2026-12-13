@@ -30,7 +30,7 @@ class ApiHeaders:
 
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
-              answer_enabled=None, evidence_since=None) -> FastAPI:
+              answer_enabled=None, evidence_since=None, format_since=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -42,6 +42,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.fetch_certs = fetch_certs
     app.state.answer_enabled = answer_enabled
     app.state.evidence_since = evidence_since
+    app.state.format_since = format_since
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -113,6 +114,15 @@ def get_evidence_since(request: Request) -> int | None:
     if override is not None:
         return int(override)
     return parse_since(getattr(request.scope.get("env"), "EVIDENCE_SINCE", None))
+
+
+def get_format_since(request: Request) -> int | None:
+    """Tasks, epics and pull requests created before FORMAT_SINCE (epoch seconds) are not checked against the
+    filing format (docs/design-filing-format.md); unset, every open one is."""
+    override = getattr(request.app.state, "format_since", None)
+    if override is not None:
+        return int(override)
+    return parse_since(getattr(request.scope.get("env"), "FORMAT_SINCE", None))
 
 
 def get_verify_sig(request: Request):

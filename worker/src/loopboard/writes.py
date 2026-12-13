@@ -31,6 +31,15 @@ def _check_ask(before, given, message):
         raise ValidationError(message)
 
 
+def _change_type(given: dict) -> dict:
+    """A change type a person sets is `manual` (never overwritten by the rules or the AI); null clears it,
+    handing it back to them (docs/design-filing-format.md)."""
+    if "change_type" in given:
+        given["change_type_source"] = "manual" if given["change_type"] is not None else None
+        given["change_type_confidence"] = None
+    return given
+
+
 class NotFound(LookupError):
     pass
 
@@ -106,6 +115,8 @@ async def create_epic(repo, *, project_key, body: EpicIn, actor, now):
     seq = (row["m"] or 0) + 1
     key = f"{project_key}-E{seq}"
     fields = body.model_dump()
+    if fields["change_type"] is not None:
+        _change_type(fields)
     payload = {"key": key, "project_id": project["id"], **fields}
     cols = ["project_id", "seq", "key", *fields, "board_column", "last_activity_at", "created_at", "updated_at"]
     vals = [project["id"], seq, key, *fields.values(), fields["manual_column"], now, now, now]
@@ -132,6 +143,7 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
             "waiting_on" in given or epic["manual_column"] == "canceled"):
         raise ValidationError("waiting_on is required unless the epic is canceled")
     _check_ask(epic, given, EPIC_ASK_RULE)
+    _change_type(given)
     changed = {k: v for k, v in given.items() if epic[k] != v}
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)
@@ -277,7 +289,7 @@ async def put_source(repo, *, name, stall_hours, actor, now):
 # --- tasks ---
 
 TASK_FIELDS = ("summary", "description", "done_when", "goal", "owner", "waiting_on", "type", "priority", "refs",
-               "question", "answer_how", "reply_code", "ask_kind", "not_before", "work_kind")
+               "question", "answer_how", "reply_code", "ask_kind", "not_before", "work_kind", "change_type")
 TASK_NOT_NULL = ("summary", "description", "done_when", "owner", "type", "priority", "refs")
 TASK_BY_KEY = "(select id from tasks where key = ?)"
 OPEN_STATUSES = ("todo", "in_progress", "review")
@@ -397,6 +409,8 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     labels = body.labels or []
     fields = {k: getattr(body, k) for k in TASK_FIELDS}
     fields["refs"] = json.dumps(body.refs)
+    if fields["change_type"] is not None:
+        _change_type(fields)
     cols = ["project_id", "epic_id", "seq", "key", *fields, "status", "reporter", "last_activity_at",
             "created_at", "updated_at"]
     vals = [project["id"], epic_id, seq, key, *fields.values(), "todo", actor, now, now, now]
@@ -452,6 +466,7 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     if "refs" in given:
         given["refs"] = json.dumps(given["refs"])
     labels = given.pop("labels", None)
+    _change_type(given)
     changed = {k: v for k, v in given.items() if task[k] != v}
     labels_changed = labels is not None and labels != await _labels_of(repo, task["id"])
     payload = {**_payload(changed), **({"labels": sorted(labels)} if labels_changed else {})}

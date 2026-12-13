@@ -3712,7 +3712,17 @@
       "waiting_since": 1799222400,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3739,7 +3749,17 @@
       "waiting_since": 1799989200,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3772,6 +3792,15 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 3
      },
      {
@@ -3791,7 +3820,17 @@
       "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      },
      {
       "id": 9,
@@ -3813,6 +3852,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]
@@ -3842,7 +3891,17 @@
       "flags": [
        "merged_not_live"
       ],
-      "review_owner": "human"
+      "review_owner": "human",
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3869,7 +3928,12 @@
       "waiting_since": 1800000000,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": []
      }
     ]
    }
@@ -3900,7 +3964,17 @@
       "waiting_since": 1799222400,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3927,7 +4001,17 @@
       "waiting_since": 1799989200,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3960,6 +4044,15 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 3
      },
      {
@@ -3979,7 +4072,17 @@
       "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      },
      {
       "id": 9,
@@ -4001,6 +4104,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]
@@ -4035,7 +4148,12 @@
       "waiting_since": 1800000000,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": []
      }
     ]
    }
@@ -4083,6 +4201,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]

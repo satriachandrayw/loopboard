@@ -84,7 +84,9 @@ async def test_board_card_has_contract_fields(repo):
                     "column": "in_progress",
                     "stage": "build", "progress": {"done": 1, "total": 2}, "owner": None,
                     "waiting_on": "agent:a", "waiting_since": NOW - 10, "stalled": False,
-                    "flags": [], "review_owner": None}
+                    "flags": [], "review_owner": None, "change_type": None, "change_class": None,
+                    "change_type_source": None, "change_type_confidence": None,
+                    "format_missing": ["goal", "design", "plan", "type"]}
     assert col(b, "in_progress")["count"] == 1
 
 
@@ -487,7 +489,7 @@ async def test_unfiled_lists_only_unfiled_oldest_first(repo):
     assert [r["id"] for r in rows] == [a, b]
     assert set(rows[0]) == {"id", "source", "external_id", "title", "url", "owner", "waiting_on",
                             "last_activity_at", "project_key", "status_category", "category",
-                            "merged_at", "live_at"}
+                            "merged_at", "live_at", "format_missing"}
 
 
 async def test_epic_detail_groups_tasks_into_five_groups(repo):

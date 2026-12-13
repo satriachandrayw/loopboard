@@ -1,0 +1,121 @@
+"""The filing format check (docs/design-filing-format.md): what a task, an epic and a pull request miss.
+Flags only: nothing is refused."""
+import pytest
+
+from loopboard import filing_format as ff
+from loopboard.model import AUTO_DONE_WHEN
+
+
+def task(**kw):
+    base = {"id": 1, "key": "DEMO-1", "epic_id": 3, "summary": "Ship it", "description": "What and why.",
+            "done_when": "It is live.", "owner": "agent:coder", "change_type": "bug", "change_type_source": "label",
+            "change_type_confidence": None, "likely_duplicate_of": None, "reply_code": None, "created_at": 100}
+    return {**base, **kw}
+
+
+def test_complete_task_has_no_gaps():
+    assert ff.task_gaps(task()) == []
+
+
+def test_task_gaps_in_template_order():
+    t = task(epic_id=None, description="Created from https://github.com/acme/app/pull/1", done_when=AUTO_DONE_WHEN,
+             owner="github", change_type=None, change_type_source=None)
+    assert ff.task_gaps(t) == ["epic", "summary", "done_when", "owner", "type"]
+    assert ff.task_gaps(task(owner="human:owner")) == []
+    assert ff.task_gaps(task(owner="  ")) == ["owner"]
+    assert ff.task_gaps(task(description="Migrated from kanban:t_1")) == ["summary"]
+
+
+def test_ai_type_below_the_cut_is_unsure():
+    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.62)) == ["type_unsure"]
+    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.85)) == []
+
+
+def test_duplicate_gap_and_label():
+    t = task(likely_duplicate_of=7)
+    assert ff.task_gaps(t) == ["duplicate"]
+    assert ff.label("duplicate", {"likely_duplicate_key": "DEMO-7"}) == (
+        "Likely duplicate of DEMO-7: link recurring upkeep to its standing task")
+    assert ff.label("type_unsure", {"change_type": "chore", "change_type_confidence": 0.62}) == (
+        "Type unsure: AI says chore (62%)")
+
+
+def test_decision_tasks_and_older_rows_are_never_checked():
+    assert ff.task_gaps(task(reply_code="D-1", epic_id=None)) == []
+    assert ff.task_gaps(task(epic_id=None), since=200) == []
+    assert ff.task_gaps(task(epic_id=None), since=100) == ["epic"]
+
+
+def epic(**kw):
+    base = {"id": 3, "goal": "Why it matters.", "change_type": "enhancement", "change_type_source": "manual",
+            "change_type_confidence": None, "created_at": 100}
+    return {**base, **kw}
+
+
+DOCS = [{"role": "design", "ref": "designs/X.md"}, {"role": "plan", "ref": "plans/X.md"}]
+
+
+def test_epic_gaps():
+    assert ff.epic_gaps(epic(), DOCS) == []
+    assert ff.epic_gaps(epic(goal=" ", change_type=None, change_type_source=None), []) == [
+        "goal", "design", "plan", "type"]
+    assert ff.epic_gaps(epic(), DOCS[:1]) == ["plan"]
+    assert ff.epic_gaps(epic(), [], since=101) == []
+
+
+@pytest.mark.parametrize("item,gaps", [
+    ({"title": "fix: x", "named_key": "DEMO-1", "closes": None}, []),
+    ({"title": "fix: x (DEMO-12)", "named_key": None, "closes": None}, []),
+    ({"title": "fix(DEMO-E2): x", "named_key": None, "closes": None}, []),
+    ({"title": "fix: x", "named_key": None, "closes": "[12]"}, []),
+    ({"title": "fix: x", "named_key": None, "closes": "[]"}, ["key"]),
+    ({"title": "Bump vite from 7.1 to 7.2", "named_key": None, "closes": None}, ["key"]),
+])
+def test_pr_gaps(item, gaps):
+    assert ff.pr_gaps({"source": "github", "created_at": 100, **item}) == gaps
+
+
+def test_only_pull_requests_get_the_pr_check():
+    assert ff.pr_gaps({"source": "kanban", "title": "x", "named_key": None, "closes": None, "created_at": 1}) == []
+
+
+@pytest.mark.parametrize("summary,norm", [
+    ("docs(paperclip): sync backlog triage routine with live rev 13", "sync backlog triage routine with live"),
+    ("docs(PASA-9155): lifecycle routine rev 12 — close the 4 week-2 gaps", "lifecycle routine close the gaps"),
+    ("Bump vite from 7.1.2 to 7.1.5 in /web", "bump vite from to in web"),
+    ("chore(deps): bump fastapi to 0.120.1", "bump fastapi to"),
+])
+def test_normalize(summary, norm):
+    assert ff.normalize(summary) == norm
+
+
+@pytest.mark.parametrize("summary,yes", [
+    ("docs(paperclip): sync backlog triage routine with live rev 13", True),
+    ("Lifecycle routine revision 4", True), ("Bump vite from 7.1.2 to 7.1.5", True),
+    ("Weekly report 2026-12-07", True), ("Release v1.4.2", True),
+    ("Add the checkout page", False), ("Fix the 2 failing tests", False),
+])
+def test_per_revision(summary, yes):
+    assert ff.per_revision(summary) is yes
+
+
+def t(tid, summary, project=1, **kw):
+    return {"id": tid, "project_id": project, "summary": summary, "reply_code": None, "merged_into": None, **kw}
+
+
+def test_find_duplicates_points_new_revisions_at_the_oldest_task():
+    rows = [t(1, "docs(paperclip): sync backlog triage routine with live rev 13"),
+            t(2, "docs(paperclip): sync Replay Vision Triage routine with live rev 11"),
+            t(3, "docs: sync backlog triage routine with live rev 16"),
+            t(4, "docs: sync backlog triage routine with live rev 17"),
+            t(5, "sync backlog triage routine with live rev 18", project=2),
+            t(6, "Add the checkout page"), t(7, "Add the checkout page"),
+            t(8, "Merge #3826 (Replay Vision rev 9)?", reply_code="D-9"),
+            t(9, "Merge #3827 (Replay Vision rev 10)?", reply_code="D-10")]
+    assert ff.find_duplicates(rows, open_ids={3, 4, 5, 7, 9}) == {3: 1, 4: 1}
+
+
+def test_find_duplicates_skips_merged_away_tasks_as_standing():
+    rows = [t(1, "Bump vite from 7.1 to 7.2", merged_into=2), t(2, "Bump vite from 7.2 to 7.3"),
+            t(3, "Bump vite from 7.3 to 7.4")]
+    assert ff.find_duplicates(rows, open_ids={2, 3}) == {3: 2}

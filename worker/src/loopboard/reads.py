@@ -2,6 +2,8 @@
 import json
 
 from . import evidence as ev
+from . import filing_format as ff
+from .worktype import class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .recompute import _qs, chunks
@@ -16,10 +18,11 @@ OPEN_TASK = ("todo", "in_progress", "review")
 LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done", "live")
 
 TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key, "
+             "dup.key as likely_duplicate_key, "
              "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
              "where tl.task_id = t.id) as label_names "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
-             "left join tasks m on m.id = t.merged_into")
+             "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
 DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "status", "answer", "answered_by",
                    "answered_via", "answered_at", "target", "link_how", "outcome_evidence", "status_at",
@@ -215,7 +218,16 @@ def _marker(out: dict, n) -> dict:
     return out
 
 
-def _card(e, items, tasks, d, now, th, dc=None) -> dict:
+def change_type_fields(row) -> dict:
+    """The change type of a task or epic as the views show it (docs/design-filing-format.md)."""
+    return {"change_type": row.get("change_type"), "change_class": class_of(row.get("change_type")),
+            "change_type_source": row.get("change_type_source"),
+            "change_type_confidence": row.get("change_type_confidence")}
+
+
+def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
+    """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
+    shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
     return _marker({
         "id": e["id"], "key": e["key"], "title": e["title"], "goal": e["goal"],
         "project_key": e["project_key"],
@@ -225,6 +237,8 @@ def _card(e, items, tasks, d, now, th, dc=None) -> dict:
         "waiting_since": _waiting_since(e, items, tasks),
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
+        **change_type_fields(e),
+        "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
     }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
@@ -275,7 +289,7 @@ def task_waiting_since(task, items) -> int:
 
 
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
-              evidence_missing=None) -> dict:
+              evidence_missing=None, format_missing=None) -> dict:
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
@@ -290,31 +304,57 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "evidence_missing": list(evidence_missing or []),
+        **change_type_fields(task),
+        "format_missing": list(format_missing or []),
+        "likely_duplicate_of": task.get("likely_duplicate_key"),
         "last_activity_at": task_activity(task, items),
     }, decisions_open)
 
 
-def _view(row, now, th, dc=None, since=None) -> dict:
+def row_format(row, fsince=None) -> list[str]:
+    """The filing format gaps of a load_tasks row; [] once the task is done or canceled."""
+    if row["derived"].status in ("done", "canceled"):
+        return []
+    return ff.task_gaps(row["task"], since=fsince)
+
+
+def _view(row, now, th, dc=None, since=None, fsince=None) -> dict:
     """The task view of a load_tasks row; `evidence_missing` needs a with_docs row (else [])."""
     t = row["task"]
     e = row_evidence(row, since) if "docs" in row else None
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
                      now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0),
-                     evidence_missing=e.missing if e else [])
+                     evidence_missing=e.missing if e else [], format_missing=row_format(row, fsince))
 
 
-async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
+async def _epic_doc_links(repo, ids) -> dict[int, list[dict]]:
+    """Doc links of these epics, by epic id (one select)."""
+    out: dict[int, list[dict]] = {i: [] for i in ids}
+    if ids:
+        for d in await repo.query(
+                f"select subject_id, {', '.join(DOC_FIELDS)} from doc_links where subject_type = 'epic' "
+                "and subject_id in (select value from json_each(?)) order by id", (json.dumps(sorted(ids)),)):
+            out[d["subject_id"]].append({k: d[k] for k in DOC_FIELDS})
+    return out
+
+
+async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) -> dict:
     th = await thresholds(repo)
     dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
+    shown = []
     for row in await load_epics(repo, project_key=project_key, with_parked=False):
-        e, items = row["epic"], row["items"]
+        e = row["epic"]
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
             continue
         if waiting_on and group_of(e["waiting_on"]) != waiting_on:
             continue
-        cols[d.board_column].append(_card(e, items, row["tasks"], d, now, th, dc))
+        shown.append((row, d))
+    docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
+    for row, d in shown:
+        e = row["epic"]
+        cols[d.board_column].append(_card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince))
     out = []
     for c, label in COLUMNS:
         cards = sorted(cols[c], key=lambda x: x["id"])
@@ -711,12 +751,13 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
 _OPEN_SQL = ", ".join(f"'{c}'" for c in OPEN_CATEGORIES)
 
 
-async def unfiled(repo, *, now, project_key=None, state="open") -> list[dict]:
+async def unfiled(repo, *, now, project_key=None, state="open", fsince=None) -> list[dict]:
     """Unfiled items; `open` (the default) only those the Unfiled screen lists: an open effective
     category and not live. A merged PR keeps the stored category `review`, so without this a reader
     counting `status_category` takes merged-and-live history for open work. `all` adds the closed ones."""
     sql = ("select i.id, i.source, i.external_id, i.title, i.url, i.owner, i.waiting_on, "
-           "i.last_activity_at, p.key as project_key, i.status_category, i.merged_at, i.live_at "
+           "i.last_activity_at, p.key as project_key, i.status_category, i.merged_at, i.live_at, "
+           "i.named_key, i.closes, i.created_at "
            "from items i left join projects p on p.id = i.project_id "
            "where i.filing = 'unfiled' and i.status_category != 'canceled'")
     if state == "open":
@@ -726,16 +767,28 @@ async def unfiled(repo, *, now, project_key=None, state="open") -> list[dict]:
         sql += " and p.key = ?"
         args = (project_key,)
     rows = await repo.query(sql + " order by i.last_activity_at, i.id", args)
-    # `category` folds a merged-and-live review item into done, as everywhere else.
-    return [{**r, "category": effective_category(r)} for r in rows]
+    # `category` folds a merged-and-live review item into done, as everywhere else. `format_missing`: an open
+    # pull request that names no key and closes no issue (docs/design-filing-format.md).
+    out = []
+    for r in rows:
+        cat = effective_category(r)
+        fmt = ff.pr_gaps(r, since=fsince) if _open_pr(r, cat) else []
+        out.append({**{k: v for k, v in r.items() if k not in ("named_key", "closes", "created_at")},
+                    "category": cat, "format_missing": fmt})
+    return out
+
+
+def _open_pr(i, cat=None) -> bool:
+    return i["source"] == "github" and (cat or effective_category(i)) in OPEN_CATEGORIES and not i.get("live_at")
 
 
 async def projects(repo) -> list[dict]:
     return await repo.query("select id, key, name, created_at from projects order by key")
 
 
-def _link_entry(i, now, th, parked=False) -> dict:
+def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     cat = effective_category(i)
+    fmt = ff.pr_gaps(i, since=fsince) if _open_pr(i, cat) else []
     if cat == "backlog":
         cat = "todo"
     return {
@@ -744,7 +797,7 @@ def _link_entry(i, now, th, parked=False) -> dict:
         "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
-        "stalled": item_stalled(i, now, th, parked)}
+        "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}
 
 
 def _events(rows):
@@ -753,7 +806,7 @@ def _events(rows):
     return rows
 
 
-async def epic_detail(repo, *, key, now, since=None):
+async def epic_detail(repo, *, key, now, since=None, fsince=None):
     e = await repo.first(
         "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id "
         "where e.key = ?", (key,))
@@ -765,9 +818,9 @@ async def epic_detail(repo, *, key, now, since=None):
     row = _epic_row(e, rows)
     d = _derive(row, now)
     dc = await decision_counts(repo)
-    card = _card(e, row["items"], row["tasks"], d, now, th, dc)
+    card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    tasks = [_view(t, now, th, dc, since) for t in row["tasks"] if t["derived"].status != "canceled"]
+    tasks = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].status != "canceled"]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -788,14 +841,14 @@ async def epic_detail(repo, *, key, now, since=None):
             "events": events, "decisions": decisions, "activity": _activity(events, decisions)}
 
 
-async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None):
+async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
     if not rows:
         return None
     row = rows[0]
     th = await thresholds(repo)
     t = row["task"]
-    out = _view(row, now, th, await decision_counts(repo), since)
+    out = _view(row, now, th, await decision_counts(repo), since, fsince)
     e = row_evidence(row, since)
     out.update({"docs": row["docs"], "epic_docs": row["epic_docs"], "work_kind": t["work_kind"],
                 "evidence": e.as_dict() if e else None})
@@ -809,7 +862,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
         await _attach_decisions(repo, [out["ask"]], await _decision_states(repo, [out["ask"]["reply_code"]]))
-    out["links"] = [_link_entry(i, now, th, row["parked"]) for i in row["items"]]
+    out["links"] = [_link_entry(i, now, th, row["parked"], fsince) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "
         "or (subject_type='item' and subject_id in (select id from items where task_id = ?)) "
@@ -836,13 +889,13 @@ async def _detail_ask(repo, row, now):
     return a and {k: v for k, v in a.items() if k != "url"}
 
 
-async def task_card(repo, *, key, now, since=None):
+async def task_card(repo, *, key, now, since=None, fsince=None):
     """The task as the boards show it (task_view), or None."""
     rows = await load_tasks(repo, keys=[key], with_docs=True)
-    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo), since) if rows else None
+    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo), since, fsince) if rows else None
 
 
-async def tasks_board(repo, *, project_key, now, since=None):
+async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
     """One project's tasks in swimlanes: its shown epics in board order, then No epic."""
     p = await repo.first("select id from projects where key = ?", (project_key,))
     if p is None:
@@ -874,7 +927,7 @@ async def tasks_board(repo, *, project_key, now, since=None):
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue
-        lane["tasks"][d.status].append(_view(row, now, th, dc, since))
+        lane["tasks"][d.status].append(_view(row, now, th, dc, since, fsince))
     return {"project": project_key, "columns": list(TASK_COLUMNS), "lanes": lanes}
 
 
@@ -912,6 +965,70 @@ async def evidence(repo, *, now, since=None, project_key=None, stage=None, fixer
     if stage:
         out = [r for r in out if r["stage"] == stage]
     return {"counts": counts, "rows": [{k: v for k, v in r.items() if k != "_id"} for r in out]}
+
+
+# --- Filing format gaps (docs/design-filing-format.md) ---
+
+FORMAT_KINDS = ("task", "epic", "pr")
+
+
+def _format_row(kind, *, ref, title, project_key, epic_key, owner, missing, row, created_at, url=None,
+                task_key=None) -> dict:
+    return {"kind": kind, "ref": ref, "title": title, "project_key": project_key, "epic_key": epic_key,
+            "task_key": task_key, "owner": owner, "url": url, "missing": missing,
+            "labels": [ff.label(m, row) for m in missing], "created_at": created_at}
+
+
+async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) -> dict:
+    """Open tasks, open epics and open pull requests that miss part of the filing template: `rows`, newest
+    first inside each kind (tasks, epics, pull requests), and `counts` per kind. Decision tasks, done and
+    canceled work and tasks of canceled epics never list; `kind` narrows only the rows. Flags only."""
+    pid = await _project_id(repo, project_key)
+    epics = await _epics(repo, project_key)
+    canceled = {e["id"] for e in epics if e["manual_column"] == "canceled"}
+    rows: list[dict] = []
+    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False):
+        t = row["task"]
+        if t["epic_id"] in canceled:
+            continue
+        gaps = row_format(row, fsince)
+        if gaps:
+            rows.append(_format_row("task", ref=t["key"], title=t["summary"], project_key=t["project_key"],
+                                    epic_key=t["epic_key"], owner=t["owner"], missing=gaps, row=t,
+                                    created_at=t["created_at"]))
+    live = []
+    for row in _epic_rows(epics, await load_tasks(repo, project_id=pid, with_epic=True, with_parked=False)
+                          if epics else []):
+        d = _derive(row, now)
+        if not (d.hidden or d.board_column in ("done", "canceled") or row["epic"]["manual_column"] == "canceled"):
+            live.append(row["epic"])
+    docs = await _epic_doc_links(repo, [e["id"] for e in live])
+    for e in live:
+        gaps = ff.epic_gaps(e, docs[e["id"]], since=fsince)
+        if gaps:
+            rows.append(_format_row("epic", ref=e["key"], title=e["title"], project_key=e["project_key"],
+                                    epic_key=e["key"], owner=e["owner"], missing=gaps, row=e,
+                                    created_at=e["created_at"]))
+    sql = ("select i.*, p.key as project_key, t.key as task_key, e.key as epic_key from items i "
+           "left join projects p on p.id = i.project_id left join tasks t on t.id = i.task_id "
+           "left join epics e on e.id = i.epic_id "
+           f"where i.source = 'github' and i.filing != 'ignored' and i.status_category in ({_OPEN_SQL}) "
+           "and coalesce(i.live_at, 0) = 0")
+    args: tuple = ()
+    if project_key:
+        sql += " and p.key = ?"
+        args = (project_key,)
+    for i in await repo.query(sql, args):
+        gaps = ff.pr_gaps(i, since=fsince) if _open_pr(i) else []
+        if gaps:
+            rows.append(_format_row("pr", ref=i["external_id"], title=i["title"], project_key=i["project_key"],
+                                    epic_key=i["epic_key"], owner=i["owner"], missing=gaps, row=i,
+                                    created_at=i["created_at"], url=i["url"], task_key=i["task_key"]))
+    rows.sort(key=lambda r: (FORMAT_KINDS.index(r["kind"]), -(r["created_at"] or 0), r["ref"]))
+    counts = {k: sum(1 for r in rows if r["kind"] == k) for k in FORMAT_KINDS}
+    if kind:
+        rows = [r for r in rows if r["kind"] == kind]
+    return {"counts": counts, "rows": rows}
 
 
 STATUS_GROUPS = {"decided": ("answered", "done", "failed"), "unanswered": ("open", "expired", "dropped")}

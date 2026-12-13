@@ -35,7 +35,7 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 # same status) leaves a waiter set on Loopboard alone.
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
-                  "closes")
+                  "closes", "labels", "named_key")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -205,6 +205,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         new["last_activity_at"] = ts
         if "closes" in given and it.closes is not None:
             new["closes"] = json.dumps(sorted(set(it.closes)))
+        # The change type rules read the source's labels (docs/design-filing-format.md); a payload without
+        # labels keeps the stored ones.
+        if "labels" in given and it.labels is not None:
+            new["labels"] = json.dumps(list(dict.fromkeys(it.labels)))
+        # The key the source named (the title prefix the connector split off): the format check reads it.
+        if it.task_key or it.epic_key:
+            new["named_key"] = it.task_key or it.epic_key
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))

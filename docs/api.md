@@ -116,6 +116,12 @@ task waits on the human with no Needs you row of its own, and the named decision
 body closes; stored sorted, without repeats). Both are stored on the item and read only by the
 auto-filing run ([Filing suggestions](#filing-suggestions)); an absent key leaves the stored value.
 
+**Labels** (optional): `labels` (at most 20 strings of 1–50 chars), the source's labels (GitHub issue
+and pull request labels; the GitHub connectors send them with `labels = true`). Stored on the item (a
+repeat is dropped) and read by the change type rules ([Filing format](#get-apiformat)); an absent key
+leaves the stored labels. The `task_key` or `epic_key` an item sends is stored as its `named_key`
+(the format check reads it).
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
@@ -148,8 +154,9 @@ List of `{id, key, name, created_at}`. 200.
 Query: `project` (key), `waiting_on` (`agent|human|source`). Response 200:
 `{"columns": [{column, label, count, warn, cards: [...]}]}` for backlog, todo, in_progress,
 review, done. A card has `id, key, title, goal, project_key, column, stage, progress, owner,
-waiting_on, waiting_since, stalled, flags, review_owner`. Canceled epics and Done epics older
-than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
+waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_class, change_type_source,
+change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
+for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
 
 ### GET /api/needs-you
 
@@ -231,7 +238,8 @@ live PR (stored `review`) is left out. `all` adds the closed ones (done, merged 
 canceled ones. A row has
 `id, source, external_id, title, url, owner, waiting_on, last_activity_at, project_key` (null when
 the item names no project), `status_category`, `category` (the effective category: a merged and
-live review item counts as `done`), `merged_at, live_at`. 200.
+live review item counts as `done`), `merged_at, live_at`, `format_missing` (`["key"]` for an open pull
+request that names no task or epic key and closes no issue, else `[]`; see [Filing format](#get-apiformat)). 200.
 
 ### GET /api/epics/{key}
 
@@ -255,7 +263,10 @@ per shown epic of the project in board order (canceled and hidden Done epics lef
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
 A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
 flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
-links_summary, evidence_missing, last_activity_at`. `evidence_missing` lists the evidence rules the task
+links_summary, evidence_missing, change_type, change_class, change_type_source, change_type_confidence,
+format_missing, likely_duplicate_of, last_activity_at`. The change type fields and `format_missing` are
+described under [Filing format](#get-apiformat); `likely_duplicate_of` is the key of the standing task a
+per-revision task repeats, or null. `evidence_missing` lists the evidence rules the task
 fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
 (its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
@@ -283,7 +294,7 @@ merged-not-live work folds gets its project's Release ask; null when nothing wai
 a task with no stored question can still carry the `missing_question` fallback here although the
 Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
-owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled`) and the
+owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
 each decision linked to the task, newest first) and `activity` (one page of its events and
 decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`).
@@ -343,6 +354,50 @@ agent needed"); a project with no `github` or `github-issues` item skips `tracke
 project has no repo: no tracker issue needed"); with the Worker variable `EVIDENCE_SINCE` (epoch
 seconds) set, a task created before it skips `tracker`, `design` and `plan` (`before_rules`,
 "Created before the evidence rules"); unset, no task skips them.
+
+### GET /api/format
+
+Query: `project`?, `kind`? (`task|epic|pr`); another value is 422. Open work that misses part of the
+filing template (docs/design-filing-format.md): `{"counts": {"task", "epic", "pr"}, "rows": [...]}`.
+Rows are grouped by kind (tasks, epics, pull requests), newest first inside each; each has `kind, ref,
+title, project_key, epic_key, task_key, owner, url, missing, labels, created_at` (`ref` is the task or
+epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missing`). The counts follow
+`project`, not `kind`. Loopboard only flags: no write or ingest is refused because of a gap.
+
+| Kind | Rule | Missing when | Label |
+|---|---|---|---|
+| task | `epic` | the task has no epic | No epic |
+| task | `summary` | the description is blank or the auto line (`Created from …`, `Migrated from …`) | No summary: the description is the auto line |
+| task | `done_when` | blank or the auto `The linked work is live.` | No done-when |
+| task | `owner` | blank or a connector name (`github`, `kanban`, `orca`, `hermes-asks`, …) | No owner |
+| task, epic | `type` | `change_type` is null | No type |
+| task, epic | `type_unsure` | set by the AI below 0.8 confidence | Type unsure: AI says chore (62%) |
+| task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
+| epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link | No goal / No design link / No plan link |
+| pr | `key` | an open, not live pull request names no key (no `task_key`/`epic_key`, no key in its title) and closes no issue | No [KEY-n] or closes link |
+
+Decision tasks, done and canceled tasks and epics, and tasks of canceled epics never list. With the
+Worker variable `FORMAT_SINCE` (epoch seconds) set, rows created before it are not checked; unset,
+every open row is.
+
+**Change type.** `change_type` is `enhancement|bug|tech-debt|chore|security` or null; `change_class`
+is derived: `initiative` for `enhancement`, `operational` for the rest. It is not the task's `type`
+(`task|bug`) and not `work_kind` (`code|other`). `change_type_source` says who set it: `label` (a label
+of a linked GitHub issue or pull request: `enhancement`/`feature`, `bug`, `tech-debt`, `chore`/`docs`/
+`dependencies`, `security`; security wins, several other types give none), `commit_prefix` (the title
+prefix of the oldest linked pull request that has one: `feat` → enhancement, `fix` → bug,
+`refactor`/`perf` → tech-debt, `chore`/`docs`/`ci`/`build`/`style`/`test` → chore, `security` or a
+`security` scope → security), `ai` (the cron's model pass, with `change_type_confidence` its
+probability) or `manual` (set through the write API, never overwritten). A label beats a prefix, both
+beat the AI. The cron applies the rules every run; the AI pass runs only when the Worker variable
+`WORK_TYPE_AI` is `on` and the Workers AI binding `AI` exists (at most 25 tasks and epics per run).
+Every change writes a `task.updated` / `epic.updated` event (actor `work-type`).
+
+**Likely duplicates.** Recurring upkeep links to one standing task per routine. The cron flags an open
+task whose summary names a revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number)
+when an older task of its project has the same summary without the commit prefix, keys, `rev N`,
+numbers and punctuation; `likely_duplicate_of` is that oldest task (a `task.updated` event, actor
+`filing-format`). Decision tasks are never flagged or used.
 
 ## Decisions
 
@@ -599,7 +654,9 @@ key exists.
 
 Body: `{"title", "goal", "stage"? (idea|spec|plan|build|review|ship), "owner"?, "next_step"?,
 "waiting_on", "home_url"?, "spec_url"?, "plan_url"?, "manual_column"? (backlog|todo|canceled),
-"question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80)}`. URL fields accept only `http://` or `https://` (else 422).
+"question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80), "change_type"?
+(enhancement|bug|tech-debt|chore|security, stored as `manual`; `null` in a PATCH clears it and hands it back to the
+AI pass; see [Filing format](#get-apiformat))}`. URL fields accept only `http://` or `https://` (else 422).
 Ask fields are stripped and blank counts as missing. An epic whose `waiting_on` is `human:…` needs
 `question` and `answer_how`: 422 `An epic waiting on a human needs a question and how to answer.`
 `goal` is the epic's description (shown as "Description" in the UI): required, at most 2000
@@ -671,7 +728,8 @@ of `a-z 0-9 -`, 1-32 characters each; duplicates are merged), "owner" (max 100),
 "answer_how"? (max 200), "reply_code"? (max 80, the exact text the Copy button copies), "ask_kind"?
 (decide|review|release|confirm, default decide when a question is set), "not_before"? (epoch
 seconds; the ask shows under Later until then), "work_kind"? (code|other: what review needs, a pull
-request or an artifact; see [Evidence](#get-apievidence))}`. Strings are stripped; a blank
+request or an artifact; see [Evidence](#get-apievidence)), "change_type"? (enhancement|bug|tech-debt|chore|security,
+stored as `manual`; see [Filing format](#get-apiformat))}`. Strings are stripped; a blank
 required field is 422; a blank ask field counts as missing. A task whose `waiting_on` is
 `human:…` needs `question` and `answer_how`: 422
 `A task waiting on a human needs a question and how to answer.` Tasks made by ingest or filing
@@ -682,7 +740,8 @@ caller. 201, 404 unknown project or item, 409 if a concurrent create took the ke
 ### PATCH /api/tasks/{key}
 
 Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key,
-work_kind` (`null` clears it) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
+work_kind` (`null` clears it), `change_type` (stored as `manual`; `null` clears it and hands it back to the
+rules and the AI) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
 task with both (422 with the message above); other patches to older tasks still work. `goal: null`
 clears the goal. `labels` replaces the task's whole label set (labels are per project and created on
