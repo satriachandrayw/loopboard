@@ -79,10 +79,15 @@ def task_gaps(task: dict, *, since=None) -> list[str]:
 
 
 def epic_gaps(epic: dict, docs, *, since=None) -> list[str]:
-    """The template parts an open epic misses, in EPIC_RULES order; `docs` are its doc links."""
+    """The template parts an open epic misses, in EPIC_RULES order; `docs` are its doc links. The epic's own
+    `spec_url` and `plan_url` count as its design and plan links."""
     if not applies(epic.get("created_at"), since):
         return []
     roles = {d["role"] for d in docs or ()}
+    if not _blank(epic.get("spec_url")):
+        roles.add("design")
+    if not _blank(epic.get("plan_url")):
+        roles.add("plan")
     out = []
     if _blank(epic.get("goal")):
         out.append("goal")

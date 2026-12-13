@@ -138,3 +138,11 @@ def test_find_duplicates_skips_merged_away_tasks_as_standing():
     rows = [t(1, "Bump vite from 7.1 to 7.2", merged_into=2), t(2, "Bump vite from 7.2 to 7.3"),
             t(3, "Bump vite from 7.3 to 7.4")]
     assert ff.find_duplicates(rows, open_ids={2, 3}) == {3: 2}
+
+
+def test_epic_spec_and_plan_urls_count_as_design_and_plan():
+    e = {"goal": "Pay in one step.", "change_type": "enhancement", "change_type_source": "manual",
+         "spec_url": "https://example.com/design", "plan_url": "https://example.com/plan"}
+    assert ff.epic_gaps(e, []) == []
+    assert ff.epic_gaps({**e, "plan_url": "  "}, []) == ["plan"]
+    assert ff.epic_gaps({**e, "spec_url": None}, [{"role": "design"}]) == []

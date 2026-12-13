@@ -26,7 +26,7 @@ in Inbox › Format; it never refuses a write, an ingest or a status move becaus
 | Owner | `owner` | `agent:<name>` or `human:<login>`, never a connector name (`github`, `kanban`, …) |
 | Type | `change_type` | `enhancement`, `bug`, `tech-debt`, `chore` or `security` |
 
-**Epic:** a goal (`goal`), a design and a plan link (`PUT /api/doc-links`, roles `design` and `plan`)
+**Epic:** a goal (`goal`), a design and a plan link (`spec_url` and `plan_url`, or `PUT /api/doc-links` roles `design` and `plan`)
 and a type (`change_type`).
 
 **Pull request:** its title carries the task key (`[DEMO-12] fix: …`, or `fix(DEMO-12): …`) or its body
@@ -99,7 +99,7 @@ the board for the epic cards):
 | task | `owner` | blank or a connector name |
 | task, epic | `type` / `type_unsure` | no change type / an AI type below 0.8 |
 | task | `duplicate` | flagged as a likely duplicate (below) |
-| epic | `goal`, `design`, `plan` | blank goal, no design / plan doc link |
+| epic | `goal`, `design`, `plan` | blank goal, no design / plan doc link (or `spec_url` / `plan_url`) |
 | pr | `key` | an open pull request names no key and closes no issue |
 
 It applies to open work only: decision tasks, done and canceled work and tasks of canceled epics are
