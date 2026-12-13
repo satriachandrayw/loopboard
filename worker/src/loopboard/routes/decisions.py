@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from loopboard import ask_tasks, reads
+from loopboard import runner_queue as rq
 from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
@@ -121,6 +122,9 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, ?, 'decision.answered', ? where changes() > 0",
          (d["id"], now, p.name, via, json.dumps(payload, sort_keys=True))),
+        # A Loopboard answer to a Hermes ask waits in the Hermes runner's queue (a Telegram answer reached the
+        # asking thread already). Right after the event insert: it reads that insert's change count.
+        *([rq.answer_stmt(d["id"], who=who, now=now)] if via == "loopboard" else []),
         # The ask's own task closes done (it follows the stored status, so a lost race moves nothing wrong).
         *ask_tasks.task_stmts(reply_code, actor=p.name, via=via, now=now),
     ])
@@ -207,6 +211,8 @@ async def decision_event(reply_code: str, body: DecisionEventIn, p: Principal = 
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, 'api', ?, ? where changes() > 0",
          (d["id"], now, p.name, body.kind, payload)),
+        # The decision's queued answer (runner queue) follows: delivered, then acted on.
+        *([q] if (q := rq.decision_report_stmt(d["id"], body.kind, body.evidence, now)) else []),
     ])
     cur = await repo.first("select seq, status from decisions where id = ?", (d["id"],))
     if res and res[0] is not None:

@@ -8,9 +8,11 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`) and may be bound to one `source`.
+  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`, `runner:hermes`, `runner:orca`) and
+  may be bound to one `source`.
   `docs` allows only `PUT /api/doc-links`. `human` goes with
-  `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope.
+  `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope,
+  and so does each `runner:<name>` scope (one runner's queue, see [Runner queue](#runner-queue)).
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
 - Cloudflare Access: when `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, a request with a valid
@@ -856,3 +858,71 @@ duplicated. A merged-away task key writes to the task it was merged into. Record
 Returns `{"subject": "<key>", "links": [{kind, ref, title, role, added_by, added_at}]}`, this
 writer's links. 200, 404 unknown task or epic, 422 bad body. Not part of `/api/ingest`.
 
+## Runner queue
+
+One outbound queue per runner (`hermes`, `orca`): the owner's answers, send-backs, revision requests and
+cancels wait here for the runner that owns the task. The runner pulls them (nothing reaches into the runner's
+machine), acts on its own record and acknowledges twice: `delivered` (it reached the runner's agent) and
+`acted` (the runner reopened, revised or canceled its own record). Loopboard never writes into a runner's own
+system. Design: [design-runner-queue.md](design-runner-queue.md).
+
+Who owns a task comes from its links. The task's origin item decides first, then its newest open link:
+
+| link source | runner | `target` (what the runner acts on) |
+| --- | --- | --- |
+| `kanban` (a card) | `hermes` | `kanban:<card id>` |
+| `hermes-asks` (an ask) | `hermes` | `hermes-ask:<reply code>` |
+| `orca` (an item, or one of its workers) | `orca` | `orca:<bot>#<n>` (a worker is addressed by its item) |
+| `paperclip` | none: tracked only, answered at its source | |
+
+A task with a Paperclip origin, or only Paperclip links, is tracked only: it has no queue and shows its
+source link instead. A task with none of these links has no runner.
+
+A message view is `{"id", "runner", "kind", "target", "task_key", "task_summary", "decision_code", "text",
+"created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence", "state"}`.
+`kind` is `answer`, `send_back`, `revise` or `cancel`; `state` is `queued`, `delivered` or `acted`.
+
+Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
+decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target
+`hermes-ask:<code>`, text the stored answer). Its delivery follows the decision's own events
+([POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)): `decision.delivered` or
+`decision.too_late` mark it delivered, `decision.picked_up`, `decision.done` or `decision.failed` mark it acted
+on, so the Hermes runner keeps delivering answers the way it already does and does not ack them here.
+A relay (Telegram) answer queues nothing: it reached the asking thread already.
+
+The runner routes take a token whose scopes are exactly `runner:<name>` (made with
+`make_token.py --scopes runner:orca`). A signed-in Access session holds no runner scope (403). When the site
+sits behind Cloudflare Access, `/api/runners/` needs its own path-scoped Access app with a `bypass` policy (a
+copy of the `/api/ingest` one), so a runner's bearer token reaches the Worker; the token is the gate there.
+
+### GET /api/tasks/{key}/messages
+
+Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_url", "can_send", "messages"}`.
+`runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
+link) for a Paperclip task. `can_send` says whether this caller may queue (a human: an Access session or a
+`human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
+
+### POST /api/tasks/{key}/messages
+
+Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
+`{"kind": "send_back" | "revise" | "cancel", "text"?}`. `text` is trimmed (inner spaces folded), at most 500
+characters; `send_back` and `revise` need it (422 without), a `cancel` may go without. Queues one message for
+the task's runner and records one `task.message_queued` event (`{kind, message, runner, target}`). Returns 201
+with the message view. 404 unknown task; 409 `tracked_only` (Paperclip), `no_runner` (no runner link) or
+`merged` (a merged-away task); 422 bad body.
+
+### GET /api/runners/{runner}/messages
+
+Runner token (`runner:<runner>`) only. The runner's messages not yet delivered, oldest first:
+`{"messages": [view]}`, at most `limit` (1-50, default 50). A delivered message leaves the pull; the runner
+still acks it `acted` later. 404 unknown runner; 403 another runner's token, any other token, or an Access
+session.
+
+### POST /api/runners/{runner}/messages/{mid}/ack
+
+Runner token (`runner:<runner>`) only. Body `{"state": "delivered" | "acted", "evidence"}`; `evidence` (1-300
+characters, trimmed) says how (`turn queued in <session>`, `orca item 7 reopened`). `delivered` sets
+`delivered_at` once; `acted` sets `acted_at` once and `delivered_at` too when it was not set. A repeated ack
+changes nothing and returns 200 with the current view (the first evidence stands). Each first ack writes one
+task event, `task.message_delivered` or `task.message_acted` (`{message, evidence}`). Returns the message view.
+404 unknown message, or a message of another runner; 422 bad body.

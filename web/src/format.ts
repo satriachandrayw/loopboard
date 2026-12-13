@@ -121,6 +121,9 @@ export const fmtWib = (seconds: number): string => `${WIB.format(new Date(second
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
+const QUEUED_WORDS: Record<string, string> = { send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel' }
+const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca' }
+
 // Human wording for an activity event kind (`task.status_changed` -> `Moved to Review`).
 export function activityText(kind: string, payload?: Record<string, unknown> | null): string {
   const p = payload ?? {}
@@ -143,6 +146,13 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'decision.linked': return 'Decision linked'
     case 'decision.created': return 'Decision asked'
     case 'decision.answered': return 'Decision answered'
+    case 'task.message_queued': {
+      const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
+      const runner = str(p.runner)
+      return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
+    }
+    case 'task.message_delivered': return 'Delivered to the agent'
+    case 'task.message_acted': return 'Agent acted on it'
     default: {
       const w = kind.replace('.', ' ').replaceAll('_', ' ')
       return w.charAt(0).toUpperCase() + w.slice(1)

@@ -1,0 +1,133 @@
+"""The runner queue's routes (docs/design-runner-queue.md, docs/api.md "Runner queue")."""
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from loopboard import runner_queue as rq
+from loopboard.app import get_now, get_repo
+from loopboard.auth import Principal, require
+
+router = APIRouter()
+
+
+def _clean(v):
+    if isinstance(v, str):
+        return " ".join(v.split()) or None
+    return v
+
+
+class MessageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["send_back", "revise", "cancel"]
+    text: str | None = Field(default=None, max_length=rq.TEXT_MAX)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return _clean(v)
+
+    @model_validator(mode="after")
+    def _needs_text(self):
+        if self.kind in rq.NEEDS_TEXT and not self.text:
+            raise ValueError(f"{self.kind} needs a short text: what to change")
+        return self
+
+
+class AckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["delivered", "acted"]
+    evidence: str = Field(min_length=1, max_length=rq.EVIDENCE_MAX)
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return _clean(v) or ""
+
+
+def runner_token():
+    """The runner in the path, and a token holding exactly that runner's scope (an Access session holds none)."""
+    deps = {r: require(rq.scope(r)).dependency for r in rq.RUNNERS}
+
+    async def dep(request: Request) -> Principal:
+        runner = request.path_params.get("runner")
+        if runner not in deps:
+            raise HTTPException(404, "unknown runner")
+        return await deps[runner](request)
+
+    return Depends(dep)
+
+
+async def _task(repo, key: str) -> dict:
+    t = await repo.first("select id, key, origin_item_id, merged_into from tasks where key = ?", (key,))
+    if t is None:
+        raise HTTPException(404, f"task {key} not found")
+    return t
+
+
+@router.get("/api/tasks/{key}/messages")
+async def task_messages(key: str, p: Principal = require("read"), repo=Depends(get_repo)):
+    t = await _task(repo, key)
+    owner = await rq.task_owner(repo, t)
+    msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50)
+    return {**owner, "can_send": p.is_human, "messages": msgs}
+
+
+@router.post("/api/tasks/{key}/messages", status_code=201)
+async def queue_message(key: str, body: MessageIn, p: Principal = require("write"), repo=Depends(get_repo),
+                        now: int = Depends(get_now)):
+    # Sending work back is the owner's call: a signed-in session (or a human token), never an agent's token.
+    if not p.is_human:
+        raise HTTPException(403, "sending work back needs a signed-in session")
+    t = await _task(repo, key)
+    if t["merged_into"] is not None:
+        raise HTTPException(409, "merged")
+    owner = await rq.task_owner(repo, t)
+    if owner["tracked_only"]:
+        raise HTTPException(409, "tracked_only")
+    if owner["runner"] is None:
+        raise HTTPException(409, "no_runner")
+    who = f"human:{p.name}"
+    mid = await repo.execute(
+        "insert into runner_messages(runner, kind, task_id, target, text, created_by, created_at) "
+        "values (?, ?, ?, ?, ?, ?, ?)", (owner["runner"], body.kind, t["id"], owner["target"], body.text, who, now))
+    sql, args = rq.event_stmt(t["id"], "task.message_queued",
+                              {"kind": body.kind, "message": mid, "runner": owner["runner"],
+                               "target": owner["target"]}, actor=p.name, via="api", now=now)
+    await repo.execute(sql, args)
+    [out] = await rq.views(repo, "m.id = ?", (mid,))
+    return out
+
+
+@router.get("/api/runners/{runner}/messages")
+async def pull(runner: str, limit: int = Query(rq.PULL_MAX, ge=1, le=rq.PULL_MAX), p: Principal = runner_token(),
+               repo=Depends(get_repo)):
+    """What the runner has not taken yet, oldest first. A delivered message leaves the pull; the runner still
+    acks it acted on later."""
+    return {"messages": await rq.views(repo, "m.runner = ? and m.delivered_at is null and m.acted_at is null",
+                                       (runner,), limit=limit)}
+
+
+@router.post("/api/runners/{runner}/messages/{mid}/ack")
+async def ack(runner: str, mid: int, body: AckIn, p: Principal = runner_token(), repo=Depends(get_repo),
+              now: int = Depends(get_now)):
+    m = await repo.first("select id, task_id from runner_messages where id = ? and runner = ?", (mid, runner))
+    if m is None:
+        raise HTTPException(404, f"message {mid} not found")
+    if body.state == "delivered":
+        change = ("update runner_messages set delivered_at = ?, delivered_evidence = ? "
+                  "where id = ? and delivered_at is null and acted_at is null", (now, body.evidence, mid))
+    else:
+        change = ("update runner_messages set acted_at = ?, acted_evidence = ?, delivered_at = coalesce(delivered_at, ?), "
+                  "delivered_evidence = coalesce(delivered_evidence, ?) where id = ? and acted_at is null",
+                  (now, body.evidence, now, body.evidence, mid))
+    stmts = [change]
+    if m["task_id"] is not None:
+        stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}",
+                                   {"message": mid, "evidence": body.evidence}, actor=p.name, via="api", now=now,
+                                   guard=True))
+    await repo.batch(stmts)
+    [out] = await rq.views(repo, "m.id = ?", (mid,))
+    return out

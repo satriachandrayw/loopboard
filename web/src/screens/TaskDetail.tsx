@@ -10,12 +10,14 @@ import EvidenceBlock from '../components/EvidenceBlock'
 import EvidenceForm from '../components/EvidenceForm'
 import Menu from '../components/Menu'
 import Prop from '../components/Prop'
+import RunnerQueue from '../components/RunnerQueue'
 import TaskActivity from '../components/TaskActivity'
 import { EpicChip, LabelPills } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
 import { announceChange, epicHref, FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { QUEUE_SOURCES } from '../runnerQueueCopy'
 import { navHref } from '../nav'
 import { useApi } from '../useApi'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
@@ -183,6 +185,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                     <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
                   )}
                 </div>
+              )}
+              {t.links.some((l) => QUEUE_SOURCES.has(l.source)) && (
+                <RunnerQueue taskKey={t.key} onChanged={async () => { await load(); announceChange() }} />
               )}
               <section className="td-sec decisions">
                 <h2 className="td-h">{DECISIONS_HEADING}</h2>

@@ -424,3 +424,33 @@ export interface TaskDetailResponse extends TaskView {
   // null for a decision task and a done or canceled one.
   evidence?: TaskEvidence | null
 }
+
+// The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
+export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel'
+
+export interface RunnerMessage {
+  id: number
+  runner: 'hermes' | 'orca'
+  kind: RunnerMessageKind
+  target: string
+  task_key: string | null
+  task_summary: string | null
+  decision_code: string | null
+  text: string | null
+  created_by: string
+  created_at: number
+  delivered_at: number | null
+  delivered_evidence: string | null
+  acted_at: number | null
+  acted_evidence: string | null
+  state: 'queued' | 'delivered' | 'acted'
+}
+
+export interface TaskMessagesResponse {
+  runner: 'hermes' | 'orca' | null
+  target: string | null
+  tracked_only: boolean
+  source_url: string | null
+  can_send: boolean
+  messages: RunnerMessage[]
+}

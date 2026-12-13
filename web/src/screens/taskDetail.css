@@ -62,3 +62,14 @@
 .prop dd > table.t { width: 100%; table-layout: auto; }
 .prop dd table.t td, .prop dd table.t a { overflow-wrap: break-word; word-break: normal; white-space: normal; }
 .prop dd table.t td:last-child { width: 1%; white-space: nowrap; }
+
+/* Runner queue: what the owner sent back to the agent, and how far it got. */
+.runner-queue .td-none a { color: var(--acc); text-decoration: underline; }
+.rq-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rq-form .btns { margin-top: 0; }
+.rq-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.rq-msg { padding: 8px 0; border-top: 1px solid var(--line); }
+.rq-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rq-kind { font-size: 13px; font-weight: 600; }
+.rq-text { margin: 4px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-when { margin: 4px 0 0; font-size: 12px; color: var(--mute); display: flex; flex-wrap: wrap; gap: 4px 12px; }

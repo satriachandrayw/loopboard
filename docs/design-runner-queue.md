@@ -1,0 +1,52 @@
+# Runner queue
+
+Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
+asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
+plane and is only tracked. This design adds the way back: when the owner answers, sends work back, asks for a
+revision or cancels, Loopboard queues one message for the runner that owns the task.
+
+## Rules
+
+- **Loopboard only queues.** It never starts a run and never writes into a runner's own system. A send-back is
+  a message; the runner reopens its own record (Kanban card, Orca item) when it acts on it.
+- **The runner pulls.** Nothing reaches from Loopboard into the machine that runs the agents. Each runner polls
+  `GET /api/runners/<runner>/messages` with its own token, which holds exactly one scope, `runner:<runner>`.
+- **Two acknowledgements.** `delivered` when the message reached the agent that owns the record (a queued turn
+  in its session or chat), `acted` when the runner's own record shows it acted (reopened, revised, canceled).
+  Both are idempotent: the first evidence stands. The task page shows `queued`, `delivered at` and `acted on at`.
+- **One path for answers.** Decision answers already reach the asking session through the Hermes router, which
+  posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
+  events, so the queue shows answers next to send-backs without a second delivery path.
+- **Paperclip is tracked only.** A task owned by a Paperclip issue offers no send-back; it links to its source.
+
+## Who owns a task
+
+The task's origin item decides first; else its newest open link that a runner owns; else nobody.
+
+| link | runner | target |
+| --- | --- | --- |
+| Kanban card | hermes | `kanban:<card id>` |
+| Hermes ask | hermes | `hermes-ask:<reply code>` |
+| Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
+| Paperclip issue | none (tracked only) | |
+
+## Data
+
+`runner_messages` (migration 0011, expand-only): runner, kind (`answer`, `send_back`, `revise`, `cancel`), task,
+decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
+`acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
+`task.message_acted` record each step in the task's activity.
+
+## Runner side (outside this repo)
+
+The runner's worker pulls its queue every few minutes. For each message it finds the agent that owns the
+target: the Kanban card's notify thread, the Orca item's chat, the session that raised the ask. It queues one
+turn there carrying the owner's words and what to do with the record, and falls back to the runner's home
+thread when that agent cannot take a turn. Then it acks `delivered`. It watches its own record (the card's
+status and events, the item's status) and acks `acted` once the record moved after delivery.
+
+## Access
+
+Behind Cloudflare Access, `/api/runners/` needs a path-scoped Access app with a `bypass` policy (a copy of the
+`/api/ingest` app), so a runner's bearer token reaches the Worker. The token is the gate there; an Access
+session holds no runner scope.

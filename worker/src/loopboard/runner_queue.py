@@ -1,0 +1,125 @@
+"""The runner queue (docs/design-runner-queue.md): one outbound queue per runner.
+
+The owner's answers, send-backs, revision requests and cancels wait in `runner_messages` for the runner that owns
+the task (Hermes or Orca). The runner pulls them, acts on its own record (reopens its Kanban card or Orca item),
+and acknowledges twice: delivered, then acted on. Loopboard never reaches into a runner and never writes into a
+runner's own system: a send-back only queues a message.
+
+Who owns a task comes from its links. The task's origin item decides first, then its other links:
+- a Kanban card, or a Hermes ask (`hermes-asks`) -> the Hermes runner;
+- an Orca item or one of its workers -> the Orca runner, addressed by the item;
+- a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source.
+"""
+import json
+
+RUNNERS = ("hermes", "orca")
+KINDS = ("answer", "send_back", "revise", "cancel")
+OWNER_KINDS = ("send_back", "revise", "cancel")  # what the owner queues from a task
+NEEDS_TEXT = ("send_back", "revise")  # say what to change; a cancel may go without words
+TEXT_MAX = 500
+EVIDENCE_MAX = 300
+PULL_MAX = 50
+RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
+TRACKED_ONLY = ("paperclip",)
+ANSWER_SOURCE = "hermes-asks"  # the decisions whose Loopboard answer goes through the Hermes queue
+ACT_STATES = ("delivered", "acted")
+
+
+def scope(runner: str) -> str:
+    return f"runner:{runner}"
+
+
+def target_of(source: str, external_id: str) -> str | None:
+    """The runner's own name for what it acts on; None for a source no runner owns."""
+    if source == "kanban":
+        return f"kanban:{external_id}"
+    if source == "hermes-asks":
+        return f"hermes-ask:{external_id}"
+    if source == "orca":
+        return "orca:" + external_id.split("/", 1)[0]  # a worker (`<bot>#<n>/<ref>`) is addressed by its item
+    return None
+
+
+def owner_of(items: list[dict], origin_item_id) -> dict:
+    """{runner, target, tracked_only, source_url} for a task's links (rows with id, source, external_id, url,
+    status_category, last_activity_at). The origin item decides first; else the newest open runner link, else the
+    newest runner link; a Paperclip origin or only Paperclip links make the task tracked only."""
+    none = {"runner": None, "target": None, "tracked_only": False, "source_url": None}
+    origin = next((i for i in items if i["id"] == origin_item_id), None)
+    if origin is not None and origin["source"] in TRACKED_ONLY:
+        return {**none, "tracked_only": True, "source_url": origin.get("url")}
+    if origin is not None and origin["source"] in RUNNER_SOURCES:
+        return {**none, "runner": RUNNER_SOURCES[origin["source"]],
+                "target": target_of(origin["source"], origin["external_id"])}
+    ranked = sorted((i for i in items if i["source"] in RUNNER_SOURCES),
+                    key=lambda i: (i["status_category"] not in ("done", "canceled"), i["last_activity_at"], i["id"]),
+                    reverse=True)
+    if ranked:
+        i = ranked[0]
+        return {**none, "runner": RUNNER_SOURCES[i["source"]], "target": target_of(i["source"], i["external_id"])}
+    paper = [i for i in items if i["source"] in TRACKED_ONLY]
+    if paper:
+        return {**none, "tracked_only": True, "source_url": paper[0].get("url")}
+    return none
+
+
+async def task_owner(repo, task: dict) -> dict:
+    items = await repo.query("select id, source, external_id, url, status_category, last_activity_at from items "
+                             "where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
+    return owner_of(items, task["origin_item_id"])
+
+
+def state_of(row: dict) -> str:
+    return "acted" if row["acted_at"] is not None else "delivered" if row["delivered_at"] is not None else "queued"
+
+
+VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, d.reply_code as decision_code "
+            "from runner_messages m left join tasks t on t.id = m.task_id "
+            "left join decisions d on d.id = m.decision_id ")
+VIEW_KEYS = ("id", "runner", "kind", "target", "task_key", "task_summary", "decision_code", "text", "created_by",
+             "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence")
+
+
+def view(row: dict) -> dict:
+    out = {k: row[k] for k in VIEW_KEYS}
+    out["state"] = state_of(row)
+    return out
+
+
+async def views(repo, where: str, args=(), *, order="m.id", limit=None) -> list[dict]:
+    sql = f"{VIEW_SQL}where {where} order by {order}" + (f" limit {int(limit)}" if limit else "")
+    return [view(r) for r in await repo.query(sql, args)]
+
+
+def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: int, guard: bool = False):
+    """One task event; with `guard`, only when the statement before it changed a row."""
+    return ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+            f"select ?, ?, ?, 'task', ?, ?, ? {'where changes() > 0' if guard else ''}",
+            (now, actor, via, task_id, kind, json.dumps(payload, sort_keys=True)))
+
+
+def answer_stmt(decision_id: int, *, who: str, now: int):
+    """Queue a Loopboard answer for the Hermes runner (goes right after the statement that records the answer,
+    and only when that changed a row). The answer is read back from the stored decision."""
+    return ("insert into runner_messages(runner, kind, task_id, decision_id, target, text, created_by, created_at) "
+            "select 'hermes', 'answer', d.task_id, d.id, 'hermes-ask:' || d.reply_code, d.answer, ?, ? "
+            "from decisions d where d.id = ? and d.source = ? and changes() > 0",
+            (who, now, decision_id, ANSWER_SOURCE))
+
+
+def decision_report_stmt(decision_id: int, kind: str, evidence: str | None, now: int):
+    """A delivery event of a decision moves its queued answer: delivered (or too late) -> delivered; picked up,
+    done or failed -> acted on. None when the kind moves nothing."""
+    if kind in ("decision.delivered", "decision.too_late"):
+        note = evidence or kind.removeprefix("decision.")
+        if kind == "decision.too_late":
+            note = f"too late: {evidence}" if evidence else "too late"
+        return ("update runner_messages set delivered_at = ?, delivered_evidence = ? "
+                "where decision_id = ? and kind = 'answer' and delivered_at is null",
+                (now, note[:EVIDENCE_MAX], decision_id))
+    if kind in ("decision.picked_up", "decision.done", "decision.failed"):
+        note = (evidence or kind.removeprefix("decision.").replace("_", " "))[:EVIDENCE_MAX]
+        return ("update runner_messages set acted_at = ?, acted_evidence = ?, delivered_at = coalesce(delivered_at, ?) "
+                "where decision_id = ? and kind = 'answer' and acted_at is null",
+                (now, note, now, decision_id))
+    return None
