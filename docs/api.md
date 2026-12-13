@@ -97,7 +97,9 @@ not), each claimed item that is stored, `unfiled` and in the same project is fil
 `claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
 
 While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
-item's (a `task.updated` event when it changes); a closed item leaves it.
+item's (a `task.updated` event when it changes) on the post that creates the item or changes its
+`status_category`, `raw_status`, `owner` or `waiting_on`. A post that re-sends the same values leaves
+the task alone, so a waiter set on Loopboard stands until the source changes; a closed item leaves it.
 
 `decision_codes` (at most 20 reply codes) names decisions to link to the item's task, on every ingest
 of an item that has a task. A decision with no task and no epic is linked (`link_how` `task`, a

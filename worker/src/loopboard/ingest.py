@@ -29,6 +29,10 @@ from .writes import auto_task_stmts
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
          "blocked_reason", "next_step", "branch")
+# The source state that moves an own task's waiter: its status (for GitHub issues the winning triage
+# label), its assignee and its waiter. Anything else (title, activity time, a label that maps to the
+# same status) leaves a waiter set on Loopboard alone.
+WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
                   "closes")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -183,7 +187,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     touched: set[int] = set()
     stmts: list = []
     made: dict[str, str] = {}  # external_id -> key of the task made for it in this request
-    stale: set[str] = set()  # external_ids skipped as older than the stored row
+    # external_ids that are new or whose source state (WAITER_KEYS) changed; one skipped as older
+    # than the stored row is never in it
+    moved: set[str] = set()
     guarded: list[int] = []  # indexes of conditional update statements in stmts
     for it in items:
         ts = parse_ts(it.last_activity_at)
@@ -192,7 +198,6 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
             out["skipped_older"] += 1
-            stale.add(it.external_id)
             continue
         given = it.model_fields_set
         new = {k: getattr(it, k) for k in PLAIN if k in given}
@@ -263,6 +268,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         elif asked and stored is None:
             new["filing"] = "ignored"  # an ask already closed when first seen needs no task
         linked = task is not None or epic is not None or ask_task or own
+        if stored is None or any(k in new and stored[k] != new[k] for k in WAITER_KEYS):
+            moved.add(it.external_id)
 
         if stored is None:
             new.setdefault("filing", "unfiled")
@@ -322,7 +329,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     if claimed:
         _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
                      touched=touched, actor=actor, via=via, now=now)
-    _follow_waiting_on(items, source=source, stale=stale, stmts=stmts, actor=actor, via=via, now=now)
+    _follow_waiting_on(items, source=source, moved=moved, stmts=stmts, actor=actor, via=via, now=now)
     await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
                                 stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
@@ -442,12 +449,14 @@ def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, ac
                 out["claims_elsewhere"] += 1
 
 
-def _follow_waiting_on(items, *, source, stale, stmts, actor, via, now):
-    """An open own-task item that is its task's origin sets the task's waiting_on (idempotent SQL:
-    the event and the update only fire when the value differs)."""
+def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
+    """An open own-task item that is its task's origin sets the task's waiting_on when the item is new
+    or its source state (WAITER_KEYS) changed in this request; a waiter set on Loopboard stands until
+    then, so a sync that re-sends the same state never undoes it (idempotent SQL: the event and the
+    update only fire when the value differs)."""
     last = {it.external_id: it for it in items if it.own_task}
     for ext, it in last.items():
-        if ext in stale or it.status_category not in OPEN_CATEGORIES or not it.waiting_on:
+        if ext not in moved or it.status_category not in OPEN_CATEGORIES or not it.waiting_on:
             continue
         where = f"origin_item_id = {ITEM_ID} and waiting_on != ?"
         stmts += [

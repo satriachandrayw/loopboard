@@ -129,7 +129,11 @@ item's task. One filed elsewhere is left there and counted (`claims_elsewhere`) 
 be proposed through the existing merge write. A partial overlap does not join.
 
 While the Orca item is open and is its task's origin, the task's `waiting_on` follows the item's, so
-Needs you and Stalled group it under the right waiter.
+Needs you and Stalled group it under the right waiter. It follows changes, not every sync: the task
+takes the item's waiter when the item is new or its status, owner or waiter changed, and a waiter set
+on Loopboard (by hand or by a housekeeping job) stands until then. The same holds for every source that
+sends `own_task` (GitHub issues, Paperclip); without it a 15-minute sync undid each move (owner
+ruling, 13 Dec 2026).
 
 ## 1.6 Questions and decision codes
 

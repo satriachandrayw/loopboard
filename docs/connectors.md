@@ -183,6 +183,12 @@ Labels match ignoring case; the first matching row sets the status:
 | open with an assignee | To do | the first assignee | |
 | otherwise (`needs-triage` or no triage label) | Backlog | `[github.issues] triage_waiting_on` | |
 
+The issue's task takes this waiter when the task is made and again only when the issue's status row,
+first assignee or waiter changes. A sync that finds the same labels and assignee leaves the task's
+waiter alone, so a task moved off the human on Loopboard stays there until the issue itself changes
+what it asks for (a label such as `bug` that changes no row does not count). An untriaged issue sends
+no `own_task`, so a task made for it by hand does not follow it until the issue is triaged.
+
 **Triaged issues get a task.** An issue is triaged when it has a label among `blocked`,
 `needs-info`, `ready-for-agent` and `ready-for-human`, an assignee, or at least one pull request
 that closes it. A triaged issue sends `own_task` with `task_description` `Created from <url>` (the

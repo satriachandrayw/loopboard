@@ -1,10 +1,13 @@
 """GitHub issues ingest as their own source, `github-issues` (docs/design-lifecycle-connectors.md, Part 3).
 
-No Worker change is expected: issues reuse the own-task, claims and join rules of Parts 1-2. These tests
-pin that an issue never reads as a PR, and that an issue and the PR that closes it end up on one task.
+Issues reuse the own-task, claims and join rules of Parts 1-2. These tests pin that an issue never reads
+as a PR, that an issue and the PR that closes it end up on one task, and that a waiter set on Loopboard
+stands until the issue's labels or assignee change what it asks for.
 """
+import json
+
 from tests.test_auth import add_token, bearer
-from tests.test_ingest import T2, item, mk_epic, post, row, setup
+from tests.test_ingest import T1, T2, item, mk_epic, post, row, setup
 from tests.test_ingest_own_task import n_tasks, task_ids, task_of
 from tests.test_reads import mk_task
 
@@ -91,6 +94,66 @@ async def test_issue_joins_the_task_its_closing_pr_is_on(make_app, client_for):
     assert (r.json()["own_tasks"], r.json()["linked_task"]) == (0, 1)
     assert (await task_of(repo, "acme/app#3"))["key"] == "DEMO-1"
     assert await n_tasks(repo) == 1
+
+
+async def waiter_events(repo):
+    return await repo.query("select actor, payload from events where subject_type = 'task' "
+                            "and kind = 'task.updated' and payload like '%waiting_on%' order by id")
+
+
+T3 = "2026-11-12T11:00:00+07:00"
+T4 = "2026-11-12T12:00:00+07:00"
+FOR_HUMAN = dict(raw_status="ready-for-human", waiting_on="human:owner")
+
+
+async def moved_off(make_app, client_for):
+    """An issue labelled ready-for-human, whose task was then moved to an agent on Loopboard."""
+    app, repo, iss, _, _ = await issues_app(make_app, client_for)
+    w = await add_token(repo, name="hk", scopes="write")
+    await post(client_for, app, iss, [issue(**FOR_HUMAN)], source=SRC)
+    task = await task_of(repo, "acme/app#3")
+    async with client_for(app) as c:
+        r = await c.patch(f"/api/tasks/{task['key']}", json={"waiting_on": "agent:hermes", "owner": "hermes"},
+                          headers=bearer(w))
+    assert r.status_code == 200, r.text
+    return app, repo, iss, task["key"]
+
+
+async def test_waiter_set_on_loopboard_survives_syncs_with_the_same_labels(make_app, client_for):
+    app, repo, iss, key = await moved_off(make_app, client_for)
+    # Two more syncs with the same labels; the second carries a newer update time (a comment).
+    for ts in (T1, T2):
+        r = await post(client_for, app, iss, [issue(last_activity_at=ts, **FOR_HUMAN)], source=SRC)
+        assert r.status_code == 200, r.text
+        task = await task_of(repo, "acme/app#3")
+        assert (task["key"], task["waiting_on"], task["owner"]) == (key, "agent:hermes", "hermes")
+    assert [e["actor"] for e in await waiter_events(repo)] == ["hk"]  # only the Loopboard move
+
+
+async def test_a_label_change_moves_the_task_back(make_app, client_for):
+    app, repo, iss, key = await moved_off(make_app, client_for)
+    await post(client_for, app, iss, [issue(last_activity_at=T2, **FOR_HUMAN)], source=SRC)
+    # The label set changes: needs-info, waiting on the reporter.
+    await post(client_for, app, iss, [issue(last_activity_at=T3, raw_status="needs-info", status_category="blocked",
+                                            blocked_reason="needs_input", waiting_on="human:owner")], source=SRC)
+    task = await task_of(repo, "acme/app#3")
+    assert (task["waiting_on"], task["owner"]) == ("human:owner", "hermes")  # the owner set on Loopboard stays
+    *_, last = await waiter_events(repo)
+    assert json.loads(last["payload"]) == {"waiting_on": {"from": "agent:hermes", "to": "human:owner"}}
+    # Moved off again, then the same labels come back on every sync: it stays off.
+    w = await add_token(repo, name="hk2", scopes="write")
+    async with client_for(app) as c:
+        await c.patch(f"/api/tasks/{key}", json={"waiting_on": "agent:hermes"}, headers=bearer(w))
+    await post(client_for, app, iss, [issue(last_activity_at=T4, raw_status="needs-info", status_category="blocked",
+                                            blocked_reason="needs_input", waiting_on="human:owner")], source=SRC)
+    assert (await task_of(repo, "acme/app#3"))["waiting_on"] == "agent:hermes"
+
+
+async def test_an_assignee_change_moves_the_task(make_app, client_for):
+    app, repo, iss, _ = await moved_off(make_app, client_for)
+    await post(client_for, app, iss, [issue(last_activity_at=T2, raw_status="ready-for-human",
+                                            owner="human:dev", waiting_on="human:dev")], source=SRC)
+    assert (await task_of(repo, "acme/app#3"))["waiting_on"] == "human:dev"
 
 
 async def test_untriaged_issue_stays_unfiled(make_app, client_for):

@@ -36,6 +36,17 @@ async def test_task_waiting_on_follows_its_open_origin_item(make_app, client_for
     assert (await task_of(repo, "helper#1"))["waiting_on"] == "human:owner"
 
 
+async def test_a_waiter_set_by_hand_stands_until_the_item_changes(make_app, client_for):
+    app, repo, _, o = await two_sources(make_app, client_for)
+    await post(client_for, app, o, [orca(waiting_on="human:owner")], source="orca")
+    key = (await task_of(repo, "helper#1"))["key"]
+    await repo.execute("update tasks set waiting_on = 'agent:hermes' where key = ?", (key,))
+    await post(client_for, app, o, [orca(waiting_on="human:owner", last_activity_at=T2)], source="orca")
+    assert (await task_of(repo, "helper#1"))["waiting_on"] == "agent:hermes"
+    await post(client_for, app, o, [orca(waiting_on="agent:pinot", last_activity_at=T2)], source="orca")
+    assert (await task_of(repo, "helper#1"))["waiting_on"] == "agent:pinot"
+
+
 async def test_waiting_on_follows_only_the_origin_item(make_app, client_for):
     app, repo, _, o = await two_sources(make_app, client_for)
     from tests.test_reads import mk_task
