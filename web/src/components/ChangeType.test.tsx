@@ -14,9 +14,13 @@ it('test_tag_shows_type_class_and_source', () => {
   expect(tag.className).toContain('ct-operational')
   expect(tag.getAttribute('title')).toBe('Operational · bug · from the commit prefix')
   rerender(<ChangeTypeTag v={{ change_type: 'enhancement', change_class: 'initiative', change_type_source: 'ai',
-    change_type_confidence: 0.62 }} />)
+    change_type_confidence: 0.42 }} />)
   expect(container.querySelector('.ct')!.textContent).toBe('enhancement?')
-  expect(container.querySelector('.ct')!.getAttribute('title')).toBe('Initiative · enhancement · set by AI (62%)')
+  expect(container.querySelector('.ct')!.getAttribute('title')).toBe('Initiative · enhancement · set by AI (42%)')
+  // at the 0.5 cut (D-6165) the AI type stands: no `?`
+  rerender(<ChangeTypeTag v={{ change_type: 'chore', change_class: 'operational', change_type_source: 'ai',
+    change_type_confidence: 0.5 }} />)
+  expect(container.querySelector('.ct')!.textContent).toBe('chore')
   rerender(<ChangeTypeTag v={{ change_type: null }} />)
   expect(container.querySelector('.ct')).toBeNull()
 })

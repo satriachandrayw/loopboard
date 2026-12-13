@@ -27,8 +27,20 @@ def test_task_gaps_in_template_order():
 
 
 def test_ai_type_below_the_cut_is_unsure():
-    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.62)) == ["type_unsure"]
-    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.85)) == []
+    # the cut is 0.5 (D-6165): below it the AI type is unsure, at or above it the type stands
+    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.49)) == ["type_unsure"]
+    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.5)) == []
+    assert ff.task_gaps(task(change_type_source="ai", change_type_confidence=0.62)) == []
+
+
+def test_web_and_worker_share_the_cut():
+    """web/src/filingFormat.ts DECISIVE mirrors worktype.DECISIVE; the two must not drift."""
+    import re
+    from pathlib import Path
+    from loopboard.worktype import DECISIVE
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "filingFormat.ts").read_text()
+    assert DECISIVE == 0.5
+    assert float(re.search(r"export const DECISIVE = ([0-9.]+)", ts).group(1)) == DECISIVE
 
 
 def test_duplicate_gap_and_label():
@@ -36,8 +48,8 @@ def test_duplicate_gap_and_label():
     assert ff.task_gaps(t) == ["duplicate"]
     assert ff.label("duplicate", {"likely_duplicate_key": "DEMO-7"}) == (
         "Likely duplicate of DEMO-7: link recurring upkeep to its standing task")
-    assert ff.label("type_unsure", {"change_type": "chore", "change_type_confidence": 0.62}) == (
-        "Type unsure: AI says chore (62%)")
+    assert ff.label("type_unsure", {"change_type": "chore", "change_type_confidence": 0.42}) == (
+        "Type unsure: AI says chore (42%)")
 
 
 def test_decision_tasks_and_older_rows_are_never_checked():

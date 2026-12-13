@@ -23,7 +23,7 @@ VIA = "cron"
 MAX_AI = 25  # AI calls per cron run
 STATE_MAX = 2000  # characters of text sent to the model per task or epic
 WRITE_CHUNK = 200  # statements per batch
-DECISIVE = 0.8  # an AI value below this shows as unsure
+DECISIVE = 0.5  # an AI value below this shows as unsure (D-6165); web/src/filingFormat.ts mirrors it
 MODEL = "clef-flash"
 MODEL_ID = "@cf/cloudflare/clef-flash"
 

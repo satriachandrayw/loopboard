@@ -72,8 +72,9 @@ Who sets it, strongest first:
 4. **The AI pass** (`ai`), for open tasks and epics no rule types: one Workers AI call per subject to the
    decision model `@cf/cloudflare/clef-flash` (a `choice` question over the five types plus
    `unclear`), the same model the assistant's coder-card router already uses for classification. Its
-   probability is stored as the confidence; below 0.8 the tag ends in `?` and the row is flagged
-   `type_unsure` so a person confirms it. An `unclear` answer stores the best real type with its own low
+   probability is stored as the confidence; below 0.5 the tag ends in `?` and the row is flagged
+   `type_unsure` so a person confirms it (the owner set the cut at 0.5 on 13 Dec 2026, D-6165: Clef spreads its
+   probability over six choices, so 0.8 left most AI types unsure in the dry run). An `unclear` answer stores the best real type with its own low
    probability, so nothing is asked twice.
 
 The cron (every 15 minutes) applies 2 and 3 on every run: a rule value replaces an AI value or an older
@@ -97,7 +98,7 @@ the board for the epic cards):
 | task | `summary` | the description is blank or the auto line |
 | task | `done_when` | blank or the auto line |
 | task | `owner` | blank or a connector name |
-| task, epic | `type` / `type_unsure` | no change type / an AI type below 0.8 |
+| task, epic | `type` / `type_unsure` | no change type / an AI type below 0.5 |
 | task | `duplicate` | flagged as a likely duplicate (below) |
 | epic | `goal`, `design`, `plan` | blank goal, no design / plan doc link (or `spec_url` / `plan_url`) |
 | pr | `key` | an open pull request names no key and closes no issue |

@@ -10,8 +10,9 @@ export const SOURCE_TEXT: Record<string, string> = {
   label: 'from a label', commit_prefix: 'from the commit prefix', ai: 'set by AI', manual: 'set by hand',
 }
 
-// An AI value below this shows as unsure (the worker's worktype.DECISIVE).
-export const DECISIVE = 0.8
+// An AI value below this shows as unsure. Mirrors the worker's worktype.DECISIVE (test_web_and_worker_share_the_cut
+// fails if they drift).
+export const DECISIVE = 0.5
 
 export const classOf = (t: string | null | undefined): ChangeClass | null =>
   t ? (t === 'enhancement' ? 'initiative' : 'operational') : null

@@ -371,7 +371,7 @@ epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missi
 | task | `done_when` | blank or the auto `The linked work is live.` | No done-when |
 | task | `owner` | blank or a connector name (`github`, `kanban`, `orca`, `hermes-asks`, …) | No owner |
 | task, epic | `type` | `change_type` is null | No type |
-| task, epic | `type_unsure` | set by the AI below 0.8 confidence | Type unsure: AI says chore (62%) |
+| task, epic | `type_unsure` | set by the AI below 0.5 confidence | Type unsure: AI says chore (42%) |
 | task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
 | epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link and no `spec_url` / `plan_url` | No goal / No design link / No plan link |
 | pr | `key` | an open, not live pull request names no key (no `task_key`/`epic_key`, no key in its title) and closes no issue | No [KEY-n] or closes link |
