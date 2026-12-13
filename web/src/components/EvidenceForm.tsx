@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { X } from 'lucide-react'
 import { apiGet, apiPatch, apiPut, ApiError, AuthError } from '../api'
 import type { DocLink, TaskEvidence } from '../types'
@@ -15,6 +15,10 @@ type Link = Pick<DocLink, 'kind' | 'ref' | 'title' | 'role'>
 // The missing doc rule this task most needs, as the form's starting role.
 const NEEDS: Record<string, string> = { design: 'design', plan: 'plan', artifact: 'artifact', pr_or_artifact: 'artifact' }
 const firstNeed = (missing: string[]) => missing.map((m) => NEEDS[m]).find(Boolean) ?? 'design'
+
+// A note under `designs/` or `plans/` names its role, unless the role was picked by hand.
+const ROLE_OF_FOLDER: Record<string, string> = { designs: 'design', plans: 'plan' }
+const roleOfPath = (ref: string) => ROLE_OF_FOLDER[ref.trim().split('/')[0]]
 
 // A writer as people read it: the local part of an email, a token's name as is.
 const writerName = (w: string) => (w.includes('@') ? w.split('@')[0] : w)
@@ -51,6 +55,7 @@ interface Props {
 // Fills evidence gaps from the task page: doc links through PUT /api/doc-links (which replaces only this
 // writer's links, so the body is my links plus or minus one), and "This is mine" through PATCH owner.
 export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged }: Props) {
+  const id = useId()
   const [me, setMe] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [role, setRole] = useState(() => firstNeed(evidence.missing))
@@ -62,6 +67,7 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [undoOwner, setUndoOwner] = useState<string | null>(null)
+  const [rolePicked, setRolePicked] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -168,28 +174,33 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
       {error && <p className="error" role="alert">{error}</p>}
       {open ? (
         <form className="ev-form" aria-label="Add link" noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <label className="field">
-            <span>Role</span>
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
+          <div className="field">
+            <label htmlFor={`${id}-role`}>Role</label>
+            <select id={`${id}-role`} value={role} onChange={(e) => { setRole(e.target.value); setRolePicked(true) }}>
               {DOC_ROLES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
-          </label>
-          <label className="field">
-            <span>Kind</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-kind`}>Kind</label>
+            <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
               <option value="note">Wiki note path</option>
               <option value="url">URL</option>
             </select>
-          </label>
-          <label className="field">
-            <span>{kind === 'url' ? 'URL' : 'Note path'}</span>
-            <input value={ref} maxLength={500} placeholder={kind === 'url' ? 'https://…' : 'plans/Checkout - Plan.md'}
-              onChange={(e) => setRef(e.target.value)} autoFocus />
-          </label>
-          <label className="field">
-            <span>Title <em>(optional)</em></span>
-            <input value={title} maxLength={200} placeholder="Taken from the link" onChange={(e) => setTitle(e.target.value)} />
-          </label>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-ref`}>{kind === 'url' ? 'URL' : 'Note path'}</label>
+            <input id={`${id}-ref`} value={ref} maxLength={500} placeholder={kind === 'url' ? 'https://…' : 'plans/Checkout - Plan.md'}
+              onChange={(e) => {
+                setRef(e.target.value)
+                const r = kind === 'note' && !rolePicked ? roleOfPath(e.target.value) : undefined
+                if (r) setRole(r)
+              }} autoFocus />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-title`}>Title <em>(optional)</em></label>
+            <input id={`${id}-title`} value={title} maxLength={200} placeholder="Taken from the link"
+              onChange={(e) => setTitle(e.target.value)} />
+          </div>
           {formError && <p className="error" role="alert">{formError}</p>}
           <div className="btns">
             <button type="submit" className="btn" disabled={busy}>Save link</button>
@@ -202,6 +213,7 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
               const need = firstNeed(evidence.missing)
               setRole(need)
               setKind(need === 'artifact' ? 'url' : 'note')
+              setRolePicked(false)
               setOpen(true)
               setNotice(null)
             }}>Add link</button>

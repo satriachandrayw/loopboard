@@ -75,6 +75,23 @@ it('test_add_link_sends_my_links_plus_the_new_one_and_refreshes', async () => {
   window.removeEventListener(REFRESH_EVENT, changed)
 })
 
+it('test_a_designs_or_plans_path_picks_its_role_unless_chosen_by_hand', async () => {
+  stubApi({ '/api/health': { principal: ME }, 'GET /api/tasks/DEMO-41': detail({ evidence: { ...READY, missing: ['design', 'plan'] } }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const form = await openForm()
+  const role = within(form).getByLabelText('Role') as HTMLSelectElement
+  expect(role.value).toBe('design')
+  await userEvent.type(within(form).getByLabelText('Note path'), 'plans/Checkout - Plan.md')
+  expect(role.value).toBe('plan')
+  await userEvent.clear(within(form).getByLabelText('Note path'))
+  await userEvent.type(within(form).getByLabelText('Note path'), 'designs/Checkout - Design.md')
+  expect(role.value).toBe('design')
+  await userEvent.selectOptions(role, 'research')
+  await userEvent.clear(within(form).getByLabelText('Note path'))
+  await userEvent.type(within(form).getByLabelText('Note path'), 'plans/Other.md')
+  expect(role.value).toBe('research')
+})
+
 it('test_link_list_offers_remove_only_on_my_links', async () => {
   const f = stubApi({ '/api/health': { principal: ME }, 'GET /api/tasks/DEMO-41': detail(),
     'PUT /api/doc-links': { subject: 'DEMO-41', links: [] } })
