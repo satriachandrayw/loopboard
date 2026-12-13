@@ -78,7 +78,7 @@ mk_token acceptance-paperclip ingest paperclip; LB_PAPERCLIP_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
-setsid uv run --python 3.13 pywrangler dev --port "$PORT" --test-scheduled --persist-to "$STATE" \
+setsid uv run --python 3.13 pywrangler dev --port "$PORT" --test-scheduled --persist-to "$STATE" --var AUTO_FILING:auto \
   >"$TMP/dev.log" 2>&1 &
 DEV_PID=$!
 code=000
@@ -405,6 +405,15 @@ r="$(ing12 "$LB_PAPERCLIP_TOKEN" paperclip "[{\"external_id\":\"OPS-14\",\"title
 r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#14\",\"title\":\"fix(OPS-14): acceptance\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
 [ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 1)" ] \
   && ok "14 PR naming OPS-14 files to the Paperclip issue's task" || fail "14 PR by ref -> $r"
+
+# 15: auto-filing (run by the scheduled handler below, AUTO_FILING=auto): a PR whose branch names an
+# epic-less task stays unfiled at ingest and is filed to that task by the cron run.
+r="$(api POST /api/projects/DEMO/tasks '{"summary":"Acceptance auto-file target","description":"d","done_when":"w","owner":"agent:helper","waiting_on":"agent:helper"}')"
+AF_KEY="$(printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null)"
+AF_BRANCH="feat/$(printf '%s' "$AF_KEY" | tr 'A-Z' 'a-z')-acceptance"
+r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#15\",\"title\":\"Unrelated words only\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"branch\":\"$AF_BRANCH\",\"closes\":[15]}]")"
+[ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 0)" ] \
+  && ok "15 PR with a branch hint ingested unfiled" || fail "15 PR with hints -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
@@ -412,6 +421,15 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*")"
 [ "$code" = 200 ] && ok "7 scheduled handler -> 200" || fail "7 scheduled handler -> $code"
+
+set +e
+r="$(api GET /api/filing-suggestions)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "('Unrelated words only', '$AF_KEY') in [(a['title'], a['target_key']) for a in d['auto']]" 2>/dev/null)" \
+  = True ] && ok "15 cron auto-filed the PR to $AF_KEY" || fail "15 auto-filing -> $r"
+AF_ID="$(printf '%s' "${r%$'\n'*}" | jget "[a['id'] for a in d['auto'] if a['title'] == 'Unrelated words only'][0]" 2>/dev/null)"
+r="$(api POST "/api/filing-suggestions/$AF_ID/undo")"
+[ "${r##*$'\n'}" = 200 ] && ok "15 undo the auto-filing -> 200" || fail "15 undo -> $r"
+set -e
 
 r="$(curl -s -X POST -H "Authorization: Bearer $RW" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_board","arguments":{}}}' "$BASE/api/mcp" || true)"

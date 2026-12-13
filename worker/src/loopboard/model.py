@@ -131,6 +131,10 @@ class ItemIn(BaseModel):
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)
+    # Filing hints (GitHub PRs, docs/design-auto-filing.md): the head branch and the issue numbers the
+    # PR body closes. Stored on the item; the auto-filing pass reads them.
+    branch: str | None = Field(default=None, min_length=1, max_length=200)
+    closes: list[Annotated[int, Field(strict=True, ge=1)]] | None = Field(default=None, max_length=20)
 
     _url = field_validator("url")(_http_url)
 

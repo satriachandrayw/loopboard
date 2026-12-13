@@ -129,9 +129,14 @@ Lists the pull requests of each repo in `[github.repos]`, most recently updated 
 Card claim: a PR whose head branch is exactly `wt/t_<8 hex>` (the worktree branch of a Hermes Kanban
 card) sends `claims = ["kanban:t_<8 hex>"]`; any other branch sends no `claims` key. Ingest then
 joins the PR to the card's task once the card is filed, and a PR filed by its title key files its
-still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). The branch is the only
-link: the PR body, branch words and the author are never read for filing, and a PR with no
-deterministic link stays Unfiled.
+still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). At ingest the branch is
+the only link: a PR with no deterministic link stays Unfiled until the auto-filing run matches it.
+
+Filing hints: with `[github] filing_hints = true` each PR also sends `branch` (its head branch, when at
+most 200 characters) and `closes` (the issue numbers of the same repo its body closes: `closes #12`,
+`fixes owner/app#12`, `resolved #12`; at most 20). The body is read only for those numbers and never
+sent. The auto-filing run uses them ([design-auto-filing.md](design-auto-filing.md)). Default off:
+turn it on only once the Worker that accepts the fields is live (an older Worker refuses them, 422).
 
 Failing checks win over pending, pending over changes requested. Reviews decide only the changes-requested rule, using each reviewer's latest non-comment review. A merge into a branch not listed stays in Review until a live branch contains it or the item is marked deployed.
 

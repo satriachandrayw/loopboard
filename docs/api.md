@@ -107,6 +107,11 @@ project. A decision filed to another project in any other way is left and counte
 `decision_link_refused`; unknown codes are ignored. An `own_task` item never needs a `question`: its
 task waits on the human with no Needs you row of its own, and the named decision keeps its row.
 
+**Filing hints** (the [GitHub connector](connectors.md) sends them with `filing_hints = true`; optional):
+`branch` (the PR's head branch, 1–200 chars) and `closes` (at most 20 issue numbers ≥ 1 that the PR
+body closes; stored sorted, without repeats). Both are stored on the item and read only by the
+auto-filing run ([Filing suggestions](#filing-suggestions)); an absent key leaves the stored value.
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
@@ -697,6 +702,57 @@ canceled task.
 
 No body. The item goes back to Unfiled (`filing` `unfiled`, no task or epic). Returns the item
 row. 200, 404 unknown item.
+
+Moving an item off a task (unlink, ignore, or a link to another task) and moving a task out of an
+epic record that subject and old target in [Filing suggestions](#filing-suggestions) (`dismissed`, or
+`moved` for an auto-filing), so the auto-filer never files it straight back.
+
+## Filing suggestions
+
+The auto-filing run ([design](design-auto-filing.md)) runs in the 15-minute cron when the Worker
+variable `AUTO_FILING` is `suggest` or `auto` (unset or `off`: nothing). It matches unfiled items to
+the tasks of their own project and open tasks without an epic to the epics of their own project.
+With `auto`, sure matches are filed (at most 100 per run): actor `auto-file`, via `auto`, an
+`item.linked` or `task.updated` event whose payload carries `"auto": true`, the `score` and the
+`reasons`; the rest are stored as suggestions (at most 3 per subject). With `suggest`, nothing is
+filed and sure matches are suggestions with `sure: true`. A subject with an `auto`, `undone` or
+`moved` record is never filed automatically again, and a `dismissed`, `undone` or `moved` target is
+never suggested again for it.
+
+### GET /api/filing-suggestions
+
+Scope `read`. `?project=KEY` limits every list to one project. Returns `{"items": [...], "tasks":
+[...], "auto": [...]}`:
+
+- `items`: open suggestions for items still `unfiled`, newest item first, then by `rank`:
+  `{id, item_id, project_key, target_key, target_title, target_epic_key, score, rank, sure, reasons}`.
+- `tasks`: open suggestions for tasks still without an epic: `{id, task_key, task_summary,
+  project_key, target_key, target_title, score, rank, sure, reasons}`.
+- `auto`: auto-filings of the last 14 days still in state `auto`, newest first: `{id, subject_type,
+  score, reasons, filed_at, item_id, title, url, task_key, project_key, target_key, target_title}`
+  (`item_id`/`url` for items, `task_key` for tasks; `title` is the item title or the task summary).
+
+`score` is 0..1, `rank` 1..3, `reasons` a list of short strings. 200.
+
+### POST /api/filing-suggestions/{suggestion_id}/accept
+
+Scope `write`, no body (`Content-Type: application/json`, else 415). Files the subject to the target
+of an open suggestion: the item is linked to the task as
+[POST /api/items/{item_id}/link](#post-apiitemsitem_idlink) does, or the task moves into the epic.
+The record becomes `accepted` (with `decided_by`) and the subject's other open suggestions are
+removed. Returns the record. 200, 404 unknown suggestion, 409 not open, or the subject is already
+filed.
+
+### POST /api/filing-suggestions/{suggestion_id}/dismiss
+
+Scope `write`, no body. "Not this": the open suggestion becomes `dismissed` and is never made again.
+Returns the record. 200, 404, 409 not open.
+
+### POST /api/filing-suggestions/{suggestion_id}/undo
+
+Scope `write`, no body. Undoes an auto-filing: the item goes back to Unfiled, or the task back to No
+epic; the record becomes `undone`. 409 when the record is not `auto`, or when the subject was moved
+since (the record then reads `moved`). Returns the record. 200, 404.
 
 ## Doc links (scope `docs`)
 

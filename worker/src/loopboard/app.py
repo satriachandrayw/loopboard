@@ -64,6 +64,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import decisions as decisions_routes
 
     app.include_router(decisions_routes.router)
+    from loopboard.routes import filing as filing_routes
+
+    app.include_router(filing_routes.router)
     return app
 
 

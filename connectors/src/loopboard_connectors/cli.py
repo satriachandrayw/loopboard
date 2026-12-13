@@ -105,6 +105,9 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         lookback = gcfg.get("lookback_days", 14)
         if not isinstance(lookback, int) or isinstance(lookback, bool) or lookback < 1:
             raise ConfigError("[github] lookback_days must be a positive integer")
+        hints = gcfg.get("filing_hints", False)
+        if not isinstance(hints, bool):
+            raise ConfigError("[github] filing_hints must be true or false")
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
@@ -114,7 +117,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     try:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
-                               now=int(time.time()) if now is None else now)
+                               now=int(time.time()) if now is None else now, filing_hints=hints)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1

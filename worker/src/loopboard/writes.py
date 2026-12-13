@@ -47,6 +47,20 @@ def _ev(now, actor, stype, sid, kind, payload):
     return (EVENT, (now, actor, stype, sid, kind, json.dumps(payload)))
 
 
+def filed_away_stmt(stype, sid, ttype, tid, *, actor, now) -> tuple:
+    """A subject moved off a target by hand (docs/design-auto-filing.md): the auto-filer never files it back
+    there. An open or accepted record becomes `dismissed`, an `auto` one `moved`; a new record is `dismissed`."""
+    return (
+        "insert into filing_suggestions(subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, "
+        "state, decided_by, created_at, updated_at) values (?, ?, ?, ?, 0, 0, 0, '[]', 'dismissed', ?, ?, ?) "
+        "on conflict(subject_type, subject_id, target_type, target_id) do update set "
+        "state = case filing_suggestions.state when 'auto' then 'moved' when 'open' then 'dismissed' "
+        "when 'accepted' then 'dismissed' else filing_suggestions.state end, "
+        "decided_by = case when filing_suggestions.state in ('open', 'accepted') then excluded.decided_by "
+        "else filing_suggestions.decided_by end, updated_at = excluded.updated_at",
+        (stype, sid, ttype, tid, actor, now, now))
+
+
 async def _batch(repo, stmts, what):
     """repo.batch, mapping a UNIQUE violation (lost race) to Conflict. sqlite3 raises IntegrityError and
     D1 a JS exception, both with "UNIQUE constraint failed" in the message; other errors propagate."""
@@ -414,6 +428,8 @@ async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
         _ev(now, actor, "task", task["id"], "task.updated", changed),
         *_touch_epic(task["epic_id"], now), *_touch_epic(epic_id, now),
     ]
+    if task["epic_id"] is not None and task["epic_id"] != epic_id:
+        stmts.append(filed_away_stmt("task", task["id"], "epic", task["epic_id"], actor=actor, now=now))
     await repo.batch(stmts)
     await recompute_epics(repo, {task["epic_id"], epic_id} - {None}, actor=actor, via="api", now=now)
 
@@ -547,9 +563,11 @@ async def link_item(repo, *, item_id, task_key, actor, now) -> dict:
         raise ValidationError(f"task {task_key} is canceled")
     if item["task_id"] == task["id"]:
         return item
-    await repo.batch(_link_stmts(item, task_sql="?", task_args=(task["id"],), epic_id=task["epic_id"],
-                                 project_id=task["project_id"], actor=actor, now=now,
-                                 payload={"task_key": task_key}))
+    stmts = _link_stmts(item, task_sql="?", task_args=(task["id"],), epic_id=task["epic_id"],
+                        project_id=task["project_id"], actor=actor, now=now, payload={"task_key": task_key})
+    if item["task_id"]:
+        stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
+    await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"], task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)
 
@@ -568,6 +586,7 @@ async def unlink_item(repo, *, item_id, actor, now, filing="unfiled") -> dict:
     ]
     if item["task_id"]:
         stmts += _touch_task(item["task_id"], now)
+        stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)

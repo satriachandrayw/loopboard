@@ -28,8 +28,9 @@ from .recompute import _qs, chunks, recompute_epics
 from .writes import auto_task_stmts
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
-         "blocked_reason", "next_step")
-STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id")
+         "blocked_reason", "next_step", "branch")
+STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
+                  "closes")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -196,6 +197,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         given = it.model_fields_set
         new = {k: getattr(it, k) for k in PLAIN if k in given}
         new["last_activity_at"] = ts
+        if "closes" in given and it.closes is not None:
+            new["closes"] = json.dumps(sorted(set(it.closes)))
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))

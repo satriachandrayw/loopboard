@@ -32,7 +32,9 @@ No part needs a D1 migration.
   rules of the same kind as title refs, never dispatch or execution logic.
 - Each source has its own ingest token bound to its source name.
 - Filing uses deterministic links only. Text similarity, author or branch-word guesses are never
-  used; an item without a link stays in Unfiled.
+  used; an item without a link stays in Unfiled. (Widened 13 Dec 2026 by
+  [design-auto-filing.md](design-auto-filing.md): a later cron run may suggest a filing by text, and
+  file it only when the match is sure, with an undo.)
 - A human or Hermes filing always wins: a rule only files an item that is new or `unfiled`.
 
 # Part 1. Orca items (approved)
