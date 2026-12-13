@@ -30,7 +30,7 @@ sure. Loopboard stays records-only: the matcher writes filings and records, neve
 
 An item is only compared with tasks of its own project, and a task only with epics of its own
 project. Items without a project, asks (`hermes-asks`), ignored and canceled items are never
-matched; ask tasks (with a `question`), canceled and merged-away tasks are never targets.
+matched; ask tasks (with a `question`) and canceled tasks are never targets.
 
 ### Item → task
 
@@ -43,7 +43,7 @@ item's last activity (an old merged PR never matches a newer task).
 |---|---|
 | The PR's branch names the task's key or one of its refs | `feat/demo-17-loading` |
 | The PR closes an issue (`closes #12`, `fixes #12`, `resolves #12` in its body) of the same repo, and that issue is filed to the task | issue `acme/app#12` → DEMO-17 |
-| Another PR of the same repo on the same branch is filed to the task (not `main`, `master`, `development`, `dev`, `staging`) | two PRs from `perf/erp-loading` |
+| Another PR of the same repo on the same branch is filed to the task (not `main`, `master`, `development`, `develop`, `dev`, `staging`, `production`, `release`) | two PRs from `perf/erp-loading` |
 | Another tracker's key appears in the item's title and in the task's summary, refs or linked titles | `fix(OPS-88): …` |
 
 The connector sends the branch and the closed issue numbers (never the body text, see Contract).
@@ -88,10 +88,15 @@ both in one run.
 
 ### Calibration (live copy, 13 Dec 2026)
 
-Leave-one-out on items already filed to a task (482 items): the sure rule fired on 138 and named
-the filed task for 134 (97%); 2 of the 4 misses were themselves misfiled by hand. On tasks already
-in an epic (635 tasks): the sure rule fired on 75 and named their epic for 72 (96%); the 3 misses
-were arguable. The thresholds above are those of that run.
+Leave-one-out with the shipped matcher, in folds of 40, on items already filed to a task (475
+items): the sure rule fired on 128 and named the filed task for 125 (98%); one of the 3 misses is
+itself arguably misfiled by hand. On tasks already in an epic (635 tasks): the sure rule fired on 73
+and named their epic for 69 (95%). The thresholds above are those of that run.
+
+Dry run on the same copy (`worker/scripts/auto_filing_dry_run.py`, mode `auto`, no cap): of 1689
+unfiled items with a project, 73 are filed automatically (all merged or done, so their history lands
+on the task) and 11 open ones get suggestions; of 153 open tasks without an epic, 2 are filed and 54
+get suggestions. The example PR above files to its task (0.78, sure) and the task to its epic.
 
 ## Where it runs
 
@@ -149,6 +154,13 @@ before the Worker that accepts them (an older Worker refuses unknown fields).
 
 `0008_auto_filing.sql`, expand-only: `items.branch`, `items.closes` (nullable) and the
 `filing_suggestions` table. The live code before it never reads them.
+
+## Release
+
+1. Deploy (CI applies 0008 first; with `AUTO_FILING` unset nothing changes).
+2. Set `AUTO_FILING = "suggest"` for a week; Unfiled shows suggestions, sure ones marked *sure*.
+3. Set `AUTO_FILING = "auto"`; the first runs file up to 100 subjects each.
+4. Turn on `[github] filing_hints = true` in the connector config so branches and closed issues count.
 
 ## Risks
 

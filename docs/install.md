@@ -45,6 +45,14 @@ Set the Worker vars `ACCESS_TEAM_DOMAIN` (`<your-team>.cloudflareaccess.com`) an
   Loopboard bearer tokens instead.
 - Bearer tokens keep working either way, so connectors do not need Access.
 
+## Auto-filing
+
+The Worker var `AUTO_FILING` turns on the matcher in the 15-minute cron
+([design](design-auto-filing.md)): `off` (the default) does nothing, `suggest` stores suggestions
+for Unfiled only, `auto` also files sure matches (each with an Undo). Start with `suggest` for a
+week, then switch to `auto`. Set `[github] filing_hints = true` in the connector config once the
+Worker that accepts `branch` and `closes` is live.
+
 ## Home-screen app
 
 The web app ships a manifest (`web/public/manifest.webmanifest`) and icons, so phones and tablets
