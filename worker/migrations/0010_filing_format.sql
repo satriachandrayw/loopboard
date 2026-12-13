@@ -1,4 +1,4 @@
--- Filing format (docs/design-filing-format.md). Expand-only: nullable columns on tasks, epics and items;
+-- 0010 Filing format (docs/design-filing-format.md). Expand-only: nullable columns on tasks, epics and items;
 -- nothing dropped or rebuilt. The code that is live before this ships never reads them.
 --
 -- change_type is the kind of change the work makes (enhancement, bug, tech-debt, chore, security). It is

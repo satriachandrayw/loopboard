@@ -129,7 +129,7 @@ clears by itself when the task is merged into the standing task or closed.
 
 ## Release
 
-1. Deploy (migration `0009_filing_format.sql` is expand-only: nullable columns, nothing rebuilt).
+1. Deploy (migration `0010_filing_format.sql` is expand-only: nullable columns, nothing rebuilt).
 2. Set `FORMAT_SINCE` to the deploy time in the private config and its CI secret copy, so only new work
    is flagged; older work keeps its gaps out of the count until the triage cleans it up.
 3. Turn on `[github] labels = true` in the GitHub connector config once the Worker that accepts
