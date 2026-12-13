@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .contract import Item, SourceError, split_key_prefix
+from .contract import Item, SourceError, clean_labels, split_key_prefix
 
 SOURCE = "github-issues"
 TITLE_MAX = 300
@@ -52,7 +52,7 @@ def _who(login: str | None, agent_logins: dict[str, str]) -> str | None:
 
 
 def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_logins: dict[str, str],
-              repos: dict[str, str], triage_waiting_on: str) -> Item:
+              repos: dict[str, str], triage_waiting_on: str, send_labels: bool = False) -> Item:
     """One issue → one item. Status rows are checked in order; the first match wins."""
     labels = {(x.get("name") or "").lower() for x in (raw.get("labels") or {}).get("nodes") or []}
     assignees = [_who(a.get("login"), agent_logins) for a in (raw.get("assignees") or {}).get("nodes") or []]
@@ -96,7 +96,9 @@ def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_login
                 epic_key=epic_key, task_key=task_key, last_activity_at=raw["updatedAt"],
                 own_task=True if triaged else None,
                 task_description=f"Created from {url}" if triaged and url else None,
-                claims=claims or None)
+                claims=claims or None,
+                labels=clean_labels(x.get("name") for x in (raw.get("labels") or {}).get("nodes") or [])
+                if send_labels else None)
 
 
 def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: float | None):
@@ -122,7 +124,8 @@ def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: f
 
 
 def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human: str,
-            agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int) -> list[Item]:
+            agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int,
+            send_labels: bool = False) -> list[Item]:
     """Every open issue, plus issues closed within the lookback, of every watched repo."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
@@ -138,7 +141,7 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
                     seen.add(raw["number"])
                     items.append(map_issue(raw, repo=repo, project_key=project, human=human,
                                            agent_logins=agent_logins, repos=repos,
-                                           triage_waiting_on=triage_waiting_on))
+                                           triage_waiting_on=triage_waiting_on, send_labels=send_labels))
         except (KeyError, TypeError, ValueError, AttributeError):
             raise SourceError("unexpected GitHub response") from None
     return items

@@ -108,6 +108,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         hints = gcfg.get("filing_hints", False)
         if not isinstance(hints, bool):
             raise ConfigError("[github] filing_hints must be true or false")
+        send_labels = labels_flag(gcfg)
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
@@ -117,7 +118,8 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     try:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
-                               now=int(time.time()) if now is None else now, filing_hints=hints)
+                               now=int(time.time()) if now is None else now, filing_hints=hints,
+                               send_labels=send_labels)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -134,6 +136,15 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
+
+
+def labels_flag(gcfg: dict) -> bool:
+    """`[github] labels`: send the source's labels (docs/design-filing-format.md). Off by default; switch it on
+    only once the Worker that accepts `labels` is live (it refuses unknown item fields)."""
+    v = gcfg.get("labels", False)
+    if not isinstance(v, bool):
+        raise ConfigError("[github] labels must be true or false")
+    return v
 
 
 _WAITING = re.compile(r"^(agent|human|source):[A-Za-z0-9._-]{1,64}$")
@@ -179,6 +190,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
         if not isinstance(waiting, str) or not _WAITING.match(waiting):
             raise ConfigError("[github.issues] triage_waiting_on must look like human:<name>, agent:<name> "
                               "or source:<name>")
+        send_labels = labels_flag(gcfg)
     except ConfigError as e:
         _emit({"connector": name, "error": str(e)})
         return 2
@@ -187,7 +199,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
     try:
         items = github_issues.collect(graphql, repos=repos, human=human, agent_logins=agents,
                                       lookback_days=lookback, triage_waiting_on=waiting,
-                                      now=int(time.time()) if now is None else now)
+                                      now=int(time.time()) if now is None else now, send_labels=send_labels)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
         return 1

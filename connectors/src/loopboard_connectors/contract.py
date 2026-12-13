@@ -21,6 +21,20 @@ def split_key_prefix(title: str) -> tuple[str | None, str | None, str]:
     return (key, None, rest) if "-E" in key else (None, key, rest)
 
 
+LABELS_MAX = 20
+LABEL_MAX = 50
+
+
+def clean_labels(names) -> list[str]:
+    """Label names as the Worker takes them: stripped, non-empty, at most 50 characters, no repeats, at most 20."""
+    out: list[str] = []
+    for n in names or ():
+        n = (n or "").strip()[:LABEL_MAX] if isinstance(n, str) else ""
+        if n and n not in out:
+            out.append(n)
+    return out[:LABELS_MAX]
+
+
 def split_epic_prefix(title: str) -> tuple[str | None, str]:
     """Epic prefix only: (epic_key, rest), or (None, title) for anything else (a task prefix too)."""
     epic, _, rest = split_key_prefix(title)
@@ -76,13 +90,15 @@ class Item:
     # Filing hints (GitHub PRs with `filing_hints`): the head branch and the issue numbers the body closes.
     branch: str | None = None
     closes: list[int] | None = None
+    # The source's labels (GitHub, with `labels = true`): the Worker's change type rules read them.
+    labels: list[str] | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "task_refs", "branch",
-                  "closes"):
+                  "closes", "labels"):
             if d[k] is None:
                 del d[k]
         return d

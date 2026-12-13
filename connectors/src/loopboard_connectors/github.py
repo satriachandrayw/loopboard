@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .client import USER_AGENT
-from .contract import Item, SourceError, split_key_prefix
+from .contract import Item, SourceError, clean_labels, split_key_prefix
 
 API = "https://api.github.com"
 TITLE_MAX = 300
@@ -67,7 +67,7 @@ def _changes_requested(reviews) -> bool:
 
 
 def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[str, str],
-           live_branches: list[str], filing_hints: bool = False) -> Item:
+           live_branches: list[str], filing_hints: bool = False, send_labels: bool = False) -> Item:
     repo_number = f"{pr['number']}"
     login = (pr.get("user") or {}).get("login")
     agent = agent_logins.get(login)
@@ -109,7 +109,9 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
                 blocked_reason=None, next_step=None, project_key=project_key, epic_key=epic_key,
                 task_key=task_key,
                 last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at,
-                claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes)
+                claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes,
+                labels=clean_labels(x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict))
+                if send_labels else None)
 
 
 def _repo_from_url(html: str) -> str:
@@ -123,7 +125,7 @@ def _epoch(ts: str) -> float:
 
 def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, agent_logins: dict[str, str],
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
-            filing_hints: bool = False) -> list[Item]:
+            filing_hints: bool = False, send_labels: bool = False) -> list[Item]:
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
@@ -143,7 +145,7 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
                 pr = dict(pr, _repo=repo)
                 items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=project, human=human,
                                     agent_logins=agent_logins, live_branches=live_branches.get(repo, []),
-                                    filing_hints=filing_hints))
+                                    filing_hints=filing_hints, send_labels=send_labels))
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise SourceError("unexpected GitHub response") from None
     try:
