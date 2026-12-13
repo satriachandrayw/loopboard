@@ -6,6 +6,7 @@ import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
 import DecisionRow from '../components/DecisionRow'
 import EvidenceBlock from '../components/EvidenceBlock'
+import EvidenceForm from '../components/EvidenceForm'
 import Menu from '../components/Menu'
 import Prop from '../components/Prop'
 import TaskActivity from '../components/TaskActivity'
@@ -203,7 +204,13 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 <Prop name="Epic">{t.epic_key ? <DetailEpicChip epicKey={t.epic_key} color={badge} /> : 'No epic'}</Prop>
                 <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
                 <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
-                {t.evidence && <Prop name="Evidence"><EvidenceBlock evidence={t.evidence} /></Prop>}
+                {t.evidence && (
+                  <Prop name="Evidence">
+                    <EvidenceBlock evidence={t.evidence} />
+                    <EvidenceForm taskKey={t.key} owner={t.owner ?? ''} evidence={t.evidence} docs={t.docs ?? []}
+                      onChanged={async () => { await load(); announceChange() }} />
+                  </Prop>
+                )}
                 <Prop name="Links">
                   {t.links.length ? <LinkRows links={t.links} /> : (linksText(t.links_summary ?? {}) || 'No links yet. Status moves by hand.')}
                 </Prop>

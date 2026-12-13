@@ -538,5 +538,24 @@ table.t a { color: var(--text); }
 .erow .h .ti { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 .erow .h .key { color: var(--mute); font-variant-numeric: tabular-nums; }
 .erow .meta { font-size: 12px; color: var(--mute); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Filling gaps on the task page: doc links (remove only your own), Add link, This is mine. */
+.ev-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; min-width: 0; }
+.ev-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ev-doc { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; min-width: 0; }
+.ev-role { flex: none; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }
+.ev-doc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.ev-doc-ref, .ev-doc-by { color: var(--mute); font-size: 11px; }
+.ev-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: -3px;
+  border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--mute); cursor: pointer; }
+.ev-x:hover { border-color: var(--line); color: var(--text); }
+.ev-x svg { width: 14px; height: 14px; }
+.ev-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-form { border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+.ev-form .field { margin-bottom: 8px; }
+.ev-form .field input, .ev-form .field select { min-width: 0; width: 100%; }
+.ev-form .btns { margin-top: 0; }
+.ev-edit .error { margin: 0; }
+.ev-notice, .ev-undo { margin: 0; font-size: 12px; color: var(--mute); }
+.ev-link { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
 .ev-missing { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .ev-gap { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }

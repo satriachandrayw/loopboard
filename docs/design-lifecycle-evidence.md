@@ -106,6 +106,14 @@ Unique by `(subject_type, subject_id, role, ref)`. The migration copies the epic
   detail and `get_epic` return `docs`. D1 stores paths, URLs and titles, never note bodies.
 - Notes are linked by the assistant (from the plan it filed the task from, or from a note's
   frontmatter naming the task); the owner can add an artifact URL on the task page.
+- **Task page form.** The Evidence block lists the task's doc links and has **Add link** (role, kind
+  note or URL, title; a blank title is taken from the link). It writes through `PUT /api/doc-links`
+  with the signed-in writer's own links plus the new one, so other writers' links are untouched. Only
+  the writer's own links have a remove button; another writer's says who added it and that only they
+  can remove it, and adding a link another writer already holds says so instead of saving. While the
+  `agent` rule is missing, **This is mine** sets the task owner to `human:<login>` through
+  `PATCH /api/tasks/{key}` (exempting it from `agent`), with an **Undo** back to the previous owner.
+  After either action the task reloads and the app refreshes the board chip and the Evidence count.
 
 ## How the flag shows
 
