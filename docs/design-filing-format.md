@@ -65,7 +65,8 @@ Who sets it, strongest first:
    `bug`, `tech-debt`, `chore` (also `docs`, `documentation`, `dependencies`, `ci`), `security`. A
    security label wins; labels that name two other types give none. The GitHub connectors send labels
    with `[github] labels = true`.
-3. **The commit prefix** (`commit_prefix`) of the oldest linked pull request that has one: `feat` →
+3. **The commit prefix** (`commit_prefix`) of the oldest linked pull request that has one, else of the
+   task's own summary (agents title Kanban cards and Orca items the same way): `feat` →
    enhancement, `fix` → bug, `refactor`/`perf` → tech-debt, `chore`/`docs`/`ci`/`build`/`style`/`test`
    → chore, `security` (or a `security` scope, `fix(security): …`) → security.
 4. **The AI pass** (`ai`), for open tasks and epics no rule types: one Workers AI call per subject to the
@@ -107,8 +108,13 @@ template started; unset, every open row is checked.
 
 **Likely duplicates.** The cron compares task summaries inside a project after removing the commit
 prefix, keys, `rev N`, every token with a digit and punctuation. An open task whose summary names a
-revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number) and matches an older task
-gets `likely_duplicate_of` = the oldest such task (not merged away, not a decision task). The flag
+revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number) and names the same routine as
+an older per-revision task (the same normalized summary, or at least 80% of the shorter one's routine
+words, leaving out words such as `sync`, `live`, `routine`, `docs`, `group`) gets `likely_duplicate_of` =
+the oldest such task (not merged away, not a decision task). The first revision is the standing task; a
+design task that only mentions the routine is never the match. "sync backlog triage routine with live rev 13" and "sync CTO -
+GitHub Backlog Triage to live rev 16" match; "Replay Vision Triage rev 12" does not match the backlog
+triage. The flag
 clears by itself when the task is merged into the standing task or closed.
 
 ## Where it shows

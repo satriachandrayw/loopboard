@@ -46,6 +46,9 @@ def test_rule_for_task_pr_prefix_and_pr_security_label():
     assert wt.rule_for([item("github", "Update readme", iid=1), item("github", "refactor: x", iid=2),
                         item("github", "feat: y", iid=3)]) == ("tech-debt", "commit_prefix")
     assert wt.rule_for([item("kanban", "fix: card title")]) is None
+    # the task's own summary is the last rule: a PR prefix wins over it
+    assert wt.rule_for([item("kanban", "x")], "feat: deliver the workspace") == ("enhancement", "commit_prefix")
+    assert wt.rule_for([item("github", "fix: crash")], "feat: x") == ("bug", "commit_prefix")
     assert wt.rule_for([{**item("github", "fix: x"), "filing": "ignored"}]) is None
 
 

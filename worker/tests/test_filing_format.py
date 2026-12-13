@@ -115,6 +115,25 @@ def test_find_duplicates_points_new_revisions_at_the_oldest_task():
     assert ff.find_duplicates(rows, open_ids={3, 4, 5, 7, 9}) == {3: 1, 4: 1}
 
 
+def test_find_duplicates_matches_a_reworded_revision_of_the_same_routine():
+    rows = [t(1, "docs(paperclip): sync backlog triage routine with live rev 13"),
+            t(2, "docs(paperclip): sync CTO - GitHub Backlog Triage to live rev 16 (build slots 10/10)"),
+            t(3, "docs(paperclip): sync Replay Vision Triage routine with live rev 11"),
+            t(4, "docs(paperclip): sync Replay Vision Triage rev 12 and Weekly Funnel Watch rev 6"),
+            t(5, "docs(paperclip): Replay Vision researches the last run's carry-overs (rev 13)"),
+            t(6, "Bump react from 19.1 to 19.2 in /web"), t(7, "Bump vite from 7.1 to 7.2 in /web")]
+    assert ff.find_duplicates(rows, open_ids={2, 4, 5, 6, 7}) == {2: 1, 4: 3}
+
+
+def test_find_duplicates_skips_design_tasks_and_other_dependency_groups():
+    rows = [t(1, "docs: GitHub backlog pipeline (agent-run triage to PR) + routine sources"),
+            t(2, "docs(paperclip): sync backlog triage routine with live rev 13"),
+            t(3, "chore(deps): bump the security-runtime group across 1 directory with 2 updates"),
+            t(4, "chore(dev-deps): bump the security-dev-tools group across 1 directory with 8 updates"),
+            t(5, "chore(deps): bump the security-runtime group across 1 directory with 3 updates")]
+    assert ff.find_duplicates(rows, open_ids={2, 4, 5}) == {5: 3}
+
+
 def test_find_duplicates_skips_merged_away_tasks_as_standing():
     rows = [t(1, "Bump vite from 7.1 to 7.2", merged_into=2), t(2, "Bump vite from 7.2 to 7.3"),
             t(3, "Bump vite from 7.3 to 7.4")]

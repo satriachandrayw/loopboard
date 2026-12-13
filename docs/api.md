@@ -385,7 +385,7 @@ is derived: `initiative` for `enhancement`, `operational` for the rest. It is no
 (`task|bug`) and not `work_kind` (`code|other`). `change_type_source` says who set it: `label` (a label
 of a linked GitHub issue or pull request: `enhancement`/`feature`, `bug`, `tech-debt`, `chore`/`docs`/
 `dependencies`, `security`; security wins, several other types give none), `commit_prefix` (the title
-prefix of the oldest linked pull request that has one: `feat` → enhancement, `fix` → bug,
+prefix of the oldest linked pull request that has one, else of the task's own summary: `feat` → enhancement, `fix` → bug,
 `refactor`/`perf` → tech-debt, `chore`/`docs`/`ci`/`build`/`style`/`test` → chore, `security` or a
 `security` scope → security), `ai` (the cron's model pass, with `change_type_confidence` its
 probability) or `manual` (set through the write API, never overwritten). A label beats a prefix, both
@@ -395,9 +395,10 @@ Every change writes a `task.updated` / `epic.updated` event (actor `work-type`).
 
 **Likely duplicates.** Recurring upkeep links to one standing task per routine. The cron flags an open
 task whose summary names a revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number)
-when an older task of its project has the same summary without the commit prefix, keys, `rev N`,
-numbers and punctuation; `likely_duplicate_of` is that oldest task (a `task.updated` event, actor
-`filing-format`). Decision tasks are never flagged or used.
+when an older per-revision task of its project names the same routine: the same summary without the commit prefix,
+keys, `rev N`, numbers and punctuation, or at least 80% of the routine words of the shorter one (words
+such as `sync`, `live`, `routine`, `docs` do not count). `likely_duplicate_of` is the oldest such task (a
+`task.updated` event, actor `filing-format`). Decision tasks are never flagged or used.
 
 ## Decisions
 

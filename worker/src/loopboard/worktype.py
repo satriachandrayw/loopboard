@@ -99,9 +99,10 @@ def _counted(items):
                   key=lambda i: i["id"])
 
 
-def rule_for(items) -> tuple[str, str] | None:
+def rule_for(items, summary: str | None = None) -> tuple[str, str] | None:
     """(type, source) from a task's links: a label of a linked GitHub issue or pull request first, then the
-    commit prefix of the oldest linked pull request that has one; None when no rule applies."""
+    commit prefix of the oldest linked pull request that has one, then a commit prefix the task's own summary
+    starts with (agents title cards and Orca items the same way); None when no rule applies."""
     links = _counted(items)
     for i in links:
         if i["source"] in ("github-issues", "github"):
@@ -113,7 +114,8 @@ def rule_for(items) -> tuple[str, str] | None:
             t = from_title(i.get("title"))
             if t:
                 return t, "commit_prefix"
-    return None
+    t = from_title(summary)
+    return (t, "commit_prefix") if t else None
 
 
 class Plan:
@@ -130,7 +132,7 @@ def plan_rules(tasks, links_by_task) -> Plan:
     for t in tasks:
         if t.get("reply_code") or t.get("change_type_source") == "manual":
             continue
-        hit = rule_for(links_by_task.get(t["id"], []))
+        hit = rule_for(links_by_task.get(t["id"], []), t.get("summary"))
         if hit is not None:
             if (t.get("change_type"), t.get("change_type_source")) != hit:
                 p.changes[t["id"]] = (hit[0], hit[1], None)

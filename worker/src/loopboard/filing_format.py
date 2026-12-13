@@ -143,25 +143,48 @@ def normalize(summary: str | None) -> str:
     return " ".join(s.split())
 
 
+# Words that say what is done to a routine, not which routine it is.
+GENERIC = {"a", "an", "and", "at", "by", "for", "from", "in", "into", "of", "on", "the", "to", "with", "live", "sync",
+           "syncs", "synced", "routine", "routines", "update", "updates", "updated", "doc", "docs", "rev", "revision",
+           "mirror", "repo", "copy", "version", "bump", "bumps", "bumped", "release", "group", "groups", "across",
+           "directory", "directories", "deps", "dependencies"}
+OVERLAP = 0.8  # share of the smaller side's routine words both summaries have
+
+
+def routine_words(summary: str | None) -> set[str]:
+    """The words of a normalized summary that name the routine (GENERIC words dropped)."""
+    return {w for w in normalize(summary).split() if w not in GENERIC and len(w) > 1}
+
+
+def same_routine(a: dict, b: dict) -> bool:
+    """Two summaries name the same recurring thing: the same normalized text of two words or more (`bump vite
+    from to in web`), or routine words that overlap by OVERLAP of the smaller side, which has two or more
+    (`sync backlog triage routine with live rev 13` and `sync CTO - GitHub Backlog Triage to live rev 16`)."""
+    if a["_norm"] == b["_norm"] and len(a["_norm"].split()) >= 2:
+        return True
+    small = min(len(a["_words"]), len(b["_words"]))
+    return small >= 2 and len(a["_words"] & b["_words"]) >= OVERLAP * small
+
+
 def find_duplicates(tasks, *, open_ids) -> dict[int, int]:
-    """task id -> the standing task it repeats: for each open per-revision task, the oldest task of its
-    project (any status, not merged away, not a decision task) with the same normalized summary of at
-    least two words. The standing task itself is never flagged."""
-    groups: dict[tuple, list[dict]] = {}
+    """task id -> the standing task it repeats: for each open per-revision task, the oldest older per-revision
+    task of its project (any status, not merged away, not a decision task) that names the same routine
+    (same_routine). The first revision of a routine is the standing task and is never flagged; a design or
+    plan task that only mentions the routine is never the match."""
+    by_project: dict[int, list[dict]] = {}
     for t in sorted(tasks, key=lambda t: t["id"]):
         if t.get("reply_code"):
             continue
-        n = normalize(t["summary"])
-        if len(n.split()) < 2:
-            continue
-        groups.setdefault((t["project_id"], n), []).append(t)
+        by_project.setdefault(t["project_id"], []).append(
+            {**t, "_norm": normalize(t["summary"]), "_words": routine_words(t["summary"])})
     out = {}
-    for rows in groups.values():
-        standing = next((t for t in rows if t.get("merged_into") is None), None)
-        if standing is None:
-            continue
+    for rows in by_project.values():
         for t in rows:
-            if t["id"] != standing["id"] and t["id"] in open_ids and per_revision(t["summary"]):
+            if t["id"] not in open_ids or not per_revision(t["summary"]):
+                continue
+            standing = next((s for s in rows if s["id"] < t["id"] and s.get("merged_into") is None
+                             and per_revision(s["summary"]) and same_routine(s, t)), None)
+            if standing is not None:
                 out[t["id"]] = standing["id"]
     return out
 
