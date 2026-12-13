@@ -75,6 +75,8 @@ mk_token acceptance-github ingest github; LB_GITHUB_TOKEN="$TOKEN_OUT"
 mk_token acceptance-orca ingest orca; LB_ORCA_TOKEN="$TOKEN_OUT"
 mk_token acceptance-issues ingest github-issues; LB_ISSUES_TOKEN="$TOKEN_OUT"
 mk_token acceptance-paperclip ingest paperclip; LB_PAPERCLIP_TOKEN="$TOKEN_OUT"
+mk_token acceptance-human read,write,human; LB_HUMAN_TOKEN="$TOKEN_OUT"
+mk_token acceptance-runner-orca runner:orca; LB_RUNNER_ORCA_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
@@ -419,6 +421,45 @@ AF_BRANCH="feat/$(printf '%s' "$AF_KEY" | tr 'A-Z' 'a-z')-acceptance"
 r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#15\",\"title\":\"Unrelated words only\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"branch\":\"$AF_BRANCH\",\"closes\":[15]}]")"
 [ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 0)" ] \
   && ok "15 PR with a branch hint ingested unfiled" || fail "15 PR with hints -> $r"
+
+# 16: runner queue. The owner sends the Orca item's task back; the Orca runner pulls it once, acks it
+# delivered (twice: the first stands) and acted on; the task shows it acted on. A Paperclip task has no queue.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY'
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca, paper = key["Acceptance Orca item"], key["Acceptance Paperclip issue"]
+st, m = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "send_back", "text": "Redo it"})
+assert st == 201 and (m["runner"], m["target"], m["state"]) == ("orca", "orca:helper#12", "queued"), (st, m)
+st, page = call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])
+assert st == 200 and [x["id"] for x in page["messages"]] == [m["id"]], (st, page)
+for ev in ("turn queued", "again"):
+    st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+                 {"state": "delivered", "evidence": ev})
+    assert st == 200 and d["delivered_evidence"] == "turn queued", (st, d)
+assert call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])[1] == {"messages": []}
+st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+             {"state": "acted", "evidence": "item reopened"})
+assert st == 200 and d["state"] == "acted", (st, d)
+st, q = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])
+assert [x["state"] for x in q["messages"]] == ["acted"], q
+st, q = call("GET", f"/api/tasks/{paper}/messages", os.environ["LB_RW"])
+assert q["tracked_only"] is True and q["runner"] is None, q
+st, r = call("POST", f"/api/tasks/{paper}/messages", os.environ["LB_HUMAN"], {"kind": "send_back", "text": "x"})
+assert st == 409 and r["detail"] == "tracked_only", (st, r)
+PY
+[ $? = 0 ] && ok "16 runner queue: send-back pulled once, acked once, acted on; Paperclip tracked only" \
+  || fail "16 runner queue"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
