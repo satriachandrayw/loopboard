@@ -67,3 +67,11 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - UI widths in explicit px (`w-[240px]`), not Tailwind spacing steps; the app's spacing scale isn't 16 px.
 - `scripts/test.sh` installs uv with `pip` when the system uv is older than 0.13.4; with no pip it fails,
   so put uv ≥ 0.13.4 on `PATH` first.
+
+## URL paths are English
+
+Every new URL path segment and query parameter name is English, e.g.
+`/admin/settings/save?view=list`, not `/admin/pengaturan/simpan?jenis=list`.
+Page text stays in the page's language. Existing Indonesian paths stay until a
+planned rename that keeps a redirect from the old path; do not rename them as a
+side change. (Satria, 10 Dec 2026: web standard for every app.)
