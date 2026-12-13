@@ -343,6 +343,17 @@ html, body, .app { touch-action: manipulation; }
 .check { display: inline-flex; gap: 6px; align-items: center; color: var(--mute); font-size: 12px; cursor: pointer; }
 input[type='checkbox'] { accent-color: var(--acc); margin: 0; }
 .progress { color: var(--mute); font-size: 12px; margin: 4px 6px; }
+
+/* Unfiled: filing suggestions and auto-filings (docs/design-auto-filing.md). Quiet: amber stays for "waiting on you". */
+.sugg { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.sugg-line { font-size: 12.5px; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.sugg .sugg-line { margin-top: 0; }
+.sugg-label { color: var(--mute); }
+.sugg-score { color: var(--mute); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pill.sure { color: var(--agent); border-color: var(--agent-line); font-size: 10.5px; padding: 0 6px; }
+.sugg-group { margin-top: 20px; }
+.sugg-group h2 { font-size: 13px; margin: 0 0 8px; }
+.urow .h .key { flex: none; font-size: 12px; }
 .error { color: var(--red); font-size: 12px; margin: 6px; }
 
 /* Empty board */

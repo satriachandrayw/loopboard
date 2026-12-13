@@ -114,6 +114,54 @@ export interface UnfiledRow {
   live_at: number | null
 }
 
+// GET /api/filing-suggestions (docs/design-auto-filing.md).
+export interface ItemSuggestion {
+  id: number
+  item_id: number
+  project_key: string
+  target_key: string
+  target_title: string
+  target_epic_key: string | null
+  score: number
+  rank: number
+  sure: boolean
+  reasons: string[]
+}
+
+export interface TaskSuggestion {
+  id: number
+  task_key: string
+  task_summary: string
+  project_key: string
+  target_key: string
+  target_title: string
+  score: number
+  rank: number
+  sure: boolean
+  reasons: string[]
+}
+
+export interface AutoFiling {
+  id: number
+  subject_type: 'item' | 'task'
+  score: number
+  reasons: string[]
+  filed_at: number
+  item_id: number | null
+  title: string
+  url: string | null
+  task_key: string | null
+  project_key: string
+  target_key: string
+  target_title: string
+}
+
+export interface FilingSuggestions {
+  items: ItemSuggestion[]
+  tasks: TaskSuggestion[]
+  auto: AutoFiling[]
+}
+
 export interface Project {
   id: number
   key: string
