@@ -12,7 +12,9 @@ export WRANGLER_SEND_METRICS=false
 
 # Guard: a migration file on this branch that main does not have yet must not be previewed.
 # The preview shares the production database, so the migration would run there without review.
-git -C "$ROOT" fetch --depth=1 -q origin +refs/heads/main:refs/remotes/origin/main
+# The CI clone uses SSH with a key only the clone step has; the repo is public, so fetch main over HTTPS.
+: "${CI_REPO:?missing (set by CI: owner/name)}"
+git -C "$ROOT" fetch --depth=1 -q "https://github.com/${CI_REPO}.git" +refs/heads/main:refs/remotes/origin/main
 PENDING="$(comm -23 \
   <(git -C "$ROOT" ls-tree -r --name-only HEAD worker/migrations | LC_ALL=C sort) \
   <(git -C "$ROOT" ls-tree -r --name-only origin/main worker/migrations | LC_ALL=C sort))"
