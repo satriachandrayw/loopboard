@@ -65,7 +65,13 @@ describe('field changes', () => {
   it('test_long_text_fields_show_their_new_text', () => {
     const a = describeActivity(ev('task.updated', { description: { from: 'Old words.', to: 'New words.' } }))
     expect(a.changes).toEqual(['Description: changed'])
-    expect(a.texts).toEqual([{ label: 'Description', body: 'New words.' }])
+    // one text right under its own change line needs no label again
+    expect(a.texts).toEqual([{ body: 'New words.' }])
+  })
+
+  it('test_two_long_texts_keep_their_labels', () => {
+    const a = describeActivity(ev('task.updated', { goal: { from: 'A', to: 'B' }, description: { from: 'C', to: 'D' } }))
+    expect(a.texts).toEqual([{ label: 'Goal', body: 'B' }, { label: 'Description', body: 'D' }])
   })
 
   it('test_unchanged_fields_are_left_out', () => {

@@ -111,6 +111,8 @@ function fieldChanges(p: Record<string, unknown>, out: ActivityLine) {
       out.changes.push(known ? `${label}: ${fmt(field, v.from)} → ${fmt(field, to)}` : `${label}: changed to ${fmt(field, to)}`)
     }
   }
+  // One text sits right under its own "changed" line, so it needs no label again.
+  if (out.texts.length === 1) out.texts = [{ body: out.texts[0].body }]
   if (p.text_changed) out.changes.push('Text: changed')
   if ('likely_duplicate_of' in p) {
     const d = p.likely_duplicate_of
