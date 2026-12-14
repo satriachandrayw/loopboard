@@ -1,6 +1,7 @@
 // Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
 import { describeActivity } from './activity'
+import { formatAge, nowSeconds } from './format'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
 const STAGE: Record<string, string> = {
@@ -133,4 +134,16 @@ export function agentMarker(links: TaskLink[]): Marker | null {
   const running = agents.find((l) => l.category === 'in_progress')
   if (running) return { state: 'running', agent: agentOf(running) ?? agents.map(agentOf).find(Boolean) ?? null, at: running.last_activity_at }
   return { state: 'not_running', agent: agents.map(agentOf).find(Boolean) ?? null, at: agents[0].last_activity_at }
+}
+
+// The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`.
+export function markerNote(marker: Marker | null, now = nowSeconds()): string | null {
+  if (!marker) return null
+  if (marker.state === 'running') {
+    const age = formatAge(now - marker.at)
+    const when = `last activity ${age === 'now' ? 'just now' : `${age} ago`}`
+    return marker.agent ? `${marker.agent} · ${when}` : `${when.charAt(0).toUpperCase()}${when.slice(1)}`
+  }
+  const when = `last activity ${shortTime(marker.at, now)}`
+  return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
 }

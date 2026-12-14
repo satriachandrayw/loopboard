@@ -1,0 +1,103 @@
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it } from 'vitest'
+import Panel from './Panel'
+import TaskBrief from './TaskBrief'
+import type { ActivityRow, TaskDetailResponse, TaskLink } from '../types'
+
+afterEach(cleanup)
+
+const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
+  id, ref: `${source}:acme/app#${id}`, source, external_id: `acme/app#${id}`, title: `Link ${id}`, url: null,
+  status_category: 'review', category: 'review', owner: null, waiting_on: null, last_activity_at: 100, merged_at: null,
+  live_at: null, stalled: false, next_step: null, ...extra,
+})
+
+const task = (extra: Partial<TaskDetailResponse> = {}) => ({
+  key: 'DEMO-41', status: 'in_progress', goal: 'Read each ruling into structured data.', description: 'Long.',
+  reason: 'In progress: a linked item is running', waiting_on: 'agent:bot', flags: [], ask: null, links: [], ...extra,
+}) as unknown as TaskDetailResponse
+
+const rows: ActivityRow[] = [{ type: 'event', id: 1, at: 100, actor: 'owner', via: 'api', kind: 'task.created', payload: {} }]
+const rowsOf = (el: HTMLElement) => [...el.querySelectorAll('.brief-row > dt')].map((d) => d.textContent)
+
+it('test_panel_heading_inside_and_same_class', () => {
+  const { container } = render(<><Panel title="Pull requests" aside="2 of 3 PRs live"><p>body</p></Panel>
+    <Panel title="Waiting on you" tone="you"><p>q</p></Panel></>)
+  const panels = [...container.querySelectorAll('section')]
+  expect(panels.map((p) => p.className.split(' ')[0])).toEqual(['panel', 'panel'])
+  for (const p of panels) expect(p.firstElementChild!.className).toBe('panel-h')
+  expect(within(panels[0]).getByRole('heading', { level: 2 }).textContent).toBe('Pull requests')
+  expect(panels[0].querySelector('.panel-h .panel-aside')!.textContent).toBe('2 of 3 PRs live')
+  expect(panels[1].className).toBe('panel panel-you')
+})
+
+it('test_brief_shows_four_rows_and_stage', () => {
+  const links = [
+    link(1, 'orca', { category: 'in_progress', owner: 'agent:bot', next_step: 'Night walk running at 20 per job.' }),
+    link(2, 'github', { merged_at: 5, live_at: 6 }), link(3, 'github', { waiting_on: 'source:CI' }),
+  ]
+  render(<TaskBrief task={task({ links })} activity={rows} now={200} />)
+  const brief = screen.getByRole('region', { name: 'Brief' })
+  expect(brief.querySelector('.panel-h h2')!.textContent).toBe('In progress')
+  expect(rowsOf(brief)).toEqual(['What', 'Now', 'Next', 'Last'])
+  const dd = (name: string) => [...brief.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === name)!
+    .querySelector('dd')!
+  expect(dd('What').textContent).toBe('Read each ruling into structured data.')
+  expect(dd('Now').querySelector('.brief-now')!.textContent).toBe('Night walk running at 20 per job.')
+  expect(dd('Now').querySelectorAll('.prbar .seg')).toHaveLength(2)
+  expect(dd('Now').querySelector('.prbar-label')!.textContent).toBe('1 of 2 PRs live')
+  expect(dd('Now').querySelector('.marker-note')!.textContent).toBe('bot · last activity 1m ago')
+  expect(dd('Next').textContent).toBe('bot is working on it')
+  expect(dd('Next').querySelector('.npill')!.textContent).toBe('bot')
+  expect(dd('Last').textContent).toMatch(/ · Task created$/)
+  expect(brief.querySelector('.panel-h .marker')!.textContent).toBe('Running')
+})
+
+it('test_brief_empty_states_say_so_without_inventing', () => {
+  render(<TaskBrief task={task({ goal: null, description: 'Created from a Kanban card.', waiting_on: null, status: 'todo',
+    reason: 'Moved by hand' })} activity={[]} now={200} />)
+  const brief = screen.getByRole('region', { name: 'Brief' })
+  expect(brief.querySelector('.panel-h h2')!.textContent).toBe('Todo')
+  expect(within(brief).getByText('No goal yet')).toBeTruthy()
+  expect(within(brief).getByText('Moved by hand')).toBeTruthy()
+  expect(within(brief).getByText('Nobody')).toBeTruthy()
+  expect(within(brief).getByText('No activity yet')).toBeTruthy()
+  expect(brief.querySelector('.prbar')).toBeNull()
+  expect(brief.querySelector('.marker')).toBeNull()
+})
+
+it('test_long_what_is_cut_then_shows_all', async () => {
+  const goal = 'word '.repeat(80).trim()
+  render(<TaskBrief task={task({ goal })} activity={rows} now={200} />)
+  const what = document.querySelector('.brief-what')!
+  expect(what.textContent!.startsWith(`${goal.slice(0, 280).trimEnd()}…`)).toBe(true)
+  expect(what.textContent).not.toContain(goal)
+  await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
+  expect(what.textContent).toContain(goal)
+})
+
+it('test_release_next_is_grey_with_note', () => {
+  const links = [link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }), link(3, 'github', { merged_at: 5, live_at: 6 })]
+  const { container } = render(<TaskBrief task={task({ status: 'review', flags: ['merged_not_live'], waiting_on: 'human:owner',
+    links, ask: { ask_kind: 'release', question: 'Release?', answer_how: null, reply_code: 'D-9', auto: true, missing_question: false } })}
+    activity={rows} now={200} />)
+  const brief = screen.getByRole('region', { name: 'Brief' })
+  expect(brief.querySelector('.panel-h h2')!.textContent).toBe('Review · waits for release')
+  const next = [...brief.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === 'Next')!
+  expect(next.querySelector('.npill')!.textContent).toBe('Waits for the release')
+  expect(next.querySelector('.npill')!.className).toContain('tone-release')
+  expect(within(next as HTMLElement).getByText('Asked once in Needs you, for all merged work')).toBeTruthy()
+  expect(brief.querySelector('.prbar-label')!.textContent).toBe('2 of 2 merged · 1 live')
+  // Amber is for a question waiting on you only: nothing in the brief uses it here.
+  expect(container.querySelectorAll('.tone-you, .panel-you, .wait-human')).toHaveLength(0)
+})
+
+it('test_question_next_is_amber_you', () => {
+  render(<TaskBrief task={task({ waiting_on: 'human:owner', ask: { ask_kind: 'decide', question: 'Merge it?', answer_how: null,
+    reply_code: 'D-7', auto: false, missing_question: false } })} activity={rows} now={200} />)
+  const pill = document.querySelector('.brief .npill')!
+  expect(pill.textContent).toBe('You')
+  expect(pill.className).toContain('tone-you')
+  expect(pill.parentElement!.textContent).toBe('You answer D-7 below')
+})

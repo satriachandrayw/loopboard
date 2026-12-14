@@ -1,0 +1,76 @@
+import { useState, type ReactNode } from 'react'
+import { Bot, Package, User } from 'lucide-react'
+import { agentMarker, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
+import { nowSeconds } from '../format'
+import type { ActivityRow, TaskDetailResponse } from '../types'
+import AgentMarker from './AgentMarker'
+import Panel from './Panel'
+import PrBar from './PrBar'
+
+// A What longer than this shows its first part and a Show all toggle, so the brief stays one screen tall.
+const WHAT_MAX = 280
+
+function Row({ name, children }: { name: string; children: ReactNode }) {
+  return <div className="brief-row"><dt>{name}</dt><dd>{children}</dd></div>
+}
+
+function What({ text }: { text: string | null }) {
+  const [open, setOpen] = useState(false)
+  if (!text) return <span className="td-none">No goal yet</span>
+  const long = text.length > WHAT_MAX
+  return (
+    <span className="brief-what">
+      {long && !open ? `${text.slice(0, WHAT_MAX).trimEnd()}…` : text}
+      {long && (
+        <button type="button" className="td-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </span>
+  )
+}
+
+// The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
+// PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
+export default function TaskBrief({ task: t, activity, now = nowSeconds() }: {
+  task: TaskDetailResponse; activity: ActivityRow[]; now?: number
+}) {
+  const links = t.links ?? []
+  const marker = agentMarker(links)
+  const bar = prBar(links)
+  const nowText = nowOf(t, links)
+  const next = nextOf(t, links)
+  // The agent's one next-step note already reads as Now: Next does not say it twice.
+  const nextText = next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text
+  const last = lastOf(activity)
+  const note = markerNote(marker, now)
+  return (
+    <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} />} label="Brief" className="td-brief">
+      <dl className="brief">
+        <Row name="What"><What text={whatOf(t)} /></Row>
+        <Row name="Now">
+          <span className="brief-now">{nowText}</span>
+          {bar && <PrBar bar={bar} />}
+          {note && <span className="marker-note">{note}</span>}
+        </Row>
+        <Row name="Next">
+          {next.who === 'nobody' ? <span className="td-none">Nobody</span> : (
+            <>
+              <span className={`npill tone-${next.who}`}>
+                {next.who === 'you' || next.who === 'owner' ? <User aria-hidden="true" />
+                  : next.who === 'agent' ? <Bot aria-hidden="true" />
+                  : next.who === 'release' ? <Package aria-hidden="true" /> : null}
+                {next.who === 'source' ? next.text : next.name}
+              </span>
+              {next.who !== 'source' && nextText && <>{' '}<span className="next-text">{nextText}</span></>}
+              {next.who === 'release' && <span className="brief-sub">Asked once in Needs you, for all merged work</span>}
+            </>
+          )}
+        </Row>
+        <Row name="Last">
+          {last ? `${shortTime(last.at, now)} · ${last.text}` : <span className="td-none">No activity yet</span>}
+        </Row>
+      </dl>
+    </Panel>
+  )
+}

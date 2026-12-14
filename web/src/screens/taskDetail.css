@@ -87,3 +87,65 @@
 .rq-reply-h { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--mute); }
 .rq-reply-text { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .td-confirm-note { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--mute); }
+
+/* Task page F (docs/design-task-page-f.md). One panel style for every section: 1 px border, 10 px radius, the
+   panel background on the grey page, the heading inside as the first line with a rule under it. No tinted panel;
+   amber only on the question card (waiting on you). */
+.task-detail { --td-page: var(--muted); --td-blue: #2563eb; --td-purple: #7c3aed; }
+.dark .task-detail { --td-page: var(--background); --td-blue: #60a5fa; --td-purple: #a78bfa; }
+.panel { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.panel-you { border-color: var(--you); }
+.panel-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.panel-t { flex: 1; min-width: 0; margin: 0; font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase;
+  letter-spacing: .04em; }
+.panel-aside { flex: none; font-size: 11px; font-weight: 600; color: var(--mute); }
+.panel-more { display: block; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none;
+  color: var(--td-blue); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.panel-body { padding: 10px 12px; }
+
+/* Tag colours: green live, purple merged (not live), amber yours, blue checks and agent work, grey the rest. */
+.tone-live { --tone: var(--green); }
+.tone-merged { --tone: var(--td-purple); }
+.tone-you { --tone: var(--you); }
+.tone-checks, .tone-agent { --tone: var(--td-blue); }
+.tone-draft, .tone-release, .tone-owner, .tone-source { --tone: var(--mute); }
+
+/* The brief: the stage word and the marker on the header line, then four rows with a 40 px label column. */
+.td-brief .panel-t { font-size: 12.5px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.brief { margin: 0; }
+.brief-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.45; }
+.brief-row + .brief-row { border-top: 1px solid var(--line); }
+.brief-row dt { color: var(--mute); font-size: 13px; font-weight: 500; }
+.brief-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.brief-what { white-space: pre-line; }
+.brief-now { display: block; }
+.brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
+.prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.prbar-track { flex: 1; display: flex; gap: 2px; height: 8px; min-width: 0; }
+.prbar .seg { flex: 1; min-width: 4px; border-radius: 2px; background: var(--tone); }
+.prbar-label { flex: none; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.npill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; background: var(--secondary);
+  color: var(--text); font-size: 12.5px; font-weight: 600; vertical-align: 1px; }
+.npill svg { width: 13px; height: 13px; flex: none; }
+.npill.tone-you { background: var(--tint-you); color: var(--you); }
+
+/* The agent marker (slice 1: from the links only): green Running, grey ring Not running. */
+.marker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.marker-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; box-sizing: border-box; }
+.marker.running { color: var(--green); }
+.marker.running .marker-dot { background: var(--green); box-shadow: 0 0 0 3px var(--tint-green); }
+.marker.not-running .marker-dot { border: 1.5px solid var(--mute); }
+
+/* Pull requests: one row per PR that still needs something; the live ones fold behind one line. */
+.pr-list { margin: 0; padding: 0; list-style: none; }
+.pr-row { padding: 8px 12px; }
+.pr-row + .pr-row { border-top: 1px solid var(--line); }
+.pr-line { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.4; }
+.pr-icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--tone); }
+.pr-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-title a { color: inherit; }
+.pr-num { font-weight: 700; }
+.prtag { flex: none; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: var(--tone); background: color-mix(in oklab, var(--tone) 13%, transparent); }
+.pr-actions { margin-top: 8px; padding-left: 23px; }
+.pr-actions-loose { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }
