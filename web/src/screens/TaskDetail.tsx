@@ -79,6 +79,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const { data, needsAuth, setNeedsAuth, error, setError, load } =
     useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${offset}`, 'Could not load the task.')
   const [asking, setAsking] = useState(false)
+  const [confirming, setConfirming] = useState(false)  // a linked task's Confirm done asks once more
   const [busy, setBusy] = useState(false)
 
   const act = async (path: string, body: unknown, failure: string) => {
@@ -94,6 +95,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
     } finally {
       setBusy(false)
       setAsking(false)
+      setConfirming(false)
     }
   }
 
@@ -102,6 +104,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const linked = t ? Object.keys(t.links_summary ?? {}).length > 0 : false
   const kind = waitKind(t?.waiting_on)
   const awaiting = !!t && t.status !== 'canceled' && t.flags.includes('awaiting_confirmation')
+  // A linked task hides Move (its links set the status); a human may still close it, e.g. once its agent validated it.
+  const linkedOpen = !!t && linked && t.status !== 'done' && t.status !== 'canceled'
   const confirmBtn = (
     <button type="button" className="btn" disabled={busy}
       onClick={() => void act('confirm-done', undefined, 'Confirm failed.')}>Confirm done</button>
@@ -169,6 +173,17 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               {t.status !== 'canceled' && (
                 <div className="btns">
                   {awaiting && !t.ask && confirmBtn}
+                  {linkedOpen && !confirming && (
+                    <button type="button" className="btn" disabled={busy} onClick={() => setConfirming(true)}>Confirm done</button>
+                  )}
+                  {linkedOpen && confirming && (
+                    <>
+                      <p className="td-confirm-note">Links stop moving this task once you confirm it.</p>
+                      <button type="button" className="btn" disabled={busy}
+                        onClick={() => void act('confirm-done', undefined, 'Confirm failed.')}>{`Yes, ${t.key} is done`}</button>
+                      <button type="button" className="btn g" onClick={() => setConfirming(false)}>Keep it open</button>
+                    </>
+                  )}
                   {!linked && (
                     <Menu label="Move ▾" disabled={busy}
                       items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({

@@ -20,7 +20,7 @@ def _clean(v):
 class MessageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["send_back", "revise", "cancel", "merge", "close"]
+    kind: Literal["send_back", "revise", "cancel", "merge", "close", "validate"]
     text: str | None = Field(default=None, max_length=rq.TEXT_MAX)
 
     @field_validator("text", mode="before")
@@ -35,16 +35,35 @@ class MessageIn(BaseModel):
         return self
 
 
+def _keep_lines(v):
+    """A reply keeps its line breaks (one line per criterion); only the ends are trimmed."""
+    if isinstance(v, str):
+        return v.replace("\r\n", "\n").replace("\r", "\n").strip() or None
+    return v
+
+
 class AckIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: Literal["delivered", "acted"]
     evidence: str = Field(min_length=1, max_length=rq.EVIDENCE_MAX)
+    reply: str | None = Field(default=None, max_length=rq.REPLY_MAX)
 
     @field_validator("evidence", mode="before")
     @classmethod
     def _strip(cls, v):
         return _clean(v) or ""
+
+    @field_validator("reply", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return _keep_lines(v)
+
+    @model_validator(mode="after")
+    def _reply_when_acted(self):
+        if self.reply is not None and self.state != "acted":
+            raise ValueError("a reply comes with the acted ack")
+        return self
 
 
 def runner_token():
@@ -95,11 +114,15 @@ async def queue_message(key: str, body: MessageIn, p: Principal = require("write
         raise HTTPException(409, "no_review")
     else:
         route = rq.owner_of(links, t["origin_item_id"])
-        if route["tracked_only"]:
+        if body.kind == "validate" and route["runner"] is None and review is not None:
+            # Validating reads, never writes: a task no runner owns validates through its PR's runner.
+            route = {**review, "tracked_only": False}
+        elif route["tracked_only"]:
             raise HTTPException(409, "tracked_only")
         if route["runner"] is None:
             raise HTTPException(409, "no_runner")
-        route = {**route, "pr": None, "url": None, "relay": None}
+        if "pr" not in route:
+            route = {**route, "pr": None, "url": None, "relay": None}
     who = f"human:{p.name}"
     mid = await repo.execute(
         "insert into runner_messages(runner, kind, task_id, target, pr, pr_url, relay, text, created_by, created_at) "
@@ -135,13 +158,15 @@ async def ack(runner: str, mid: int, body: AckIn, p: Principal = runner_token(),
                   "where id = ? and delivered_at is null and acted_at is null", (now, body.evidence, mid))
     else:
         change = ("update runner_messages set acted_at = ?, acted_evidence = ?, delivered_at = coalesce(delivered_at, ?), "
-                  "delivered_evidence = coalesce(delivered_evidence, ?) where id = ? and acted_at is null",
-                  (now, body.evidence, now, body.evidence, mid))
+                  "delivered_evidence = coalesce(delivered_evidence, ?), reply = ? where id = ? and acted_at is null",
+                  (now, body.evidence, now, body.evidence, body.reply, mid))
     stmts = [change]
     if m["task_id"] is not None:
-        stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}",
-                                   {"message": mid, "evidence": body.evidence}, actor=p.name, via="api", now=now,
-                                   guard=True))
+        payload = {"message": mid, "evidence": body.evidence}
+        if body.reply is not None:
+            payload["reply"] = body.reply
+        stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}", payload, actor=p.name, via="api",
+                                   now=now, guard=True))
     await repo.batch(stmts)
     [out] = await rq.views(repo, "m.id = ?", (mid,))
     return out

@@ -10,6 +10,10 @@ Who owns a task comes from its links. The task's origin item decides first, then
 - an Orca item or one of its workers -> the Orca runner, addressed by the item;
 - a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source.
 
+The owner may also ask the owning agent to validate a task (`validate`): check each acceptance criterion and reply.
+The runner acks it acted with the agent's reply, which the task page shows. A task no runner owns but with an open
+PR waiting on the owner sends its validation to the review's runner (Hermes for a Paperclip PR).
+
 A task waiting on the owner with an open PR also gets review actions (merge, send back, close), with or without a
 decision. A review goes to the runner whose open record (card, item) owns the work; a PR no open runner record owns
 (a Paperclip agent's PR, or one with no runner link) goes to Hermes, which acts on the PR itself and relays to
@@ -18,13 +22,14 @@ Paperclip. Merging stays the owner's act and is only queued: Loopboard never mer
 import json
 
 RUNNERS = ("hermes", "orca")
-KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close")
-OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close")  # what the owner queues from a task
+KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close", "validate")
+OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close", "validate")  # what the owner queues from a task
 REVIEW_KINDS = ("send_back", "merge", "close")  # on a task with a review: about its PR
 CLOSED = ("done", "canceled")
 NEEDS_TEXT = ("send_back", "revise")  # say what to change; a cancel may go without words
 TEXT_MAX = 500
 EVIDENCE_MAX = 300
+REPLY_MAX = 4000  # the agent's reply (a validation: one line per acceptance criterion), sent with its acted ack
 PULL_MAX = 50
 RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
 TRACKED_ONLY = ("paperclip",)
@@ -112,7 +117,7 @@ VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, d.reply_c
             "from runner_messages m left join tasks t on t.id = m.task_id "
             "left join decisions d on d.id = m.decision_id ")
 VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary", "decision_code", "text", "created_by",
-             "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence")
+             "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence", "reply")
 
 
 def view(row: dict) -> dict:

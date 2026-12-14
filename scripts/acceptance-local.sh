@@ -477,6 +477,43 @@ assert [x["id"] for x in page["messages"]] == [m["id"]], page
 PY
 [ $? = 0 ] && ok "16 runner queue: send-back pulled once, acked once, acted on; Paperclip tracked only; PR review merge queued to Hermes" \
   || fail "16 runner queue"
+
+# 17: Ask to validate and Confirm done on a linked task (GitHub issue #6). The owner asks the Orca item's agent to
+# validate its task (no text); the Orca runner pulls it and acks it acted with the agent's reply, which the task's
+# queue shows. The task follows its in-progress Orca item until the owner confirms it done, then stays done.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY'
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca = key["Acceptance Orca item"]
+st, m = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "validate"})
+assert st == 201 and (m["kind"], m["runner"], m["target"], m["text"]) == ("validate", "orca", "orca:helper#12", None), (st, m)
+st, page = call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])
+assert [x["kind"] for x in page["messages"]] == ["validate"], page
+reply = "1. The PR is merged: not met (acme/app#12 is open).\n2. Tests: met (CI green)."
+st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+             {"state": "acted", "evidence": "validation posted", "reply": reply})
+assert st == 200 and (d["state"], d["reply"]) == ("acted", reply), (st, d)
+st, q = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])
+assert q["messages"][0]["reply"] == reply, q
+st, t = call("GET", f"/api/tasks/{orca}", os.environ["LB_RW"])
+assert t["status"] == "in_progress", t
+assert call("POST", f"/api/tasks/{orca}/confirm-done", os.environ["LB_RW"], {})[0] == 403  # an agent token
+st, t = call("POST", f"/api/tasks/{orca}/confirm-done", os.environ["LB_HUMAN"], {})
+assert st == 200 and (t["status"], t["reason"]) == ("done", "Confirmed done by a human"), (st, t)
+PY
+[ $? = 0 ] && ok "17 validate: queued with no text, acked acted with the agent's reply shown on the task; linked task confirmed done" \
+  || fail "17 validate and confirm done"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

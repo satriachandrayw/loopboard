@@ -426,7 +426,7 @@ export interface TaskDetailResponse extends TaskView {
 }
 
 // The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
-export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close'
+export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close' | 'validate'
 
 export interface RunnerMessage {
   id: number
@@ -446,6 +446,7 @@ export interface RunnerMessage {
   delivered_evidence: string | null
   acted_at: number | null
   acted_evidence: string | null
+  reply?: string | null  // the agent's reply, sent with its acted ack (a validation's per-criterion result)
   state: 'queued' | 'delivered' | 'acted'
 }
 

@@ -21,6 +21,12 @@ function MessageLine({ m }: { m: RunnerMessage }) {
         <span className={`status ${STATE_CLASS[m.state]}`}>{QUEUE.state[m.state]}</span>
       </div>
       {m.text && <p className="rq-text">{m.text}</p>}
+      {m.reply && (
+        <section className="rq-reply" aria-label={QUEUE.replyHeading}>
+          <h3 className="rq-reply-h">{QUEUE.replyHeading}</h3>
+          <p className="rq-reply-text">{m.reply}</p>
+        </section>
+      )}
       <p className="rq-when">
         {steps.filter(([, at]) => at !== null).map(([word, at, ev]) => (
           <span key={word} title={ev ?? undefined}>{`${word} ${fmtWib(at!)}`}</span>
@@ -42,9 +48,10 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
   if (!q || (!q.runner && !q.tracked_only && !q.review && q.messages.length === 0)) return null
 
   // An open PR waiting on the owner: Merge, Send back and Close first; the task's own actions when an agent owns it.
+  // Ask to validate goes to whoever would get the task's messages: its agent, else the review's runner.
   const kinds: SendKind[] = q.review
-    ? ['merge', 'send_back', 'close', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
-    : q.runner ? ['send_back', 'revise', 'cancel'] : []
+    ? ['merge', 'send_back', 'close', 'validate', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
+    : q.runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
   const needsText = kind === 'send_back' || kind === 'revise'
   const ready = !!kind && !sending && (!needsText || text.trim().length > 0) && text.length <= TEXT_MAX
 
@@ -99,6 +106,7 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
           </div>
           {kind && (
             <div className="answer-text">
+              {kind === 'validate' && <p className="td-none">{QUEUE.validateHint}</p>}
               <label htmlFor={textId}>{QUEUE.textLabel[kind]}</label>
               <textarea id={textId} rows={3} maxLength={TEXT_MAX} value={text} disabled={sending}
                 onChange={(e) => setText(e.target.value)} />

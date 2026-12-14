@@ -30,6 +30,7 @@ REASONS = {
     "canceled": "Canceled",
     "closed_at_source": "Its work was closed at the source.",
     "manual": "Moved by hand",
+    "confirmed_over_links": "Confirmed done by a human",
     "awaiting_confirmation": "Done by an agent; waiting for a human to confirm",
     "in_progress": "In progress: a linked item is running",
     "merged_not_live": "Review: a linked PR is merged but not live yet",
@@ -79,6 +80,9 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
             d.reason = f"Merged into {merged_into_key}"
         else:
             d.reason = REASONS["closed_at_source" if closed else "canceled"]
+        return d
+    if links and task["status"] == "done" and task.get("done_over_links_at"):
+        d.status, d.reason = "done", REASONS["confirmed_over_links"]  # a human closed it; links no longer decide
         return d
     if not links:
         if task["status"] == "done" and not task.get("done_confirmed_at"):

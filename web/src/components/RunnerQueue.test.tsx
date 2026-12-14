@@ -161,7 +161,7 @@ it('test_a_pr_waiting_on_me_gets_merge_send_back_and_close_even_on_a_paperclip_t
   expect(within(r).getByRole('link', { name: QUEUE.reviewLink('github:acme/app#5') }).getAttribute('href'))
     .toBe('https://github.com/acme/app/pull/5')
   expect(within(r).getByText(QUEUE.reviewGoesTo(REVIEW), { exact: false })).toBeTruthy()
-  expect(within(r).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Send back', 'Close'])
+  expect(within(r).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Send back', 'Close', 'Ask to validate'])
   await userEvent.click(within(r).getByRole('button', { name: 'Merge' }))
   await userEvent.click(within(r).getByRole('button', { name: QUEUE.send.merge }))
   await waitFor(() => expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/messages', body: { kind: 'merge' } }]))
@@ -172,7 +172,7 @@ it('test_a_pr_on_an_agent_owned_task_adds_review_actions_to_the_task_actions', a
   render(<RunnerQueue taskKey="DEMO-41" />)
   const r = await region()
   expect(within(r).getAllByRole('button').map((b) => b.textContent))
-    .toEqual(['Merge', 'Send back', 'Close', 'Ask for revision', 'Cancel'])
+    .toEqual(['Merge', 'Send back', 'Close', 'Ask to validate', 'Ask for revision', 'Cancel'])
 })
 
 it('test_a_review_line_names_its_pr', async () => {

@@ -762,8 +762,10 @@ an agent's leaves the task in review awaiting confirmation. A merged task stays 
 ### POST /api/tasks/{key}/confirm-done
 
 No body, `Content-Type: application/json` required (415 otherwise). A human confirms a task an
-agent moved to done. 200, 403 for an agent, 404 unknown task, 422 if the task is not awaiting
-confirmation.
+agent moved to done. A linked task (one whose status follows its links) can be confirmed too, for example after
+its agent validated it: it becomes `done` (reason "Confirmed done by a human") whatever its links say from then
+on; the `task.done_confirmed` event carries `over_links: true`. 200, 403 for an agent, 404 unknown task, 422 if an
+unlinked task is not awaiting confirmation or a linked task is already done, canceled or merged.
 
 ### POST /api/tasks/{key}/merge
 
@@ -886,10 +888,16 @@ link, goes to `hermes` with the PR itself as `target` (`github:<owner>/<repo>#<n
 link, `relay` names it (`paperclip:<issue>`) and Hermes relays the message there, since Paperclip is tracked only.
 Merging stays the owner's act and is only queued: the runner merges, Loopboard never does.
 
+Validation: `validate` asks the task's agent to check each acceptance criterion (met, not met or can't tell, with
+evidence) and reply. It goes to the task's runner; a task no runner owns but with a review goes where the review
+goes (validating only reads). The runner sends the agent's reply with its `acted` ack, and the message view carries
+it as `reply`.
+
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
-"acted_evidence", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge` or `close`; `pr`, `pr_url`
-and `relay` are set on review messages only; `state` is `queued`, `delivered` or `acted`.
+"acted_evidence", "reply", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close` or
+`validate`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
+sends one); `state` is `queued`, `delivered` or `acted`.
 
 Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
 decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target
@@ -916,10 +924,11 @@ link) for a Paperclip task. `can_send` says whether this caller may queue (a hum
 ### POST /api/tasks/{key}/messages
 
 Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
-`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close", "text"?}`. `text` is trimmed (inner spaces
+`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close" | "validate", "text"?}`. `text` is trimmed (inner spaces
 folded), at most 500 characters; `send_back` and `revise` need it (422 without), the others may go without. On a
 task with a review, `send_back`, `merge` and `close` are about its PR and go where the review goes (a Paperclip
-task included); every other message goes to the task's runner. Queues one message and records one
+task included); every other message goes to the task's runner (a `validate` on a task with no runner but a review
+goes where the review goes). Queues one message and records one
 `task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
 message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review), `no_runner` (no runner link),
 `no_review` (`merge` or `close` with no open PR waiting on a human) or `merged` (a merged-away task); 422 bad body.
@@ -933,9 +942,12 @@ session.
 
 ### POST /api/runners/{runner}/messages/{mid}/ack
 
-Runner token (`runner:<runner>`) only. Body `{"state": "delivered" | "acted", "evidence"}`; `evidence` (1-300
-characters, trimmed) says how (`turn queued in <session>`, `orca item 7 reopened`). `delivered` sets
+Runner token (`runner:<runner>`) only. Body `{"state": "delivered" | "acted", "evidence", "reply"?}`; `evidence`
+(1-300 characters, trimmed) says how (`turn queued in <session>`, `orca item 7 reopened`). `reply` (at most 4000
+characters, line breaks kept, ends trimmed) is the agent's answer, such as a validation's per-criterion result; it
+comes with `acted` only (422 with `delivered`) and is stored with the first `acted` ack. `delivered` sets
 `delivered_at` once; `acted` sets `acted_at` once and `delivered_at` too when it was not set. A repeated ack
 changes nothing and returns 200 with the current view (the first evidence stands). Each first ack writes one
-task event, `task.message_delivered` or `task.message_acted` (`{message, evidence}`). Returns the message view.
+task event, `task.message_delivered` or `task.message_acted` (`{message, evidence}`, plus `reply` when sent).
+Returns the message view.
 404 unknown message, or a message of another runner; 422 bad body.

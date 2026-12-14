@@ -4,6 +4,7 @@ import re
 
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
+from .derive import derive_task
 from .recompute import recompute_epic, recompute_epics
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -522,7 +523,9 @@ async def confirm_task_done(repo, *, key, actor, human: bool, now) -> dict:
     if not human:
         raise Forbidden("only a human can confirm a task done")
     task = await _task(repo, key)
-    if task["status"] != "done" or task["done_confirmed_at"] or await _live_link_count(repo, task["id"]):
+    if await _live_link_count(repo, task["id"]):
+        return await _confirm_linked_done(repo, task, actor=actor, now=now)
+    if task["status"] != "done" or task["done_confirmed_at"]:
         raise ValidationError("task is not waiting for a human to confirm it")
     await repo.batch([
         ("update tasks set done_confirmed_at = ?, last_activity_at = ?, updated_at = ? where id = ?",
@@ -532,6 +535,23 @@ async def confirm_task_done(repo, *, key, actor, human: bool, now) -> dict:
     ])
     await recompute_epics(repo, {task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, key)
+
+
+async def _confirm_linked_done(repo, task, *, actor, now) -> dict:
+    """A human closes a linked task whose links are not all done (after its agent validated it, say): its status
+    is done from now on, whatever the links say (derive.py). A done, canceled or merged task is refused."""
+    items = await repo.query("select * from items where task_id = ?", (task["id"],))
+    if task["merged_into"] is not None or derive_task(task, items).status in ("done", "canceled"):
+        raise ValidationError("task is already closed")
+    await repo.batch([
+        ("update tasks set status = 'done', done_confirmed_at = ?, done_over_links_at = ?, last_activity_at = ?, "
+         "updated_at = ? where id = ?", (now, now, now, now, task["id"])),
+        _ev(now, actor, "task", task["id"], "task.done_confirmed",
+            {"done_confirmed_at": now, "from": task["status"], "over_links": True}),
+        *_touch_epic(task["epic_id"], now),
+    ])
+    await recompute_epics(repo, {task["epic_id"]} - {None}, actor=actor, via="api", now=now)
+    return await _task(repo, task["key"])
 
 
 async def merge_tasks(repo, *, key, into, actor, now) -> dict:

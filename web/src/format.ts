@@ -123,6 +123,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : nul
 
 const QUEUED_WORDS: Record<string, string> = {
   send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel', merge: 'Asked to merge', close: 'Asked to close',
+  validate: 'Asked to validate',
 }
 const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca' }
 
@@ -154,7 +155,7 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }
     case 'task.message_delivered': return 'Delivered to the agent'
-    case 'task.message_acted': return 'Agent acted on it'
+    case 'task.message_acted': return str(p.reply) ? 'Agent replied' : 'Agent acted on it'
     default: {
       const w = kind.replace('.', ' ').replaceAll('_', ' ')
       return w.charAt(0).toUpperCase() + w.slice(1)

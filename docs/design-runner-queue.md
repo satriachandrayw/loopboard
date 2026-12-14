@@ -23,6 +23,18 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
   owns the work (its open card or item); Loopboard never merges. A PR no open runner record owns, such as a
   Paperclip agent's PR, goes to Hermes, which acts on the PR and relays the message to the Paperclip issue.
 
+## Validate
+
+The owner can ask the agent that owns a task to validate it (`validate`, no text needed, an optional note). The
+runner delivers it as one turn asking the agent to check each acceptance criterion (met, not met or can't tell, with
+evidence from `main`, the live app and the tests) and reply. The runner sends that reply with its `acted` ack; the
+task page shows it under the message. A task no runner owns but with an open PR waiting on the owner validates
+through the review's runner (Hermes for a Paperclip PR), since validating only reads.
+
+Linked tasks hide Move (their status follows their links), so the owner closes a validated task with
+**Confirm done**: a human confirmation makes a linked task `done` whatever its links say from then on
+(`tasks.done_over_links_at`, migration 0012).
+
 ## Who owns a task
 
 The task's origin item decides first; else its newest open link that a runner owns; else nobody.
@@ -37,7 +49,8 @@ The task's origin item decides first; else its newest open link that a runner ow
 
 ## Data
 
-`runner_messages` (migration 0011, expand-only): runner, kind (`answer`, `send_back`, `revise`, `cancel`), task,
+`runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`): runner, kind
+(`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`), task,
 decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
 `acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
 `task.message_acted` record each step in the task's activity.
