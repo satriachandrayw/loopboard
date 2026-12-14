@@ -567,6 +567,63 @@ case "$r2" in *acme/site#902*) S=ok;; *) S=bad;; esac
   || fail "18 routing: TOOL=$r SITE=$r2"
 r="$(api GET /api/tasks/SITE-999)"
 [ "${r##*$'\n'}" = 404 ] && ok "18 unknown task key (no redirect) -> 404" || fail "18 unknown task key -> $r"
+
+# 19: source text (GitHub issue #8). The issues leg with send_body sends a triaged issue's body; its task takes
+# goal, description and acceptance criteria from it and follows an edit of the body, until a person edits the
+# task: the next sync keeps the person's words.
+api POST /api/projects '{"key":"TEXT","name":"Text"}' >/dev/null
+cat >"$TMP/issues.toml" <<CFG
+[loopboard]
+url = "$BASE"
+
+[general]
+human = "owner"
+
+[github]
+token_env = "GH_FAKE_TOKEN"
+
+[github.repos]
+"acme/text" = "TEXT"
+
+[github.issues]
+token_env = "LB_ISSUES_TOKEN"
+send_body = true
+CFG
+sync_issue() { # sync_issue <seconds ago> <body> -> the connector's summary line
+  (cd "$ROOT/connectors" && LB_ISSUES_TOKEN="$LB_ISSUES_TOKEN" uv run --python 3.13 python - "$TMP/issues.toml" "$1" "$2" <<'PY'
+import os, sys, time
+from loopboard_connectors import cli
+now = int(time.time())
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - int(sys.argv[2])))
+node = {"number": 19, "title": "Cards carry their text", "url": "https://github.com/acme/text/issues/19",
+        "state": "OPEN", "updatedAt": ts, "author": {"login": "owner"}, "body": sys.argv[3],
+        "labels": {"nodes": [{"name": "ready-for-agent"}]}, "assignees": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": []}}
+def graphql(query, variables):
+    nodes = [node] if variables["states"] == ["OPEN"] and " body" in query else []
+    return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}}
+sys.exit(cli.main(["sync", "github-issues", "--config", sys.argv[1]],
+                  env={"LB_ISSUES_TOKEN": os.environ["LB_ISSUES_TOKEN"], "GH_FAKE_TOKEN": "x"}, graphql=graphql, now=now))
+PY
+  ) | tail -1
+}
+SUMMARY="$(sync_issue 300 $'Owner, 14 Dec 2026: "cards are empty".\n\nA card shows its goal. It reads the issue.\n\nDone when:\n- the goal shows\n- the criteria show')"
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['goal'], d['acceptance_criteria'], d['description'].startswith('Owner, 14 Dec'))" 2>/dev/null)" \
+  = "('A card shows its goal.', ['the goal shows', 'the criteria show'], True)" ] \
+  && ok "19 issue body -> TEXT-1 goal, description and acceptance criteria" || fail "19 issue text -> $SUMMARY $r"
+sync_issue 200 $'A card shows its text.\n\nDone when: it shows.' >/dev/null
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['goal'], d['acceptance_criteria'])" 2>/dev/null)" = "('A card shows its text.', ['it shows.'])" ] \
+  && ok "19 an edited issue body moves the task's text" || fail "19 text follows the source -> $r"
+r="$(curl -s -X PATCH -H "Authorization: Bearer $LB_HUMAN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"description":"The owner wrote this."}' -w '\n%{http_code}' "$BASE/api/tasks/TEXT-1")"
+[ "${r##*$'\n'}" = 200 ] && ok "19 the owner edits TEXT-1's description" || fail "19 owner edit -> $r"
+sync_issue 100 $'Rewritten by the source.\n\nDone when: never.' >/dev/null
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['description'], d['goal'], d['acceptance_criteria'])" 2>/dev/null)" \
+  = "('The owner wrote this.', 'A card shows its text.', ['it shows.'])" ] \
+  && ok "19 after the owner's edit a sync keeps the owner's text" || fail "19 person wins -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

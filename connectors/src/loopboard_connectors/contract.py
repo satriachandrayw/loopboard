@@ -23,6 +23,12 @@ def split_key_prefix(title: str) -> tuple[str | None, str | None, str]:
 
 LABELS_MAX = 20
 LABEL_MAX = 50
+BODY_MAX = 16000  # the Worker's limit on an item's `body`
+
+
+def clean_body(text) -> str:
+    """A source body as the Worker takes it: a string (empty when the source has none), cut to BODY_MAX."""
+    return (text if isinstance(text, str) else "")[:BODY_MAX]
 
 
 def clean_labels(names) -> list[str]:
@@ -92,13 +98,16 @@ class Item:
     closes: list[int] | None = None
     # The source's labels (GitHub, with `labels = true`): the Worker's change type rules read them.
     labels: list[str] | None = None
+    # The source's own text (GitHub issue and Kanban card bodies, with `send_body = true`): the Worker reads
+    # the task's goal, description and done when from it (docs/design-source-text.md).
+    body: str | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "task_refs", "branch",
-                  "closes", "labels"):
+                  "closes", "labels", "body"):
             if d[k] is None:
                 del d[k]
         return d

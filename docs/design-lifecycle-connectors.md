@@ -222,7 +222,8 @@ Part 2 also widens the 1.5 join from `own_task` items to any item that sends `cl
 - Own source `github-issues` with its own token: the reads treat every `github` link as a PR, so
   issues under that source would be asked about as PRs.
 - A GraphQL leg of the GitHub connector (REST has no closing-PR references): open issues, plus those
-  closed within 14 days. The issue body is never read.
+  closed within 14 days. The issue body is never read (since the source-text release, only with `send_body = true`:
+  docs/design-source-text.md).
 - Status from the triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
   `wontfix`, plus `blocked`) and the assignee: closed completed → done; not planned or `wontfix` →
   canceled; `blocked` → blocked; `needs-info` → blocked (needs input) on the reporter (an outside

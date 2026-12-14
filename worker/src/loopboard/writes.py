@@ -7,6 +7,10 @@ from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, 
 from .derive import derive_task
 from .recompute import recompute_epic, recompute_epics
 from .redirects import NEXT_EPIC_SEQ, NEXT_TASK_SEQ, current_key
+from .source_text import task_text
+
+# The task fields a source's text fills while `text_from_source` is 1 (docs/design-source-text.md).
+SOURCE_TEXT_FIELDS = {"goal", "description", "done_when"}
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
          "values(?, ?, 'api', ?, ?, ?, ?)")
@@ -336,26 +340,38 @@ def item_origin(item: dict) -> str:
     return item.get("url") or f"{item['source']}:{item['external_id']}"
 
 
+def source_task_text(item: dict) -> dict:
+    """The goal, description and done when of a task made from `item`, read from the text its source gave
+    it (`body`, `done_means`; docs/design-source-text.md), with the defaults ("Created from <origin>", the
+    auto done when) for what the text lacks. `text_from_source` is 1 when there was any text."""
+    t = task_text(item.get("body"), item.get("done_means"))
+    return {"goal": (t or {}).get("goal"),
+            "description": (t or {}).get("description") or f"Created from {item_origin(item)}",
+            "done_when": (t or {}).get("done_when") or AUTO_DONE_WHEN,
+            "text_from_source": 1 if t else 0}
+
+
 def auto_task_stmts(item: dict, *, project_id, epic_id, seq, key, actor, now, via="api", ask=None,
-                    description=None, done_when=None, refs=None) -> list:
+                    refs=None) -> list:
     """Insert a task made from an item (epic tag, filing, ask, own task) and its task.created event.
     The item is found by (source, external_id), so it may be inserted later in the same batch. `ask`
-    sets the task's question, answer_how, reply_code and ask_kind; `description` and `done_when`
-    replace the defaults ("Created from <origin>", the auto done when); `refs` are the task's refs
-    (default none)."""
+    sets the task's question, answer_how, reply_code and ask_kind; the goal, description and done when
+    come from the item's source text (source_task_text); `refs` are the task's refs (default none)."""
     ask = ask or {}
     owner = ((item.get("owner") or "").strip() or item["source"])[:100]
     summary = item["title"].strip()[:300] or key
+    text = source_task_text(item)
     payload = {"key": key, "project_id": project_id, "epic_id": epic_id, "summary": summary,
                "origin": item_origin(item), **ask, **({"refs": list(refs)} if refs else {})}
     return [
-        ("insert into tasks(project_id, epic_id, seq, key, type, summary, description, done_when, status, "
+        ("insert into tasks(project_id, epic_id, seq, key, type, summary, description, done_when, goal, "
+         "text_from_source, status, "
          "priority, owner, waiting_on, reporter, refs, origin_item_id, last_activity_at, created_at, updated_at"
          ", question, answer_how, reply_code, ask_kind) "
-         "values (?, ?, ?, ?, 'task', ?, ?, ?, 'todo', 'medium', ?, ?, ?, ?, "
+         "values (?, ?, ?, ?, 'task', ?, ?, ?, ?, ?, 'todo', 'medium', ?, ?, ?, ?, "
          "(select id from items where source = ? and external_id = ?), ?, ?, ?, ?, ?, ?, ?)",
-         (project_id, epic_id, seq, key, summary, description or f"Created from {item_origin(item)}",
-          done_when or AUTO_DONE_WHEN, owner,
+         (project_id, epic_id, seq, key, summary, text["description"], text["done_when"], text["goal"],
+          text["text_from_source"], owner,
           item.get("waiting_on") or f"source:{item['source']}", actor, json.dumps(list(refs or [])),
           item["source"], item["external_id"], now, now, now,
           *(ask.get(c) for c in ("question", "answer_how", "reply_code", "ask_kind")))),
@@ -486,6 +502,8 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     moving = move and new_epic_id != task["epic_id"]
     if changed or labels_changed:
         sets = "".join(f"{k} = ?, " for k in changed)
+        if changed.keys() & SOURCE_TEXT_FIELDS:  # a person's words: the source no longer changes them
+            sets += "text_from_source = 0, "
         await repo.batch([
             (f"update tasks set {sets}last_activity_at = ?, updated_at = ? where id = ?",
              [*changed.values(), now, now, task["id"]]),

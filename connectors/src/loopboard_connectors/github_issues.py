@@ -2,7 +2,8 @@
 
 docs/design-lifecycle-connectors.md, Part 3. Status comes from the triage labels and the assignee; a
 triaged issue asks for its own task and claims the watched PRs that close it, so an issue and its PR are
-one task. The issue body is never requested.
+one task. The issue body is requested and sent only with `send_body` (docs/design-source-text.md): the
+task's goal, description and done when come from it.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from . import routing
-from .contract import Item, SourceError, clean_labels, split_key_prefix
+from .contract import Item, SourceError, clean_body, clean_labels, split_key_prefix
 
 SOURCE = "github-issues"
 TITLE_MAX = 300
@@ -33,6 +34,7 @@ QUERY = """query($owner: String!, $name: String!, $states: [IssueState!], $order
     }
   }
 }""" % PER_PAGE
+QUERY_WITH_BODY = QUERY.replace("updatedAt closedAt\n", "updatedAt closedAt body\n")
 
 # Open issues oldest first (an issue updated mid-run keeps its place); closed ones newest update first,
 # so paging stops at the lookback window.
@@ -64,7 +66,7 @@ def _reporter_waiter(login: str | None, *, human: str, agent_logins: dict[str, s
 
 def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_logins: dict[str, str],
               repos: dict[str, str], triage_waiting_on: str, needs_info_waiting_on: str | None = None,
-              send_labels: bool = False) -> Item:
+              send_labels: bool = False, send_body: bool = False) -> Item:
     """One issue → one item. Status rows are checked in order; the first match wins.
     `triage_waiting_on` is the project's triage waiter; `needs_info_waiting_on` defaults to it."""
     labels = {(x.get("name") or "").lower() for x in (raw.get("labels") or {}).get("nodes") or []}
@@ -112,15 +114,16 @@ def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_login
                 task_description=f"Created from {url}" if triaged and url else None,
                 claims=claims or None,
                 labels=clean_labels(x.get("name") for x in (raw.get("labels") or {}).get("nodes") or [])
-                if send_labels else None)
+                if send_labels else None,
+                body=clean_body(raw.get("body")) if send_body else None)
 
 
-def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: float | None):
+def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: float | None, query: str = QUERY):
     """Yield issue nodes page by page; with a cutoff, stop after a page whose last issue is older."""
     owner, name = repo.split("/", 1)
     after = None
     for _ in range(MAX_PAGES):
-        resp = graphql(QUERY, {"owner": owner, "name": name, **kind, "after": after})
+        resp = graphql(query, {"owner": owner, "name": name, **kind, "after": after})
         if not isinstance(resp, dict) or resp.get("errors"):
             raise SourceError("GitHub GraphQL error")
         try:
@@ -140,17 +143,20 @@ def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: f
 def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human: str,
             agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int,
             triage_by_project: dict[str, str] | None = None, needs_info_waiting_on: str | None = None,
-            send_labels: bool = False, route: routing.Route = routing.identity) -> list[Item]:
+            send_labels: bool = False, route: routing.Route = routing.identity,
+            send_body: bool = False) -> list[Item]:
     """Every open issue, plus issues closed within the lookback, of every watched repo. A project in
     `triage_by_project` has its own triage waiter (its triage runner); the rest use `triage_waiting_on`.
-    `route` may move an issue to another project by its title and labels (routing rules)."""
+    `route` may move an issue to another project by its title and labels (routing rules). `send_body`
+    reads and sends each issue's body."""
     cutoff = now - lookback_days * 86400
+    query = QUERY_WITH_BODY if send_body else QUERY
     items: list[Item] = []
     for repo, repo_project in repos.items():
         seen: set[int] = set()
         try:
             for kind, window in ((OPEN, None), (CLOSED, cutoff)):
-                for raw in _pages(graphql, repo, kind, window):
+                for raw in _pages(graphql, repo, kind, window, query):
                     if raw["number"] in seen:  # an issue that moved pages mid-run
                         continue
                     if raw["state"] == "CLOSED" and _epoch(raw.get("closedAt") or raw["updatedAt"]) < cutoff:
@@ -162,7 +168,7 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
                     items.append(map_issue(raw, repo=repo, project_key=project, human=human,
                                            agent_logins=agent_logins, repos=repos,
                                            triage_waiting_on=triager, needs_info_waiting_on=needs_info_waiting_on,
-                                           send_labels=send_labels))
+                                           send_labels=send_labels, send_body=send_body))
         except (KeyError, TypeError, ValueError, AttributeError):
             raise SourceError("unexpected GitHub response") from None
     return items

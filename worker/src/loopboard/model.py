@@ -27,6 +27,8 @@ LABEL_SLUG = r"^[a-z0-9-]{1,32}$"
 LABELS_MAX = 10
 # The done_when the worker writes for a task made from a linked item; reads show it as no criteria.
 AUTO_DONE_WHEN = "The linked work is live."
+# The longest source text (`body`) an ingest item may carry.
+BODY_MAX = 16000
 # An ingest item's claim on another item: `<source>:<external_id>`.
 CLAIM = r"^[a-z][a-z0-9_-]{1,31}:.{1,200}$"
 
@@ -140,6 +142,9 @@ class ItemIn(BaseModel):
     # The source's labels (GitHub issue and pull request labels): the change type rules read them
     # (docs/design-filing-format.md).
     labels: list[Annotated[str, Field(min_length=1, max_length=50)]] | None = Field(default=None, max_length=20)
+    # The source's own text (a GitHub issue body, a Kanban card body), stored on the item: the task made
+    # from it reads its goal, description and done when from it (docs/design-source-text.md).
+    body: str | None = Field(default=None, max_length=BODY_MAX)
 
     _url = field_validator("url")(_http_url)
 

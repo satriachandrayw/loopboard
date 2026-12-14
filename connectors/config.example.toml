@@ -10,6 +10,7 @@ human = "owner"
 [kanban]
 # board = "default"      # optional Hermes board slug
 # events_db = "/srv/hermes/kanban.db"  # optional: read card events from the Hermes SQLite file (read-only)
+# send_body = true       # send each card body: the task's goal, description and done when come from it
 
 [kanban.tenants]         # Hermes tenant -> Loopboard project key
 demo = "DEMO"
@@ -32,6 +33,7 @@ token_env = "LOOPBOARD_TOKEN_ISSUES"  # its own ingest token, bound to source gi
 # lookback_days = 14         # closed issues are sent this many days after closing; open ones always
 # triage_waiting_on = "human:owner"  # who untriaged issues wait on; defaults to human:<[general] human>
 # needs_info_waiting_on = "agent:triager"  # needs-info filed by an agent or the owner; defaults to the triage waiter
+# send_body = true           # read and send each issue body: the task's goal, description and done when come from it
 # [github.issues.triage_by_project]       # a project whose triage runs elsewhere gets its own triage waiter
 # DEMO = "agent:triager"
 

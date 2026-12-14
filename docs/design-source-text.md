@@ -1,0 +1,72 @@
+# Source text: tasks made from an item explain themselves
+
+GitHub issue #8. A task made from an item (an epic tag, a triaged GitHub issue, an Orca item, a filing)
+used to get "Created from <origin>" as its description, the automatic done when and no goal, even when the
+source carried a summary and a done-when. Now the task reads its goal, description and done when (shown as
+acceptance criteria) from the source's own text, and follows that text until a person edits the task.
+
+## What the sources send
+
+| Source | Text | How |
+| --- | --- | --- |
+| GitHub issues (`github-issues`) | the issue body | `body`, with `[github.issues] send_body = true` (adds `body` to the GraphQL query) |
+| Hermes Kanban | the card body | `body`, with `[kanban] send_body = true` (already in `kanban list --json`, no extra read) |
+| Orca items | the item's description and done-means | `task_description` and `task_done_when`, as before (no change) |
+
+GitHub pull requests and Paperclip issues send no text. Kanban results, summaries and comments, and Orca
+comments and worker reports, stay unread.
+
+`send_body` is off by default: a Worker older than this release refuses the unknown `body` field (422), so
+switch it on only once this Worker is live.
+
+## Storage
+
+Migration `0014_source_text.sql` (expand-only):
+
+- `items.body`, `items.done_means`: the item's latest source text (`body`, else `task_description`;
+  `task_done_when`). A payload without text keeps what is stored. The text never goes into item events; an
+  `item.updated` event says `text_changed: true` instead.
+- `tasks.text_from_source` (0 or 1): 1 while the task's goal, description and done when are the source's.
+
+## Reading the text (`loopboard/source_text.py`)
+
+Plain rules, no model:
+
+- **Done when**: Orca's done-means; else a `Done when` / `Done means` / `Acceptance criteria` /
+  `Definition of done` heading (the lines under it) or label (`Done when: ...`, the rest of its line and the
+  lines up to a blank one, so a list under it counts); else the body's checklist (`- [ ] x` becomes `- x`).
+- **Goal**: the first sentence of a `Goal` / `Summary` heading or label; else of the first prose paragraph
+  that is not an attribution line (`Name, 14 Dec 2026: "..."`), a `Part of ...` line, a list, a block of
+  `Key: value` lines, a code block or a section about reviews, rulings, background or notes.
+- **Description**: the body, trimmed, without the done-when block it gave (the page shows that block as the
+  acceptance criteria).
+- Cuts match what a person's edit allows: goal 100 characters, description 2000, done when 300 (whole lines,
+  then `- …`).
+
+A part the text lacks keeps its default ("Created from <origin>", the automatic done when, no goal). A body
+that is only an older connector's `Created from <url>` counts as no text.
+
+## Following the source until a person edits
+
+- A task made from an item with text gets `text_from_source = 1`.
+- Each ingest of an item that sends text (and is not older than the stored row) recomputes its task's three
+  fields; when one differs, one `task.updated` event (`from_source: "<source>:<external_id>"` and the new
+  values) and the update are written. Same text, no write.
+- `PATCH /api/tasks/{key}` that changes the goal, description or done when sets `text_from_source = 0`: the
+  person's words win and the source no longer changes any of the three. Other edits (priority, labels,
+  waiter) keep the task following.
+
+## Backfill of older tasks
+
+`worker/scripts/backfill_task_text.py` (one-off): tasks whose description still starts with "Created from"
+get, from their origin item's stored text, only the fields still at their default; a task with all three at
+their default also gets `text_from_source = 1`. Dry run by default (counts per source and 5 samples);
+`--apply --out DIR` writes the undo file first and guards each update on the description it read; `--undo`
+restores. `--texts FILE.json` gives text for items with none stored yet (a dry run before the first sync).
+
+## Release order
+
+1. Deploy the Worker (migration 0014 applies before the code ships; old code ignores the new columns).
+2. Fast-forward the sync checkout, then set `send_body = true` in the Kanban and GitHub issues connector
+   configs. The next sync stores each item's text, and new tasks and their updates take it.
+3. Backfill: `--d1` dry run, then `--d1 --apply --out DIR` on the owner's OK.

@@ -34,6 +34,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
         if events_db is not None and not isinstance(events_db, str):
             raise ConfigError("[kanban] events_db must be a path string")
         route = routing.router(routing.load_rules(cfg, args.config))
+        send_body = body_flag(cfg.get("kanban", {}), "kanban")
     except ConfigError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 2
@@ -51,7 +52,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
     try:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
-                               events_db=events_db, route=route)
+                               events_db=events_db, route=route, send_body=send_body)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -149,6 +150,16 @@ def labels_flag(gcfg: dict) -> bool:
     return v
 
 
+def body_flag(section: dict, name: str) -> bool:
+    """`send_body` in a connector's section (`[kanban]`, `[github.issues]`): send the source's body
+    (docs/design-source-text.md). Off by default; switch it on only once the Worker that accepts `body` is
+    live (it refuses unknown item fields)."""
+    v = section.get("send_body", False)
+    if not isinstance(v, bool):
+        raise ConfigError(f"[{name}] send_body must be true or false")
+    return v
+
+
 _WAITING = re.compile(r"^(agent|human|source):[A-Za-z0-9._-]{1,64}$")
 
 
@@ -202,6 +213,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
             raise ConfigError("[github.issues.triage_by_project] values must look like human:<name>, "
                               "agent:<name> or source:<name>")
         send_labels = labels_flag(gcfg)
+        send_body = body_flag(icfg, "github.issues")
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": name, "error": str(e)})
@@ -213,7 +225,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
                                       lookback_days=lookback, triage_waiting_on=waiting,
                                       triage_by_project=by_project, needs_info_waiting_on=needs_info,
                                       now=int(time.time()) if now is None else now, send_labels=send_labels,
-                                      route=route)
+                                      route=route, send_body=send_body)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
         return 1

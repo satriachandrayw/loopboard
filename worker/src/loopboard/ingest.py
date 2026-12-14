@@ -27,7 +27,7 @@ from .derive import effective_category, live_links
 from .model import MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
-from .writes import auto_task_stmts
+from .writes import auto_task_stmts, source_task_text
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
          "blocked_reason", "next_step", "branch")
@@ -36,7 +36,9 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 # same status) leaves a waiter set on Loopboard alone.
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
-                  "closes", "labels", "named_key")
+                  "closes", "labels", "named_key", "body", "done_means")
+# The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
+TEXT_KEYS = ("body", "done_means")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -201,6 +203,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # than the stored row is never in it
     moved: set[str] = set()
     guarded: list[int] = []  # indexes of conditional update statements in stmts
+    texts: dict[str, dict] = {}  # external_id -> its source text, for items that sent text and were not older
     for it in items:
         ts = parse_ts(it.last_activity_at)
         stored = state.get(it.external_id)
@@ -224,6 +227,16 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))
+        # The source's text: a GitHub issue or Kanban card `body`, an Orca item's description and done-means.
+        body = it.body if it.body is not None else it.task_description
+        if body is not None:
+            new["body"] = body
+        if it.task_done_when is not None:
+            new["done_means"] = it.task_done_when
+        text = {"source": source, "external_id": it.external_id, "url": it.url,
+                **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
+        if any(k in new for k in TEXT_KEYS):
+            texts[it.external_id] = text
         # A tag or ref files only a new or unfiled item; an epic, standalone or ignored filing (set
         # by a human or Hermes) is never overwritten by one.
         # An ask's text often names another tracker's key: it is never linked by key, ref or tag.
@@ -267,11 +280,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                        "ask_kind": "decide"}
             seqs[pid] = seqs.get(pid, 0) + 1
             task_key = f"{prefix}-{seqs[pid]}"
-            src = {"source": source, "external_id": it.external_id, "title": it.title, "url": it.url,
-                   "owner": it.owner, "waiting_on": it.waiting_on}
+            src = {**text, "title": it.title, "owner": it.owner, "waiting_on": it.waiting_on}
             pre = auto_task_stmts(src, project_id=pid, epic_id=epic_id, seq=seqs[pid], key=task_key,
                                   actor=actor, now=now, via=via, ask=ask,
-                                  description=it.task_description, done_when=it.task_done_when,
                                   refs=None if ask else list(dict.fromkeys(it.task_refs or ())))
             new.update(project_id=pid, epic_id=epic_id, filing="epic" if epic_id else "standalone")
             post = [
@@ -291,7 +302,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if stored is None:
             new.setdefault("filing", "unfiled")
             new["epic_id"] = new.get("epic_id")
-            payload = {"source": source, "external_id": it.external_id, **new,
+            payload = {"source": source, "external_id": it.external_id,
+                       **{k: v for k, v in new.items() if k not in TEXT_KEYS},
                        **({"task_key": task_key} if task_key else {})}
             cols = ["source", "external_id", "created_at", "updated_at", *new]
             vals = [source, it.external_id, now, now, *new.values()]
@@ -318,9 +330,11 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if filed and task_key:
             filed["task_key"] = task_key
         stmts += pre
-        events = [(kind, payload) for kind, payload in (
-            ("item.updated", {k: v for k, v in changed.items() if k not in filed}), ("item.filed", filed))
-            if payload]
+        plain = {k: v for k, v in changed.items() if k not in filed and k not in TEXT_KEYS}
+        if changed.keys() & set(TEXT_KEYS):
+            plain["text_changed"] = True
+        events = [(kind, payload) for kind, payload in (("item.updated", plain), ("item.filed", filed))
+                  if payload]
         # Conditional on the stored timestamp not having advanced since we read it; the events
         # are only written when that update changed a row (changes() is per connection, so it
         # reflects the statement right above it in the same batch: the update, then the first
@@ -347,6 +361,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
                      touched=touched, actor=actor, via=via, now=now)
     _follow_waiting_on(items, source=source, moved=moved, stmts=stmts, actor=actor, via=via, now=now)
+    _follow_source_text(texts, source=source, stmts=stmts, actor=actor, via=via, now=now)
     await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
                                 stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
@@ -483,6 +498,26 @@ def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
              (now, actor, via, it.waiting_on, source, ext, it.waiting_on)),
             (f"update tasks set waiting_on = ?, updated_at = ? where {where}",
              (it.waiting_on, now, source, ext, it.waiting_on)),
+        ]
+
+
+def _follow_source_text(texts, *, source, stmts, actor, via, now):
+    """The task made from an item that sent its text takes the goal, description and done when that text
+    gives, while no person has edited them (`text_from_source = 1`; docs/design-source-text.md). Idempotent
+    SQL: the event and the update only fire when a value differs."""
+    for ext, item in texts.items():
+        t = source_task_text(item)
+        if not t["text_from_source"]:
+            continue
+        vals = (t["goal"], t["description"], t["done_when"])
+        where = (f"origin_item_id = {ITEM_ID} and text_from_source = 1 and merged_into is null "
+                 "and (goal is not ? or description is not ? or done_when is not ?)")
+        payload = {"from_source": f"{source}:{ext}", "goal": vals[0], "description": vals[1], "done_when": vals[2]}
+        stmts += [
+            (EVENT + "select ?, ?, ?, 'task', id, 'task.updated', ? from tasks where " + where,
+             (now, actor, via, json.dumps(payload), source, ext, *vals)),
+            ("update tasks set goal = ?, description = ?, done_when = ?, updated_at = ? where " + where,
+             (*vals, now, source, ext, *vals)),
         ]
 
 

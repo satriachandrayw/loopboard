@@ -16,8 +16,10 @@ A connector reads one external source and pushes its items to Loopboard through
   or an offset. Ingest skips a payload older than the stored value.
 - Upsert-only: a listing never cancels, unfiles or deletes an item that is absent from it.
   A non-zero exit or unparseable output posts nothing.
-- Free text (bodies, comments, summaries, block reasons) is never read or sent. The one exception
-  is the asks file, whose question text is the point of the connector.
+- Free text (comments, summaries, results, block reasons) is never read or sent. The exceptions: the
+  asks file, whose question text is the point of the connector; Orca item descriptions and done-means;
+  and, with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
+  task's goal, description and done when ([design-source-text.md](design-source-text.md)).
 
 ## Ingest payload
 
@@ -69,7 +71,8 @@ Ingest links a new or still `unfiled` item, in this order:
    → a task key links that open task, an epic key makes a task under that open epic as in step 4.
    Zero or several keys, or an unknown or canceled one, → no match.
 4. Else `epic_key` names an open epic → a new task is made under it from the item (summary = title,
-   description `Created from <url or source:external_id>`, done when `The linked work is live.`,
+   goal, description and done when from the item's source text when it sent some, else no goal,
+   description `Created from <url or source:external_id>` and done when `The linked work is live.`;
    owner = the item's owner or the source) and the item is linked to it.
 5. Else the item stays Unfiled.
 
@@ -177,8 +180,8 @@ most recently updated first, until a page ends before `now - lookback_days` (def
 issue is sent only when it closed within that window. Pages hold 100 issues; a repo that needs more
 than 20 pages of either kind (2,000 issues) fails the run, which posts nothing. Fields read: number,
 title, url, state and state reason, update and close times, author, the first 20 labels, the first
-5 assignees and the first 10 pull requests that close the issue. The issue body and comments are
-never read. A GraphQL error fails the run (exit 1) and posts nothing.
+5 assignees and the first 10 pull requests that close the issue, and the body only with
+`[github.issues] send_body = true`. Comments are never read. A GraphQL error fails the run (exit 1) and posts nothing.
 
 Each issue is one item, `external_id` `<owner/repo>#<n>` (the repo as written in `[github.repos]`),
 its title (a leading `[KEY-n]`/`[KEY-En]` files it), its URL, `owner` the first assignee (`agent:`
@@ -212,7 +215,8 @@ no `own_task`, so a task made for it by hand does not follow it until the issue 
 **Triaged issues get a task.** An issue is triaged when it has a label among `blocked`,
 `needs-info`, `ready-for-agent` and `ready-for-human`, an assignee, or at least one pull request
 that closes it. A triaged issue sends `own_task` with `task_description` `Created from <url>` (the
-done-when is the automatic default) and claims each closing pull request in a watched repo
+done-when is the automatic default; with `[github.issues] send_body = true` it also sends the issue
+`body`, and the task's goal, description and done when come from it) and claims each closing pull request in a watched repo
 (`github:<owner/repo>#<n>`). Ingest then files the issue and its pull requests to one task: the
 issue joins the task its claimed pull requests are already on, or gets its own task and files its
 still-unfiled pull requests there (see [api.md](api.md#post-apiingest), `own_task` and `claims`).
@@ -497,6 +501,10 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
   file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
+- `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
+  16000 characters) as the item's `body` (default `false`). A Worker older than the source-text
+  release refuses `body` (422): switch it on only once that Worker is live
+  ([design-source-text.md](design-source-text.md)).
 - `[github.issues] token_env`: name of the variable holding the `github-issues` ingest token
   (required unless `--dry-run`). `[github.issues] lookback_days`: closed issues are sent this many
   days after closing (default 14; `--lookback-days N` overrides it for one run). `[github.issues]

@@ -153,7 +153,7 @@ async def test_waiting_on_needs_prefix_is_422(make_app, client_for):
 
 async def test_unknown_field_is_422(make_app, client_for):
     app, repo, t = await setup(make_app, client_for)
-    assert (await post(client_for, app, t, [item(body="secret")])).status_code == 422
+    assert (await post(client_for, app, t, [item(comments="secret")])).status_code == 422
 
 
 async def test_token_bound_to_other_source_is_403(make_app, client_for):

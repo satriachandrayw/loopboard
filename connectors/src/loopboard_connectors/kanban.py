@@ -1,5 +1,6 @@
-"""Hermes Kanban connector (read-only). Free text (body, result, summaries,
-comments, payload.reason) is never read."""
+"""Hermes Kanban connector (read-only). Free text (result, summaries, comments, payload.reason) is never
+read; the card body is sent only with `send_body` (docs/design-source-text.md), for the task's goal,
+description and done when."""
 from __future__ import annotations
 
 import json
@@ -12,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import Item, SourceError, split_key_prefix
+from .contract import Item, SourceError, clean_body, split_key_prefix
 
 CATEGORY = {
     "triage": "todo", "todo": "todo", "ready": "todo", "scheduled": "todo", "running": "in_progress",
@@ -50,7 +51,7 @@ def _block_kind(events: list) -> str:
 
 
 def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
-             route: routing.Route = routing.identity) -> Item:
+             route: routing.Route = routing.identity, send_body: bool = False) -> Item:
     status = _need(task, "status")
     if status not in CATEGORY:
         raise SourceError(f"unknown status: {status}")
@@ -86,6 +87,7 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
         owner=agent, waiting_on=waiting, blocked_reason=reason, next_step=None,
         project_key=project, epic_key=epic_key, task_key=task_key,
         last_activity_at=_iso(max(stamps)),
+        body=clean_body(task.get("body")) if send_body else None,
     )
 
 
@@ -154,8 +156,10 @@ def read_events(path, task_ids: list) -> dict[str, dict]:
 
 
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
-            board: str | None, events_db=None, route: routing.Route = routing.identity) -> list[Item]:
-    """`route` may move a card to another project by its title (routing rules)."""
+            board: str | None, events_db=None, route: routing.Route = routing.identity,
+            send_body: bool = False) -> list[Item]:
+    """`route` may move a card to another project by its title (routing rules); `send_body` sends each
+    card's body (already in the list output, no extra read)."""
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
     if not isinstance(tasks, list):
@@ -169,7 +173,7 @@ def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[st
         else:
             show = _parse(run_cli(base + ["show", str(tid), "--json"]))
         try:
-            items.append(map_task(t, show, human=human, tenants=tenants, route=route))
+            items.append(map_task(t, show, human=human, tenants=tenants, route=route, send_body=send_body))
         except SourceError:
             raise
         except (KeyError, TypeError, ValueError, AttributeError):

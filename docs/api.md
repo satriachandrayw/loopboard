@@ -77,10 +77,18 @@ An item may ask for **its own task** (the [Orca connector](connectors.md#orca-it
 optional, other payloads are unchanged): `own_task` (bool), `task_description` (1–2000 chars) and
 `task_done_when` (1–300). A new or `unfiled` item with `own_task` and a `project_key` that matched no
 task key, title ref or epic key gets a new standalone task in its project: summary = title,
-description = `task_description` (else "Created from <origin>"), done when = `task_done_when` (else
-the auto default), owner and `waiting_on` from the item, reporter = the ingest token; the item is its
-origin. An item without a project stays `unfiled` until a later post brings one. When it matched an
-`epic_key`, the task made under the epic takes the same text.
+goal, description and done when read from the item's source text (below; else no goal, "Created from
+<origin>" and the auto default), owner and `waiting_on` from the item, reporter = the ingest token; the
+item is its origin. An item without a project stays `unfiled` until a later post brings one. When it
+matched an `epic_key`, the task made under the epic takes the same text.
+
+**Source text** (optional, [design-source-text.md](design-source-text.md)): `body` (at most 16000
+chars), the source's own text (a GitHub issue or Kanban card body), else `task_description`, plus
+`task_done_when`. Stored on the item (`body`, `done_means`; never in its events); an absent key leaves
+the stored text. A task made from the item (by ingest or by filing) takes its goal (a first sentence),
+description (the body without its done-when block) and done when (a "Done when" section or label, Orca's
+done-means, or a checklist) from it, and each later post with text updates them, with a `task.updated`
+event, until a person edits the task's goal, description or done when.
 
 `task_refs` (at most 10, each `KEY-n` such as `OPS-1`; the [Paperclip connector](connectors.md#paperclip-issues-and-approvals)
 sends the issue's identifier) become the refs of the task made for the item (its own task, or the
@@ -753,7 +761,8 @@ work_kind` (`null` clears it), `change_type` (stored as `manual`; `null` clears 
 rules and the AI) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
 task with both (422 with the message above); other patches to older tasks still work. `goal: null`
-clears the goal. `labels` replaces the task's whole label set (labels are per project and created on
+clears the goal. A change of `goal`, `description` or `done_when` stops the task following its source's
+text ([design-source-text.md](design-source-text.md)). `labels` replaces the task's whole label set (labels are per project and created on
 first use); omit it to leave the set unchanged, `[]` empties it, null is 422. A label change writes a
 `task.updated` event carrying `labels`. Null is 422 for fields that cannot be null; `waiting_on` cannot be null while the task is open; an empty body is 422.
 200, 404 unknown task or epic.
