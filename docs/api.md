@@ -870,7 +870,7 @@ writer's links. 200, 404 unknown task or epic, 422 bad body. Not part of `/api/i
 
 Epics and tasks moved to another project (`worker/scripts/move_project.py`, see
 [design-project-moves.md](design-project-moves.md)) keep their rows and get the target project's next keys;
-each old key is stored in `key_redirects` (migration 0012). Then:
+each old key is stored in `key_redirects` (migration 0013). Then:
 
 - `GET /api/tasks/{key}` and `GET /api/epics/{key}` with an old key answer as for the current key, plus
   `redirected_from`; the task and epic writes (`PATCH`, status, confirm-done, merge) accept an old key too and

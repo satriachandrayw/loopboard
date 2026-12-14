@@ -1,5 +1,5 @@
 """Moving epics and tasks to another project (worker/src/loopboard/moves.py), and the old keys that
-keep opening them (key_redirects, migration 0012)."""
+keep opening them (key_redirects, migration 0013)."""
 import json
 
 import pytest
@@ -61,13 +61,13 @@ async def keyed(repo, sql, args=()):
     return {r["key"]: r for r in await repo.query(sql, args)}
 
 
-async def test_migration_0012_adds_an_empty_redirect_table_and_leaves_rows_alone():
+async def test_migration_0013_adds_an_empty_redirect_table_and_leaves_rows_alone():
     from loopboard.db import Repo
     from tests.fakes.d1 import FakeD1
     db = FakeD1()
-    db.apply_migrations(upto="0011_runner_queue.sql")
+    db.apply_migrations(upto="0012_validate.sql")
     repo = Repo(db)
-    # Rows as the code live before 0012 writes them (it never reads key_redirects).
+    # Rows as the code live before 0013 writes them (it never reads key_redirects).
     await writes.create_project(repo, key="LAW", name="Law", actor="t", now=NOW)
     await repo.execute("insert into epics(project_id, seq, key, title, manual_column, board_column, stage, "
                        "last_activity_at, created_at, updated_at) values (1, 1, 'LAW-E1', 'Site', 'todo', 'todo', "

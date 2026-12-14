@@ -1,4 +1,4 @@
-"""Old keys of moved tasks and epics (migration 0012, docs/design-project-moves.md).
+"""Old keys of moved tasks and epics (migration 0013, docs/design-project-moves.md).
 
 A redirect points at the row, not at a key, so the row's current key is always what it resolves to.
 Lookups happen only after a key was not found, so reads of current keys cost nothing extra.

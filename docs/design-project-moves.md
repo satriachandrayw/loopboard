@@ -27,7 +27,7 @@ branch and title names already say which product a change is for.
 - each moved row keeps its id, so its items, decisions, doc links, relations, runner messages and events
   stay attached; one `task.moved` / `epic.moved` event per row records the move;
 - it gets the next free key of the target project (in old-key order), and its old key and number go into
-  `key_redirects` (migration 0012, expand-only);
+  `key_redirects` (migration 0013, expand-only);
 - linked items follow their task's project and epic; decisions linked to a moved task or epic move with
   it; unfiled items and unlinked decisions of the old project move when their text has one of the
   rule's words, unless a decision is named in `keep_decisions`;
@@ -50,5 +50,5 @@ resolves an old title-prefix key, and new keys count the moved numbers so a key 
 `worker/scripts/move_project.py PLAN.json` with `--sqlite COPY.db --snapshot rows.json` dry-runs on a copy
 of live rows (and `--rehearse` applies, prints and undoes there); with `--d1` it reads live D1 and, with
 `--apply --out DIR`, writes the undo file before writing anything. The release order is: deploy the
-Worker with migration 0012 (it applies before the code ships), switch the routing rules on in the private
+Worker with migration 0013 (it applies before the code ships), switch the routing rules on in the private
 connector config, dry-run on live, take a D1 Time Travel bookmark, `--apply`, then read the moved keys back.
