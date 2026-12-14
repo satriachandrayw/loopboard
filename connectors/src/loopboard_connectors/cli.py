@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, github_issues, kanban, orca, paperclip
+from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -346,6 +346,55 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     return 0
 
 
+def _sync_hermes_threads(args, env, post, now) -> int:
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token = None if args.dry_run else resolve_token(cfg, env)
+        hcfg = cfg.get("hermes_threads", {})
+        paths = {}
+        for key in ("signals_file", "state_file"):
+            v = hcfg.get(key)
+            if not isinstance(v, str) or not v.strip():
+                raise ConfigError(f"[hermes_threads] {key} is not set")
+            p = Path(v).expanduser()
+            paths[key] = p if p.is_absolute() else Path(args.config).parent / p
+        project = hcfg.get("project_key")
+        if not isinstance(project, str) or not project.strip():
+            raise ConfigError("[hermes_threads] project_key is not set")
+        threshold = hcfg.get("consecutive_runs", 2)
+        if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold < 1:
+            raise ConfigError("[hermes_threads] consecutive_runs must be a positive integer")
+    except ConfigError as e:
+        _emit({"connector": "hermes-threads", "error": str(e)})
+        return 2
+    human = cfg.get("general", {}).get("human", "owner")
+    try:
+        items = hermes_threads.collect(
+            paths["signals_file"], paths["state_file"], human=human, project_key=project,
+            threshold=threshold, now=int(time.time()) if now is None else now,
+            write_state=not args.dry_run)
+    except SourceError as e:
+        _emit({"connector": "hermes-threads", "error": _scrub(str(e), token)})
+        return 1
+    totals = {k: 0 for k in COUNTS}
+    posts = 0
+    if items and not args.dry_run:
+        client = IngestClient(url, token, post=post)
+        try:
+            totals = client.send("hermes-threads", items)
+        except IngestRejected as e:
+            _emit({"connector": "hermes-threads", "error": f"ingest rejected (HTTP {e.status})"})
+            return 3
+        posts = client.posts
+    _emit({"connector": "hermes-threads", "collected": len(items), **totals, "posts": posts,
+           "dry_run": bool(args.dry_run)})
+    return 0
+
+
 _UUID = re.compile(paperclip.UUID)
 
 
@@ -476,6 +525,9 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     o.add_argument("--cli-replay", metavar="DIR")
     o.add_argument("--closed-days", type=int, metavar="N", help="0 sends every closed item (first import)")
     o.add_argument("--dry-run", action="store_true")
+    ht = sp.add_parser("hermes-threads")
+    ht.add_argument("--config", required=True)
+    ht.add_argument("--dry-run", action="store_true")
     pc = sp.add_parser("paperclip")
     pc.add_argument("--config", required=True)
     pc.add_argument("--replay", metavar="DIR", help="read recorded responses from DIR instead of Paperclip")
@@ -485,6 +537,8 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
         return _sync_paperclip(args, env, post, paperclip_get, now)
     if args.connector == "orca":
         return _sync_orca(args, env, post, run_cli, now)
+    if args.connector == "hermes-threads":
+        return _sync_hermes_threads(args, env, post, now)
     if args.connector == "asks":
         return _sync_asks(args, env, post)
     if args.connector == "github":

@@ -1,0 +1,120 @@
+{
+  "runs": [
+    {
+      "day": "2026-12-08",
+      "now": 1796691600,
+      "signals": [
+        {
+          "id": "promise:syn-a",
+          "kind": "promise_forgotten",
+          "title": "Synthetic item A",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-a",
+          "seen_at": "2026-12-08T01:00:00Z",
+          "message_text": "SYNTHETIC MESSAGE BODY"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-09",
+      "now": 1796778000,
+      "signals": [
+        {
+          "id": "promise:syn-a",
+          "kind": "promise_forgotten",
+          "title": "Synthetic item A",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-a",
+          "seen_at": "2026-12-08T01:00:00Z",
+          "message_text": "SYNTHETIC MESSAGE BODY"
+        },
+        {
+          "id": "promise:syn-b",
+          "kind": "promise_unclear",
+          "title": "Synthetic item B",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-b",
+          "seen_at": "2026-12-08T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-10",
+      "now": 1796864400,
+      "signals": [
+        {
+          "id": "promise:syn-a",
+          "kind": "promise_forgotten",
+          "title": "Synthetic item A",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-a",
+          "seen_at": "2026-12-08T01:00:00Z",
+          "message_text": "SYNTHETIC MESSAGE BODY"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-11",
+      "now": 1796950800,
+      "signals": []
+    },
+    {
+      "day": "2026-12-12",
+      "now": 1797037200,
+      "signals": [
+        {
+          "id": "background:syn-e",
+          "kind": "background_lost",
+          "title": "Synthetic item E",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-e",
+          "seen_at": "2026-12-08T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-13",
+      "now": 1797123600,
+      "signals": [
+        {
+          "id": "background:syn-e",
+          "kind": "background_lost",
+          "title": "Synthetic item E",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-e",
+          "seen_at": "2026-12-08T01:00:00Z"
+        },
+        {
+          "id": "background:syn-c",
+          "kind": "background_lost",
+          "title": "Synthetic item C",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-c",
+          "seen_at": "2026-12-08T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-14",
+      "now": 1797210000,
+      "signals": [
+        {
+          "id": "background:syn-e",
+          "kind": "background_lost",
+          "title": "Synthetic item E",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-e",
+          "seen_at": "2026-12-08T01:00:00Z"
+        },
+        {
+          "id": "background:syn-c",
+          "kind": "background_lost",
+          "title": "Synthetic item C",
+          "next_step": "Synthetic next step",
+          "link": "https://example.invalid/syn-c",
+          "seen_at": "2026-12-08T01:00:00Z"
+        }
+      ]
+    }
+  ]
+}

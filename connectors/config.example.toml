@@ -54,6 +54,12 @@ cache = "orca-cache.json"      # worker dispatch -> Orca repo id; relative to th
 [orca.repo_aliases]            # a repo's name in Orca -> its name in the repo map (renamed repos)
 # "acme/old-name" = "acme/app"
 
+[hermes_threads]               # `loopboard sync hermes-threads`: owed follow-ups from a signals file, source hermes-threads
+signals_file = "hermes-signals.json"   # written by the host: {"signals": [...]}; relative to this file
+state_file = "hermes-threads-state.json"  # consecutive-run counts per signal; relative to this file
+project_key = "DEMO"           # Loopboard project the rows are filed under
+# consecutive_runs = 2         # a signal becomes a row after this many runs in a row
+
 [paperclip]                    # `loopboard sync paperclip`: issues and pending approvals, source paperclip
 url = "https://paperclip.example.test"   # the Paperclip server (https)
 key_env = "PAPERCLIP_READ_KEY"           # env var holding a Paperclip key of a Viewer-only board user
