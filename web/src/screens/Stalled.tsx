@@ -23,7 +23,7 @@ export default function Stalled() {
     <main className="screen list">
       <div className="top">
         <h1 className="t">Stalled</h1>
-        <p className="s">{`No activity past the stall threshold · ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`}</p>
+        <p className="s">{`No activity past the stall threshold${rows.some((r) => r.no_question) ? ', or waiting on you with no question' : ''} · ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`}</p>
       </div>
       <Breadcrumb screen="stalled" project={project} projects={projects} />
       <div className="body">

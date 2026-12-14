@@ -83,4 +83,5 @@ it('test_stalled_marks_a_stale_waiter_as_waiting_on_you_no_question', async () =
   const row = screen.getByText('Umbrella').closest('li')!
   expect(row.querySelector('.flag.nq')!.textContent).toBe('waiting on you, no question')
   expect(screen.getByText('Slow').closest('li')!.querySelector('.flag.nq')).toBeNull()
+  expect(document.querySelector('.top .s')!.textContent).toBe('No activity past the stall threshold, or waiting on you with no question · 2 items')
 })
