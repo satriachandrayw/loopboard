@@ -635,6 +635,44 @@ r="$(api GET /api/tasks/TEXT-1)"
 [ "$(printf '%s' "${r%$'\n'*}" | jget "(d['description'], d['goal'], d['acceptance_criteria'])" 2>/dev/null)" \
   = "('The owner wrote this.', 'A card shows its text.', ['it shows.'])" ] \
   && ok "19 after the owner's edit a sync keeps the owner's text" || fail "19 person wins -> $r"
+
+# 20: runner progress (docs/design-task-page-f.md, Part A). An Orca item with two progress lines is sent twice
+# (each line stored once), then its waiter flips twice: the task's activity shows both lines and folds the flips.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" python3 - <<'PY' && ok "20 progress lines stored once, shown, waiter flips folded" || fail "20 runner progress"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+iso = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+lines = [{"ref": "e2", "at": iso(100), "by": "helper", "kind": "comment", "text": "Reel scheduled for Thursday."},
+         {"ref": "report:ctx_p", "at": iso(200), "by": "builder", "kind": "report", "text": "Draft ready for review."}]
+def item(ago, waiting):
+    return {"external_id": "helper#20", "title": "Acceptance progress item", "status_category": "in_progress",
+            "waiting_on": waiting, "project_key": "DEMO", "last_activity_at": iso(ago), "own_task": True,
+            "progress": lines}
+for ago, waiting in ((300, "agent:helper"), (300, "agent:helper"), (250, "human:owner"), (240, "agent:helper")):
+    st, out = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item(ago, waiting)]})
+    assert st == 200, (st, out)
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}[
+    "Acceptance progress item"]
+st, d = call("GET", f"/api/tasks/{key}?activity_limit=50", os.environ["LB_RW"])
+assert st == 200, (st, d)
+got = [(r["ref"], r["text"]) for r in d["activity"] if r["type"] == "progress"]
+assert got == [("e2", "Reel scheduled for Thursday."), ("report:ctx_p", "Draft ready for review.")], got
+assert d["sync_hidden"] >= 2, d["sync_hidden"]
+assert not [r for r in d["activity"] if r["type"] == "event" and r["kind"] == "task.updated"
+            and set(r["payload"]) == {"waiting_on"}], d["activity"]
+st, a = call("GET", f"/api/tasks/{key}?activity_limit=50&changes=all", os.environ["LB_RW"])
+assert a["activity_total"] == d["activity_total"] + d["sync_hidden"], (a["activity_total"], d["activity_total"])
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
