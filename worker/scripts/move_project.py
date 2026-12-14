@@ -9,7 +9,7 @@ database and prints.
   uv run python scripts/move_project.py PLAN.json --d1 --undo DIR/move-undo-<ts>.json
 
 PLAN.json: {"src": "OLD", "dst": "NEW", "epics": ["OLD-E6"], "tasks": ["OLD-130"], "keep": ["OLD-49"],
-            "words": ["cekmitra"], "keep_decisions": ["D-12"], "reorganise": {"new_epics": [{"title": "...", "goal": "...",
+            "words": ["toolapp"], "keep_decisions": ["D-12"], "reorganise": {"new_epics": [{"title": "...", "goal": "...",
             "waiting_on": "agent:hermes", "tasks": ["OLD-129"]}], "renames": {"NEW-E8": "New title"}}}
 Tasks in `reorganise` may be named by their old keys.
 

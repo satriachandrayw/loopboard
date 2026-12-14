@@ -11,7 +11,7 @@ from tests.test_auth import add_token, bearer
 
 NOW = 1794556800
 TS = "2026-11-12T07:00:00Z"
-WORDS = ["cekmitra", "intelxtual"]
+WORDS = ["toolapp", "acmetool"]
 SPEC = dict(src="LAW", dst="CHECK", epics=["LAW-E2"], tasks=["LAW-3"], keep=["LAW-2"], words=WORDS)
 
 
@@ -30,26 +30,26 @@ async def seed(repo):
     """LAW (the law site) and CHECK (the product). LAW-E2 is the product's epic living in LAW."""
     for key, name in (("LAW", "Law site"), ("CHECK", "Check")):
         await writes.create_project(repo, key=key, name=name, actor="t", now=NOW)
-    for project, title in (("LAW", "Site"), ("LAW", "Cek Mitra product"), ("CHECK", "Existing")):
+    for project, title in (("LAW", "Site"), ("LAW", "Tool App product"), ("CHECK", "Existing")):
         await writes.create_epic(repo, project_key=project, body=EpicIn(title=title, goal="A goal.", waiting_on="agent:coder"), actor="t",
                                  now=NOW)
     await writes.create_task(repo, project_key="CHECK", body=task_in("Existing check work", "CHECK-E1"),
                              actor="t", now=NOW)  # CHECK-1
-    for summary, epic in (("cekmitra orders", "LAW-E2"), ("Blog author links", "LAW-E2"),
-                          ("IntelXtual report", None), ("Site footer", "LAW-E1"), ("cekmitra orders again", None),
+    for summary, epic in (("toolapp orders", "LAW-E2"), ("Blog author links", "LAW-E2"),
+                          ("AcmeTool report", None), ("Site footer", "LAW-E1"), ("toolapp orders again", None),
                           ("Order page copy", "LAW-E2")):
         await writes.create_task(repo, project_key="LAW", body=task_in(summary, epic), actor="t", now=NOW)
     # LAW-5 merged into LAW-1: its key must keep resolving after the move too.
     await writes.merge_tasks(repo, key="LAW-5", into="LAW-1", actor="t", now=NOW)
     await gh(repo, "acme/site#1", "PR for orders", task_key="LAW-1", project_key="LAW")
     await gh(repo, "acme/site#2", "PR for blog", task_key="LAW-2", project_key="LAW")
-    await gh(repo, "acme/site#3", "cekmitra: search box", project_key="LAW")
+    await gh(repo, "acme/site#3", "toolapp: search box", project_key="LAW")
     await gh(repo, "acme/site#4", "blog: new post", project_key="LAW")
     t3 = await repo.first("select id from tasks where key = 'LAW-3'")
     await repo.execute("insert into doc_links(subject_type, subject_id, kind, ref, title, role, added_by, added_at) "
                        "values ('task', ?, 'url', 'https://x.test/plan', 'Plan', 'plan', 't', ?)", (t3["id"], NOW))
     law = await repo.first("select id from projects where key = 'LAW'")
-    for code, q, task_id in (("D-1", "Ship the report?", t3["id"]), ("D-2", "Price the CekMitra report?", None),
+    for code, q, task_id in (("D-1", "Ship the report?", t3["id"]), ("D-2", "Price the ToolApp report?", None),
                              ("D-3", "Publish the blog post?", None)):
         await repo.execute(
             "insert into decisions(reply_code, project_id, task_id, question, source, external_id, created_at, "
@@ -178,9 +178,9 @@ async def test_writes_by_old_key_reach_the_moved_task(repo):
     await moves.apply(repo, await moves.plan(repo, **SPEC), actor="hermes", now=NOW + 60)
     t = await writes.patch_task(repo, key="LAW-3", changes=TaskPatch(goal="Ship the report"), actor="t", now=NOW + 99)
     assert (t["key"], t["goal"]) == ("CHECK-3", "Ship the report")
-    e = await writes.patch_epic(repo, key="LAW-E2", changes=writes.EpicPatch(title="Cek Mitra"), actor="t",
+    e = await writes.patch_epic(repo, key="LAW-E2", changes=writes.EpicPatch(title="Tool App"), actor="t",
                                 now=NOW + 99)
-    assert (e["key"], e["title"]) == ("CHECK-E2", "Cek Mitra")
+    assert (e["key"], e["title"]) == ("CHECK-E2", "Tool App")
 
 
 async def test_old_keys_are_never_handed_out_again(repo):

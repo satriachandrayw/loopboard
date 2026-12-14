@@ -3,7 +3,7 @@
 A rule sends an item of project `from` to project `to` when it names a `to` key (`CHECK-12`,
 `CHECK-E3`) or any of its words appears in its text: title, head branch, labels, an Orca item's
 description and worker titles, an ask's question. Words match without case, spaces, `-` or `_`
-("Cek Mitra" = "cek-mitra" = "cekmitra"). The first matching rule wins; an item no rule matches keeps
+("Tool App" = "tool-app" = "toolapp"). The first matching rule wins; an item no rule matches keeps
 its project. Rules live in the connector config as `[[routing]]` tables, or in a shared file named by
 `[general] routing_file` (docs/connectors.md § Routing rules).
 """

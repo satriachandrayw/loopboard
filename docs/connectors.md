@@ -421,7 +421,7 @@ when:
 - it names a key of the `to` project (`NEW-12`, `NEW-E3`), as its title prefix or anywhere in a text
   below, or (asks) as its `task`; or
 - one of the rule's `words` appears in one of its texts, ignoring case, spaces, `-` and `_`
-  (`"Cek Mitra"`, `cek-mitra` and `cekmitra` are one word).
+  (`"Tool App"`, `tool-app` and `toolapp` are one word).
 
 | Connector | Texts read |
 | --- | --- |

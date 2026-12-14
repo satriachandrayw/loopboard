@@ -6,7 +6,7 @@ import pytest
 from loopboard_connectors import asks, cli, github, github_issues, kanban, orca, routing
 from loopboard_connectors.contract import ConfigError
 
-RULE = {"from": "LAW", "to": "CHECK", "words": ["cekmitra", "Cek Mitra", "intelxtual"]}
+RULE = {"from": "LAW", "to": "CHECK", "words": ["toolapp", "Tool App", "acmetool"]}
 NOW = 1794556800  # 2026-11-12T08:00:00Z
 TS = "2026-11-12T07:00:00Z"
 
@@ -18,7 +18,7 @@ def route(*rules):
 # --- the rule itself -------------------------------------------------------------------------------
 
 def test_a_word_in_the_title_moves_the_item():
-    assert route()("LAW", texts=["cekmitra: add the AHU guard"]) == "CHECK"
+    assert route()("LAW", texts=["toolapp: add the AHU guard"]) == "CHECK"
 
 
 def test_no_word_keeps_the_project():
@@ -27,14 +27,14 @@ def test_no_word_keeps_the_project():
 
 def test_words_match_without_case_spaces_dashes_or_underscores():
     r = route()
-    assert r("LAW", texts=["Integra Law: CekMitra district runner"]) == "CHECK"
-    assert r("LAW", texts=["cek-mitra page"]) == "CHECK"
-    assert r("LAW", texts=["feat/cek_mitra_portal"]) == "CHECK"
-    assert r("LAW", texts=["IntelXtual C17: search says what to do next"]) == "CHECK"
+    assert r("LAW", texts=["Site: ToolApp district runner"]) == "CHECK"
+    assert r("LAW", texts=["tool-app page"]) == "CHECK"
+    assert r("LAW", texts=["feat/tool_app_portal"]) == "CHECK"
+    assert r("LAW", texts=["AcmeTool C17: search says what to do next"]) == "CHECK"
 
 
 def test_any_text_counts_a_branch_or_label_too():
-    assert route()("LAW", texts=["Add the order page", None, "wt/cekmitra-orders"]) == "CHECK"
+    assert route()("LAW", texts=["Add the order page", None, "wt/toolapp-orders"]) == "CHECK"
 
 
 def test_a_key_of_the_target_project_moves_the_item():
@@ -52,19 +52,19 @@ def test_a_key_of_another_project_does_not_move_it():
 
 def test_only_items_of_the_from_project_move():
     r = route()
-    assert r("OTHER", texts=["cekmitra"]) == "OTHER"
-    assert r(None, texts=["cekmitra"]) is None
+    assert r("OTHER", texts=["toolapp"]) == "OTHER"
+    assert r(None, texts=["toolapp"]) is None
 
 
 def test_first_matching_rule_wins():
     r = route(RULE, {"from": "LAW", "to": "SITE", "words": ["blog"]})
-    assert r("LAW", texts=["cekmitra blog widget"]) == "CHECK"
+    assert r("LAW", texts=["toolapp blog widget"]) == "CHECK"
     assert r("LAW", texts=["blog: new post"]) == "SITE"
 
 
 def test_no_rules_is_identity():
     r = routing.router([])
-    assert r("LAW", texts=["cekmitra"]) == "LAW"
+    assert r("LAW", texts=["toolapp"]) == "LAW"
 
 
 @pytest.mark.parametrize("bad", [
@@ -75,7 +75,7 @@ def test_no_rules_is_identity():
     {"from": "LAW", "to": "CHECK"},
     {"from": "LAW", "to": "CHECK", "words": []},
     {"from": "LAW", "to": "CHECK", "words": ["  "]},
-    {"from": "LAW", "to": "CHECK", "words": "cekmitra"},
+    {"from": "LAW", "to": "CHECK", "words": "toolapp"},
     {"from": "LAW", "to": "CHECK", "words": ["x"], "paths": ["apps/x"]},
     "not a table",
 ])
@@ -86,7 +86,7 @@ def test_bad_rules_are_config_errors(bad):
 
 def test_rules_load_from_the_config_and_a_shared_file(tmp_path):
     (tmp_path / "routing.toml").write_text(
-        '[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["cekmitra"]\n')
+        '[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["toolapp"]\n')
     cfg = {"general": {"routing_file": "routing.toml"},
            "routing": [{"from": "LAW", "to": "SITE", "words": ["blog"]}]}
     rules = routing.load_rules(cfg, tmp_path / "connectors.toml")
@@ -119,8 +119,8 @@ def _fetch(prs):
 
 
 def test_github_prs_route_by_title_and_branch():
-    prs = [_pr(1, "cekmitra: add the order page"), _pr(2, "blog: new article"),
-           _pr(3, "Add the order page", head="feat/cekmitra-orders"), _pr(4, "[CHECK-7] Fix search")]
+    prs = [_pr(1, "toolapp: add the order page"), _pr(2, "blog: new article"),
+           _pr(3, "Add the order page", head="feat/toolapp-orders"), _pr(4, "[CHECK-7] Fix search")]
     items = github.collect(_fetch(prs), repos={"owner/site": "LAW"}, human="owner", agent_logins={},
                            live_branches={}, lookback_days=14, now=NOW, route=route())
     got = {i.external_id: i.project_key for i in items}
@@ -137,8 +137,8 @@ def _issue(n, title, labels=()):
 
 
 def test_github_issues_route_by_title_and_labels():
-    issues = [_issue(1, "Order page breaks on phones", labels=["cekmitra"]), _issue(2, "Blog author link"),
-              _issue(3, "IntelXtual: AHU no-match copy")]
+    issues = [_issue(1, "Order page breaks on phones", labels=["toolapp"]), _issue(2, "Blog author link"),
+              _issue(3, "AcmeTool: AHU no-match copy")]
 
     def graphql(query, variables):
         nodes = issues if variables["states"] == ["OPEN"] else []
@@ -150,7 +150,7 @@ def test_github_issues_route_by_title_and_labels():
 
 
 def test_kanban_cards_route_by_title():
-    tasks = [{"id": "t_1", "status": "todo", "title": "Integra Law: CekMitra district runner", "tenant": "law",
+    tasks = [{"id": "t_1", "status": "todo", "title": "Site: ToolApp district runner", "tenant": "law",
               "created_at": 1794550000},
              {"id": "t_2", "status": "todo", "title": "Integra Law: blog author links", "tenant": "law",
               "created_at": 1794550000}]
@@ -170,8 +170,8 @@ def _orca_item(n, title, description="", worker_title="Worker"):
 
 
 def test_orca_items_and_their_workers_route_together():
-    raws = [_orca_item(1, "Order page", description="The cekmitra order page"),
-            _orca_item(2, "Blog author links"), _orca_item(3, "Search limits", worker_title="IntelXtual search")]
+    raws = [_orca_item(1, "Order page", description="The toolapp order page"),
+            _orca_item(2, "Blog author links"), _orca_item(3, "Search limits", worker_title="AcmeTool search")]
 
     def run_cli(argv):
         return json.dumps({"ok": True, "result": {"items": raws}})
@@ -185,7 +185,7 @@ def test_orca_items_and_their_workers_route_together():
 def test_asks_route_by_question(tmp_path):
     f = tmp_path / "asks.json"
     f.write_text(json.dumps({"asks": [
-        {"code": "D-1", "question": "Ship the CekMitra order page?", "project": "integra law", "status": "open",
+        {"code": "D-1", "question": "Ship the ToolApp order page?", "project": "integra law", "status": "open",
          "updated_at": NOW},
         {"code": "D-2", "question": "Publish the blog post?", "project": "integra law", "status": "open",
          "updated_at": NOW}]}))
@@ -209,14 +209,14 @@ class Poster:
 
 def test_cli_github_routes_with_the_config_rules(tmp_path, capsys):
     (tmp_path / "routing.toml").write_text(
-        '[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["cekmitra", "intelxtual"]\n')
+        '[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["toolapp", "acmetool"]\n')
     p = tmp_path / "github.toml"
     p.write_text('[loopboard]\nurl = "https://lb.example.test/"\ntoken_env = "LB_TOKEN"\n'
                  '[general]\nhuman = "owner"\nrouting_file = "routing.toml"\n'
                  '[github]\ntoken_env = "GH_TOKEN"\n[github.repos]\n"owner/site" = "LAW"\n')
     post = Poster()
     code = cli.main(["sync", "github", "--config", str(p)], env={"LB_TOKEN": "lb_x", "GH_TOKEN": "ghp_x"},
-                    post=post, fetch_json=_fetch([_pr(1, "cekmitra: order page"), _pr(2, "blog: new post")]),
+                    post=post, fetch_json=_fetch([_pr(1, "toolapp: order page"), _pr(2, "blog: new post")]),
                     now=NOW)
     assert code == 0, capsys.readouterr()
     assert {i["external_id"]: i["project_key"] for i in post.items} == {"owner/site#1": "CHECK",
@@ -224,13 +224,13 @@ def test_cli_github_routes_with_the_config_rules(tmp_path, capsys):
 
 
 def test_cli_orca_takes_the_rules_of_its_repos_from_file(tmp_path, capsys):
-    (tmp_path / "routing.toml").write_text('[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["cekmitra"]\n')
+    (tmp_path / "routing.toml").write_text('[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = ["toolapp"]\n')
     (tmp_path / "github.toml").write_text('[general]\nrouting_file = "routing.toml"\n'
                                           '[github.repos]\n"owner/site" = "LAW"\n')
     p = tmp_path / "orca.toml"
     p.write_text('[loopboard]\nurl = "https://lb.example.test/"\ntoken_env = "LB_TOKEN"\n'
                  '[orca]\nbot = "Pinot"\nrepos_from = "github.toml"\n')
-    raws = [_orca_item(1, "cekmitra order page"), _orca_item(2, "Blog author links")]
+    raws = [_orca_item(1, "toolapp order page"), _orca_item(2, "Blog author links")]
     post = Poster()
     code = cli.main(["sync", "orca", "--config", str(p)], env={"LB_TOKEN": "lb_x"}, post=post,
                     run_cli=lambda argv: json.dumps({"ok": True, "result": {"items": raws}}), now=NOW)
@@ -246,6 +246,6 @@ def test_cli_bad_rule_exits_2_and_posts_nothing(tmp_path, capsys):
                  '[[routing]]\nfrom = "LAW"\nto = "CHECK"\nwords = []\n')
     post = Poster()
     code = cli.main(["sync", "github", "--config", str(p)], env={"LB_TOKEN": "lb_x", "GH_TOKEN": "ghp_x"},
-                    post=post, fetch_json=_fetch([_pr(1, "cekmitra: order page")]), now=NOW)
+                    post=post, fetch_json=_fetch([_pr(1, "toolapp: order page")]), now=NOW)
     assert code == 2 and post.items == []
     assert "routing" in json.loads(capsys.readouterr().out.strip().splitlines()[-1])["error"]
