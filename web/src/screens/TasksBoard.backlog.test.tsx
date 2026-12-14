@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TasksBoard from './TasksBoard'
@@ -14,8 +14,8 @@ const E1 = { key: 'DEMO-E1', title: 'First epic', progress: { done: 0, total: 4 
 const data = (extraReview: unknown[] = []) => tasksBoard([
   { epic: E1, tasks: {
     todo: [
-      taskView(1, 'todo', { summary: 'Planned with a goal', goal: 'Ship it', in_backlog: false, waits_on_you: false }),
       taskView(2, 'todo', { summary: 'Untriaged idea', in_backlog: true, waits_on_you: false }),
+      taskView(1, 'todo', { summary: 'Planned with a goal', goal: 'Ship it', in_backlog: false, waits_on_you: false }),
       taskView(3, 'todo', { summary: 'Another idea', in_backlog: true, waits_on_you: false }),
     ],
     in_progress: [taskView(4, 'in_progress', { summary: 'Running', in_backlog: false, waits_on_you: false })],
@@ -35,8 +35,8 @@ it('test_backlog_tasks_hide_behind_one_control', async () => {
   await userEvent.click(toggle)
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
   const todo = document.querySelector('[data-column="todo"]') as HTMLElement
-  expect(within(todo).getByText('Untriaged idea')).toBeTruthy()
-  expect(within(todo).getByText('Another idea')).toBeTruthy()
+  // the opened backlog follows the default cards, so what was already there stays on top
+  expect([...todo.querySelectorAll('h3.ti')].map((h) => h.textContent)).toEqual(['Planned with a goal', 'Untriaged idea', 'Another idea'])
   await userEvent.click(toggle)
   expect(screen.queryByText('Untriaged idea')).toBeNull()
 })

@@ -123,7 +123,12 @@ export default function TasksBoard() {
   // "you" means a question of its own on Needs you (onYou), not the stored waiter.
   const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) : waitKind(t.waiting_on) === waiting)
   const matching = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
-  const cell = (lane: TaskLane, col: string) => matching(lane, col).filter((t) => backlogOpen || !t.in_backlog)
+  // An opened Backlog follows the default cards, so what was already there stays on top.
+  const cell = (lane: TaskLane, col: string) => {
+    const ts = matching(lane, col)
+    const shown = ts.filter((t) => !t.in_backlog)
+    return backlogOpen ? [...shown, ...ts.filter((t) => t.in_backlog)] : shown
+  }
   const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
   const lanes = epic ? allLanes.filter((l) => l.epic?.key === epic) : allLanes
   const epicLane = epic ? lanes[0] : undefined
