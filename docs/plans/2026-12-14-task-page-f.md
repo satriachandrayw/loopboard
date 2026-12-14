@@ -20,6 +20,7 @@ part. Each is live on its own and shows nothing made up:
    - 2A: runner progress on every task (`progress` per item from the Orca and Kanban connectors, shown in the
      task's Last row and activity);
    - 2B: the open-work list per project, with the Quiet mark;
+   - 2C (follow-up, scoped but not yet in tasks): push progress on the event, with the syncs as the backup;
 3. the nudge (`comment` runner-queue kind);
 4. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
 5. board cards and Needs you rows, with per-state PR counts.
@@ -421,6 +422,10 @@ create index progress_item_at on progress (item_id, at);
 3. Set `[orca] send_progress = true` and `[kanban] send_progress = true` in the owner's connector configs. A
    Worker older than step 1 refuses the unknown key (422 on the whole request), so this comes only after the
    deploy is live.
+4. Transport (design § How fast a line reaches the task, pick c): on the owner's host, give the Kanban leg its
+   own 5-minute no-agent job (`LOOPBOARD_SYNC_CONNECTORS=kanban`, as the Orca job does) and drop `kanban` from
+   the 15-minute job's legs. Orca already runs every 5 minutes. This is a change in the owner's home repo, not
+   in this repo. Check: two runs in a row, silent and rc 0, about 5 minutes apart.
 
 ### Task 2A.1: Migration, model and ingest
 
@@ -696,6 +701,40 @@ project's epic titles; one select of each task's newest progress line
 - The project link opens the list, and the Tasks board has no `No epic` lane.
 - The open-work read stays within its query cap.
 - The gate is green.
+
+---
+
+## Slice 2C (follow-up): push progress on the event
+
+Named here, so its scope is fixed. It gets its tasks once 2A is live and the owner picks push (design § How fast
+a line reaches the task, option b).
+
+**What the owner sees when it is live:** a bot's comment on an Orca item, or a Kanban card's result or block
+reason, shows on the task about 5 to 10 seconds after the runner records it. An open page shows it when its tab
+regains focus. The timed syncs keep running as the backup. Kanban comments and Orca worker reports still arrive by
+sync.
+
+**Size:** small in this repo, medium overall.
+
+**Pieces:**
+- **This repo, connectors:** `loopboard sync orca --item <n>` and `loopboard sync kanban --card <id>`. Each
+  builds the same payload as the full sync for one record and posts it to `/api/ingest` with the same token and
+  config. It is idempotent, so it may race the timed sync. Tests: argv allowlisted; payload equal to the full
+  sync's entry for that record; no other record read.
+- **This repo, web:** refetch the task view and the open-work list on `visibilitychange` to visible. Test: a
+  focus event triggers one fetch.
+- **This repo, Worker:** nothing. No new route, token scope or Access path: `/api/ingest` already has its bypass
+  app, and each source already has its ingest token.
+- **Owner's home repo (outside this repo):**
+  - a Hermes plugin subscribed to `kanban_task_completed` and `kanban_task_blocked`, which starts the one-card
+    sync detached and never blocks the hook (debounce 10 s per card);
+  - a `post_tool_call` hook in the Orca bot's Hermes profile, matching the item comment and status calls, which
+    starts the one-item sync the same way.
+- **Release:** merge, fast-forward the sync checkout, install the plugin and the hook, then restart the gateway
+  and the bot's session (the owner's OK for each restart).
+
+**Done when:** a seeded comment and a seeded card completion each reach the task within 30 seconds with the timed
+syncs paused, and a second run of the timed sync adds no duplicate line.
 
 ---
 
@@ -1070,8 +1109,8 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 ## Later (named, not planned)
 
-- **Agent-written lines pushed by the runner:** slice 2A pulls the runner's lines on each sync. A runner write
-  route with runner tokens and a new event kind would make them arrive at once.
+- **Runner-written lines through a runner route:** slice 2C pushes through the connectors' one-record sync. A
+  runner write route with runner tokens and a new event kind would let any runner write a line with no connector.
 - **The owner's own Orca comments as `You` rows** in the activity.
 - **Orca items with no project** stay in Unfiled only (no project's open-work list holds them).
 - **The epic page in F, with the same Next rule (#10):** writing goals and descriptions to a standard (#13)

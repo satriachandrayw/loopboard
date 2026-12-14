@@ -371,6 +371,37 @@ the record. Text is shown through the Worker's existing secret redaction.
 - **Kanban:** the read-only events pass already in place also selects `task_comments` and the `summary` and
   `reason` of `completed`, `review_requested` and `blocked` events, for the listed cards, in the same pass.
 
+**How fast a line reaches the task.** The tracker-and-queue design has runners report progress as it happens,
+with the timed syncs as the safety net. The delay below runs from "the runner records the line" to "the task
+shows it after a page load". Interval and run times were measured from the owner's sync jobs on 14 Dec 2026.
+
+| Transport | Orca comment or report | Kanban result or block reason | Build |
+| --- | --- | --- | --- |
+| a) Timed syncs as today (Orca every 5 min, Kanban every 15 min plus a ~6 min run) | 1 to 7 min, ~4 on average | up to ~27 min, ~11 on average | none beyond 2A |
+| c) Timed syncs, with the Kanban leg on its own 5-minute job like Orca | 1 to 7 min | 1 to 7 min | one cron entry on the owner's host |
+| b) Push on the event, timed syncs kept as the backup | ~5 to 10 s | ~5 to 10 s (comments still by sync) | slice 2C |
+
+What push needs on each runner:
+- **Orca:** Orca has no outbound event for an item comment (its plugin hooks cover terminals, workspaces,
+  editors and agent prompts and tools only). The bot that writes the comment runs on Hermes, so a
+  `post_tool_call` hook in that bot's Hermes profile matches the item comment or status call and runs a
+  one-item sync.
+- **Kanban:** Hermes Kanban fires `kanban_task_completed` (with the summary) and `kanban_task_blocked` (with the
+  reason) after each commit. A Hermes plugin subscribed to them runs a one-card sync. Comments fire no hook, so
+  they stay on the timed sync.
+- **Loopboard:** nothing new. The one-record sync posts the same payload to `/api/ingest` with the runner's
+  existing ingest token. That path already has its Access bypass, so there is no new route, token scope or
+  Access path. Ingest is idempotent (lines are `insert or ignore`, older item states are skipped), so a push
+  racing the timed sync is harmless.
+- **Owner's host:** the plugin needs a gateway restart, and the hook needs a restart of the bot's session.
+  Both need the owner's OK.
+- **Web:** the page refetches the task and the list when its tab regains focus, so a pushed line shows
+  without a manual reload.
+
+The plan's pick is c in 2A and b as follow-up slice 2C. Push is the bigger build (two runner-side hooks, a
+plugin, two restarts), and c alone brings Kanban from up to ~27 minutes down to the same 1 to 7 minutes as
+Orca.
+
 **On the task page** (slice 1's page):
 - the activity read adds the task's progress lines (one query, task page only) as rows of type `progress`;
 - the default activity hides sync changes: a `task.updated` whose only change is `waiting_on`, and an
@@ -458,7 +489,7 @@ The plan ships F in five slices that each stand alone:
 
 1. **The task page on today's data** (front end only, no migration).
 2. **Nothing orphaned**, in two parts: **2A** runner progress on every task, then **2B** the open-work list
-   (§ Nothing orphaned).
+   (§ Nothing orphaned). A follow-up, **2C**, pushes progress on the event instead of waiting for the sync.
 3. **The nudge.**
 4. **The heartbeat.**
 5. **Board cards and Needs you rows.**
@@ -502,13 +533,16 @@ The owner's answers (14 Dec 2026):
   (plan Task 2B.1).
 - **Which part ships first.** Pick: 2A (progress), then 2B (the list). The other option is the list first on
   today's data; the plan's parts then swap places and 2B's Last rule starts at its second step.
+- **How progress travels** (§ Nothing orphaned, How fast a line reaches the task). Pick: timed syncs with
+  Kanban on its own 5-minute job (1 to 7 min for both), then push on the event as slice 2C (~5 to 10 s). Other
+  options: the syncs as they are (Kanban up to ~27 min); or push now, inside 2A.
 - **Activity order.** Pick: oldest first, as F has it (#20's done-when says newest first). The list always shows
   the newest line.
 
 ## Later (named, not planned)
 
-- **Agent-written lines pushed by the runner:** today the connectors pull the runner's lines on each sync. A
-  runner write route (runner tokens, a new event kind) would make them arrive at once.
+- **Runner-written lines through a runner route:** slice 2C pushes through the connectors' one-record sync. A
+  runner write route (runner tokens, a new event kind) would let any runner write a line with no connector.
 - **The owner's own comments on an Orca item** as `You` rows in the activity.
 - **Orca items with no project:** an item with no PR, GitHub link or worker stays Unfiled by the owner's ruling,
   so it is in no project's open-work list. It shows in Unfiled only.
