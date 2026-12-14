@@ -43,4 +43,11 @@ if [ -f "$ROOT/web/package-lock.json" ]; then
     && grep -qxF "  X-Content-Type-Options: nosniff" "$BUILT" && grep -qxF "/*" "$BUILT" \
     || { echo "built _headers lacks CSP or nosniff for /*" >&2; exit 1; }
   echo "built _headers ok"
+  echo "== built fonts"
+  ASSETS="$ROOT/worker/public/assets"
+  if ! compgen -G "$ASSETS/dm-sans-latin-wght-normal-*.woff2" >/dev/null || compgen -G "$ASSETS/geist-*" >/dev/null; then
+    echo "built fonts: DM Sans missing or Geist left" >&2
+    exit 1
+  fi
+  echo "built fonts ok"
 fi
