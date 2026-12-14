@@ -16,6 +16,7 @@ def test_plain_line_strips_ids_hashes_links_utc():
     assert plain_line("Worker ctx_ce1fe0793508 is green at head 119512cfe034870727863fb1235f8124a7e02409 now.") == \
         "Worker is green at head now."
     assert plain_line("Deploy done at 03:10 UTC, version 2026.12 kept.") == "Deploy done, version 2026.12 kept."
+    assert plain_line("Host gate green at 6195a96 (worker 792 passed); pushed.") == "Host gate green (worker 792 passed); pushed."
 
 
 def test_plain_line_takes_the_first_paragraph_and_drops_markdown():

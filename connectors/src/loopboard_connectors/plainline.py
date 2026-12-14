@@ -3,7 +3,7 @@ progress line. A runner writes one plain sentence for the owner first; this rule
 
 1. take the first paragraph (up to the first blank line), drop markdown emphasis (`**`, `__`) and leading `#`, `>`
    and `-`, and join its lines with a space;
-2. remove links with the brackets around them, ` as <hash>` and bare hex hashes (7 to 40 characters with a digit),
+2. remove links with the brackets around them, ` as <hash>` and ` at <hash>`, bare hex hashes (7 to 40 characters with a digit),
    `ctx_<hex>`-style tokens, and `<hh:mm> UTC` times;
 3. keep the first sentence (up to `. `, `! ` or `? `);
 4. cut it to 140 characters at a word boundary with `…`.
@@ -23,7 +23,7 @@ _URL = r"(?:https?://|www\.)[^\s)\]>]+"
 # A link with the brackets around it: `(https://…)`, `[https://…]`, `<https://…>`, else a bare link.
 _LINK = re.compile(rf"\s*[(\[<]\s*{_URL}\s*[)\]>]|\s*{_URL}")
 _HEX = r"(?=[0-9a-f]*[0-9])[0-9a-f]{7,40}"
-_AS_HASH = re.compile(rf"\s+as\s+{_HEX}\b")
+_AS_HASH = re.compile(rf"\s+(?:as|at)\s+{_HEX}\b")
 _HASH = re.compile(rf"\s*\b{_HEX}\b")
 _TOKEN = re.compile(r"\s*\b[a-z]{2,10}_[0-9a-f]{6,}\b")
 _UTC = re.compile(r"(?:\s+at)?\s*\b\d{1,2}:\d{2}(?::\d{2})?\s*UTC\b")

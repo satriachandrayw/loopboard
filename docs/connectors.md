@@ -31,7 +31,7 @@ A Worker older than the progress release refuses the key (422 on the whole reque
 once that Worker is live. With the switch off the payloads are byte-for-byte what they were.
 
 Every text goes through the plain-line rule (`plainline.plain_line`): the first paragraph with markdown
-emphasis and leading `#`, `>` and `-` dropped and its lines joined; links (with their brackets), ` as <hash>`,
+emphasis and leading `#`, `>` and `-` dropped and its lines joined; links (with their brackets), ` as <hash>`, ` at <hash>`,
 bare hex hashes of 7 to 40 characters with a digit, `ctx_<hex>`-style tokens and `<hh:mm> UTC` times removed;
 the first sentence kept (up to `. `, `! ` or `? `); cut to 140 characters at a word boundary with `…`. A line
 left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
