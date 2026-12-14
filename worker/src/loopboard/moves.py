@@ -301,3 +301,12 @@ async def reorganise(repo, *, project: str, new_epics=(), renames=None, actor: s
             await writes.patch_epic(repo, key=e["key"], changes=EpicPatch(title=title), actor=actor, now=now)
             log["renamed"].append({"key": e["key"], "from": e["title"], "to": title})
     return log
+
+
+async def unreorganise(repo, log: dict, *, actor: str, now: int) -> None:
+    """Undo a reorganise log after `undo` put the tasks back: renames revert, the epics it made are canceled
+    (an epic is never deleted; its events stay)."""
+    for r in log.get("renamed", []):
+        await writes.patch_epic(repo, key=r["key"], changes=EpicPatch(title=r["from"]), actor=actor, now=now)
+    for key in log.get("epics_created", []):
+        await writes.patch_epic(repo, key=key, changes=EpicPatch(manual_column="canceled"), actor=actor, now=now)
