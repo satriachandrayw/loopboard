@@ -1,0 +1,691 @@
+# Task Page F Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** The task page, board cards and Needs you rows in design F. An opened task says what it is, where it
+stands, who holds the next step and what happened last. It shows whether an agent is working, and lets the
+owner answer the agent's question or nudge the agent from the task.
+
+**Spec:** `docs/design-task-page-f.md`. Read it first: its layout, copy, colours, states a/b/c and the
+"What ships when" fallbacks are binding. When this plan and the design disagree, the design wins; fix the
+plan.
+
+**Architecture:** four slices, one branch and one card each, shipped in order. Each slice is live on its own
+and shows nothing made up:
+
+1. the task page on today's data (web only);
+2. the nudge (`comment` runner-queue kind);
+3. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
+4. board cards and Needs you rows, with per-state PR counts.
+
+**Tech Stack:**
+- **Worker:** Python 3.13 FastAPI on Cloudflare Workers + D1 (pytest, fake D1 in `worker/tests/fakes/`).
+- **Web:** React 19, TypeScript 7, Tailwind 4, shadcn/ui, lucide (vitest + jsdom).
+- **Connectors:** the dependency-free Python CLI.
+
+**Before each slice:** record the baseline counts (`cd worker && uv run --python 3.13 pytest -q`,
+`cd connectors && uv run --python 3.13 pytest -q`, `cd web && npx vitest run`).
+
+## Global Constraints
+
+- **Records and queues only.** Loopboard never starts or runs agent work: the nudge is one queued message,
+  and the runner (outside this repo) delivers it.
+- **Not a chat interface:** no bubbles, avatars, chat list, pinned message bar or typing state. The activity is
+  a timestamped log with small name tags.
+- **Colours:** amber only for "waiting on you"; light and dark share one layout; text is plain English.
+- **Layout:**
+  - Two columns when the task page's own container is 840 px or wider (a CSS container query on the page root,
+    not the viewport), one column below.
+  - The Needs you split panel (`TaskDetail embedded`) always uses the one-column layout.
+  - Widths in explicit px (`w-[300px]`), never Tailwind spacing steps.
+- **Font:** keep the app's font (Geist). F's look comes from layout, panels and weight, not a new font.
+- **Activity order:** oldest first on the page. The API keeps its newest-first paging; the web reverses each
+  page.
+- **Public repo:** neutral names in tests and fixtures (`DEMO`, `owner`, `acme/app`, agent `bot`). No push, no
+  deploy, no remote migration, no token minting.
+- **Migrations are expand-only:** they apply before the new code ships, and the live code must keep working
+  with them. Number each with the next free number at build time (this plan assumes `0015` for slice 2 and
+  `0016` for slice 3).
+- **Docs:** every new `/api/*` route needs a `### METHOD /path` heading in `docs/api.md`
+  (`worker/tests/test_api_doc.py`).
+- **D1 budgets stay as they are:**
+  - `worker/tests/test_ingest.py`'s 100-item cap (≤ 10 calls).
+  - `worker/tests/test_reads_cost.py`.
+  - New read fields are computed from rows the reads already load.
+- **Tests:**
+  - Query text within its region: the same words appear in the brief and in Details.
+  - jsdom has no pointer capture.
+  - Vitest "unhandled errors" fail the gate.
+- **Gate:** `bash scripts/test.sh` green and `bash scripts/acceptance-local.sh` prints `ACCEPTANCE PASS`.
+- **Screenshots** (each slice that changes UI): seeded local instance at 390 × 844, 1133 × 744 and 1440 × 900,
+  light and dark, compared item by item with the design's layout description.
+- **Local instance for screens:**
+  - **Start:** start it the way `scripts/acceptance-local.sh` does: local D1 migrations, `pywrangler dev` on a
+    free port (not 8799), and tokens minted with `worker/scripts/make_token.py` and inserted with
+    `wrangler d1 execute --local`.
+  - **Seed:** seed it through the API with a throwaway script that is not committed: `POST /api/projects`,
+    `POST /api/projects/<P>/epics` and `POST /api/projects/<P>/tasks` as the acceptance script does,
+    `POST /api/ingest` with `github`, `orca`, `kanban` and `asks` items (one token per source), and
+    `PUT /api/doc-links`.
+  - **Answer controls:** they render only for an Access session (`/api/health` `answer_enabled`). For shots,
+    fulfil that one route in Playwright with
+    `{"ok": true, "principal": "owner", "answer_enabled": true}` (plus `"nudge_enabled": true` from slice 2);
+    every other call goes to the local Worker.
+
+## Review Focus
+
+- A merged-not-live task shows the grey `Waits for the release` and no answer box on the task page; the Needs
+  you release row still asks it (slice 1 `test_release_task_shows_grey_wait_and_no_answer_box`).
+- Nothing on the page is invented: with no agent link there is no heartbeat marker, and with no question the
+  question card is absent (slice 1 `test_no_marker_without_agent_links`,
+  `test_no_question_card_without_ask`).
+- A `comment` is refused until the Worker var turns it on, and the UI shows the box only then (slice 2
+  `test_comment_refused_while_nudge_off`, `test_nudge_box_hidden_while_nudge_off`).
+- A connector sends `beat_at` only when its opt-in is on, so an older Worker never gets an unknown key (slice 3
+  `test_kanban_beat_only_with_send_beat`, `test_orca_beat_only_with_send_beat`).
+- Ingest and board reads keep their D1 call counts (slice 3 `test_ingest_budget_with_beats`, slice 4
+  `test_board_cost_unchanged_with_pr_counts`).
+
+---
+
+## Slice 1: the task page in F on today's data
+
+**What the owner sees when it is live:** an opened task reads top to bottom:
+- **The brief:** What, Now with the PR bar, Next and Last.
+- **The agent's question** with its answer box.
+- **Actions:** the queue actions that exist today, in one panel where the nudge box will go.
+- **Pull requests:** each with a tag, the live ones folded.
+- **Activity:** oldest first.
+
+On iPad and desktop, a right sidebar holds Decisions, Epic and Notes, and everything else is behind `…`.
+A merged-not-live task says `Waits for the release` in grey. The marker reads `Running` or `Not running` from
+the links (no Quiet state yet).
+
+**Size:** large (web only). **Issues:**
+- **#19:** closes points 1, 2 and 4. Point 3 (no "Created from" stub as the only text) needs written goals
+  and stays with #13.
+- **#18:** the task page part.
+- **#12:** already built on `main`; this slice reuses its activity wording, so check it and close it.
+
+**Migrations:** none. **Worker changes:** none. **Release:** one merge to `main` (CI deploys).
+
+### Task 1.1: The brief rules as pure functions
+
+**Files:**
+- Create: `web/src/brief.ts`, `web/src/brief.test.ts`
+- Modify: `web/src/types.ts` (add `next_step: string | null` to `TaskLink`; the API already returns it)
+
+**Interfaces** (exported from `brief.ts`; all pure):
+- `stageWord(status: string, flags: string[]): string`: the design's stage words.
+- `prTag(l: TaskLink): { word: string; tone: 'live' | 'merged' | 'you' | 'checks' | 'agent' | 'draft' } | null`
+  - First match wins: `merged_at && live_at` → `Live`/live; `merged_at` → `Merged, not live`/merged;
+    `category === 'in_progress'` → `Draft`/draft (the GitHub connector maps a draft PR to `in_progress`, and
+    the link view carries no raw status); `waiting_on` starts `human:` → `Your review`/you; `source:CI` →
+    `Checks`/checks; starts `agent:` → `Agent fixing`/agent.
+  - Closed unmerged (`category === 'canceled'`) → `null`.
+  - Only `source === 'github'` links get tags.
+- `prBar(links: TaskLink[]): { segments: string[]; label: string } | null`
+  - One tone per PR with a tag, in the order Live, Merged, You, Checks, Agent, Draft.
+  - Label: `<live> of <n> PRs live` while any is open; `<n> of <n> merged · <live> live` once all are merged.
+  - `null` with no PRs.
+- `whatOf(t)`: the goal; else the description unless it starts with `Created from` or `Migrated from`; else
+  `null` (the UI shows muted `No goal yet`).
+- `nowOf(t, links)`: the `next_step` of the newest (`last_activity_at`) open link with source `orca` or
+  `kanban` that has text, else `t.reason`.
+- `nextOf(t, links)`: `{ who: 'you' | 'agent' | 'source' | 'release' | 'nobody'; name: string; text: string }`,
+  first match wins:
+  - `ask` with `reply_code` and `ask_kind !== 'release'` → you, `answer <code> below`;
+  - other `ask` with `ask_kind !== 'release'` → you, its question;
+  - `ask_kind === 'release'` or flag `merged_not_live` → release, `Waits for the release`;
+  - `waiting_on` `agent:<x>` → agent `<x>`, the newest running agent link's `next_step` or `is working on it`;
+  - `source:<x>` → source, `Waiting on <x>`;
+  - else nobody, `Nobody`.
+- `lastOf(rows: ActivityRow[])`: `{ at, text } | null` from the newest row, worded with `describeActivity`
+  (`web/src/activity.ts`, the #12 wording).
+- `agentMarker(links)` (pre-heartbeat):
+  - `{ state: 'running', agent, at }` when a `kanban`/`orca` link is `in_progress` (`agent` from its
+    `waiting_on`/`owner`, `at` its `last_activity_at`);
+  - `{ state: 'not_running', agent, at }` when such links exist but none runs (`at` = newest
+    `last_activity_at`);
+  - `null` with no `kanban`/`orca` link.
+
+- [ ] **Step 1: Write the failing tests** in `brief.test.ts`, one per rule:
+  - `test_stage_words`
+  - `test_pr_tags_first_match_wins`
+  - `test_closed_pr_is_not_listed`
+  - `test_pr_bar_labels_open_and_all_merged`
+  - `test_what_skips_created_from_stub`
+  - `test_now_prefers_agent_next_step_then_reason`
+  - `test_next_order`: one case per row of the table, including release
+  - `test_last_uses_activity_wording`
+  - `test_agent_marker_running_not_running_none`
+- [ ] **Step 2: Run them**: `cd web && npx vitest run src/brief.test.ts`. Expected: FAIL (module missing).
+- [ ] **Step 3: Implement `brief.ts`.**
+- [ ] **Step 4: Run again.** Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): brief rules for task page F (#19)`.
+
+### Task 1.2: Brief, PR list and marker components
+
+**Files:**
+- Create: `web/src/components/TaskBrief.tsx`, `web/src/components/PrList.tsx`,
+  `web/src/components/AgentMarker.tsx`, and tests next to each (`*.test.tsx`)
+- Modify: `web/src/screens/taskDetail.css`
+
+**What each renders (design § The task page):**
+- **`TaskBrief`:**
+  - **Header line:** the stage word, a spacer, then `AgentMarker`.
+  - **Four rows:** `What` / `Now` / `Next` / `Last`, each a 40 px label column.
+  - **`Now`:** the text, the PR bar (8 px, 2 px gaps, a count on the right), then the marker's note.
+  - **`Next`:** an amber pill `You` for who = you; a grey pill with the name for agent/source; a grey pill
+    with a package icon and `Waits for the release` for release, plus the small line
+    `Asked once in Needs you, for all merged work`.
+- **`AgentMarker`:**
+  - `running`: green dot + `Running`; note `<agent> · last activity <age>`.
+  - `not_running`: grey ring + `Not running`; note `<agent> stopped · last activity <time>`.
+  - It renders nothing for `null`.
+- **`PrList`:**
+  - **Header:** `PULL REQUESTS` and the bar label on the right.
+  - **Rows:** one per tagged PR that is not `Live`: icon, `#<n>`, title, tag.
+  - **Fold:** `<n> live PRs · show` expands the live ones in place.
+  - **Empty:** with no PRs the panel is absent.
+  - **Row actions:** a PR waiting on a `human:` keeps its review actions (see Task 1.4).
+
+- [ ] **Step 1: Failing tests:**
+  - `test_brief_shows_four_rows_and_stage`
+  - `test_release_next_is_grey_with_note`: no element with the amber class
+  - `test_no_marker_without_agent_links`
+  - `test_pr_list_folds_live_prs_and_expands`
+  - `test_pr_list_absent_without_prs`
+- [ ] **Step 2: Run** `npx vitest run src/components/TaskBrief.test.tsx src/components/PrList.test.tsx src/components/AgentMarker.test.tsx`. Expected: FAIL.
+- [ ] **Step 3: Implement** the components and the CSS, with explicit px widths. Amber uses the existing "on
+  you" tokens only.
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): task brief, PR list and agent marker (#19)`.
+
+### Task 1.3: Sidebar panels and the narrow-layout rows
+
+**Files:**
+- Create: `web/src/components/TaskSidebar.tsx`, `web/src/components/TaskSidebar.test.tsx`
+- Modify: `web/src/screens/taskDetail.css`
+
+**Interfaces:** `TaskSidebar({ task, epic, notes, layout: 'side' | 'rows' })`.
+
+- **`side`:** three panels.
+  - `DECISIONS`: `<n> open · <m> answered` on the right; three decisions, then `<n> more answered`. Each
+    decision: an icon, the code in bold, the question, and one small line (`Open: waiting on you` in amber,
+    or `You: <answer>` in grey).
+  - `EPIC`: the key on the right; the title links to `epicHref`, then the goal in muted 12.5 px.
+  - `NOTES`: a count; the `docs` and `epic_docs` with role `design` or `plan` (role word in bold, title
+    under it), opened with the existing note-link handling (`useNoteConfig`, `obsidianHref`; plain text
+    without a vault).
+- **`rows`:** three one-tap rows, each opening its full panel in the existing `ui/sheet`.
+  - `Decisions` · `<code> open · <m> answered` or `<m> answered`.
+  - `Epic` · `<key> <title>`.
+  - `Notes` · roles joined with ` · `.
+- **Data:** the epic's title and goal come from `/api/epics/{key}` (already fetched by the epic chip today;
+  reuse one fetch).
+- **Rows with nothing:** a task with no epic shows `No epic`, a task with no notes shows `No notes`, and no
+  decisions shows `No decisions`. None of them is hidden, so the place stays learnable.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_sidebar_holds_only_decisions_epic_notes`: the three headings, nothing else
+  - `test_open_decision_line_is_amber_answered_is_grey`
+  - `test_notes_list_task_and_epic_design_and_plan`
+  - `test_rows_layout_opens_sheet`
+  - `test_empty_states_named`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): task sidebar with decisions, epic and notes (#19)`.
+
+### Task 1.4: Recompose `TaskDetail` in F
+
+**Files:**
+- Modify: `web/src/screens/TaskDetail.tsx`, `web/src/screens/taskDetail.css`,
+  `web/src/components/TaskActivity.tsx`, `web/src/components/RunnerQueue.tsx`
+- Create: `web/src/components/TaskDetails.tsx` (the `…` Details panel)
+- Test: update `web/src/screens/TaskDetail.test.tsx`, `TaskDetail.e10.test.tsx`,
+  `TaskDetail.evidenceForm.test.tsx`, `TaskDetail.validate.test.tsx` and
+  `web/src/components/TaskActivity.test.tsx` to the new places. Keep every behaviour they test; only where it
+  sits changes.
+
+**Layout:**
+- **Wide:** left column = title, `TaskBrief`, the question card (`AnswerBox`, restyled per the design; absent
+  when `ask` is null or `ask_kind === 'release'`), the actions panel, `PrList`, `TaskActivity`. Right column =
+  `TaskSidebar layout="side"`.
+- **Narrow and `embedded`:** one column = title, brief, question card, actions panel, PR list,
+  `TaskSidebar layout="rows"`, then activity with 4 rows and `All <n> updates`.
+
+**Actions panel (slice 1 only):** the existing `RunnerQueue`, restyled as one panel in the nudge box's place.
+- `Merge`, `Close` and `Send back` render on the PR row that waits on the owner (the queue's `review`).
+- `Validate`, `Ask for revision` and `Cancel` render in the panel.
+- Slice 2 replaces the panel.
+
+**Details panel:** the `…` menu in the top bar opens `TaskDetails` in a sheet. It holds every property row of
+today's `aside.td-side` (Status, Type, Change type, Priority, Owner, Waiting on, Project, Epic, Labels, Refs,
+Format, Evidence with its form, Links table, Created, Updated), the epic next step, the flags and
+`NeedsInput`, and the Move / Cancel task / Confirm done buttons with their current confirm steps.
+
+**Activity:** oldest first.
+- **Order:** render each fetched page reversed. `<n> earlier updates` (wide) or `All <n> updates` (narrow)
+  loads the next older page (`activity_offset += 10`) above the shown rows.
+- **Rows:** a time column (`HH:MM` today, `D Mon` otherwise, WIB as now), then the name tag or icon, then the
+  #12 wording.
+- **Open question row:** while a question is open, a system row `<agent> asked <code> (answer box above)` is
+  shown after the newest row.
+
+- [ ] **Step 1: Failing tests** in `TaskDetail.test.tsx`:
+  - `test_wide_layout_left_column_order`: brief, question, actions, PRs, activity
+  - `test_sidebar_only_at_wide`
+  - `test_narrow_order_and_rows`
+  - `test_embedded_uses_narrow_layout`
+  - `test_release_task_shows_grey_wait_and_no_answer_box`
+  - `test_no_question_card_without_ask`
+  - `test_details_menu_holds_properties_and_move_cancel_confirm`
+  - `test_activity_oldest_first_and_loads_earlier`
+  - `test_open_question_row_in_activity`
+- [ ] **Step 2: Run** `npx vitest run src/screens`. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.** Move each existing test's query into the region it now lives in: the Details
+  sheet, a PR row or the actions panel.
+- [ ] **Step 4: Run** the whole web suite (`npx vitest run`), then `npm run lint` and `npm run build`. Expected:
+  all PASS, no unhandled errors.
+- [ ] **Step 5: Commit**: `feat(web): task page in design F (#18, #19)`.
+
+### Task 1.5: Screens and gate
+
+- [ ] **Step 1: Seed a local instance.** It needs:
+  - one task with 8 PRs in mixed states (2 open: one waiting on `human:owner`, one on `source:CI`; 6 merged
+    and live);
+  - an Orca item link in progress with a `next_step`;
+  - one open decision and two answered;
+  - an epic with a goal, and design and plan doc links;
+  - a second task whose PRs are all merged, not live.
+- [ ] **Step 2: Shoot both tasks** at 390 × 844, 1133 × 744 (app sidebar open) and 1440 × 900, light and dark.
+  On each 390 shot, log where the question card or actions panel ends: it must be ≤ 844.
+- [ ] **Step 3: Check** that the sidebar shows only the three panels at 1133 and 1440, that no amber appears
+  on the release task, and that no text is clipped.
+- [ ] **Step 4: Run the gate:** `bash scripts/test.sh` and `bash scripts/acceptance-local.sh`.
+
+**Done when:**
+- The page matches the design's slice-1 fallbacks: a `Running`/`Not running` marker with no Quiet state, and
+  the existing queue actions in the nudge slot.
+- On the seeded 390 page the brief, the Next row and the question card end above 844 px.
+- The merged-not-live task shows the grey wait and no answer box.
+- The sidebar holds only Decisions, Epic and Notes.
+- Every existing task-page behaviour still works from its new place.
+- The gate is green.
+
+---
+
+## Slice 2: the nudge
+
+**What the owner sees when it is live:** a nudge box under the question, or in its place when no question is
+open. A sent nudge appears in the activity as a `You` row, then `Delivered <time>`, then
+`<agent> acted <time>` with the agent's reply. Send back and Ask for revision are gone; Merge and Close stay on
+the PR row.
+
+**Size:** medium. **Issues:** closes #17. Its point 3 (the question inside the thread) is replaced by the
+question card at the top plus the activity row `<agent> asked <code> (answer box above)`, which is the owner's
+pick of layout.
+
+**Migrations:** `0015_comment_kind.sql`, expand-only. It rebuilds `runner_messages` with `comment` added to the
+`kind` check, keeping every row and id, exactly as `0012_validate.sql` did. No table references
+`runner_messages`.
+
+**Runner side (outside this repo; must be live before the flag is on):**
+- **Delivery:** the runner renders a `comment` as one turn to the agent that owns the target: the owner's
+  words, the task key and summary, and "answer or act on it, then reply with the reply command".
+- **`delivered` ack:** sent when the turn is queued.
+- **`acted` ack:** sent when the agent replies (with `reply`), or when the agent's record moves after delivery.
+- **An older runner** would treat an unknown kind as a send-back, which is wrong. That is why the Worker gates
+  the kind behind a variable.
+
+**Release order:**
+1. Merge (CI applies 0015 and deploys; `NUDGE_ENABLED` unset, so `comment` is refused and the box stays
+   hidden).
+2. Ship the runner change and restart what loads it.
+3. Set `NUDGE_ENABLED = "true"` in the private Worker config and its CI copy, then redeploy.
+
+### Task 2.1: Migration and model
+
+**Files:**
+- Create: `worker/migrations/0015_comment_kind.sql`, `worker/tests/test_migration_0015.py`
+- Modify: `worker/src/loopboard/runner_queue.py` (`KINDS`, `OWNER_KINDS` add `comment`; `NEEDS_TEXT` add
+  `comment`)
+
+- [ ] **Step 1: Failing tests:**
+  - `test_0015_keeps_every_message_row_and_id`: seed 0014, insert messages of every kind, apply 0015, compare
+    rows
+  - `test_0015_accepts_comment_and_refuses_unknown`
+- [ ] **Step 2: Run** `cd worker && uv run --python 3.13 pytest -q tests/test_migration_0015.py`. Expected:
+  FAIL.
+- [ ] **Step 3: Write the migration** as a copy of 0012's rebuild with the new check, keeping the three
+  indexes.
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): runner queue takes a comment kind (#17)`.
+
+### Task 2.2: The route, the flag and the activity context
+
+**Files:**
+- Modify: `worker/src/loopboard/routes/runners.py` (`MessageIn.kind` adds `comment`),
+  `worker/src/loopboard/app.py` (`nudge_enabled` app state from Worker var `NUDGE_ENABLED`; `/api/health`
+  returns `nudge_enabled`), `worker/src/loopboard/reads.py` (`_activity_context` also selects `delivered_at`,
+  `acted_at`, `reply` and returns them in `message`), `docs/api.md` (the `comment` kind,
+  `nudge_enabled`), `docs/design-runner-queue.md` (the new kind in Data and Rules)
+- Test: `worker/tests/test_runner_queue.py`, `worker/tests/test_activity.py`
+
+**Rules:**
+- **The flag:** while `NUDGE_ENABLED` is not `"true"`, `POST /api/tasks/{key}/messages` with `comment` →
+  409 `nudge_off`.
+- **Who may send:** only a human principal may send (as for the other kinds).
+- **Routing:** `owner_of`. `tracked_only` → 409 `tracked_only`; no runner → 409 `no_runner`.
+- **Text:** 1 to `TEXT_MAX` characters, required.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_comment_refused_while_nudge_off`
+  - `test_comment_queues_to_the_owning_runner`: Orca and Kanban owners
+  - `test_comment_needs_text`
+  - `test_comment_on_tracked_only_task_is_refused`
+  - `test_agent_token_cannot_comment`
+  - `test_health_reports_nudge_enabled`
+  - `test_activity_message_carries_delivery_and_reply`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite, including `test_api_doc.py` and `test_reads_cost.py`. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): owner comments reach the agent behind NUDGE_ENABLED (#17)`.
+
+### Task 2.3: The nudge box
+
+**Files:**
+- Create: `web/src/components/NudgeBox.tsx`, `web/src/components/NudgeBox.test.tsx`, `web/src/nudgeFlag.ts`
+  (reads `nudge_enabled` from `/api/health`, like `answerFlag.ts`)
+- Modify: `web/src/screens/TaskDetail.tsx`, `web/src/components/RunnerQueue.tsx` (drop `send_back` and
+  `revise` from the task actions; keep `merge`, `send_back` and `close` on the review PR row and `validate`
+  and `cancel` in Details), `web/src/runnerQueueCopy.ts`, `web/src/components/TaskActivity.tsx`
+
+**Copy (pinned):**
+- **Heading:** `NUDGE <AGENT>` (large box only).
+- **Placeholder:** `Ask for a change, add context…` (large) or `Nudge <agent>…` (one line).
+- **Button:** `Send`.
+- **Hint:**
+  - agent working: `<agent> is working: it reads this on its next step. Shows Delivered, then Acted.`
+  - otherwise: `Goes to <runner> (<target>). Shows Delivered, then Acted.`
+  - no run active: `No agent is working: a nudge reopens <agent>'s record.`
+- **Refusals:** the existing `QUEUE.refused` texts, plus `nudge_off`: `Nudges are not switched on yet.`
+
+**Activity:**
+- A `task.message_queued` row of kind `comment` renders as `You` + text, with `Delivered <time>` and
+  `<agent> acted <time>` marks under it from its `message` fields.
+- The agent's `reply` renders as its own row tagged with the agent's name, at the acted time.
+- The separate `task.message_delivered` / `task.message_acted` rows of a comment are not shown twice.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_nudge_box_hidden_while_nudge_off`
+  - `test_nudge_box_one_line_under_question_and_large_without`
+  - `test_send_queues_a_comment_and_clears`
+  - `test_refusal_text_shows_in_hint_place`
+  - `test_comment_row_shows_delivered_acted_and_reply`
+  - `test_send_back_and_revise_gone_merge_close_stay_on_pr_row`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the web suite, lint and build. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): nudge box replaces Send back on the task page (#17)`.
+
+**Done when:**
+- With `NUDGE_ENABLED` unset, the page looks as in slice 1 minus Send back/Revise; Merge and Close stay on the
+  PR row.
+- With it set locally (`pywrangler dev ... --var NUDGE_ENABLED:true`), a nudge from the seeded task shows
+  queued.
+- An ack posted with a local runner token (minted with `make_token.py --scopes runner:orca`;
+  `POST /api/runners/orca/messages/<id>/ack`, `delivered`, then `acted` with a `reply`) shows `Delivered`,
+  `acted` and the reply row.
+- Screens at 390 and 1133 are taken.
+- The gate is green.
+
+---
+
+## Slice 3: the heartbeat
+
+**What the owner sees when it is live:** the marker in the brief reads `Working` (green, beat under an hour
+old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (grey). Under the PR bar,
+`<agent> · beat 2 min ago · "<note>"` says when the agent last beat. Tasks with no agent show no marker.
+
+**Size:** large. **Issues:**
+- **#7:** covers its "stalled or actually working" part for agent runs. The "Waiting: <what> until <when>"
+  label for scheduled waits stays open.
+- **#9:** covers "an agent works but the card looks idle" for Kanban and Orca runs. Orca item comments stay
+  out (see Later).
+
+**Migrations:** `0016_item_beat.sql`, expand-only: `alter table items add column beat_at integer;` and
+`alter table items add column beat_note text check (beat_note is null or length(beat_note) <= 120);`.
+
+**Release order:**
+1. Merge (CI applies 0016 and deploys the Worker that accepts `beat_at` and `beat_note`). The connectors in
+   this same merge send them only with `send_beat = true`, which is off by default.
+2. Set `[kanban] send_beat = true` and `[orca] send_beat = true` in the owner's connector config. A Worker
+   older than this release refuses the unknown keys (422), so switch them on only once it is live.
+
+### Task 3.1: Migration, model and ingest
+
+**Files:**
+- Create: `worker/migrations/0016_item_beat.sql`, `worker/tests/test_migration_0016.py`
+- Modify: `worker/src/loopboard/model.py` (`ItemIn.beat_at: datetime | None`, `beat_note: str | None`, max 120,
+  stripped), `worker/src/loopboard/ingest.py` (write both in the existing item upsert statement; a null
+  `beat_at` keeps the stored one only when the item is still `in_progress`, else clears it),
+  `docs/api.md` (ingest fields)
+- Test: `worker/tests/test_ingest.py`
+
+- [ ] **Step 1: Failing tests:**
+  - `test_0016_keeps_rows`
+  - `test_ingest_stores_beat`
+  - `test_ingest_clears_beat_when_run_ends`
+  - `test_ingest_budget_with_beats`: the 100-item cap unchanged
+  - `test_beat_note_capped_at_120`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): items carry the agent's last heartbeat (#7, #9)`.
+
+### Task 3.2: The derived agent state
+
+**Files:**
+- Create: `worker/src/loopboard/heartbeat.py`, `worker/tests/test_heartbeat.py`
+- Modify: `worker/src/loopboard/reads.py` (`task_view` adds `agent_state` from the items it already has; no
+  query), `web/src/brief.ts` (`agentMarker` reads `agent_state` when present, else the slice-1 rule),
+  `web/src/components/AgentMarker.tsx`
+- Test: `web/src/brief.test.ts`, `web/src/components/AgentMarker.test.tsx`
+
+**Interfaces:**
+- `BEAT_FRESH_SECONDS = 3600` in `heartbeat.py`, mirrored as `BEAT_FRESH_SECONDS` in `web/src/brief.ts`.
+  `worker/tests/test_heartbeat.py::test_web_and_worker_share_the_threshold` reads the TS file with a regex and
+  fails if the two drift.
+- `agent_state(items, now) -> dict | None`, over live links with source `kanban` or `orca`:
+  - none → `None`;
+  - any `in_progress` with `beat_at >= now - BEAT_FRESH_SECONDS` →
+    `{"state": "working", "agent", "beat_at", "note"}`;
+  - any `in_progress` → `{"state": "quiet", "agent", "beat_at"}`, where `beat_at` is the newest beat or
+    null;
+  - else → `{"state": "not_working", "agent", "beat_at"}`, where `beat_at` is the newest beat or
+    `last_activity_at`.
+  - `agent` comes from the item's `waiting_on`/`owner` (`agent:<x>` → `<x>`).
+- **Marker words:** `Working`, `Quiet <age>` (age since `beat_at`, or `no beat` when null), `Not working`.
+- **Notes:**
+  - working: `<agent> · beat <age> ago · "<note>"` (the quote part only with a note);
+  - quiet: `<agent> · last beat <age> ago`;
+  - not working: `<agent> stopped · last beat <time>`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_working_quiet_not_working_none`
+  - `test_paperclip_link_never_makes_working`
+  - `test_newest_beat_wins_across_two_runs`
+  - `test_web_and_worker_share_the_threshold`
+  - web: `test_marker_words_and_colours`, `test_quiet_is_red_not_amber`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker and web suites. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat: working, quiet and not working from the agent's heartbeat (#7, #9)`.
+
+### Task 3.3: Connectors send the beat
+
+**Files:**
+- Modify: `connectors/src/loopboard_connectors/contract.py` (`Item.beat_at`, `Item.beat_note`, omitted when
+  None, like `body`), `kanban.py`, `orca.py`, `cli.py` (`send_beat`, default false, for `[kanban]` and
+  `[orca]`, checked like `send_body` in `body_flag`), `docs/connectors.md`
+- Test: `connectors/tests/test_kanban.py`, `connectors/tests/test_orca.py`
+
+**Kanban:**
+- **Beat time:** with `send_beat`, `beat_at` is the newest event of kind `heartbeat`, for cards with status
+  `running`. The events are already read (`read_events` or `kanban show --json`).
+- **Beat note:** the SQL selects `payload` for `heartbeat` events as well, and keeps only its `note` (a
+  string, cut to 120 characters). It is sent as `beat_note`.
+- **Other cards:** no beat.
+
+**Orca:**
+- **When:** with `send_beat`, for each dispatch with state `working`, the connector runs
+  `orchestration worker-show --dispatch <ref> --json` on every sync. That call is already allowed; cache only
+  settled dispatches.
+- **Beat:** `liveness == "live"` → `beat_at` = the collection time, `beat_note` = the dispatch title (cut to
+  120). Any other liveness → no beat for that dispatch. The worker item gets it, and so does its Orca item.
+- **Free text:** no other free text is read.
+
+- [ ] **Step 1: Failing tests** (replay fixtures with neutral data):
+  - `test_kanban_beat_only_with_send_beat`
+  - `test_kanban_beat_note_cut_to_120`
+  - `test_orca_beat_only_with_send_beat`
+  - `test_orca_beat_needs_live_liveness`
+  - `test_orca_settled_dispatch_uses_cache`
+  - `test_payload_omits_beat_when_none`
+- [ ] **Step 2: Run** `cd connectors && uv run --python 3.13 pytest -q`. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(connectors): Kanban and Orca send the agent's heartbeat with send_beat (#7, #9)`.
+
+**Done when:**
+- A seeded task with a running Kanban card beating 2 minutes ago reads `Working` with its note.
+- A seeded task with no beat for 2 hours reads `Quiet 2 h` in red.
+- A seeded task whose card is done reads `Not working`.
+- A seeded task with only an issue shows no marker.
+- With `send_beat` off, the connector payloads are byte-for-byte what they were.
+- The gate is green.
+
+---
+
+## Slice 4: board cards and Needs you rows in F
+
+**What the owner sees when it is live:**
+- **Board cards:** the key, a small amber dot when the task waits on him, and the heartbeat marker on the top
+  line; the title; then three facts: PRs (bar and `m/n live`), Next (who and what) and Last (age and the
+  newest link's change).
+- **Needs you rows:** each opens with a grey strip naming the task, its PR bar and its marker, then the
+  question and `Answer`.
+- **The release roll-up row:** `<n> merged, waiting for the release`.
+
+**Size:** medium. **Issues:**
+- **#18:** closes it, with slice 1 (board card and Needs you row).
+- **#14:** replaces its 3-line goal on cards with the three facts. The goal stays whole on hover or long press
+  over the title (design § Open questions, Q2).
+
+**Migrations:** none. **Release:** one merge.
+
+### Task 4.1: Per-state PR counts and card facts in the task view
+
+**Files:**
+- Modify: `worker/src/loopboard/reads.py` (`task_view` adds `pr_counts`, `last_change`, `next_hint` and
+  `reply_code`, all from rows already loaded), `docs/api.md` (task view fields)
+- Test: `worker/tests/test_reads.py`, `worker/tests/test_reads_cost.py`
+
+**Interfaces:**
+- **`pr_counts`:** `{"live": n, "merged": n, "you": n, "checks": n, "agent": n, "draft": n}` over the task's
+  live `github` links, with the same first-match rules as `prTag` (slice 1). Closed unmerged PRs are not
+  counted.
+- **`last_change`:** `{"at": ts, "text": str}` from the live link with the newest `last_activity_at`. The
+  text is the link's short ref (`PR #<n>`, `card <id>`, `Orca #<n>`) plus its state word (`merged`, `live`,
+  `in review`, `running`, `done`, `blocked`). It is `null` with no links.
+- **`next_hint`:** the `next_step` of the newest open `orca`/`kanban` link with text, else `null`.
+- **`reply_code`:** the task's own, already a column.
+- **Mirror:** `web/src/brief.ts` gets `prBarFromCounts(pr_counts)` and `nextOfView(view)`, which reuse the
+  slice-1 rules on these fields. `worker/tests/test_reads.py::test_pr_counts_match_web_tags` checks the tag
+  order against `brief.ts` by regex.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_pr_counts_by_state`
+  - `test_last_change_newest_link`
+  - `test_next_hint_from_running_agent_link`
+  - `test_board_cost_unchanged_with_pr_counts`
+  - `test_pr_counts_match_web_tags`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): task view carries PR counts, last change and next hint (#18)`.
+
+### Task 4.2: The board card
+
+**Files:**
+- Modify: `web/src/components/TaskCard.tsx`, its tests (`TaskCard.test.tsx`, `TaskCard.board.test.tsx`,
+  `TaskCard.quiet.test.tsx`), `web/src/components/CardGoal.tsx` (the goal moves to the title's hover/long
+  press), `web/src/screens/TasksBoard.tsx` (the legend under the board)
+
+**Layout:**
+- **Top line:** the key, a spacer, the amber dot (only with `waits_on_you`, `title="Question waits on you"`),
+  then `AgentMarker` at 11 px.
+- **Title:** two lines at most.
+- **Facts** (`dl`, 42 px labels):
+  - `PRs`: the bar and `<live>/<n> live`; `issue only` with a `github-issues` link and no PRs; `no PRs`
+    otherwise.
+  - `Next`: who in bold (amber `You`) and the what, cut to one line.
+  - `Last`: `<age> · <last_change.text>`.
+- **Legend:** `Working: a beat in the last hour` · `Quiet: running, no beat for over an hour` ·
+  `Not working: the agent stopped` · `No marker: no agent linked`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_card_top_line_dot_only_when_on_you`
+  - `test_card_facts_prs_next_last`
+  - `test_card_issue_only_and_no_prs`
+  - `test_goal_on_title_hover_not_a_line`
+  - `test_board_legend`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.** Keep the existing quiet-board rules (`in_backlog`, `waits_on_you`) untouched.
+- [ ] **Step 4: Run** the web suite. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): board cards in design F (#18)`.
+
+### Task 4.3: Needs you rows
+
+**Files:**
+- Modify: `web/src/screens/NeedsYou.tsx` and its tests; `worker/src/loopboard/reads.py` (task rows of
+  `needs_you` carry the task's `pr_counts` and `agent_state`, from rows `_needs_you_rows` already loads)
+- Test: `worker/tests/test_reads.py` (`test_needs_you_task_row_carries_pr_counts`)
+
+**Layout:**
+- **Task row:**
+  - **Strip:** a grey strip with the PR bar, the task's short title in bold, `· <live>/<n> live`, and the
+    marker on the right.
+  - **Body:** the code, asker and time in amber 12 px, the question in 15 px weight 600, and `Answer`.
+- **Release row:**
+  - **Strip:** purple segments, `<project> release` and `· 0 of <n> live`.
+  - **Body:** `Release · oldest merged <date>` over `<n> merged, waiting for the release`, and `Review`.
+- **Subtitle:** `Answer opens the task at its question`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_task_row_strip_and_question`
+  - `test_release_row_strip_and_review`
+  - `test_answer_opens_task_at_question`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the full gate. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): Needs you rows in design F (#18)`.
+
+**Done when:**
+- Board screens at 1133 and 1440 show a column of four or five seeded cards with markers in each state.
+- Needs you at 390 shows two task rows and a release roll-up row.
+- The board and Needs you D1 call counts are unchanged.
+- The gate is green.
+
+---
+
+## Later (named, not planned)
+
+- **Agent-written lines in the activity:** progress lines the agent posts on its own, not replies to a nudge.
+  This needs a runner write route with runner tokens and a new event kind.
+- **Orca item comments in the activity (#9):** the connector reads no comments by design.
+- **The epic page in F, with the same Next rule (#10):** writing goals and descriptions to a standard (#13)
+  makes the What row useful on every task.
