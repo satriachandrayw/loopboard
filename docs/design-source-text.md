@@ -19,7 +19,8 @@ comments and worker reports, stay unread.
 Changed by issue #20 (planned 14 Dec 2026, `docs/design-task-page-f.md` § Nothing orphaned): with
 `send_progress = true`, the Orca and Kanban connectors read the runner's own progress lines (the bot's comments
 and worker report subjects; Kanban comments, completion and review summaries and block reasons), each cut to
-its first paragraph and 300 characters, into a separate `progress` field. They still never feed a task's goal,
+its first plain sentence (at most 140 characters, ids, hashes and links removed), into a separate `progress`
+field. They still never feed a task's goal,
 description or done when.
 
 `send_body` is off by default: a Worker older than this release refuses the unknown `body` field (422), so

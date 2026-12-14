@@ -2,8 +2,8 @@
 
 GitHub issues #17, #18, #19 and #20. After three mockup rounds the owner picked one design, called F here, for
 the task page, the board card and the Needs you row. Issue #20 adds one slice right after the task page: runner
-progress on every task, and a project view that shows what is forgotten (§ Nothing orphaned; the view is being
-redesigned). This document is the spec the build follows. Its plan is `docs/plans/2026-12-14-task-page-f.md`.
+progress on every task, and a status page per project that shows what is moving, what waits on the owner and
+what is forgotten (§ Nothing orphaned). This document is the spec the build follows. Its plan is `docs/plans/2026-12-14-task-page-f.md`.
 
 ## Why
 
@@ -290,7 +290,7 @@ The release roll-up row keeps its meaning. Its strip shows purple segments and `
 0 of <n> live`, its body reads `Release · oldest merged <date>` over `<n> merged, waiting for the release`,
 and its button is `Review`.
 
-## Nothing orphaned: runner progress on every task, and a project view that shows what is forgotten
+## Nothing orphaned: runner progress on every task, and a status page per project
 
 Issue #20. The owner, 14 Dec 2026: "the main idea of i building loopboard is to track all my project's since the
 works are scattered across many apps" ... "leaving many left idea or progress that out of my watch, being
@@ -307,9 +307,13 @@ On the owner's board on 14 Dec, 52 of 326 open tasks had no epic, and 29 had run
 read (27 through an Orca item, 2 through a Kanban card).
 
 A screen for each project must answer, in a few seconds: what is moving, what waits on the owner, and what he has
-forgotten. Part A (runner progress on the task) is settled. Part B (that screen) is being redesigned: the owner
-rejected the first design, a flat open-work list of every task with filter chips, on 14 Dec 2026 ("i dont like
-the open work list concept. please re-design again"). It will be specified here once he picks a direction.
+forgotten. Part A puts the runner's progress on the task. Part B is that screen, the project's status page. It
+went through three rounds on 14 Dec 2026:
+- round 1, a flat open-work list of every task with filter chips, was rejected ("i dont like the open work list
+  concept. please re-design again");
+- round 2 offered three concepts, and he picked the status page ("2, but need to redesign");
+- round 3 redrew it three ways, and he picked a short update, then only what needs him, with the forgotten
+  label per epic ("Prefer B but add it the forgotten label like A has").
 
 ### What the owner sees when it is live
 
@@ -320,19 +324,28 @@ the open work list concept. please re-design again"). It will be specified here 
 - `waiting_on` flips and other runner status changes fold behind one `Show sync changes (<n> hidden)` line at
   the foot of the activity panel. Pull request and issue changes (opened, merged, live) stay in the log.
 
-**Part B, the project view:** being redesigned (§ Part B below).
+**Part B, the status page.** A project link opens the project's `Status` page:
+- a headline: `6 moving, 1 waits on you, 16 forgotten · 8 in Catalog`;
+- **Needs you:** what waits on the owner (amber, with its button), then work that claims to be in progress
+  with nothing running (red ring);
+- **Update:** up to five plain sentences of what moved this week, newest first, each linking its task;
+- **Forgotten:** one row per epic that holds forgotten work, with a red `N forgotten` label and the date of
+  its oldest, most first. A tap opens that epic's forgotten tasks in place;
+- one muted line: `7 not started · 7 parked epics · Board`.
+
+Mockups: `loopboard-status-page-final-390.png`, `-1133.png` and their dark versions.
 
 ### Part A: what the runners record, and what Loopboard reads
 
 | Runner record | Read today | Read with this slice |
 | --- | --- | --- |
-| Orca item: the bot's comments (its own progress words, markdown) | no | the first paragraph, cut to 300 characters |
+| Orca item: the bot's comments (its own progress words, markdown) | no | the first sentence, after the plain-line rule |
 | Orca item: the owner's comments (his answers) | no | no (answers with a decision code already reach the decision log) |
 | Orca item: status changes | as the item's status | unchanged (these are the `waiting_on` flips) |
-| Orca worker: its report (`subject`, `body`) | no | the subject only, cut to 300 |
-| Kanban card: comments (author, body) | no | the first paragraph, cut to 300 |
-| Kanban card: the summary of a `completed` or `review_requested` event (the card's result) | no | yes, cut to 300 |
-| Kanban card: the reason of a `blocked` event | only its `kind` | the reason, cut to 300 |
+| Orca worker: its report (`subject`, `body`) | no | the subject only, after the plain-line rule |
+| Kanban card: comments (author, body) | no | the first sentence, after the plain-line rule |
+| Kanban card: the summary of a `completed` or `review_requested` event (the card's result) | no | yes, after the plain-line rule |
+| Kanban card: the reason of a `blocked` event | only its `kind` | the reason, after the plain-line rule |
 | Kanban card: heartbeat notes | no | no (slice 4, the heartbeat) |
 | Kanban card: the `result` column | no | no (it is empty on most cards; the `completed` summary carries the result) |
 
@@ -346,8 +359,26 @@ comments and summaries unread.
 - `at`: when it was written; `by`: who wrote it (the Orca bot's name, the Kanban comment's author or the card's
   assignee), 1 to 64 characters;
 - `kind`: `comment`, `report`, `result` or `blocked`;
-- `text`: 1 to 300 characters, plain text (the connector strips markdown emphasis and joins the paragraph's
-  lines).
+- `text`: 1 to 300 characters of plain text. The connectors send at most 141 (the plain-line rule below); the
+  Worker's limit leaves room.
+
+**Plain lines.** The owner's pick (14 Dec 2026): "Agents write one plain sentence first; a rule cleans the rest".
+- **The contract for runners:** every progress comment, report subject, card result or block reason starts
+  with one plain sentence for the owner. It has at most 140 characters, and no ids, hashes, links or UTC times.
+  For example, "Sunday's Reel is ready and needs your OK by Sunday 19:00." The instruction lives in each runner's
+  own setup, outside this repo. The page shows that sentence as written.
+- **The rule, applied by the connectors to every line:**
+  1. take the first paragraph, drop markdown emphasis, heading and quote marks, and join its lines;
+  2. remove links (with the brackets around them), ` as <hash>` and any bare hex hash of 7 or more
+     characters with a digit, tokens like `ctx_<hex>`, and times marked `UTC`;
+  3. keep the first sentence (up to `. `, `! ` or `? `);
+  4. cut it to 140 characters at a word boundary, adding `…`.
+
+  A line that follows the contract passes through unchanged. One that does not comes out shorter, not plainer:
+  "Merged #236 as b4866d8 (admin override), live 10:35 UTC; smoke:prod PASSED." becomes "Merged #236 (admin
+  override), live; smoke:prod PASSED." That is why the contract matters.
+- A model rewrite (the Worker's Workers AI pass) is not used. It can come later if lines still read badly after
+  the runners follow the contract.
 
 A 100-item ingest with 5 lines each is about 175 KB. An older Worker refuses the unknown `progress` key (422,
 the whole request), so each connector sends it only with `send_progress = true` (off by default), switched on
@@ -391,7 +422,7 @@ What push needs on each runner:
   racing the timed sync is harmless.
 - **Owner's host:** the plugin needs a gateway restart, and the hook needs a restart of the bot's session.
   Both need the owner's OK.
-- **Web:** the page refetches the task and the list when its tab regains focus, so a pushed line shows
+- **Web:** the task page and the status page refetch when their tab regains focus, so a pushed line shows
   without a manual reload.
 
 The plan's pick is c in 2A and b as follow-up slice 2C. Push is the bigger build (two runner-side hooks, a
@@ -405,40 +436,92 @@ Orca.
   step, title or activity time. `?changes=all` shows them, and the response counts them (`sync_hidden`);
 - `Last` keeps its rule (the newest activity row), which now is the newest progress line when there is one.
 
-### Part B: the project view (being redesigned)
+### Part B: the status page
 
-The first design, one flat `Open work` list per project with `All`, `Quiet`, `On you` and `No epic` chips, was
-rejected on 14 Dec 2026. Three different concepts are drawn on one project's real open work for the owner to
-pick from:
-1. **The board carries it** (no new screen): work with no epic is a first-class card on the board. Every card
-   shows its last progress line and age, and forgotten work is marked on the card.
-2. **Project status page:** one page per project, written like a product owner's update. It has four groups
-   (waits on you, moving, forgotten, not started), each with a count and the two or three cards that matter;
-   the rest is one tap away.
-3. **What moved:** a per-project feed of progress by day since the owner last looked, with the work where
-   nothing moved called out underneath.
+**Which tasks:** every task of the project whose derived status is `todo`, `in_progress` or `review`, except
+the mirror tasks of decisions and tasks of canceled epics. Tasks of Backlog (parked) epics are only counted.
 
-Whichever he picks reads part A's progress lines. The group rules are drawn the same way in all three:
-- **waits on you:** the task waits on the owner with a question;
-- **forgotten:** no real progress for more than 7 days (a runner line, a link change or the task's creation);
-- **moving:** in progress or review, with progress inside those 7 days;
-- **not started:** the rest.
+**Last real progress** of a task: the newest of
+- its newest progress line (part A);
+- its live links' `last_activity_at`;
+- the task's `created_at`.
 
-These rules, the threshold and where the view lives are settled with the pick.
+The task's own `last_activity_at` is not used: field edits such as the work-type pass would make old work look
+fresh.
+
+**Groups** (first match wins; `FORGET_DAYS = 7`, one constant in the Worker, mirrored in the web code with a
+cross-file test):
+
+| Group | Rule |
+| --- | --- |
+| Waits on you | `waits_on_you` (the existing rule: a question is open for the owner) |
+| Waits for the release | its only open work is merged, not live; never forgotten |
+| Forgotten | last real progress older than `FORGET_DAYS` |
+| Moving | `in_progress` or `review` |
+| Not started | the rest (`todo`, filed or touched in the last 7 days) |
+
+**Claims in progress, nothing running:** a forgotten task whose derived status is `in_progress` and that has no
+`orca` or `kanban` link in progress. It stays in its epic's forgotten count and is also listed in Needs you,
+because only the owner can say whether it is still wanted.
+
+**The page:**
+- **Headline:** `<n> moving, <n> waits on you, <n> forgotten`, then `· <n> in <epic>` for the epic with the most
+  forgotten tasks. When a group is empty, its words are left out; with all three empty it reads `Nothing waits
+  and nothing is forgotten`.
+- **Needs you**, one panel per item:
+  - each task that waits on you, oldest first: the ask's question (or the Next rule's text), the key and how
+    long it has waited, and a button. `Review` opens a PR; `Answer` opens the task at its question. Amber
+    border; the only amber on the page;
+  - then up to 3 tasks that claim to be in progress with nothing running, oldest first: `<summary>. Marked in
+    progress on <date>; nothing has run since.`, the key and epic, and an `Open` button. Red ring, no amber;
+  - nothing to show: the panel reads `Nothing needs you`.
+- **Update** (`<Weekday d Mon> · what moved this week`). The lines are chosen as follows:
+  - moving tasks with a progress line or a link change in the last 7 days, newest first, at most 5, one line
+    per task;
+  - the line is the task's newest progress line as stored (the runner's first sentence, or the rule's output);
+  - when the task has no progress line in those 7 days, the line is `<task summary>: <link change>`, using the
+    Next rule's link words (`PR #228 merged`, `PR #226 open`);
+  - each line ends with the task key, `#188`, as a link;
+  - a sixth and later moving task show as `<n> more moved`;
+  - no line from a forgotten or not-started task.
+- **Forgotten** (`FORGOTTEN · NOTHING MOVED FOR 7+ DAYS`): one row per epic with forgotten tasks. Tasks with
+  no epic sit under `No epic`. Each row shows the epic title, `oldest <date>`, and the red ringed `N
+  forgotten` label. Rows are sorted by count, then oldest first. A tap expands the epic's forgotten tasks in
+  place, each with its summary and last-move date. No group: `Nothing is forgotten`.
+- **The rest:** one line of links:
+  - `<n> not started`, which expands in place;
+  - `<n> waiting for the release`, only when nonzero;
+  - `<n> parked epics`, which opens the Epics board at Backlog;
+  - `Board`.
+
+**Where it lives:** the project link in the sidebar and in the phone's Projects sheet opens `Status`
+(`#/status?project=<KEY>`). `Board` on the page leads to today's project Epics board, and the Tasks board stays
+as it is. Stalled stays.
+
+**Read:** `GET /api/projects/{key}/status` returns:
+- `forget_days` and `headline` (`{moving, waits_on_you, forgotten, top_epic}`);
+- `needs` (`{key, kind: "you"|"nothing_running", text, at, button}`);
+- `update` (`{key, text, at, by}`) and `more_moved`;
+- `forgotten` (`{epic: {key, title} | null, count, oldest_at, tasks: [{key, summary, last_at}]}`);
+- `not_started` (`{key, summary}`), `release` (count) and `parked_epics` (count).
+
+It loads the project's open tasks with their links once, plus one select of the epics' titles and one select of
+each task's newest progress line. No migration: every field comes from tasks, items, epics and part A's
+`progress` table, and the threshold is a constant.
 
 ### Split and order
 
-Part A ships first and alone. It carries the data every concept needs, and the task page shows it on its own.
-Part B is planned once the owner picks a concept.
+Part A ships first. It carries the data the status page needs, and the task page shows it on its own. Part B
+ships second: one read route and one screen. With part A live it shows runner lines on day one; without them,
+its update lines fall back to the link changes.
 
 ## What ships when
 
 The plan ships F in five slices that each stand alone:
 
 1. **The task page on today's data** (front end only, no migration).
-2. **Nothing orphaned:** **2A** runner progress on every task; **2B** the project view, being redesigned and
-   planned once the owner picks (§ Nothing orphaned); and a follow-up, **2C**, that pushes progress on the event
-   instead of waiting for the sync.
+2. **Nothing orphaned:** **2A** runner progress on every task, then **2B** the project status page
+   (§ Nothing orphaned). A follow-up, **2C**, pushes progress on the event instead of waiting for the sync.
 3. **The nudge.**
 4. **The heartbeat.**
 5. **Board cards and Needs you rows.**
@@ -469,7 +552,9 @@ The owner's answers (14 Dec 2026):
 - **Slice order:** the heartbeat ships before board cards, so the cards show the real marker on day one.
 - **Nothing orphaned moves up:** runner progress (#20) ships right after the task page, ahead of the nudge, the
   heartbeat and the board cards.
-- **The open-work list is rejected** (14 Dec): part B is being redesigned (§ Part B).
+- **The open-work list is rejected** (14 Dec). Part B is the status page, version B with the forgotten label
+  per epic ("Prefer B but add it the forgotten label like A has").
+- **Plain lines:** "Agents write one plain sentence first; a rule cleans the rest" (§ Part A, Plain lines).
 - **Progress travels by the timed syncs,** with the Kanban leg on its own 5-minute job (1 to 7 minutes for
   Orca and Kanban). Push on the event is follow-up slice 2C.
 - **Activity order:** oldest first, as F has it. The newest line also sits in the brief's `Last` row.
@@ -478,7 +563,11 @@ The owner's answers (14 Dec 2026):
 - **The Kanban beat note.** The plan reads the heartbeat's short note under the same `send_beat` opt-in, cut to
   120 characters. The other option is to send the beat time only; that changes one place (plan slice 4,
   Task 4.3).
-- **The project view** (§ Part B): which of the three concepts. Pick: the project status page.
+- **Where the status page lives** (§ Part B). Pick: the project link opens it, with nothing removed (the Tasks
+  board keeps its `No epic` lane; Stalled stays). The other option is to also drop the `No epic` lane, now that
+  the page shows that work.
+- **How long until work counts as forgotten.** Pick: 7 days, one constant. one of the owner's projects on 14 Dec (30 open tasks):
+  21 forgotten at 3 days (two moving tasks from 11 Dec drop out of the update), 16 at 7 days, 15 at 14 days.
 
 ## Later (named, not planned)
 
@@ -486,5 +575,5 @@ The owner's answers (14 Dec 2026):
   runner write route (runner tokens, a new event kind) would let any runner write a line with no connector.
 - **The owner's own comments on an Orca item** as `You` rows in the activity.
 - **Orca items with no project:** an item with no PR, GitHub link or worker stays Unfiled by the owner's ruling,
-  so no project view holds it. It shows in Unfiled only.
+  so no project's status page holds it. It shows in Unfiled only.
 - **The epic page:** in F's look, with the same Next rule (#10).

@@ -5,8 +5,8 @@
 **Goal:** The task page, board cards and Needs you rows in design F. An opened task says what it is, where it
 stands, who holds the next step and what happened last. It shows whether an agent is working, and lets the
 owner answer the agent's question or nudge the agent from the task. Nothing is orphaned: the runner's own
-progress lines reach the task, and (once its design is picked) each project gets a view of what is moving, what
-waits on the owner and what is forgotten.
+progress lines reach the task, and each project gets a status page of what is moving, what waits on the owner
+and what is forgotten.
 
 **Spec:** `docs/design-task-page-f.md`. Read it first: its layout, copy, colours, states a/b/c and the
 "What ships when" fallbacks are binding. When this plan and the design disagree, the design wins; fix the
@@ -19,7 +19,7 @@ part. Each is live on its own and shows nothing made up:
 2. nothing orphaned (#20):
    - 2A: runner progress on every task (`progress` per item from the Orca and Kanban connectors, shown in the
      task's Last row and activity);
-   - 2B: the project view of what is moving, waiting and forgotten: being redesigned, planned once the owner picks;
+   - 2B: the project status page (Needs you, a short update, forgotten work per epic);
    - 2C (follow-up, scoped but not yet in tasks): push progress on the event, with the syncs as the backup;
 3. the nudge (`comment` runner-queue kind);
 4. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
@@ -380,8 +380,8 @@ Format, Evidence with its form, Links table, Created, Updated), the epic next st
 
 ## Slice 2: nothing orphaned (#20)
 
-2A is planned below and ships first, on its own branch and card (design § Nothing orphaned, Split and order).
-2B, the project view, is being redesigned. 2C is a scoped follow-up. All build on slice 1's page.
+2A ships first, then 2B, each on its own branch and card (design § Nothing orphaned, Split and order). 2C is a
+scoped follow-up. All build on slice 1's page.
 
 ## Slice 2A: runner progress on every task
 
@@ -424,6 +424,12 @@ create index progress_item_at on progress (item_id, at);
    own 5-minute no-agent job (`LOOPBOARD_SYNC_CONNECTORS=kanban`, as the Orca job does) and drop `kanban` from
    the 15-minute job's legs. Orca already runs every 5 minutes. This is a change in the owner's home repo, not
    in this repo. Check: two runs in a row, silent and rc 0, about 5 minutes apart.
+5. Plain lines (design § Part A, Plain lines): each runner's instructions get the contract. Every progress
+   comment, report subject, card result and block reason starts with one plain sentence for the owner, at most
+   140 characters, with no ids, hashes, links or UTC times. The instructions live outside this repo (the Orca
+   bot's and the Kanban workers' setup). The page shows that sentence as written; the connectors' rule cleans
+   lines that don't follow it. Check: after a day, read the newest 20 stored lines and count how many the rule
+   changed.
 
 ### Task 2A.1: Migration, model and ingest
 
@@ -504,17 +510,31 @@ becomes `Last`. Its text is `<who>: <text>`.
   (the existing `cache` file gains a `progress` map: item number → `{last_activity, last_event}`). Others are not
   read again.
 - **Lines:** `commented` events whose actor kind is `bot`, newest first, at most 5: `ref` = the event id,
-  `at` = its time, `by` = the item owner's bot name, `kind` = `comment`, `text` = the first paragraph (up to the
-  first blank line), markdown emphasis (`**`, `__`, leading `#`, `>`, `-`) removed, lines joined with a space,
-  cut to 300 at a word boundary with `…`.
-- **Reports:** on each worker item, the dispatch link's `report.subject` (already in `bot item list`), as one line
-  `ref` = `report:<dispatch ref>`, `kind` = `report`, `at` = `settledAt`. The report body is never read.
+  `at` = its time, `by` = the item owner's bot name, `kind` = `comment`, `text` = `plain_line(text)`.
+- **`plain_line`** (new, `connectors/src/loopboard_connectors/plainline.py`, shared with Kanban; design § Part A,
+  Plain lines):
+  1. take the first paragraph (up to the first blank line), drop markdown emphasis (`**`, `__`) and leading `#`,
+     `>` and `-`, and join its lines with a space;
+  2. remove links with the brackets around them, ` as <hash>` and bare hex hashes (7 to 40 characters with a
+     digit), `ctx_<hex>`-style tokens, and `<hh:mm> UTC`;
+  3. keep the first sentence (up to `. `, `! ` or `? `);
+  4. cut to 140 at a word boundary with `…`. It returns `None` for an empty result, and the line is then
+     skipped.
+- **Reports:** on each worker item, `plain_line` of the dispatch link's `report.subject` (already in `bot item
+  list`), as one line: `ref` = `report:<dispatch ref>`, `kind` = `report`, `at` = `settledAt`. The report body is
+  never read.
 - **Never read:** owner comments, event `data` other than `text`, attachments.
 - **Docstring:** update the module docstring's free-text list.
 
 - [ ] **Step 1: Failing tests:**
   - `test_orca_progress_only_with_send_progress`: off → payloads byte-for-byte as before
-  - `test_orca_bot_comments_first_paragraph_cut_to_300`
+  - `test_plain_line_keeps_a_contract_sentence_unchanged`: "Sunday's Reel is ready and needs your OK by Sunday
+    19:00." → the same
+  - `test_plain_line_strips_ids_hashes_links_utc`: "Merged #236 as b4866d8 (admin override), live 10:35 UTC;
+    smoke:prod PASSED." → "Merged #236 (admin override), live; smoke:prod PASSED."
+  - `test_plain_line_first_sentence_cut_to_140`
+  - `test_plain_line_empty_is_none`
+  - `test_orca_bot_comments_use_plain_line`
   - `test_orca_owner_comments_never_sent`
   - `test_orca_report_subject_only`
   - `test_orca_reads_item_again_only_when_it_moved`
@@ -535,13 +555,14 @@ becomes `Last`. Its text is `<who>: <text>`.
 
 **Rules (with `send_progress` only):** newest 5 of: comments (`ref` `comment:<id>`, `by` the author, `kind`
 `comment`), completion and review summaries (`ref` `event:<id>`, `by` the card's assignee, `kind` `result`),
-block reasons (`ref` `event:<id>`, `kind` `blocked`); same text cleaning as Orca. `send_progress` needs
+block reasons (`ref` `event:<id>`, `kind` `blocked`); every text goes through `plain_line`, as for Orca. `send_progress` needs
 `events_db`: without it (the slow per-card path) the config is refused with
 `[kanban] send_progress needs events_db`. Heartbeat notes stay for slice 4.
 
 - [ ] **Step 1: Failing tests:**
   - `test_kanban_progress_only_with_send_progress`
   - `test_kanban_comments_and_summaries_newest_five`
+  - `test_kanban_lines_use_plain_line`
   - `test_kanban_events_db_one_pass_still`: still one read-only query batch for all cards
   - `test_payload_omits_progress_when_none`
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
@@ -567,12 +588,138 @@ block reasons (`ref` `event:<id>`, `kind` `blocked`); same text cleaning as Orca
 
 ---
 
-## Slice 2B: the project view (being redesigned)
+## Slice 2B: the project status page
 
-The owner rejected the first design, an open-work list per project, on 14 Dec 2026 ("i dont like the open work
-list concept. please re-design again"). Three concepts are drawn for him to pick from: the board carries it, a
-project status page, or a what-moved feed (design § Part B). This slice gets its tasks, routes, tests and
-done-when once he picks. Everything it shows reads the progress lines 2A stores, so 2A does not wait for it.
+**What the owner sees when it is live:** a project link opens the project's `Status` page (design § Part B;
+mockups `loopboard-status-page-final-390.png` and `-1133.png`):
+- a headline, `6 moving, 1 waits on you, 16 forgotten · 8 in Catalog`;
+- **Needs you:** what waits on him (amber, with `Review` or `Answer`), then up to 3 tasks that claim to be in
+  progress with nothing running (red ring, `Open`);
+- **Update:** up to five plain sentences of what moved this week, newest first, each ending in its task key;
+- **Forgotten:** one row per epic with forgotten work, a red `N forgotten` label and its oldest date, most
+  first; a tap lists the tasks in place;
+- one line: `7 not started · 7 parked epics · Board`.
+
+**Size:** medium (one read route, one screen, a nav change). **Issues:** #20, done-when points 2 to 5.
+
+**Migrations:** none. Every field comes from tasks, items, epics and 2A's `progress` table, and the threshold is
+a constant.
+
+**Release order:** one merge, after 2A is live. Before 2A's `send_progress` is on, the update falls back to link
+changes (`<summary>: PR #228 merged`), so the page is honest either way.
+
+### Task 2B.1: The status read
+
+**Files:**
+- Create: `worker/src/loopboard/status.py` (pure rules), `worker/tests/test_status.py`
+- Modify: `worker/src/loopboard/reads.py` (`project_status(repo, *, project_key, now)`),
+  `worker/src/loopboard/routes/reads.py` (`GET /api/projects/{key}/status`, scope `read`), `docs/api.md`
+- Test: `worker/tests/test_reads_cost.py`
+
+**Interfaces (`status.py`):**
+- `FORGET_DAYS = 7`. `web/src/status.ts` mirrors it; `test_status.py::test_web_and_worker_share_forget_days`
+  reads the TS file with a regex.
+- `last_real_progress(task, items, line) -> int`: the newest of the line's `at`, the live links'
+  `last_activity_at` and the task's `created_at`. It never uses the task's own `last_activity_at`.
+- `group(task, items, derived, line, now) -> "you" | "release" | "forgotten" | "moving" | "not_started"`: the
+  design's table, first match wins.
+- `nothing_running(task, items, derived, line, now) -> bool`: forgotten, `in_progress`, and no `orca` or `kanban`
+  link in progress.
+- `update_lines(rows, now, limit=5) -> (lines, more)`: moving tasks with a line or a link change in the last
+  `FORGET_DAYS`, newest first. The text is the stored line, else `<summary>: <link change>`.
+- `forgotten_by_epic(rows) -> [...]`: grouped by epic (`None` for no epic), sorted by count, then oldest.
+- `headline(groups, forgotten) -> {...}`.
+
+**Read (`reads.project_status`):** `load_tasks(project_id=..., open_only=True, with_parked=True)`, then drop the
+mirror tasks of decisions (`ask_tasks.py`) and tasks of canceled epics. Then one select of the project's epic
+titles, and one select of each task's newest progress line
+(`row_number() over (partition by i.task_id order by p.at desc) = 1`). Parked-epic tasks are only counted.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_groups_first_match_wins`: one case per row of the table, including merged-not-live never forgotten
+  - `test_last_real_progress_ignores_task_field_edits`
+  - `test_nothing_running_needs_in_progress_and_no_running_link`
+  - `test_update_newest_five_one_per_task_with_more`
+  - `test_update_falls_back_to_link_change_words`
+  - `test_update_skips_forgotten_and_not_started`
+  - `test_forgotten_by_epic_sorted_by_count_then_oldest_no_epic_included`
+  - `test_headline_top_epic_and_empty_groups`
+  - `test_mirror_tasks_and_canceled_epics_left_out`
+  - `test_status_cost`: at most 6 queries for a project of 300 tasks
+  - `test_web_and_worker_share_forget_days`
+- [ ] **Step 2: Run** `cd worker && uv run --python 3.13 pytest -q tests/test_status.py tests/test_reads_cost.py`.
+  Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite, including `test_api_doc.py`. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): project status read with the forgotten rules (#20)`.
+
+### Task 2B.2: The Status screen
+
+**Files:**
+- Create: `web/src/screens/ProjectStatus.tsx`, `web/src/screens/ProjectStatus.test.tsx`, `web/src/status.ts`
+  (`FORGET_DAYS`, the headline words, date words)
+- Modify: `web/src/nav.ts` (screen `status`, `#/status?project=<KEY>`), `web/src/App.tsx`, `web/src/types.ts`,
+  a `projectStatus.css` next to the screen (or `taskDetail.css` if slice 1's panel classes live there)
+
+**Layout** (design § Part B; the mockups):
+- Text in the app's size: body 15 px, secondary 14 px, small notes 13 px, section labels 13 px, title 22 px
+  (24 px wide).
+- Every section is in slice 1's panel style. Amber appears only on what waits on the owner; the forgotten
+  label is the heartbeat's red ringed dot.
+- **Phone order:** headline, Needs you, Update, Forgotten, the rest line.
+- **Wide (container 840 px or wider):** two columns. Left: Update. Right: Needs you, Forgotten, the rest line.
+- **Empty states:** `Nothing needs you`, `Nothing moved this week`, `Nothing is forgotten`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_headline_names_counts_and_top_epic`
+  - `test_needs_you_amber_only_on_waits_on_you`
+  - `test_nothing_running_row_has_red_mark_and_open`
+  - `test_update_lines_link_their_task`
+  - `test_forgotten_rows_show_label_and_expand_in_place`
+  - `test_rest_line_links`
+  - `test_empty_states`
+  - `test_wide_two_columns_phone_one`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the web suite, lint and build. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): project status page (#20)`.
+
+### Task 2B.3: Navigation: a project opens its Status
+
+**Files:**
+- Modify: `web/src/components/Sidebar.tsx` (the project row links to `status`), `web/src/components/BottomNav.tsx`
+  (the Projects sheet's project rows likewise). `Board` on the page links to the Epics board.
+- Test: `Sidebar.test.tsx`, `BottomNav.test.tsx`
+
+The Tasks board and its `No epic` lane, Stalled and the Epics board stay as they are (design, open pick).
+
+- [ ] **Step 1: Failing tests:** `test_project_link_opens_status`, `test_projects_sheet_opens_status`,
+  `test_status_board_link_opens_epics_board`.
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the full gate. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): a project opens on its status page (#20)`.
+
+### Task 2B.4: Screens and gate
+
+- [ ] **Step 1:** Seed a local instance with one project of about 30 open tasks:
+  - in epics and without;
+  - one waiting on the owner with an open PR;
+  - one in progress with no run linked and an old `created_at`;
+  - six Orca-linked with progress lines from this week;
+  - sixteen with nothing for weeks (back-dated through the ingest's `last_activity_at` on their links);
+  - five in a parked epic.
+- [ ] **Step 2:** Shoot `#/status?project=<P>` at 390, 1133 and 1440, light and dark. Log the first-screen text
+  lines and confirm no element sits past the frame edge.
+- [ ] **Step 3:** Run the gate.
+
+**Done when:**
+- The headline, Needs you, Update and Forgotten match the seeded groups.
+- Forgotten rows are per epic with the red label, most first, and a tap lists their tasks.
+- An Orca-linked task's update line is its stored first sentence; a task without lines shows its link change.
+- The project link opens the page.
+- The status read stays within its query cap.
+- The gate is green.
 
 ---
 
@@ -593,7 +740,7 @@ sync.
   builds the same payload as the full sync for one record and posts it to `/api/ingest` with the same token and
   config. It is idempotent, so it may race the timed sync. Tests: argv allowlisted; payload equal to the full
   sync's entry for that record; no other record read.
-- **This repo, web:** refetch the task view (and 2B's project view, once built) on `visibilitychange` to
+- **This repo, web:** refetch the task view and 2B's status page on `visibilitychange` to
   visible. Test: a focus event triggers one fetch.
 - **This repo, Worker:** nothing. No new route, token scope or Access path: `/api/ingest` already has its bypass
   app, and each source already has its ingest token.
@@ -985,6 +1132,6 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - **Runner-written lines through a runner route:** slice 2C pushes through the connectors' one-record sync. A
   runner write route with runner tokens and a new event kind would let any runner write a line with no connector.
 - **The owner's own Orca comments as `You` rows** in the activity.
-- **Orca items with no project** stay in Unfiled only (no project view holds them).
+- **Orca items with no project** stay in Unfiled only (no project's status page holds them).
 - **The epic page in F, with the same Next rule (#10):** writing goals and descriptions to a standard (#13)
   makes the What row useful on every task.
