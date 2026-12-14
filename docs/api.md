@@ -942,8 +942,12 @@ Who owns a task comes from its links. The task's origin item decides first, then
 A task with a Paperclip origin, or only Paperclip links, is tracked only: it has no queue and shows its
 source link instead. A task with none of these links has no runner.
 
-Reviews: a task waiting on a human (`waiting_on` `human:*`) with an open PR (a `github` link not merged, done or
-canceled) gets review actions, with or without a decision: `merge`, `send_back` and `close`, each about that PR.
+Reviews: a task waiting on a human (`waiting_on` `human:*`) with an open PR waiting on his review (a `github` link
+in `review`, not merged, whose own `waiting_on` is `human:*`: the PR the task page tags "Your review") gets review
+actions, with or without a decision: `merge`, `send_back` and `close`, each about that PR. With several such PRs the
+task's origin PR comes first, then the newest activity. A PR whose checks are running (`source:CI`), whose checks
+failed (back with its agent) or that is a draft takes no review actions, so a task with only such PRs has no
+`review`: `merge` and `close` answer 409 `no_review`, and its own actions (below) stay.
 A review goes to the runner whose open record (an open Kanban card or Orca item, origin first) owns the work, with
 that record as `target`. A PR that no open runner record owns, such as a Paperclip agent's PR or one with no runner
 link, goes to `hermes` with the PR itself as `target` (`github:<owner>/<repo>#<n>`); when the task has a Paperclip

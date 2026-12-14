@@ -18,8 +18,10 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
   posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
   events, so the queue shows answers next to send-backs without a second delivery path.
 - **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
-- **Reviews need no decision.** A task waiting on the owner with an open PR offers Merge, Send back (with text) and
-  Close, whether or not an agent asked a question. Merge stays the owner's act and is only queued to the runner that
+- **Reviews need no decision.** A task waiting on the owner with an open PR waiting on his review (the PR's own
+  waiter is the owner, the "Your review" tag) offers Merge, Send back (with text) and Close about that PR, whether
+  or not an agent asked a question. With several, the origin PR first, then the newest. A PR in checks or back with
+  its agent gets none of the three. Merge stays the owner's act and is only queued to the runner that
   owns the work (its open card or item); Loopboard never merges. A PR no open runner record owns, such as a
   Paperclip agent's PR, goes to Hermes, which acts on the PR and relays the message to the Paperclip issue.
 

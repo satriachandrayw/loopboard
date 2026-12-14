@@ -280,8 +280,40 @@ def test_runner_tokens_go_alone():
 
 # --- a PR waiting on the owner gets review actions (Merge, Send back, Close) ------------------------------------
 
-def pr(i, ext="acme/app#5", cat="review", merged=None, url="https://github.com/acme/app/pull/5", last=1):
-    return {**link(i, "github", ext, cat=cat, last=last, url=url), "merged_at": merged}
+def pr(i, ext="acme/app#5", cat="review", merged=None, url="https://github.com/acme/app/pull/5", last=1,
+       waiting="human:owner"):
+    return {**link(i, "github", ext, cat=cat, last=last, url=url), "merged_at": merged, "waiting_on": waiting}
+
+
+# --- which PR the review actions are about (#22): the one waiting on the owner's review -------------------------
+
+TASK = {"waiting_on": "human:owner", "origin_item_id": 9}
+
+
+def test_the_pr_in_review_wins_over_one_in_checks_whichever_is_newer():
+    review = pr(1, "acme/app#5", last=10)
+    for checks_last in (5, 20):  # older and newer than the PR in review
+        checks = pr(2, "acme/app#6", last=checks_last, waiting="source:CI")
+        assert rq.review_of([review, checks], TASK)["pr"] == "github:acme/app#5"
+        assert rq.review_of([checks, review], TASK)["pr"] == "github:acme/app#5"
+
+
+def test_among_prs_in_review_the_origin_first_then_the_newest():
+    old, new = pr(1, "acme/app#5", last=10), pr(2, "acme/app#6", last=20)
+    assert rq.review_of([old, new], TASK)["pr"] == "github:acme/app#6"
+    assert rq.review_of([old, new], {**TASK, "origin_item_id": 1})["pr"] == "github:acme/app#5"
+    # The origin PR still has to wait on the owner: an origin in checks does not take the actions.
+    in_checks = {**old, "waiting_on": "source:CI"}
+    assert rq.review_of([in_checks, new], {**TASK, "origin_item_id": 1})["pr"] == "github:acme/app#6"
+
+
+def test_no_review_when_no_open_pr_waits_on_the_owner():
+    checks = pr(1, "acme/app#5", waiting="source:CI")
+    failed = pr(2, "acme/app#6", waiting="agent:helper")  # checks failed: back with the agent
+    draft = pr(3, "acme/app#7", cat="in_progress")  # a draft is not in review, whoever it waits on
+    assert rq.review_of([checks, failed, draft], TASK) is None
+    assert rq.review_of([checks], TASK) is None
+    assert rq.review_of([{**checks, "waiting_on": None}], TASK) is None
 
 
 def test_review_is_offered_for_an_open_pr_of_a_task_waiting_on_a_human():
@@ -348,6 +380,43 @@ async def test_merge_needs_an_open_pr_waiting_on_the_owner(make_app, client_for)
     assert (r1.status_code, r1.json()["detail"]) == (409, "no_review")
     assert (r2.status_code, r2.json()["detail"]) == (409, "no_review")
     assert page["review"] is None
+
+
+async def two_pr_task(repo, e, *, review_waits="human:owner"):
+    """An Orca task waiting on the owner with two open PRs: #5 (older) waits on `review_waits`, #6 (newer) on CI."""
+    t = await orca_task(repo, e)
+    await repo.execute("update tasks set waiting_on = 'human:owner' where id = ?", (t,))
+    await mk_item(repo, "acme/app#5", epic_id=e, source="github", task_id=t, cat="review", waiting_on=review_waits,
+                  last=NOW - 3600)
+    await mk_item(repo, "acme/app#6", epic_id=e, source="github", task_id=t, cat="review", waiting_on="source:CI",
+                  last=NOW)
+    return await key_of(repo, t)
+
+
+async def test_merge_goes_to_the_pr_waiting_on_review_not_the_one_in_checks(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    key = await two_pr_task(repo, e)
+    async with client_for(app) as c:
+        page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
+        r = await queue(c, key, {"kind": "merge"})
+    assert page["review"]["pr"] == "github:acme/app#5"
+    assert r.status_code == 201, r.text
+    assert (r.json()["runner"], r.json()["target"], r.json()["pr"]) == ("orca", "orca:helper#7", "github:acme/app#5")
+
+
+async def test_with_no_pr_in_review_merge_is_refused_and_the_task_actions_stay(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    key = await two_pr_task(repo, e, review_waits="agent:helper")  # #5's checks failed, #6's are running
+    async with client_for(app) as c:
+        page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
+        merge = await queue(c, key, {"kind": "merge"})
+        close = await queue(c, key, {"kind": "close"})
+        back = await queue(c, key, {"kind": "send_back", "text": "Fix the failing test"})
+    assert page["review"] is None and page["runner"] == "orca"
+    assert [(x.status_code, x.json()["detail"]) for x in (merge, close)] == [(409, "no_review")] * 2
+    # A send-back still reaches the agent that owns the task, about the task, not about one PR.
+    assert back.status_code == 201, back.text
+    assert (back.json()["runner"], back.json()["target"], back.json()["pr"]) == ("orca", "orca:helper#7", None)
 
 
 async def test_an_agent_token_cannot_merge(make_app, client_for):

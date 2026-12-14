@@ -75,14 +75,22 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     return none
 
 
+def in_review(i: dict) -> bool:
+    """An open PR waiting on the owner's review: the PR item itself waits on a human and is in review (not a draft,
+    not merged or closed). The same rule tags a PR "Your review" on the task page; a PR whose checks run waits on
+    `source:CI`, and one whose checks failed waits on its agent."""
+    return (i["source"] == "github" and not i.get("merged_at") and i["status_category"] == "review"
+            and str(i.get("waiting_on") or "").startswith("human:"))
+
+
 def review_of(items: list[dict], task: dict) -> dict | None:
-    """{pr, url, runner, target, relay} when the task waits on a human and has an open PR (a `github` link not
-    merged, done or canceled); else None. The runner is the one whose open record owns the work (origin first),
-    else Hermes acting on the PR itself, relaying to the task's Paperclip issue when it has one."""
+    """{pr, url, runner, target, relay} when the task waits on a human and has an open PR waiting on his review
+    (`in_review`); else None, so no Merge while every open PR is in checks or back with its agent. Among several
+    such PRs: the task's origin first, then the newest activity. The runner is the one whose open record owns the
+    work (origin first), else Hermes acting on the PR itself, relaying to the task's Paperclip issue when it has one."""
     if not str(task.get("waiting_on") or "").startswith("human:"):
         return None
-    prs = [i for i in items if i["source"] == "github" and not i.get("merged_at")
-           and i["status_category"] not in CLOSED]
+    prs = [i for i in items if in_review(i)]
     if not prs:
         return None
     p = max(prs, key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]))
@@ -101,7 +109,8 @@ def review_of(items: list[dict], task: dict) -> dict | None:
 
 
 async def task_links(repo, task: dict) -> list[dict]:
-    return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at "
+    return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at, "
+                            "waiting_on "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 

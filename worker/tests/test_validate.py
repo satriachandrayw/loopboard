@@ -59,7 +59,7 @@ async def test_validate_on_a_paperclip_pr_goes_to_hermes_and_is_refused_without_
     t = await mk_task(repo, epic_id=e, waiting_on="human:owner")
     p = await mk_item(repo, "ACME-3", epic_id=e, source="paperclip", task_id=t)
     await repo.execute("update tasks set origin_item_id = ? where id = ?", (p, t))
-    await mk_item(repo, "o/r#5", epic_id=e, source="github", task_id=t, cat="review")
+    await mk_item(repo, "o/r#5", epic_id=e, source="github", task_id=t, cat="review", waiting_on="human:owner")
     lone = await mk_task(repo, epic_id=e)
     await mk_item(repo, "o/r#6", epic_id=e, source="github", task_id=lone, cat="review")
     async with client_for(app) as c:
