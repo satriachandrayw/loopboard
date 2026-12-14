@@ -22,11 +22,13 @@ Paperclip. Merging stays the owner's act and is only queued: Loopboard never mer
 import json
 
 RUNNERS = ("hermes", "orca")
-KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close", "validate")
-OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close", "validate")  # what the owner queues from a task
+KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close", "validate", "comment")
+# what the owner queues from a task; `comment` is the nudge (a short note to the agent), behind NUDGE_ENABLED
+OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close", "validate", "comment")
 REVIEW_KINDS = ("send_back", "merge", "close")  # on a task with a review: about its PR
 CLOSED = ("done", "canceled")
-NEEDS_TEXT = ("send_back", "revise")  # say what to change; a cancel may go without words
+NEEDS_TEXT = ("send_back", "revise", "comment")  # say what to change; a cancel may go without words
+SWITCHED = ("comment",)  # refused (409 nudge_off) until the Worker var NUDGE_ENABLED is "true"
 TEXT_MAX = 500
 EVIDENCE_MAX = 300
 REPLY_MAX = 4000  # the agent's reply (a validation: one line per acceptance criterion), sent with its acted ack
