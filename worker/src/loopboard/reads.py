@@ -7,6 +7,7 @@ from .worktype import class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .recompute import _qs, chunks
+from .redact import redact
 from .redirects import current_key
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 
@@ -481,6 +482,30 @@ def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: -r["at"])  # stable: events first, then decisions, at a tie
 
 
+ITEM_CONTEXT = ("source", "title", "url", "external_id")
+
+
+async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[dict]:
+    """What a task's activity rows need to say what happened: an item's event gets the item (source, title, url,
+    external id), a runner message's event gets the message (kind, text). The task's linked items are already
+    loaded; the messages cost one query, only when the page has a message event."""
+    by_id = {i["id"]: i for i in items}
+    mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
+            and isinstance(r.get("payload"), dict)} - {None}
+    msgs = {m["id"]: m for m in await repo.query(
+        "select id, kind, text from runner_messages where id in (select value from json_each(?))",
+        (json.dumps(sorted(mids)),))} if mids else {}
+    out = []
+    for r in rows:
+        if r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
+            r = {**r, "item": {k: by_id[r["subject_id"]].get(k) for k in ITEM_CONTEXT}}
+        elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
+            m = msgs[r["payload"]["message"]]
+            r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
+        out.append(r)
+    return out
+
+
 def _human(w) -> bool:
     return bool(w) and w.startswith("human:")
 
@@ -894,7 +919,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
     activity = _activity(events, out["decisions"])
     out["activity_total"] = len(activity)
-    out["activity"] = activity[activity_offset:activity_offset + activity_limit]
+    page = activity[activity_offset:activity_offset + activity_limit]
+    out["activity"] = redact(await _activity_context(repo, page, row["items"]))
     if redirected:
         out["redirected_from"] = redirected
     return out

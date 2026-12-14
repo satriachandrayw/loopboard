@@ -461,7 +461,9 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
 async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
     """Re-point a task (and its linked items) at another epic of its project, or No epic."""
     epic_key = (await repo.first("select key from epics where id = ?", (epic_id,)))["key"] if epic_id else None
-    changed = {**(extra or {}), "epic_key": epic_key}
+    old_key = (await repo.first("select key from epics where id = ?", (task["epic_id"],)))["key"] \
+        if task["epic_id"] else None
+    changed = {**(extra or {}), "epic_key": {"from": old_key, "to": epic_key}}
     stmts = [
         ("update tasks set epic_id = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (epic_id, now, now, task["id"])),
@@ -496,8 +498,10 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     labels = given.pop("labels", None)
     _change_type(given)
     changed = {k: v for k, v in given.items() if task[k] != v}
-    labels_changed = labels is not None and labels != await _labels_of(repo, task["id"])
-    payload = {**_payload(changed), **({"labels": sorted(labels)} if labels_changed else {})}
+    old_labels = await _labels_of(repo, task["id"]) if labels is not None else None
+    labels_changed = labels is not None and labels != old_labels
+    payload = {**_payload(changed, task),
+               **({"labels": {"from": old_labels, "to": sorted(labels)}} if labels_changed else {})}
     new_epic_id = new_epic["id"] if new_epic else None
     moving = move and new_epic_id != task["epic_id"]
     if changed or labels_changed:
@@ -518,8 +522,10 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     return await _task(repo, key)
 
 
-def _payload(changed):
-    return {k: json.loads(v) if k == "refs" else v for k, v in changed.items()}
+def _payload(changed, before):
+    """Each changed field as `{"from": old, "to": new}`, so the task's activity can say what changed."""
+    val = lambda k, v: json.loads(v or "[]") if k == "refs" else v  # noqa: E731
+    return {k: {"from": val(k, before[k]), "to": val(k, v)} for k, v in changed.items()}
 
 
 async def _live_link_count(repo, task_id) -> int:
@@ -609,7 +615,8 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
         ("update tasks set status = 'canceled', merged_into = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (b["id"], now, now, a["id"])),
         _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"]}),
-        _ev(now, actor, "task", b["id"], "task.updated", {"refs": refs, "merged_from": a["key"]}),
+        _ev(now, actor, "task", b["id"], "task.updated",
+            {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}),
         *_touch_epic(a["epic_id"], now), *_touch_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
     ])
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)

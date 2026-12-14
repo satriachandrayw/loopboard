@@ -229,7 +229,8 @@ def _stmts(p: dict, *, actor: str, now: int, back: bool) -> list:
         stmts += [
             ("update tasks set epic_id = ?, updated_at = ? where id = ? and project_id = ?", (epic, now, k["id"], sid)),
             (EVENT, (now, actor, "task", k["id"], "task.updated",
-                     json.dumps({"epic_key": ek.get("old_key") if back else None,
+                     json.dumps({"epic_key": {"from": None, "to": ek.get("old_key")} if back
+                                 else {"from": ek.get("old_key"), "to": None},
                                  "why": f"its epic moved to {dst}" if not back else "move undone"}))),
         ]
     for (project_id, epic_id, filing), ids in _grouped_items(p["items"], "old" if back else "new").items():

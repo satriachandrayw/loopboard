@@ -332,7 +332,11 @@ Needs you list omits its row),
 owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
 each decision linked to the task, newest first) and `activity` (one page of its events and
-decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`).
+decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`). An event of a
+linked item also carries `item` (`source, title, url, external_id`) and an event of a runner message carries
+`message` (`kind, text`), so the page can say what happened. Secret and token text in an activity row
+(known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
+`[redacted]`.
 `activity_total` is the count of the whole merged list, so a client pages until
 `activity_offset + activity_limit >= activity_total`. 200, 404 unknown task, 422 for a bad
 `activity_limit` or `activity_offset`.
@@ -753,7 +757,8 @@ Task keys are `<PROJECT>-<n>`, numbered per project from 1, separate from epic k
 (`<PROJECT>-E<n>`). Task routes return the task card as `GET /api/projects/{project_key}/tasks`
 shows it. Every task write records events (`task.created`, `task.updated`, `task.status_changed`,
 `task.done_confirmed`, `task.merged`, `item.linked`, `item.unlinked`) and recomputes the epics it
-touches.
+touches. A `task.updated` event (and an ingest's `item.updated`) records each changed field as
+`{"from": old, "to": new}`; events written before that hold only the new value.
 
 ### POST /api/projects/{project_key}/tasks
 

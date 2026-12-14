@@ -130,7 +130,7 @@ def _record_upsert(a: Auto, now) -> tuple:
 def _auto_stmts(a: Auto, *, keys, now) -> list:
     payload = {"auto": True, "score": a.match.score, "reasons": a.match.reasons}
     if a.subject_type == "task":
-        payload = {"epic_key": keys["epic"][a.target_id], **payload}
+        payload = {"epic_key": {"from": None, "to": keys["epic"][a.target_id]}, **payload}  # only a task with no epic
         return [
             ("update tasks set epic_id = ?, updated_at = ? where id = ? and epic_id is null",
              (a.target_id, now, a.subject_id)),

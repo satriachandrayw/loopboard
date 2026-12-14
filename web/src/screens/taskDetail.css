@@ -26,8 +26,17 @@
 .td-crit li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
 .td-box { flex: none; width: 14px; height: 14px; margin-top: 3px; border: 1.5px solid var(--line); border-radius: 4px; }
 .td-log { list-style: none; margin: 0; padding: 0; }
-.td-log li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.td-log > li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45;
+  overflow-wrap: anywhere; }
 .td-what { font-weight: 600; }
+.td-what a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.td-changes { list-style: none; margin: 0; padding: 0; }
+.td-changes li { padding: 0; }
+.td-quote { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); white-space: pre-wrap; }
+.td-quote-label { color: var(--mute); }
+.td-more { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--mute); font: inherit;
+  text-decoration: underline; cursor: pointer; }
+.td-meta { margin-top: 2px; font-size: 12px; }
 .td-by, .td-log time { color: var(--mute); }
 .td-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--mute); }
 .td-pager span { margin-right: auto; }

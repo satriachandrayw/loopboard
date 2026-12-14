@@ -121,7 +121,7 @@ async def test_label_change_writes_event_with_labels(make_app, client_for):
     await mk_task(client_for, app, h, labels=["a"])
     await patch(client_for, app, h, "DEMO-1", {"labels": ["b", "a"]})
     ev = (await repo.query("select payload from events where kind = 'task.updated' order by id"))[-1]
-    assert json.loads(ev["payload"]) == {"labels": ["a", "b"]}
+    assert json.loads(ev["payload"]) == {"labels": {"from": ["a"], "to": ["a", "b"]}}
     n = len(await repo.query("select id from events"))
     await patch(client_for, app, h, "DEMO-1", {"labels": ["a", "b"]})  # same set: no write
     assert len(await repo.query("select id from events")) == n

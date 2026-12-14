@@ -1,6 +1,7 @@
-import { activityText, fmtWib } from '../format'
+import { useState } from 'react'
+import { describeActivity, type ActivityText } from '../activity'
+import { fmtWib } from '../format'
 import type { ActivityRow } from '../types'
-import DecisionRow from './DecisionRow'
 
 interface Props {
   rows: ActivityRow[]
@@ -11,13 +12,27 @@ interface Props {
   onPage: (offset: number) => void
 }
 
-// An event row, or a decision row seen as one: the decision's own status is its kind.
-function asEvent(row: ActivityRow) {
-  if (row.type === 'event') return row
-  return { kind: 'decision.updated', at: row.at, actor: row.answered_by ?? row.task_key ?? 'decision', payload: null }
+// Text a person wrote shows its first 200 characters; tapping Show all opens the rest.
+const CLAMP = 200
+
+function ClampText({ text }: { text: ActivityText }) {
+  const [open, setOpen] = useState(false)
+  const long = text.body.length > CLAMP
+  const shown = long && !open ? `${text.body.slice(0, CLAMP)}…` : text.body
+  return (
+    <div className="td-quote">
+      {text.label && <span className="td-quote-label">{`${text.label}: `}</span>}
+      <span className="td-text-body">{shown}</span>
+      {long && (
+        <button type="button" className="td-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </div>
+  )
 }
 
-// One page of a task's activity, newest first: what happened, who did it, when (WIB).
+// One page of a task's activity, newest first: what changed, the words a person wrote, who did it, when (WIB).
 export default function TaskActivity({ rows, total, offset, limit, onPage }: Props) {
   const first = total === 0 ? 0 : offset + 1
   const last = Math.min(offset + rows.length, total)
@@ -27,13 +42,24 @@ export default function TaskActivity({ rows, total, offset, limit, onPage }: Pro
       {rows.length === 0 ? <p className="td-none">No activity yet.</p> : (
         <ol className="td-log">
           {rows.map((row, i) => {
-            const r = asEvent(row)
+            const a = describeActivity(row)
             return (
               <li key={row.type === 'event' ? `e${row.id}` : `d${row.id}-${i}`}>
-                <span className="td-what">{row.type === 'decision' ? 'Decision' : activityText(r.kind, r.payload)}</span>
-                <span className="td-by">{` · ${r.actor} · `}</span>
-                <time dateTime={new Date(r.at * 1000).toISOString()}>{fmtWib(r.at)}</time>
-                {row.type === 'decision' && <DecisionRow decision={row} compact />}
+                {a.what && (
+                  <span className="td-what">
+                    {a.href ? <a href={a.href} target="_blank" rel="noreferrer">{a.what}</a> : a.what}
+                  </span>
+                )}
+                {a.changes.length > 0 && (
+                  <ul className="td-changes">
+                    {a.changes.map((c, j) => <li key={j} className={a.what ? undefined : 'td-what'}>{c}</li>)}
+                  </ul>
+                )}
+                {a.texts.map((t, j) => <ClampText key={j} text={t} />)}
+                <div className="td-meta">
+                  {a.by && <span className="td-by">{`${a.by} · `}</span>}
+                  <time dateTime={new Date(row.at * 1000).toISOString()}>{fmtWib(row.at)}</time>
+                </div>
               </li>
             )
           })}

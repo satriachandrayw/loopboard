@@ -330,7 +330,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if filed and task_key:
             filed["task_key"] = task_key
         stmts += pre
-        plain = {k: v for k, v in changed.items() if k not in filed and k not in TEXT_KEYS}
+        # Each plain change as {"from": old, "to": new}, so a task's activity can say what changed.
+        plain: dict = {k: {"from": stored[k], "to": v} for k, v in changed.items() if k not in filed and k not in TEXT_KEYS}
         if changed.keys() & set(TEXT_KEYS):
             plain["text_changed"] = True
         events = [(kind, payload) for kind, payload in (("item.updated", plain), ("item.filed", filed))
@@ -512,10 +513,12 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
         vals = (t["goal"], t["description"], t["done_when"])
         where = (f"origin_item_id = {ITEM_ID} and text_from_source = 1 and merged_into is null "
                  "and (goal is not ? or description is not ? or done_when is not ?)")
-        payload = {"from_source": f"{source}:{ext}", "goal": vals[0], "description": vals[1], "done_when": vals[2]}
+        # The event reads the task before the update below: each field as {"from": old, "to": new}.
+        payload = ("json_object('from_source', ?, " + ", ".join(
+            f"'{k}', json_object('from', {k}, 'to', ?)" for k in ("goal", "description", "done_when")) + ")")
         stmts += [
-            (EVENT + "select ?, ?, ?, 'task', id, 'task.updated', ? from tasks where " + where,
-             (now, actor, via, json.dumps(payload), source, ext, *vals)),
+            (EVENT + f"select ?, ?, ?, 'task', id, 'task.updated', {payload} from tasks where " + where,
+             (now, actor, via, f"{source}:{ext}", *vals, source, ext, *vals)),
             ("update tasks set goal = ?, description = ?, done_when = ?, updated_at = ? where " + where,
              (*vals, now, source, ext, *vals)),
         ]

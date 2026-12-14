@@ -78,7 +78,7 @@ async def plan(repo, *, texts: dict) -> dict:
 
 def _stmts(ch, *, frm, to, now, note) -> list:
     sets = ", ".join(f"{k} = ?" for k in FIELDS)
-    payload = {k: to[k] for k in FIELDS if to[k] != frm[k]} | {"via_script": note}
+    payload = {k: {"from": frm[k], "to": to[k]} for k in FIELDS if to[k] != frm[k]} | {"via_script": note}
     return [
         ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
          "select ?, ?, 'api', 'task', id, 'task.updated', ? from tasks where id = ? and description = ?",

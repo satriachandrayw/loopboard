@@ -414,8 +414,21 @@ export interface TaskLink {
 }
 
 // One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.
+// What a task's activity row of a linked item or a runner message needs to say what happened.
+export interface ActivityItem {
+  source: string
+  title: string | null
+  url: string | null
+  external_id: string | null
+}
+
 export type ActivityRow =
-  | ({ type: 'event' } & EpicEvent)
+  | ({
+      type: 'event'
+      subject_type?: string
+      item?: ActivityItem
+      message?: { kind: string; text: string | null }
+    } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
 
 export interface TaskDetailResponse extends TaskView {

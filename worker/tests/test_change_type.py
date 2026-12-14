@@ -102,7 +102,8 @@ async def test_patch_change_type_records_manual_and_null_hands_back(make_app, cl
     r = await req(client_for, app, hh, "PATCH", "/api/tasks/DEMO-1", {"change_type": "chore"})
     assert (r.json()["change_type_source"], r.json()["change_type_confidence"]) == ("manual", None)
     ev = await repo.first("select payload from events where kind = 'task.updated' order by id desc")
-    assert json.loads(ev["payload"]) == {"change_type_source": "manual", "change_type_confidence": None}
+    assert json.loads(ev["payload"]) == {"change_type_source": {"from": "ai", "to": "manual"},
+                                         "change_type_confidence": {"from": 0.7, "to": None}}
     r = await req(client_for, app, hh, "PATCH", "/api/tasks/DEMO-1", {"change_type": None})
     assert ct(r.json()) == (None, None, None)
     await ingest(client_for, app, gh, "github", [pr(task_key="DEMO-1")])

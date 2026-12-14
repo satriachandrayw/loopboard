@@ -370,7 +370,7 @@ async def test_patch_to_human_needs_question(make_app, client_for):
     t = await task_row(repo, "DEMO-1")
     assert (t["waiting_on"], t["question"], t["ask_kind"]) == ("human:owner", "Ship it now?", "review")
     ev = (await repo.query("select payload from events where kind='task.updated' order by id"))[-1]
-    assert json.loads(ev["payload"])["question"] == "Ship it now?"
+    assert json.loads(ev["payload"])["question"] == {"from": None, "to": "Ship it now?"}
     # clearing the question while it still waits on a human is refused
     for clear in ({"question": None}, {"answer_how": "  "}):
         r = await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", clear)
@@ -414,7 +414,7 @@ async def test_patch_work_kind(make_app, client_for):
     assert r.status_code == 200, r.text
     assert (await task_row(repo, "DEMO-1"))["work_kind"] == "other"
     ev = await repo.first("select payload from events where kind = 'task.updated' order by id desc limit 1")
-    assert json.loads(ev["payload"]) == {"work_kind": "other"}
+    assert json.loads(ev["payload"]) == {"work_kind": {"from": None, "to": "other"}}
     r = await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"work_kind": None})
     assert r.status_code == 200 and (await task_row(repo, "DEMO-1"))["work_kind"] is None
     assert (await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"work_kind": "docs"})).status_code == 422
