@@ -36,6 +36,20 @@ Amber means "waiting on you" and nothing else, in light and dark alike. Light an
 
 ## The task page
 
+### One panel style
+
+Every section of the task page sits in a panel of the same style, at every width, in light and dark:
+- a 1 px border in the border colour, a 10 px radius, and the panel background (white in light, the raised
+  dark surface in dark), on the grey page background;
+- its heading inside the panel, as the first line: 11 px, weight 700, muted, with an optional count or link on
+  the right, and a 1 px rule under it;
+- 12 px between panels.
+
+The sections are the brief, the question card (amber border), the nudge box (heading `NUDGE <AGENT>`, one
+line high under a question), pull requests, Decisions · Epic · Notes (the rows on the phone, three panels in
+the sidebar) and activity. Nothing sits bare on the page or floats between panels, and no panel uses a tinted
+background. The phone page uses the same grey page background, so its panels read as panels too.
+
 ### Wide layout (container 840 px or wider)
 
 Two columns: a left column, and a right sidebar fixed at 300 px (320 px from 1400 px), with a 20 px gap
@@ -59,15 +73,15 @@ container is about 890 px and still gets two columns.
    - **Body:** the question, the options as selectable rows (the agent's pick tagged `Pick`), and a
      `Send answer` button. A small `or reply <code> in chat` sits next to the button.
    - This is the existing answer box (`AnswerBox`), restyled.
-4. **The nudge box:** a text box and a `Send` button, with one hint line under it.
-   - With a question open, it is one line high and sits under the question card.
-   - Without a question, it takes the question card's place. It is then three lines high, with the heading
-     `NUDGE <AGENT>`.
+4. **The nudge box:** its own panel, headed `NUDGE <AGENT>`, holding a text box and a `Send` button, with one
+   hint line under it.
+   - With a question open, the text box is one line high and the panel sits under the question card.
+   - Without a question, the panel takes the question card's place and the text box is three lines high.
 5. **Pull requests:** a panel headed `PULL REQUESTS`, with the PR bar's count on the right.
    - **Rows:** one per PR that still needs something: number, title and a tag.
    - **Fold:** PRs that are live are folded behind `<n> live PRs · show`.
    - **Hidden:** closed (not merged) PRs are not listed.
-6. **Activity:** headed `ACTIVITY`, oldest first.
+6. **Activity:** a panel headed `ACTIVITY` (with `oldest first` on the right), oldest first.
    - **Fold:** the newest 10 rows show, and `<n> earlier updates` loads the next older page above them.
    - **Rows:** each row is a time column, then a name tag or icon, then the text.
    - **A sent nudge** shows `Delivered <time>` and `<agent> acted <time>` under its text, and the agent's
@@ -111,9 +125,9 @@ looks up last.
 
 At 390 × 844 the brief, the Next row and the question card or nudge box must end above 844 px. The mockups
 end at:
-- question card at 649 px, then nudge box at 718 px (question open);
-- nudge box at 553 px (agent working, no question);
-- nudge box at 518 px (all merged).
+- question card at 653 px, then nudge panel at 779 px (question open);
+- nudge panel at 567 px (agent working, no question);
+- nudge panel at 531 px (all merged).
 
 ### The three states the owner meets
 

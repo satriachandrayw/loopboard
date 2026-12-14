@@ -38,6 +38,11 @@ and shows nothing made up:
     not the viewport), one column below.
   - The Needs you split panel (`TaskDetail embedded`) always uses the one-column layout.
   - Widths in explicit px (`w-[300px]`), never Tailwind spacing steps.
+- **One panel style:** every section of the task page (brief, question card, nudge box, pull requests,
+  Decisions · Epic · Notes, activity, each sidebar block) sits in a panel of the same style: 1 px border,
+  10 px radius, panel background, heading inside as the first line with a rule under it, 12 px between panels,
+  on the grey page background, at every width and in dark mode (design § One panel style). Nothing sits bare
+  on the page, and no panel uses a tinted background.
 - **Font:** keep the app's font (Geist). F's look comes from layout, panels and weight, not a new font.
 - **Activity order:** oldest first on the page. The API keeps its newest-first paging; the web reverses each
   page.
@@ -167,8 +172,9 @@ the links (no Quiet state yet).
 ### Task 1.2: Brief, PR list and marker components
 
 **Files:**
-- Create: `web/src/components/TaskBrief.tsx`, `web/src/components/PrList.tsx`,
-  `web/src/components/AgentMarker.tsx`, and tests next to each (`*.test.tsx`)
+- Create: `web/src/components/Panel.tsx` (`Panel({ title, aside, children, tone })`: the one panel style;
+  `tone="you"` gives the question card's amber border), `web/src/components/TaskBrief.tsx`,
+  `web/src/components/PrList.tsx`, `web/src/components/AgentMarker.tsx`, and tests next to each (`*.test.tsx`)
 - Modify: `web/src/screens/taskDetail.css`
 
 **What each renders (design § The task page):**
@@ -190,7 +196,12 @@ the links (no Quiet state yet).
   - **Empty:** with no PRs the panel is absent.
   - **Row actions:** a PR waiting on a `human:` keeps its review actions (see Task 1.4).
 
+- **Panels:** `PrList`, the actions panel, the sidebar blocks, the phone rows and `TaskActivity` all render
+  through `Panel`, with their heading inside.
+
 - [ ] **Step 1: Failing tests:**
+  - `test_panel_heading_inside_and_same_class`: every section of a rendered task page is a `Panel` with its
+    heading as its first child
   - `test_brief_shows_four_rows_and_stage`
   - `test_release_next_is_grey_with_note`: no element with the amber class
   - `test_no_marker_without_agent_links`
@@ -303,7 +314,8 @@ Format, Evidence with its form, Links table, Created, Updated), the epic next st
 - [ ] **Step 2: Shoot both tasks** at 390 × 844, 1133 × 744 (app sidebar open) and 1440 × 900, light and dark.
   On each 390 shot, log where the question card or actions panel ends: it must be ≤ 844.
 - [ ] **Step 3: Check** that the sidebar shows only the three panels at 1133 and 1440, that no amber appears
-  on the release task, and that no text is clipped.
+  on the release task, that every section is a panel of the same style with its heading inside (light and
+  dark), and that no text is clipped.
 - [ ] **Step 4: Run the gate:** `bash scripts/test.sh` and `bash scripts/acceptance-local.sh`.
 
 **Done when:**
