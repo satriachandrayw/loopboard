@@ -447,6 +447,7 @@ export interface RunnerMessage {
   acted_at: number | null
   acted_evidence: string | null
   reply?: string | null  // the agent's reply, sent with its acted ack (a validation's per-criterion result)
+  task_criteria?: string[]  // the task's acceptance criteria, what a validation checks
   state: 'queued' | 'delivered' | 'acted'
 }
 

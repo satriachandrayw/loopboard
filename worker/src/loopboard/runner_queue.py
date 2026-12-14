@@ -113,7 +113,8 @@ def state_of(row: dict) -> str:
     return "acted" if row["acted_at"] is not None else "delivered" if row["delivered_at"] is not None else "queued"
 
 
-VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, d.reply_code as decision_code "
+VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, t.done_when as task_done_when, "
+            "d.reply_code as decision_code "
             "from runner_messages m left join tasks t on t.id = m.task_id "
             "left join decisions d on d.id = m.decision_id ")
 VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary", "decision_code", "text", "created_by",
@@ -121,7 +122,9 @@ VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_ke
 
 
 def view(row: dict) -> dict:
+    from .reads import acceptance_criteria
     out = {k: row[k] for k in VIEW_KEYS}
+    out["task_criteria"] = acceptance_criteria(row["task_done_when"])  # what a validation checks
     out["state"] = state_of(row)
     return out
 

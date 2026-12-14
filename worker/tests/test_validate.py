@@ -42,6 +42,18 @@ async def test_validate_needs_no_text_and_goes_to_the_owning_runner(make_app, cl
     assert json.loads(ev["payload"])["kind"] == "validate"
 
 
+async def test_the_pulled_message_carries_the_tasks_acceptance_criteria(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    t = await orca_task(repo, e)
+    await repo.execute("update tasks set done_when = ? where id = ?",
+                       ("- The page shows the button\n- The reply shows on the task\n", t))
+    tok = await add_token(repo, name="orca-runner", scopes="runner:orca")
+    async with client_for(app) as c:
+        await queue(c, await key_of(repo, t), {"kind": "validate"})
+        (m,) = (await c.get("/api/runners/orca/messages", headers=bearer(tok))).json()["messages"]
+    assert m["task_criteria"] == ["The page shows the button", "The reply shows on the task"]
+
+
 async def test_validate_on_a_paperclip_pr_goes_to_hermes_and_is_refused_without_an_agent(make_app, client_for):
     app, repo, e = await setup(make_app)
     t = await mk_task(repo, epic_id=e, waiting_on="human:owner")

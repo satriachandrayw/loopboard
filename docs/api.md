@@ -895,9 +895,9 @@ it as `reply`.
 
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
-"acted_evidence", "reply", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close` or
+"acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close` or
 `validate`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
-sends one); `state` is `queued`, `delivered` or `acted`.
+sends one); `task_criteria` lists the task's acceptance criteria (what a validation checks; empty when none); `state` is `queued`, `delivered` or `acted`.
 
 Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
 decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target
