@@ -5,7 +5,7 @@ export default function PrBar({ bar }: { bar: Bar }) {
   return (
     <div className="prbar">
       <span className="prbar-track" role="img" aria-label={bar.label}>
-        {bar.segments.map((s, i) => <span key={i} className={`seg tone-${s}`} />)}
+        {bar.segments.map((s, i) => <span key={i} className={`prseg tone-${s}`} />)}
       </span>
       <span className="prbar-label">{bar.label}</span>
     </div>

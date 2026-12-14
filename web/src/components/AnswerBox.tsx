@@ -49,7 +49,9 @@ export default function AnswerBox({ ask, action, controls = true, title }: {
   const body = (
     <>
       <Question ask={ask}>
-        {ask.decision && <DecisionContext decision={ask.decision} />}
+        {/* The task page's card sits under the brief, which already says what is going on: it shows a decision's
+            context only when there is one. */}
+        {ask.decision && (!title || ask.decision.context?.trim()) && <DecisionContext decision={ask.decision} />}
         {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
       </Question>
       {action && <div className="btns">{action}</div>}

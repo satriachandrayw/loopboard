@@ -93,8 +93,9 @@
    amber only on the question card (waiting on you). */
 .task-detail { --td-page: var(--muted); --td-blue: #2563eb; --td-purple: #7c3aed; }
 .dark .task-detail { --td-page: var(--background); --td-blue: #60a5fa; --td-purple: #a78bfa; }
-.panel { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.panel-you { border-color: var(--you); }
+/* section.panel: outranks the app's older `.panel` (dialogs: 16 px padding, 12 px radius). */
+section.panel { min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+section.panel-you { border-color: var(--you); }
 .panel-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
 .panel-t { flex: 1; min-width: 0; margin: 0; font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase;
   letter-spacing: .04em; }
@@ -122,7 +123,7 @@
 .brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
 .prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .prbar-track { flex: 1; display: flex; gap: 2px; height: 8px; min-width: 0; }
-.prbar .seg { flex: 1; min-width: 4px; border-radius: 2px; background: var(--tone); }
+.prbar .prseg { flex: 1; min-width: 4px; border-radius: 2px; background: var(--tone); }
 .prbar-label { flex: none; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
 .npill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; background: var(--secondary);
   color: var(--text); font-size: 12.5px; font-weight: 600; vertical-align: 1px; }
@@ -213,7 +214,7 @@
 .td-q .panel-t svg { flex: none; width: 14px; height: 14px; }
 .td-q .q { margin-top: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
 .td-q .q::before { content: none; }
-.td-q .answer-option { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
+.td-q .answer-option { border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
 .td-q .btns { margin-top: 10px; }
 
 /* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
@@ -246,7 +247,16 @@
 .td-details-body .td-sec { margin: 0; }
 .td-props .note.reason { flex-basis: 100%; font-size: 12px; color: var(--mute); }
 @media (max-width: 640px) {
-  .tp-cols { padding: 12px 12px 24px; }
+  .tp-cols { padding: 8px 12px 24px; }
   .tp-crumbs .td-epic .etitle { display: none; }
   .task-page .tp-main > .td-title { font-size: 19px; }
 }
+
+/* The question card stays short enough for the first phone screen: options as compact rows, the legend for
+   screen readers only (the hint above already says "Pick one"), a full-size Send answer. */
+.td-q .answer-form { gap: 8px; margin-top: 8px; }
+.td-q .answer-options legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.td-q .answer-option { padding: 6px 10px; }
+.td-q .answer-form button[type="submit"] { padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
+.act-log .td-what a { text-decoration: none; }
+.act-log .td-what a:hover { text-decoration: underline; }

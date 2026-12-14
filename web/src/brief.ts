@@ -86,8 +86,11 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   }
   const w = t.waiting_on ?? ''
   if (w.startsWith('agent:')) {
-    const run = links.filter((l) => isAgentLink(l) && l.category === 'in_progress' && l.next_step?.trim()).sort(newestFirst)[0]
-    return { who: 'agent', name: afterColon(w), text: run ? run.next_step!.trim() : 'is working on it' }
+    // "is working on it" only when a link shows a run; with none, it claims no work.
+    const runs = links.filter((l) => isAgentLink(l) && l.category === 'in_progress').sort(newestFirst)
+    const said = runs.find((l) => l.next_step?.trim())
+    const text = said ? said.next_step!.trim() : runs.length ? 'is working on it' : 'holds the next step'
+    return { who: 'agent', name: afterColon(w), text }
   }
   if (w.startsWith('source:')) return { who: 'source', name: afterColon(w), text: `Waiting on ${afterColon(w)}` }
   // A stored human waiter with no question of its own: grey, the board's own words (format.ts quietWait).

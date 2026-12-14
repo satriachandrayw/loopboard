@@ -45,7 +45,7 @@ it('test_brief_shows_four_rows_and_stage', () => {
     .querySelector('dd')!
   expect(dd('What').textContent).toBe('Read each ruling into structured data.')
   expect(dd('Now').querySelector('.brief-now')!.textContent).toBe('Night walk running at 20 per job.')
-  expect(dd('Now').querySelectorAll('.prbar .seg')).toHaveLength(2)
+  expect(dd('Now').querySelectorAll('.prbar .prseg')).toHaveLength(2)
   expect(dd('Now').querySelector('.prbar-label')!.textContent).toBe('1 of 2 PRs live')
   expect(dd('Now').querySelector('.marker-note')!.textContent).toBe('bot · last activity 1m ago')
   expect(dd('Next').textContent).toBe('bot is working on it')

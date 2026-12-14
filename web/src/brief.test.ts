@@ -91,9 +91,11 @@ it('test_next_order', () => {
     .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
   expect(nextOf(task({ flags: ['merged_not_live'], waiting_on: 'human:owner' }), []))
     .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
-  // 4. an agent: the running link's next step, else a plain line
+  // 4. an agent: the running link's next step, else a plain line that claims no work the links don't show
   expect(nextOf(task({ waiting_on: 'agent:bot' }), running)).toEqual({ who: 'agent', name: 'bot', text: 'finish the walk' })
-  expect(nextOf(task({ waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'is working on it' })
+  const quiet = [link(1, 'orca', { category: 'in_progress', next_step: null })]
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), quiet)).toEqual({ who: 'agent', name: 'bot', text: 'is working on it' })
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'holds the next step' })
   // 5. a source
   expect(nextOf(task({ waiting_on: 'source:CI' }), [])).toEqual({ who: 'source', name: 'CI', text: 'Waiting on CI' })
   // A stored human waiter with nothing to answer is grey: amber needs a question of its own.

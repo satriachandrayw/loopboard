@@ -102,3 +102,12 @@ it('test_epic_without_its_read_shows_the_key', () => {
   expect(within(panel).getByRole('link', { name: 'DEMO-E6' }).getAttribute('href')).toBe('#/epic/DEMO-E6')
   expect(panel.querySelector('.side-goal')).toBeNull()
 })
+
+it('test_an_answer_given_in_loopboard_or_telegram_is_yours', () => {
+  const t = task({ decisions: [
+    dec(1, 'answered', { answered_by: null, answered_via: 'telegram' }),
+    dec(2, 'answered', { answered_by: null, answered_via: null }),
+  ] })
+  render(<TaskSidebar task={t} epic={epic} notes={null} layout="side" />)
+  expect([...document.querySelectorAll('.side-dec-line')].map((l) => l.textContent)).toEqual(['You: Answer 1', 'Answer: Answer 2'])
+})

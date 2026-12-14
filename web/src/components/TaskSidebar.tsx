@@ -31,7 +31,11 @@ function counts(decisions: Decision[]) {
 
 function decisionLine(d: Decision): { text: string; you: boolean } {
   if (d.status === 'open') return { text: 'Open: waiting on you', you: true }
-  if (answered(d)) return { text: `${cap(actorName(d.answered_by) ?? 'answer')}: ${d.answer!.trim()}`, you: false }
+  // Only the owner answers in Loopboard or by Telegram, so an answer with a channel and no name is his.
+  if (answered(d)) {
+    const by = actorName(d.answered_by) ?? (d.answered_via ? 'you' : 'answer')
+    return { text: `${cap(by)}: ${d.answer!.trim()}`, you: false }
+  }
   return { text: cap(DECISION_STATUS_TEXT[d.status] ?? d.status.replaceAll('_', ' ')), you: false }
 }
 
