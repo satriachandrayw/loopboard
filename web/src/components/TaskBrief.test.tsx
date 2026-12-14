@@ -101,3 +101,17 @@ it('test_question_next_is_amber_you', () => {
   expect(pill.className).toContain('tone-you')
   expect(pill.parentElement!.textContent).toBe('You answer D-7 below')
 })
+
+it('test_last_is_one_line_with_the_full_text_as_title', async () => {
+  const text = 'Keep the night walk at 20 cases per job, but skip any court whose list page has not changed since the last walk.'
+  const sent = [{ type: 'event', id: 9, at: 150, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',
+    payload: { kind: 'revise', runner: 'orca', message: 2 }, message: { kind: 'revise', text } }] as ActivityRow[]
+  render(<TaskBrief task={task()} activity={sent} now={200} />)
+  const last = document.querySelector('.brief-last')!
+  expect(last.textContent).toMatch(new RegExp(` · ${text}$`))
+  expect(last.getAttribute('title')).toBe(last.textContent)
+  const css = (await import('../screens/taskDetail.css?raw')).default.replace(/\s+/g, ' ')
+  const rule = /\.brief-last \{([^}]*)\}/.exec(css)?.[1] ?? ''
+  expect(rule).toMatch(/white-space: nowrap/)
+  expect(rule).toMatch(/text-overflow: ellipsis/)
+})

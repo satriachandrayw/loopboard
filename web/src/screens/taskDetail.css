@@ -119,6 +119,7 @@ section.panel-you { border-color: var(--you); }
 .brief-row dt { color: var(--mute); font-size: 13px; font-weight: 500; }
 .brief-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .brief-what { white-space: pre-line; }
+.brief-last { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brief-now { display: block; }
 .brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
 .prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
@@ -249,6 +250,9 @@ section.panel-you { border-color: var(--you); }
   font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .act-tag.act-you { background: color-mix(in oklab, var(--td-blue) 14%, transparent); color: var(--td-blue); }
 .act-icon { align-self: center; width: 14px; height: 14px; color: var(--mute); }
+/* A row that wraps keeps its tag and icon on the first line. */
+.act-row.wrap > .act-tag, .act-row.open > .act-tag, .act-row.wrap > .act-icon, .act-row.open > .act-icon { align-self: start; margin-top: 1px; }
+.act-row.wrap > .act-icon, .act-row.open > .act-icon { margin-top: 3px; }
 
 /* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
 .td-sheet.td-details-sheet { max-height: none; height: 100%; }

@@ -69,7 +69,11 @@ export default function TaskBrief({ task: t, activity, now = nowSeconds() }: {
           )}
         </Row>
         <Row name="Last">
-          {last ? `${shortTime(last.at, now)} · ${last.text}` : <span className="td-none">No activity yet</span>}
+          {last ? (() => {
+            // One line, like the activity rows; the whole line is the pointer's title and is in the activity.
+            const text = `${shortTime(last.at, now)} · ${last.text}`
+            return <span className="brief-last" title={text}>{text}</span>
+          })() : <span className="td-none">No activity yet</span>}
         </Row>
       </dl>
     </Panel>
