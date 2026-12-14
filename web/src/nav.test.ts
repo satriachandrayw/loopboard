@@ -41,3 +41,14 @@ it('test_inbox_evidence_tab_route', () => {
   expect(navHref({ screen: 'inbox', tab: 'evidence', project: 'DEMO' })).toBe('#/inbox?project=DEMO&tab=evidence')
   expect(redirectFor('#/inbox?tab=evidence')).toBeNull()
 })
+
+it('test_status_route_parses_and_builds', () => {
+  expect(navHref({ screen: 'status', project: 'DEMO' })).toBe('#/status?project=DEMO')
+  const r = parseRoute('#/status?project=DEMO', 'SAMPLE')
+  expect([r.screen, r.project, r.epic, r.key]).toEqual(['status', 'DEMO', '', null])
+  expect(redirectFor('#/status?project=DEMO')).toBeNull()
+  // No project in the URL: the last one picked, else the board.
+  expect(parseRoute('#/status', 'SAMPLE').project).toBe('SAMPLE')
+  expect(redirectFor('#/status')).toBeNull()
+  expect(parseRoute('#/status', '').screen).toBe('board')
+})

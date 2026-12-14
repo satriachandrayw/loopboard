@@ -525,3 +525,47 @@ export interface TaskReview {
   target: string
   relay: string | null
 }
+
+// GET /api/projects/{key}/status (docs/design-task-page-f.md, Part B).
+export interface StatusEpic { key: string; title: string }
+
+export interface StatusHeadline {
+  moving: number
+  waits_on_you: number
+  forgotten: number
+  // The epic with the most forgotten tasks; key and title null for the tasks with no epic.
+  top_epic: { key: string | null; title: string | null; count: number } | null
+}
+
+export interface StatusNeed {
+  key: string
+  kind: 'you' | 'nothing_running'
+  text: string
+  summary: string
+  epic: StatusEpic | null
+  at: number
+  button: 'Review' | 'Answer' | 'Open'
+  url: string | null
+}
+
+export interface StatusUpdate { key: string; text: string; at: number; by: string | null }
+
+export interface StatusForgotten {
+  epic: StatusEpic | null
+  count: number
+  oldest_at: number
+  tasks: { key: string; summary: string; last_at: number }[]
+}
+
+export interface ProjectStatusResponse {
+  project: { key: string; name: string }
+  forget_days: number
+  headline: StatusHeadline
+  needs: StatusNeed[]
+  update: StatusUpdate[]
+  more_moved: number
+  forgotten: StatusForgotten[]
+  not_started: { key: string; summary: string }[]
+  release: number
+  parked_epics: number
+}

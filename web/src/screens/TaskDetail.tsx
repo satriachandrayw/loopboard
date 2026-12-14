@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Ellipsis, User } from 'lucide-react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
@@ -22,28 +22,11 @@ import { useNoteConfig } from '../noteLinks'
 import { actionsShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { useApi } from '../useApi'
+import { useWideRoot } from '../useWideRoot'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse } from '../types'
 import './taskDetail.css'
 
 const PAGE = 10
-// The page goes two columns when its own width (not the viewport's) reaches this (design § Wide layout).
-const WIDE_PX = 840
-
-// Whether the page's own box is wide enough for the sidebar: measured on the root, so the Needs you split pane and
-// the app sidebar count. Before the first measure (and in tests, which have no ResizeObserver) the viewport decides.
-function useWideRoot(root: HTMLElement | null): boolean {
-  const [wide, setWide] = useState(() => (typeof window.matchMedia === 'function'
-    ? window.matchMedia(`(min-width: ${WIDE_PX}px)`).matches : (window.innerWidth || 1024) >= WIDE_PX))
-  useLayoutEffect(() => {
-    if (!root || typeof ResizeObserver === 'undefined') return
-    const set = (w: number) => setWide(w >= WIDE_PX)
-    set(root.getBoundingClientRect().width)
-    const ro = new ResizeObserver((entries) => set(entries[0].contentRect.width))
-    ro.observe(root)
-    return () => ro.disconnect()
-  }, [root])
-  return wide
-}
 
 // The epic's title and goal (breadcrumb, Epic panel): one read per epic.
 function useEpic(key: string | null) {

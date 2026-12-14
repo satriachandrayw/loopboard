@@ -1,0 +1,89 @@
+/* A project's status page (docs/design-task-page-f.md, Part B). The task page's one panel style (1 px border,
+   10 px radius, the panel background on the grey page), the app's text size (body 15 px, secondary 14 px, notes
+   13 px, section labels 13 px, title 22/24 px). Amber only on what waits on the owner; the forgotten label is the
+   heartbeat's red ringed dot. Class names start with `sp-` (index.css already styles `.panel`). */
+.status-page { --sp-page: var(--muted); --sp-blue: #2563eb; container-type: inline-size; min-height: 100%;
+  background: var(--sp-page); color: var(--text); }
+.dark .status-page { --sp-page: var(--background); --sp-blue: #60a5fa; }
+.sp-bar { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 4px 20px; background: var(--panel);
+  border-bottom: 1px solid var(--line); font-size: 13px; }
+.sp-crumbs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
+.sp-body { width: 100%; max-width: 1180px; padding: 16px 20px 32px; box-sizing: border-box; }
+.sp-title { margin: 4px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.sp-head { margin: 6px 0 0; font-size: 15px; line-height: 1.45; }
+.sp-head b { font-weight: 700; }
+.sp-red { color: var(--red); }
+.sp-mute { color: var(--mute); }
+
+.sp-cols { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.sp-cols.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.sp-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sp-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sp-lbl { margin: 14px 0 0; font-size: 13px; font-weight: 700; color: var(--mute); text-transform: uppercase;
+  letter-spacing: .03em; }
+
+.sp-panel { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  box-sizing: border-box; }
+.sp-panel-h { margin: 0; padding: 10px 14px 4px; font-size: 13px; font-weight: 700; color: var(--mute); }
+.sp-empty { margin: 0; padding: 12px 14px; font-size: 14px; color: var(--mute); }
+
+/* Needs you: one panel per item, the text and its key on the left, the button on the right. */
+.sp-need { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.sp-need.panel-you { border-color: var(--you); }
+.sp-need-main { flex: 1; min-width: 0; }
+.sp-need-text { margin: 0; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.sp-meta { margin: 4px 0 0; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.sp-meta a { color: inherit; }
+.sp-btn { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; font-weight: 700; text-decoration: none; }
+.sp-btn:hover { text-decoration: none; background: var(--accent); }
+.sp-btn.sp-you { border-color: var(--you); background: var(--you); color: #fff; }
+.dark .sp-btn.sp-you { background: var(--tint-you); color: var(--you); }
+.sp-btn.sp-you:hover { filter: brightness(1.05); }
+
+/* Dots: amber filled for waiting on you, green for moved, a red ring for forgotten (the heartbeat's Quiet). */
+.sp-dot, .sp-ring { display: inline-block; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; flex: none; }
+.sp-need-text .sp-dot, .sp-need-text .sp-ring { margin-right: 6px; vertical-align: 1px; }
+.sp-dot.sp-you { background: var(--you); }
+.sp-dot.sp-green { background: var(--green); }
+.sp-ring { border: 2px solid var(--red); }
+
+/* Update: up to five plain lines, each ending in its task key. */
+.sp-lines { margin: 0; padding: 4px 14px 10px; list-style: none; }
+.sp-lines li { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 12px; align-items: baseline;
+  padding: 7px 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.sp-lines .sp-dot { align-self: start; margin-top: 8px; }
+.sp-note { color: var(--mute); font-size: 13px; }
+.sp-key { color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sp-more { margin: 0; padding: 8px 14px 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mute); }
+
+/* Forgotten: one row per epic, the red label on the right, a tap lists its tasks in place. */
+.sp-flist { padding: 0; list-style: none; }
+.sp-frow + .sp-frow { border-top: 1px solid var(--line); }
+.sp-fbtn { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sp-fname { min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.sp-sub { display: block; font-size: 13px; font-weight: 400; color: var(--mute); }
+.sp-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--red);
+  white-space: nowrap; }
+.sp-chev { width: 16px; height: 16px; color: var(--mute); }
+.sp-tasks { margin: 0; padding: 0 14px 8px 28px; list-style: none; }
+.sp-tasks li { border-top: 1px solid var(--line); }
+.sp-tasks a { display: block; padding: 7px 0; color: var(--text); text-decoration: none; }
+.sp-tasks a:hover .sp-ttext { color: var(--sp-blue); }
+.sp-ttext { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.sp-started { margin-top: 8px; padding: 0 14px; }
+.sp-started li:first-child { border-top: 0; }
+
+/* The rest: one line of links. */
+.sp-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 14px; color: var(--mute); }
+.sp-rest a, .sp-rest .sp-link { padding: 0; border: 0; background: none; color: var(--sp-blue); font: inherit; font-weight: 600;
+  cursor: pointer; text-decoration: none; }
+
+@container (min-width: 1100px) {
+  .sp-title { font-size: 24px; }
+}
+@media (max-width: 640px) {
+  .sp-bar { padding: 4px 14px; }
+  .sp-body { padding: 12px 12px 24px; }
+}

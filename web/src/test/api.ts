@@ -87,6 +87,15 @@ export const tasksBoard = (lanes: { epic: { key: string; title: string; progress
   lanes: lanes.map((l) => ({ epic: l.epic, tasks: { todo: [], in_progress: [], review: [], done: [], ...l.tasks } })),
 })
 
+// A GET /api/projects/{key}/status body with one item in each part.
+export const projectStatus = (key = 'DEMO', name = 'Demo') => ({
+  project: { key, name }, forget_days: 7,
+  headline: { moving: 1, waits_on_you: 0, forgotten: 1, top_epic: { key: `${key}-E1`, title: 'Epic 1', count: 1 } },
+  needs: [], update: [{ key: `${key}-2`, text: 'It moved.', at: 1, by: 'bot' }], more_moved: 0,
+  forgotten: [{ epic: { key: `${key}-E1`, title: 'Epic 1' }, count: 1, oldest_at: 1, tasks: [{ key: `${key}-1`, summary: 'Old', last_at: 1 }] }],
+  not_started: [], release: 0, parked_epics: 0,
+})
+
 // matchMedia answering min-width / max-width queries for a given viewport width.
 export function mockWidth(px: number) {
   vi.stubGlobal('matchMedia', (q: string) => {

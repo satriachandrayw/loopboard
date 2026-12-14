@@ -1,12 +1,12 @@
 // Hash routes and the filters kept in them.
-export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task'
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status'
 export type InboxTab = 'needs' | 'unfiled' | 'evidence' | 'format'
 const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence', 'format']
 
 export interface Route {
   screen: Screen
   key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>
-  project: string // '' = all projects
+  project: string // '' = all projects; the project of #/status?project=<KEY>
   epic: string // '' unless screen is 'board'
   tab: InboxTab
   sel: string | null
@@ -49,7 +49,7 @@ function split(hash: string): Split | null {
   }
 }
 
-const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task']
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status']
 
 const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
 
@@ -61,7 +61,9 @@ export function parseRoute(hash: string, stored: string): Route {
   const key = (screen === 'epic' || screen === 'task') && s.path[1] ? s.path[1] : null
   if ((screen === 'epic' || screen === 'task') && !key) return { ...FALLBACK, project: stored }
   const q = s.query
-  const project = screen === 'epic' || screen === 'task' ? '' : q.project || (screen === 'board' ? stored : '')
+  // A project's status page needs a project: the URL's, else the last one picked, else the board.
+  if (screen === 'status' && !(q.project || stored)) return { ...FALLBACK, project: stored }
+  const project = screen === 'epic' || screen === 'task' ? '' : q.project || (screen === 'board' || screen === 'status' ? stored : '')
   return {
     screen,
     key,
@@ -77,7 +79,7 @@ export function navHref(r: Partial<Route> & { screen: Screen }): string {
   if (r.screen === 'epic' || r.screen === 'task') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
   const params: Record<string, string | null | undefined> =
     r.screen === 'board' ? { project: r.project, epic: r.epic }
-    : r.screen === 'stalled' ? { project: r.project }
+    : r.screen === 'stalled' || r.screen === 'status' ? { project: r.project }
     : { project: r.project, tab: r.tab, sel: r.sel }
   const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
   return `#/${r.screen}${qs ? `?${qs}` : ''}`
@@ -92,6 +94,6 @@ export function redirectFor(hash: string): string | null {
   if (head === 'unfiled') return navHref({ screen: 'inbox', tab: 'unfiled' })
   if (head === 'tasks') return navHref({ screen: 'board', project: s.query.project, epic: s.query.epic })
   if (head === 'epic' || head === 'task') return arg ? null : BOARD
-  if (head === 'inbox' || head === 'board' || head === 'stalled') return null
+  if (head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status') return null
   return BOARD
 }
