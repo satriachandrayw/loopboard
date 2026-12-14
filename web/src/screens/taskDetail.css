@@ -219,6 +219,7 @@ section.panel-you { border-color: var(--you); }
 
 /* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
 .td-actions .panel-body > .td-none + .rq-form { margin-top: 8px; }
+.td-actions .panel-body > .rq-form + .td-none, .td-actions .panel-body > .rq-form + .rq-list { margin-top: 10px; }
 .pr-goes { margin-top: 6px; font-size: 12px; }
 .pr-actions .rq-form { margin-top: 0; }
 
