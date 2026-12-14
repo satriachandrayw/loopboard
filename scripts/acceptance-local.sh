@@ -514,6 +514,59 @@ assert st == 200 and (t["status"], t["reason"]) == ("done", "Confirmed done by a
 PY
 [ $? = 0 ] && ok "17 validate: queued with no text, acked acted with the agent's reply shown on the task; linked task confirmed done" \
   || fail "17 validate and confirm done"
+
+# 18: routing rules. One repo, two products: the GitHub connector sends a PR whose title has the rule's
+# word to the second project, any other PR to the repo's own project. Unknown and old keys read
+# key_redirects on real D1 (an unknown title-prefix key, a 404 task).
+api POST /api/projects '{"key":"SITE","name":"Site"}' >/dev/null
+api POST /api/projects '{"key":"TOOL","name":"Tool"}' >/dev/null
+cat >"$TMP/routing.toml" <<CFG
+[[routing]]
+from = "SITE"
+to = "TOOL"
+words = ["toolapp"]
+CFG
+cat >"$TMP/github.toml" <<CFG
+[loopboard]
+url = "$BASE"
+token_env = "LB_GITHUB_TOKEN"
+
+[general]
+human = "owner"
+routing_file = "routing.toml"
+
+[github]
+token_env = "GH_FAKE_TOKEN"
+
+[github.repos]
+"acme/site" = "SITE"
+CFG
+SUMMARY="$(cd "$ROOT/connectors" && LB_GITHUB_TOKEN="$LB_GITHUB_TOKEN" uv run --python 3.13 python - "$TMP/github.toml" <<'PY'
+import os, sys, time
+from loopboard_connectors import cli
+now = int(time.time())
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))
+def pr(n, title, head):
+    return {"number": n, "title": title, "state": "open", "draft": True, "user": {"login": "someone"},
+            "html_url": f"https://github.com/acme/site/pull/{n}", "updated_at": ts,
+            "head": {"ref": head, "sha": f"s{n}"}, "base": {"ref": "main"}, "labels": []}
+prs = [pr(901, "toolapp: add the order page", "feat/orders"), pr(902, "blog: new article", "blog/new"),
+       pr(903, "[SITE-999] fix the footer", "fix/footer")]
+sys.exit(cli.main(["sync", "github", "--config", sys.argv[1]],
+                  env={"LB_GITHUB_TOKEN": os.environ["LB_GITHUB_TOKEN"], "GH_FAKE_TOKEN": "x"},
+                  fetch_json=lambda url: prs if "/pulls?" in url else [], now=now))
+PY
+)"
+printf '%s' "$SUMMARY" | tail -1 | jget "d['created'] == 3 and d['unknown_task'] == 1" 2>/dev/null | grep -qx True \
+  && ok "18 sync github with a routing rule -> 3 created, unknown key counted" || fail "18 sync github routing -> $SUMMARY"
+r="$(api GET '/api/unfiled?project=TOOL&state=all')"
+r2="$(api GET '/api/unfiled?project=SITE&state=all')"
+case "$r" in *acme/site#901*) case "$r" in *acme/site#902*) T=bad;; *) T=ok;; esac;; *) T=bad;; esac
+case "$r2" in *acme/site#902*) S=ok;; *) S=bad;; esac
+[ "$T$S" = okok ] && ok "18 'toolapp: ...' PR lands in TOOL, 'blog: ...' PR stays in SITE" \
+  || fail "18 routing: TOOL=$r SITE=$r2"
+r="$(api GET /api/tasks/SITE-999)"
+[ "${r##*$'\n'}" = 404 ] && ok "18 unknown task key (no redirect) -> 404" || fail "18 unknown task key -> $r"
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
