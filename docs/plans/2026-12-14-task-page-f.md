@@ -43,7 +43,8 @@ and shows nothing made up:
   10 px radius, panel background, heading inside as the first line with a rule under it, 12 px between panels,
   on the grey page background, at every width and in dark mode (design § One panel style). Nothing sits bare
   on the page, and no panel uses a tinted background.
-- **Font:** keep the app's font (Geist). F's look comes from layout, panels and weight, not a new font.
+- **Font:** DM Sans, self-hosted from `@fontsource-variable/dm-sans`, replacing Geist everywhere (design
+  § Type; Task 1.0). No third-party font host: the CSP `default-src 'self'` stays unchanged.
 - **Activity order:** oldest first on the page. The API keeps its newest-first paging; the web reverses each
   page.
 - **Public repo:** neutral names in tests and fixtures (`DEMO`, `owner`, `acme/app`, agent `bot`). No push, no
@@ -95,7 +96,8 @@ and shows nothing made up:
 
 ## Slice 1: the task page in F on today's data
 
-**What the owner sees when it is live:** an opened task reads top to bottom:
+**What the owner sees when it is live:** the whole app is set in DM Sans, as in the mockups. An opened task
+reads top to bottom:
 - **The brief:** What, Now with the PR bar, Next and Last.
 - **The agent's question** with its answer box.
 - **Actions:** the queue actions that exist today, in one panel where the nudge box will go.
@@ -113,6 +115,39 @@ the links (no Quiet state yet).
 - **#12:** already built on `main`; this slice reuses its activity wording, so check it and close it.
 
 **Migrations:** none. **Worker changes:** none. **Release:** one merge to `main` (CI deploys).
+
+### Task 1.0: DM Sans replaces Geist
+
+**Files:**
+- Modify:
+  - `web/package.json`: add `@fontsource-variable/dm-sans` at `^5.3.1` and remove
+    `@fontsource-variable/geist` (run `npm install @fontsource-variable/dm-sans@^5.3.1` and
+    `npm uninstall @fontsource-variable/geist` in `web/`, so `web/package-lock.json` changes with them).
+  - `web/src/main.tsx`: `import '@fontsource-variable/dm-sans'` in place of the Geist import.
+  - `web/src/index.css`: the `--font-sans` value and the `font:` shorthand that names Geist both become
+    `'DM Sans Variable', 'DM Sans', -apple-system, 'Segoe UI', Roboto, sans-serif`.
+  - `scripts/test.sh`: after the built `_headers` check, a built-font check.
+- Test: `web/src/font.test.ts`
+
+**Checks:**
+- **`font.test.ts`**, which reads `main.tsx` and `index.css` with `?raw` (`index.css` is already in
+  `test.css.include` in `web/vite.config.ts`):
+  - `test_main_imports_dm_sans_only`: `main.tsx` imports `@fontsource-variable/dm-sans`, and no file under
+    `web/src` names `geist`.
+  - `test_font_stack_starts_with_dm_sans_and_has_fallbacks`: every `font-family`, `--font-sans` and `font:`
+    value in `index.css` starts with `'DM Sans Variable'` and ends with `sans-serif`.
+- **`scripts/test.sh` built-font check:** `worker/public/assets/` holds a `dm-sans-latin-wght-normal-*.woff2`
+  and no `geist-*` file. On failure it prints `built fonts: DM Sans missing or Geist left` and exits 1.
+- **In the Task 1.5 screenshots:** log `getComputedStyle(document.body).fontFamily` (must start with
+  `"DM Sans Variable"`) and `document.fonts.check('600 14px "DM Sans Variable"')` (must be `true`) at each
+  width, plus the font files the page fetched (only `dm-sans-latin-wght-normal-*.woff2` on an English page).
+
+- [ ] **Step 1: Write the failing tests and the `test.sh` check.**
+- [ ] **Step 2: Run** `cd web && npx vitest run src/font.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Swap the package, the import and the stacks.**
+- [ ] **Step 4: Run** `npx vitest run`, `npm run lint` and `npm run build`, then `bash scripts/test.sh`.
+  Expected: PASS, and the build output lists the two DM Sans `.woff2` files (about 37 KB and 18 KB).
+- [ ] **Step 5: Commit**: `feat(web): DM Sans replaces Geist, self-hosted (#18)`.
 
 ### Task 1.1: The brief rules as pure functions
 
@@ -313,7 +348,8 @@ Format, Evidence with its form, Links table, Created, Updated), the epic next st
   - a second task whose PRs are all merged, not live.
 - [ ] **Step 2: Shoot both tasks** at 390 × 844, 1133 × 744 (app sidebar open) and 1440 × 900, light and dark.
   On each 390 shot, log where the question card or actions panel ends: it must be ≤ 844.
-- [ ] **Step 3: Check** that the sidebar shows only the three panels at 1133 and 1440, that no amber appears
+- [ ] **Step 3: Check** the font log of Task 1.0 (DM Sans applied at every width), and that the sidebar shows
+  only the three panels at 1133 and 1440, that no amber appears
   on the release task, that every section is a panel of the same style with its heading inside (light and
   dark), and that no text is clipped.
 - [ ] **Step 4: Run the gate:** `bash scripts/test.sh` and `bash scripts/acceptance-local.sh`.
@@ -586,16 +622,16 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 **What the owner sees when it is live:**
 - **Board cards:** the key, a small amber dot when the task waits on him, and the heartbeat marker on the top
-  line; the title; then three facts: PRs (bar and `m/n live`), Next (who and what) and Last (age and the
-  newest link's change).
+  line; the title; the goal in up to 3 lines (as today, from #14); then three facts: PRs (bar and `m/n live`),
+  Next (who and what) and Last (age and the newest link's change).
 - **Needs you rows:** each opens with a grey strip naming the task, its PR bar and its marker, then the
   question and `Answer`.
 - **The release roll-up row:** `<n> merged, waiting for the release`.
 
 **Size:** medium. **Issues:**
 - **#18:** closes it, with slice 1 (board card and Needs you row).
-- **#14:** replaces its 3-line goal on cards with the three facts. The goal stays whole on hover or long press
-  over the title (design § Open questions, Q2).
+- **#14:** kept, not replaced. The 3-line goal stays on the card, above the new facts (design § The board
+  card).
 
 **Migrations:** none. **Release:** one merge.
 
@@ -634,14 +670,16 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 **Files:**
 - Modify: `web/src/components/TaskCard.tsx`, its tests (`TaskCard.test.tsx`, `TaskCard.board.test.tsx`,
-  `TaskCard.quiet.test.tsx`), `web/src/components/CardGoal.tsx` (the goal moves to the title's hover/long
-  press), `web/src/screens/TasksBoard.tsx` (the legend under the board)
+  `TaskCard.quiet.test.tsx`), `web/src/screens/TasksBoard.tsx` (the legend under the board).
+  `web/src/components/CardGoal.tsx` stays as it is.
 
 **Layout:**
 - **Top line:** the key, a spacer, the amber dot (only with `waits_on_you`, `title="Question waits on you"`),
   then `AgentMarker` at 11 px.
 - **Title:** two lines at most.
-- **Facts** (`dl`, 42 px labels):
+- **Goal:** `CardGoal`, unchanged: up to 3 lines, the whole goal on hover or long press, and no line when the
+  task has no goal.
+- **Facts** (`dl`, 42 px labels), under the goal:
   - `PRs`: the bar and `<live>/<n> live`; `issue only` with a `github-issues` link and no PRs; `no PRs`
     otherwise.
   - `Next`: who in bold (amber `You`) and the what, cut to one line.
@@ -653,7 +691,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
   - `test_card_top_line_dot_only_when_on_you`
   - `test_card_facts_prs_next_last`
   - `test_card_issue_only_and_no_prs`
-  - `test_goal_on_title_hover_not_a_line`
+  - `test_goal_stays_above_facts`: title, then goal, then the `PRs`, `Next` and `Last` rows, in that order
   - `test_board_legend`
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 - [ ] **Step 3: Implement.** Keep the existing quiet-board rules (`in_backlog`, `waits_on_you`) untouched.
@@ -687,7 +725,9 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - [ ] **Step 5: Commit**: `feat(web): Needs you rows in design F (#18)`.
 
 **Done when:**
-- Board screens at 1133 and 1440 show a column of four or five seeded cards with markers in each state.
+- Board screens at 1133 and 1440 show a column of five seeded cards, each with its goal above the facts and
+  with markers in each state. Log each card's height: a card with a 3-line goal and a 2-line title stays
+  near 204 px, as in the mockup.
 - Needs you at 390 shows two task rows and a release roll-up row.
 - The board and Needs you D1 call counts are unchanged.
 - The gate is green.

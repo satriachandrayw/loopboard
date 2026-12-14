@@ -50,6 +50,27 @@ line high under a question), pull requests, Decisions · Epic · Notes (the rows
 the sidebar) and activity. Nothing sits bare on the page or floats between panels, and no panel uses a tinted
 background. The phone page uses the same grey page background, so its panels read as panels too.
 
+### Type
+
+- **Font:** DM Sans in every screen of the app, light and dark, replacing Geist. The owner picked DM Sans as
+  drawn in the mockups.
+- **How it is served:** self-hosted from the npm package `@fontsource-variable/dm-sans` (OFL-1.1, the same
+  packaging the app uses for Geist today), imported once in `web/src/main.tsx`.
+  - Vite emits its `.woff2` files into the app's own `/assets/`, so they load from the app's origin. The
+    Content-Security-Policy `default-src 'self'` and the other headers stay as they are.
+  - A third-party font host is not allowed: the CSP would block it.
+  - The installed PWA needs nothing extra: it has a manifest but no service worker, so the fonts load like any
+    other asset of the app.
+- **Faces and fallback:** the variable weight axis only (`index.css` of the package: normal style, latin and
+  latin-ext subsets, `font-display: swap`). Fallback stack:
+  `'DM Sans Variable', 'DM Sans', -apple-system, 'Segoe UI', Roboto, sans-serif`.
+- **What it adds:** two `.woff2` files, latin 36.9 KB and latin-ext 18.2 KB. A browser downloads only the
+  subsets the text on screen uses, so an English page fetches the latin file only.
+- **What it removes:** Geist's five `.woff2` files (latin 29.4 KB, latin-ext 16.5 KB, cyrillic 15.1 KB,
+  cyrillic-ext 7.4 KB, vietnamese 8.0 KB).
+- **Net:** a first page load gets about 7.5 KB more font (36.9 KB against 29.4 KB), and the built assets hold
+  about 21 KB less font in total.
+
 ### Wide layout (container 840 px or wider)
 
 Two columns: a left column, and a right sidebar fixed at 300 px (320 px from 1400 px), with a 20 px gap
@@ -244,14 +265,16 @@ Cards on the project Tasks board keep their width and columns. Top to bottom:
 1. **Top line:** the key in mono 12 px, a spacer, then a small amber dot only when the task waits on the owner
    (`waits_on_you`), then the heartbeat marker (11 px).
 2. **Title:** the summary, 14 px weight 500, two lines at most.
-3. **Three fact rows**, each a 42 px label plus value:
+3. **Goal:** the goal in 13 px muted text, up to 3 lines, with the whole goal on hover or long press. This is
+   the card goal from #14, kept as it is. A task with no goal shows no goal line.
+4. **Three fact rows**, each a 42 px label plus value:
    - `PRs`: a small PR bar and `<live>/<n> live` (`issue only` when there are no PRs but the task has an issue,
      `no PRs` otherwise).
    - `Next`: who (bold; amber `You` when it is the owner) and what, cut to one line.
    - `Last`: age and the newest link's change (`3 h · PR #454 merged`).
 
-There is no goal line on the card: the goal opens on hover or long press over the title, as it does today.
-Under the board, a one-line legend explains the heartbeat words.
+Under the board, a one-line legend explains the heartbeat words. In the mockup's column of five cards, each
+card is 166 to 204 px tall, and the column is 1000 px.
 
 ## The Needs you row
 
@@ -288,22 +311,19 @@ The plan ships F in four slices that each stand alone:
 - **The "Now" sentence:** the rule above uses only existing fields (`next_step`, `reason`), so it ships in
   slice 1 as is.
 
-## Open questions
+## Decisions
 
-Each has a pick, and the plan is written against it. Changing a pick touches one place, named in brackets.
+The owner's answers (14 Dec 2026):
 
-- **Q1. Font.** a) keep the app's Geist (pick: F's look comes from layout, panels and weight, and no new
-  dependency is needed) · b) switch to DM Sans as in the mockups. [plan Global Constraints]
-- **Q2. Goal on board cards.** a) no goal line: the card shows PRs, Next and Last, and the goal opens whole on
-  hover or long press over the title (pick, as drawn) · b) keep the up-to-3-line goal from #14 above the
-  facts. [plan slice 4, Task 4.2]
-- **Q3. A nudge when no agent is working.** a) it is sent anyway, and the runner reopens the agent's record
-  (pick, as drawn) · b) the box is disabled until an agent runs. [plan slice 2, Task 2.3 hint copy]
-- **Q4. The Kanban beat note.** a) read the heartbeat's short note under the same `send_beat` opt-in (pick) ·
-  b) send the beat time only. [plan slice 3, Task 3.3]
-- **Q5. The order of slices 3 and 4.** a) heartbeat, then cards (pick: cards show the real marker on day
-  one) · b) cards first, with the slice-1 `Running`/`Not running` marker until the heartbeat ships.
-  [plan order]
+- **Font:** DM Sans, as in the mockups (§ Type).
+- **Goal on board cards:** the up-to-3-line goal from #14 stays, above the facts (§ The board card).
+- **A nudge when no agent is working:** it is sent, and the runner reopens the agent's record (§ The nudge,
+  state c).
+- **Slice order:** the heartbeat ships before board cards, so the cards show the real marker on day one.
+
+**Open, with a pick:** the Kanban beat note. The plan reads the heartbeat's short note under the same
+`send_beat` opt-in, cut to 120 characters. The other option is to send the beat time only; that changes one
+place (plan slice 3, Task 3.3).
 
 ## Later (named, not planned)
 
