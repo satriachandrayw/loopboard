@@ -1,4 +1,4 @@
-// One activity row as one line (task page F; Satria, 14 Dec 2026: "make the activity to be one-liner as possible").
+// One activity row as one line (task page F; the owner, 14 Dec 2026: "make the activity to be one-liner as possible").
 // `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.

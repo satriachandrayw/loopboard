@@ -231,7 +231,7 @@ section.panel-you { border-color: var(--you); }
   font-weight: 600; text-align: left; cursor: pointer; }
 .act-earlier svg { width: 14px; height: 14px; }
 .act-log { padding: 0 12px; }
-/* One line per row (Satria, 14 Dec 2026): time, a name tag or an icon, then the text cut with an ellipsis.
+/* One line per row (the owner, 14 Dec 2026): time, a name tag or an icon, then the text cut with an ellipsis.
    A tap opens the row (it wraps, and its detail shows below); an answer the owner gave wraps (`wrap`). */
 .act-log > li.act-row { display: grid; grid-template-columns: 40px auto minmax(0, 1fr); align-items: baseline;
   column-gap: 8px; padding: 6px 0; font-size: 13.5px; line-height: 20px; }
