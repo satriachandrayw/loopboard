@@ -88,7 +88,7 @@ it('test_row_text_is_cut_to_one_line_by_the_stylesheet', async () => {
 // ---- Runner progress (slice 2A) ----
 
 const progress = (id: number, at: number, text: string, extra: Record<string, unknown> = {}): ActivityRow => ({
-  type: 'progress', id, at, item_id: 3, ref: `e${id}`, by: 'pinot', kind: 'comment', text, source: 'orca',
+  type: 'progress', id, at, item_id: 3, ref: `e${id}`, by: 'helper', kind: 'comment', text, source: 'orca',
   external_id: '188', item: { source: 'orca', title: 'Content plan', url: 'https://x.test/188', external_id: '188' }, ...extra,
 } as ActivityRow)
 
@@ -100,7 +100,7 @@ it('test_progress_row_has_runner_tag', async () => {
   expect(line(row).textContent).toBe('Reel scheduled for Thursday 20:00.')
   expect(row.className).toBe('act-row')
   const tag = row.querySelector('.act-tag')!
-  expect(tag.textContent).toBe('Pinot')
+  expect(tag.textContent).toBe('Helper')
   expect(tag.className).toBe('act-tag')
   expect(row.querySelector('.act-icon')).toBeNull()
   // Opened: where it was written, and the link to the runner's record.

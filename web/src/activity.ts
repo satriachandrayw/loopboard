@@ -43,7 +43,7 @@ export function personName(w: string | null | undefined): string {
   return words(i >= 0 ? w.slice(i + 1) : w)
 }
 
-// Who wrote a progress line, as a name tag: `pinot` -> Pinot, `agent:coder` -> Coder; the owner is You.
+// Who wrote a progress line, as a name tag: `helper` -> Helper, `agent:coder` -> Coder; the owner is You.
 export function runnerName(by: string): string {
   if (by.includes('@') || by.startsWith('human:')) return 'You'
   return personName(by)
