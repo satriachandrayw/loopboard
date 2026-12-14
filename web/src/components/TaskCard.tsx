@@ -3,7 +3,7 @@ import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { evidenceLabel } from '../evidence'
-import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
+import { ageSince, FLAG_TEXT, initials, linksText, onYou as waitsOnYou, parkedText, quietWait, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
 import CardGoal from './CardGoal'
@@ -50,6 +50,8 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
   const age = ageSince(task.waiting_since, nowSeconds)
   const kind = waitKind(task.waiting_on)
   if (!kind) return null
+  // A stored human waiter with no question of its own is not "on you" (quiet board): say what it waits for.
+  if (kind === 'human' && !waitsOnYou(task)) return <span className="wait-quiet">{quietWait(task.flags)}</span>
   return (
     <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>
       {`${who(task.waiting_on)}${age ? ' · ' : ''}`}
@@ -71,7 +73,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
   // The goal is the task's own field: it is never derived from the description.
   const goal = task.goal?.trim() ?? ''
   const labels = task.labels ?? []
-  const onYou = waitKind(task.waiting_on) === 'human'
+  const onYou = waitsOnYou(task)
   const stalled = Boolean(task.stalled && !task.parked)
   const badge = projectBadgeColor(task.project_key)
   // Missing evidence: one muted chip (never amber, never the stalled red), the rules as its tooltip.

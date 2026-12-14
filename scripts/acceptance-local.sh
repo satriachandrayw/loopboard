@@ -387,6 +387,17 @@ tasks = json.load(open(sys.argv[1]))["tasks"]
 assert tasks and all(t["parked"] is True and t["stalled"] is False for t in tasks), tasks
 PY
 [ $? = 0 ] && ok "11 backlog epic task has parked true, stalled false" || fail "11 parked task flags"
+# 11b: quiet board (#16): the control epic's new todo auto-task has no goal, so it sits in the Backlog and waits on
+# nobody's answer; the epic still stalls (above) while the task stays out of Stalled.
+api GET "/api/epics/$CONTROL_KEY" | sed '$d' >"$TMP/control11.json"
+python3 - "$TMP/control11.json" "$TMP/stalled11.json" <<'PY'
+import json, sys
+tasks = json.load(open(sys.argv[1]))["tasks"]
+assert tasks and all(t["status"] == "todo" and t["in_backlog"] is True and t["waits_on_you"] is False for t in tasks), tasks
+stalled = {r["ref"] for r in json.load(open(sys.argv[2])) if r["kind"] == "task"}
+assert not stalled & {t["key"] for t in tasks}, stalled
+PY
+[ $? = 0 ] && ok "11b goal-less todo task is in_backlog and out of Stalled" || fail "11b quiet board backlog flags"
 
 # 12: an Orca item gets its own task and files its PR and its worker into it.
 ing12() { # ing12 <token> <source> <items json> -> ingest response

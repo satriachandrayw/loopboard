@@ -108,6 +108,8 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const k = encodeURIComponent(epicKey)
   const projects = useProjects()
   const [adding, setAdding] = useState(false)
+  // Quiet board: tasks the worker marks `in_backlog` list only while Backlog is open.
+  const [backlogOpen, setBacklogOpen] = useState(false)
   const notes = useNoteConfig()
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
   const confirm = async () => {
@@ -122,6 +124,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
   const epic = data?.epic
   const tasks = Array.isArray(data?.tasks) ? data.tasks : []
+  const backlog = tasks.filter((t) => t.in_backlog)
   const relations = epic && data ? relationLines(epic.id, tasks, data.relations ?? []) : []
   const kind = waitKind(epic?.waiting_on)
   const stageText = epic ? (epic.column === 'done' ? 'done' : epic.stage) : null
@@ -171,7 +174,19 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
                 <h2 className="td-h">{`Tasks · ${done}/${total} done`}</h2>
                 <table className="t epic-tasks">
                   <tbody>
-                    {tasks.map((t) => <TaskRow key={t.id} task={t} />)}
+                    {tasks.filter((t) => !t.in_backlog).map((t) => <TaskRow key={t.id} task={t} />)}
+                    {backlog.length > 0 && (
+                      <tr className="backlog-row">
+                        <td colSpan={4}>
+                          <button type="button" className="add backlog-toggle" aria-expanded={backlogOpen}
+                            title="Todo tasks with no question for you and no epic or no goal"
+                            onClick={() => setBacklogOpen(!backlogOpen)}>
+                            {`Backlog (${backlog.length})`}
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                    {backlogOpen && backlog.map((t) => <TaskRow key={t.id} task={t} />)}
                     <tr>
                       <td colSpan={4}>
                         <button type="button" className="add" onClick={() => setAdding(true)}>+ Add task</button>

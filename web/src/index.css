@@ -195,7 +195,7 @@ html, body, .app { touch-action: manipulation; }
 .filters { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); background: transparent; cursor: pointer; }
-.chip.on { color: var(--text); background: var(--chip-on); border-color: var(--chip-on-line); }
+.chip.on, .chip.backlog-toggle[aria-expanded="true"] { color: var(--text); background: var(--chip-on); border-color: var(--chip-on-line); }
 .chip.select { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; cursor: default; }
 .chip.select select { background: transparent; border: 0; color: var(--text); padding: 0; cursor: pointer; }
 .chip.select option { background: var(--panel); }
@@ -232,7 +232,7 @@ html, body, .app { touch-action: manipulation; }
 .w { font-size: 11px; display: flex; justify-content: space-between; color: var(--mute); gap: 6px; }
 .wait-human { color: var(--you); font-weight: 600; }
 .wait-agent { color: var(--agent); }
-.wait-source, .wait-parked, .wait-done { color: var(--mute); }
+.wait-source, .wait-parked, .wait-done, .wait-quiet { color: var(--mute); }
 .stl { color: var(--red); }
 .foot { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .flag { font-size: 10px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--you-line); color: var(--you); margin-top: 5px; display: inline-block; }
@@ -427,6 +427,7 @@ table.t a { color: var(--text); }
 .task-detail .top .s a { color: var(--acc); }
 .btn.danger { background: var(--tint-red); border-color: var(--red-line); color: var(--red); }
 .add-task { margin-left: 6px; }
+.add.backlog-toggle { color: var(--mute); }
 .dialog.wide { max-width: 560px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field .req { color: var(--red); font-style: normal; }

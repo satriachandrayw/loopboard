@@ -270,6 +270,11 @@ export interface TaskView {
   last_activity_at: number
   decisions_open?: number
   needs_input?: NeedsInputAsk[]
+  // Quiet board (docs/design-quiet-board.md). `in_backlog`: an open todo task the default views keep behind
+  // "Backlog (n)" (no question for you, and no epic or no goal). `waits_on_you`: it has a question of its own on
+  // Needs you; a stored human waiter without one is not "on you". Both absent from older servers.
+  in_backlog?: boolean
+  waits_on_you?: boolean
 }
 
 // One row of GET /api/format.

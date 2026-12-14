@@ -86,7 +86,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
       </div>
       <div className="meta">
         {r.kind === 'release' ? (
-          <><span className="src">{r.project_key}</span>{` ${n} ${n === 1 ? 'change' : 'changes'} merged, not live`}</>
+          <><span className="src">{r.project_key}</span>{` ${n} merged, waiting for the release`}</>
         ) : (
           <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
         )}
@@ -133,7 +133,7 @@ function Detail({ row }: { row: NeedsYouRow }) {
         <AnswerBox ask={row} controls={false} />
         {row.kind === 'release' ? (
           <section className="card box">
-            <h2 className="bh">Merged, not live</h2>
+            <h2 className="bh">Merged, waiting for the release</h2>
             <ReleaseItems row={row} />
           </section>
         ) : (

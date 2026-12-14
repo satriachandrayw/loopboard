@@ -299,7 +299,7 @@ async def test_release_row_folds_merged_not_live(repo):
     assert [r["kind"] for r in rows] == ["release"]
     [r] = rows
     assert pick(r, "ref", "title", "project_key", "epic_key", "waiting_since", "reasons") == (
-        "release:DEMO", "Demo app: 2 changes merged, not live", "DEMO", None, NOW - 300, ["merged, not live"])
+        "release:DEMO", "Demo app: 2 merged, waiting for the release", "DEMO", None, NOW - 300, ["merged, not live"])
     assert (r["waiting_on"], r["id"]) == (None, 1)
     assert pick(r, *ASK) == ("release", "Release Demo app to its live branch?", "Reply to your agent:",
                              "release demo", True, False)
@@ -336,7 +336,7 @@ async def test_stored_question_and_merged_gives_own_row_and_release_item(repo):
     rows = await reads.needs_you(repo, now=NOW)
     assert [(r["kind"], r["ask_kind"], r["question"]) for r in rows] == [
         ("task", "decide", "Ship it?"), ("release", "release", "Release DEMO to its live branch?")]
-    assert rows[1]["title"] == "DEMO: 1 change merged, not live"
+    assert rows[1]["title"] == "DEMO: 1 merged, waiting for the release"
 
 
 async def test_merged_only_human_task_without_question_is_covered_by_release(repo):
@@ -369,8 +369,8 @@ async def test_two_projects_two_release_rows(repo):
     await _merged_pr(repo, "owner/other#3", t2, project_id=pid, at=NOW - 100)
     rows = await reads.needs_you(repo, now=NOW)
     assert [(r["ref"], r["id"], r["title"], r["waiting_on"]) for r in rows] == [
-        ("release:DEMO", 1, "DEMO: 2 changes merged, not live", None),
-        ("release:SAMPLE", pid, "Sample app: 1 change merged, not live", None)]
+        ("release:DEMO", 1, "DEMO: 2 merged, waiting for the release", None),
+        ("release:SAMPLE", pid, "Sample app: 1 merged, waiting for the release", None)]
     assert [r["ref"] for r in await reads.needs_you(repo, now=NOW, project_key="SAMPLE")] == ["release:SAMPLE"]
 
 
@@ -454,7 +454,8 @@ async def _stall_setup(repo):
     await repo.execute("insert into sources(name, stall_hours, updated_at) values('kanban', 1, 1)")
     e = await mk_epic(repo, waiting_on="human:owner", last=NOW - 9 * H)
     await mk_item(repo, "1", e, "in_progress", waiting_on="agent:a", last=NOW - 5 * H)
-    await mk_item(repo, "2", None, "todo", filing="standalone", waiting_on=None, last=NOW - 3 * H)
+    # in progress: a todo task with no epic sits in the quiet Backlog and never stalls (#16)
+    await mk_item(repo, "2", None, "in_progress", filing="standalone", waiting_on=None, last=NOW - 3 * H)
     await mk_item(repo, "3", None, "todo", filing="unfiled", last=NOW - 30 * H)
 
 
@@ -626,7 +627,7 @@ async def test_stalled_project_filter_uses_item_or_epic_project(repo):
     o = await mk_epic(repo, key="OTHER-E1", project="OTHER", last=NOW - 9 * H)
     await mk_item(repo, "1", d, "in_progress", last=NOW - 5 * H)
     await mk_item(repo, "2", o, "in_progress", last=NOW - 5 * H)
-    await mk_item(repo, "3", None, "todo", filing="standalone", last=NOW - 5 * H,
+    await mk_item(repo, "3", None, "in_progress", filing="standalone", last=NOW - 5 * H,
                   project_id=await _pid(repo, "OTHER"))
     rows = await reads.stalled(repo, now=NOW, project_key="OTHER")
     assert {r["ref"] for r in rows} == {"OTHER-E1", "OTHER-1", "OTHER-2"}
@@ -789,7 +790,8 @@ async def test_task_detail_merged_away_reason(repo):
 
 async def test_stalled_lists_unstarted_planned_task_after_7_days(repo):
     e = await mk_epic(repo, last=NOW)
-    await mk_task(repo, epic_id=e, summary="planned", last=NOW - 168 * H)
+    t = await mk_task(repo, epic_id=e, summary="planned", last=NOW - 168 * H)
+    await repo.execute("update tasks set goal = 'Plan it' where id = ?", (t,))  # on the default view (#16)
     assert [r["ref"] for r in await reads.stalled(repo, now=NOW) if r["kind"] == "task"] == []
     rows = [r for r in await reads.stalled(repo, now=NOW + 1) if r["kind"] == "task"]
     assert [(r["ref"], r["title"], r["stalled_for_hours"]) for r in rows] == [("DEMO-1", "planned", 168.0)]
@@ -797,7 +799,8 @@ async def test_stalled_lists_unstarted_planned_task_after_7_days(repo):
 
 async def test_stalled_planned_source_row_sets_threshold_for_tasks_without_links(repo):
     e = await mk_epic(repo, last=NOW)
-    await mk_task(repo, epic_id=e, summary="planned", last=NOW - 48 * H)
+    t = await mk_task(repo, epic_id=e, summary="planned", last=NOW - 48 * H)
+    await repo.execute("update tasks set goal = 'Plan it' where id = ?", (t,))  # on the default view (#16)
     await repo.execute("insert into sources(name, stall_hours, updated_at) values ('planned', 48, 0)")
     assert [r["ref"] for r in await reads.stalled(repo, now=NOW) if r["kind"] == "task"] == []
     rows = [r for r in await reads.stalled(repo, now=NOW + 1) if r["kind"] == "task"]
@@ -847,7 +850,8 @@ async def test_stalled_skips_tasks_of_backlog_epic(repo):
     parked = await mk_epic(repo, key="DEMO-E2", manual="backlog", board="backlog")
     open_ = await mk_epic(repo, key="DEMO-E3", manual="todo", board="todo")
     await mk_task(repo, epic_id=parked, summary="parked", last=NOW - 200 * H)   # DEMO-1
-    await mk_task(repo, epic_id=open_, summary="open", last=NOW - 200 * H)     # DEMO-2
+    t = await mk_task(repo, epic_id=open_, summary="open", last=NOW - 200 * H)     # DEMO-2
+    await repo.execute("update tasks set goal = 'Open work' where id = ?", (t,))  # on the default view (#16)
     rows = [r["ref"] for r in await reads.stalled(repo, now=NOW) if r["kind"] == "task"]
     assert rows == ["DEMO-2"]
 

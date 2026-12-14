@@ -312,6 +312,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "waiting_since": task_waiting_since(task, items),
         "stalled": task_stalled(task, items, derived, now, th, parked),
         "parked": parked,
+        **quiet_fields(task, items, derived, now),
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "evidence_missing": list(evidence_missing or []),
@@ -601,6 +602,41 @@ def resolve_ask(task: dict, items: list[dict], flags: list[str], now: int):
     return a
 
 
+# --- Quiet board (docs/design-quiet-board.md): what the default task views show ---
+
+def waits_on_you(task: dict, items: list[dict], derived, now: int) -> bool:
+    """True when the open task has a Needs you row of its own with a real question (resolve_ask: a stored
+    question whose decision, if any, is still open, Confirm done, a blocked card's question, a PR to merge, a
+    card to approve). A task that only waits for its project's release, or waits on the human with nothing
+    to answer, does not wait on you, whatever its stored `waiting_on`."""
+    if derived.status not in OPEN_TASK or not _task_reasons(task, derived):
+        return False
+    a = resolve_ask(task, items, derived.flags, now)
+    if a is None or a["missing_question"]:
+        return False
+    return a["reply_code"] != task.get("reply_code") or task.get("reply_status") in (None, "open")
+
+
+def in_backlog(task: dict, derived, waits: bool) -> bool:
+    """True for an open todo task the default views keep behind Backlog: it asks the owner nothing and lacks
+    an epic or a goal. In progress, review and asking tasks always show; the rule reads live state, so a task
+    leaves the backlog by itself once it moves, gets a question, or has both an epic and a goal."""
+    filed = task.get("epic_id") is not None and bool((task.get("goal") or "").strip())
+    return derived.status == "todo" and not derived.asks and not waits and not filed
+
+
+def quiet_fields(task: dict, items: list[dict], derived, now: int) -> dict:
+    """`in_backlog` and `waits_on_you` of a task view."""
+    waits = waits_on_you(task, items, derived, now)
+    return {"in_backlog": in_backlog(task, derived, waits), "waits_on_you": waits}
+
+
+def row_in_backlog(row, now: int) -> bool:
+    """in_backlog of a load_tasks row."""
+    t, d = row["task"], row["derived"]
+    return in_backlog(t, d, waits_on_you(t, row["items"], d, now))
+
+
 def release_ask(name: str, project_key: str) -> dict:
     return _ask("release", f"Release {name} to its live branch?", REPLY, f"release {project_key.lower()}")
 
@@ -625,7 +661,7 @@ def release_rows(tasks: list[dict], names: dict[str, str]) -> list[dict]:
         a = release_ask(name, pk)
         out.append({
             "kind": "release", "id": pids[pk], "ref": f"release:{pk}",
-            "title": f"{name}: {n} {'change' if n == 1 else 'changes'} merged, not live",
+            "title": f"{name}: {n} merged, waiting for the release",
             "project_key": pk, "epic_key": None, "url": None, "waiting_on": None,
             "waiting_since": links[0]["merged_at"], "reasons": ["merged, not live"],
             **{k: v for k, v in a.items() if k != "url"},
@@ -777,9 +813,10 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
                 _waiting_since(e, items, row["tasks"]), {})
     # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
     # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.
+    # Backlog tasks (row_in_backlog) never list, like parked ones: the quiet board keeps them one click away.
     for row in tasks:
         t = row["task"]
-        if row["parked"] or t["epic_id"] in canceled:
+        if row["parked"] or t["epic_id"] in canceled or row_in_backlog(row, now):
             continue
         stale = row["derived"].stale_wait
         if not stale and not task_stalled(t, row["items"], row["derived"], now, th):

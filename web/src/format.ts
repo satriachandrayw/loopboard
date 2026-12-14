@@ -47,6 +47,15 @@ export function waitKind(waitingOn: string | null | undefined): 'human' | 'agent
   return null
 }
 
+// "Waiting on you" on a task: it has a question of its own on Needs you (`waits_on_you`, quiet board). A server
+// without the field falls back to the stored waiter.
+export function onYou(t: { waiting_on: string | null; waits_on_you?: boolean }): boolean {
+  return t.waits_on_you ?? waitKind(t.waiting_on) === 'human'
+}
+
+// What a task card says instead of "you" when it waits on the owner with no question of its own.
+export const quietWait = (flags: string[]) => (flags.includes('merged_not_live') ? 'waiting for the release' : 'nothing to answer')
+
 // An unfiled item is open unless done (or merged and live) or canceled.
 export function isOpenItem(r: { category?: string; status_category?: string; live_at?: number | null }): boolean {
   const cat = r.category ?? r.status_category ?? 'todo'

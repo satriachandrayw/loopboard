@@ -180,7 +180,7 @@ or a Kanban card (`text` is the link's `next_step`, else `What should card <id> 
 the link's, null for an Orca item); `pr`, a linked open GitHub PR that waits on a human, or any linked open
 PR when the task does (`text` `PR #<n> waiting for your review`, `ref` `<owner>/<repo>#<n>`). A task that
 waits on a human with none of these raises no label; it lists in [Stalled](#get-apistalled) with
-`no_question: true`. Task views (epic page, task page, tasks board) carry the task's own `needs_input` the
+`no_question: true` unless it sits in the quiet Backlog (`in_backlog`, see the Tasks board). Task views (epic page, task page, tasks board) carry the task's own `needs_input` the
 same way.
 
 ### GET /api/needs-you
@@ -220,13 +220,13 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
    `Reply to your agent:`, reply `push <id>`;
-8. otherwise: a task waiting on a human with nothing above gets no Needs you row (it still shows
-   on the board and in Stalled); the agent fills in its question. (Epic rows still show `decide`,
+8. otherwise: a task waiting on a human with nothing above gets no Needs you row and is not
+   `waits_on_you` (it still shows on the board, or behind its Backlog, and in Stalled unless it sits in
+   the Backlog); the agent fills in its question. (Epic rows still show `decide`,
    `No question recorded yet.`, `Ask your agent about this task:`, `missing_question: true`.)
 
 Release rows: one per project with merged-not-live links on open tasks; `id` is the project id,
-`ref` `release:<PROJECT_KEY>`, title `<Project name>: 1 change merged, not live` or
-`<Project name>: N changes merged, not live` (N ≥ 2), question
+`ref` `release:<PROJECT_KEY>`, title `<Project name>: N merged, waiting for the release`, question
 `Release <Project name> to its live branch?`, `Reply to your agent:`, reply
 `release <project key lowercased>`, `waiting_on` null, `waiting_since` the oldest merge.
 
@@ -256,7 +256,8 @@ and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An
 A task that waits on a human with nothing to answer (no open question, no blocked-on-input link waiting
 on a human, no open PR waiting on one, not awaiting confirmation and with no merged-not-live link) lists at
 once, whatever its threshold, with `no_question: true` ("waiting on you, no question"); the field is absent
-on every other row.
+on every other row. Tasks in the quiet Backlog (`in_backlog`, see the Tasks board) never list, as tasks of
+a parked epic never do.
 
 ### GET /api/unfiled
 
@@ -294,14 +295,24 @@ The Tasks board of one project: `{"project", "columns": ["todo","in_progress","r
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
 A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
-flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
+flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, in_backlog, waits_on_you, refs, reporter,
 links_summary, evidence_missing, change_type, change_class, change_type_source, change_type_confidence,
 format_missing, likely_duplicate_of, last_activity_at`. The change type fields and `format_missing` are
 described under [Filing format](#get-apiformat); `likely_duplicate_of` is the key of the standing task a
 per-revision task repeats, or null. `evidence_missing` lists the evidence rules the task
 fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
-(its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
+(its derived board column); a parked task is never `stalled`.
+
+Quiet board (docs/design-quiet-board.md): `waits_on_you` (boolean) is `true` when the open task has a
+[Needs you](#get-apineeds-you) row of its own with a real question (a stored question whose decision, if any,
+is still open, Confirm done, a blocked card, a PR to merge, a card to approve); a stored human `waiting_on` with
+nothing to answer, or merged-not-live work that waits for its project's Release row, is `false`. `in_backlog`
+(boolean) is `true` for an open `todo` task with no ask (`needs_input` empty), not `waits_on_you`, and without
+an epic or without a goal; the default views (Tasks board, epic page) keep such tasks behind one
+"Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
+task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
+(epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
 most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
 project.
 

@@ -130,6 +130,8 @@ async def test_e1_epic_page_and_task_page_carry_the_ask(repo):
 
 async def test_e1_stale_waiters_list_as_waiting_on_you_no_question(repo):
     _, stale, t3 = await _e1(repo)
+    for t in stale:  # an epic and a goal keep them on the default view; Backlog tasks never list (#16)
+        await repo.execute("update tasks set goal = 'Umbrella' where id = ?", (t,))
     rows = {r["id"]: r for r in await reads.stalled(repo, now=NOW) if r["kind"] == "task"}
     assert set(rows) == set(stale)
     for t in stale:

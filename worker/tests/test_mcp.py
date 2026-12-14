@@ -98,14 +98,16 @@ async def seed_rich_board(repo):
                   reply_code="yes")
         pid = (await repo.first("select id from projects where key=?", (key,)))["id"]
         await mk_item(repo, f"u-{key}", None, "todo", project_id=pid, last=NOW - H)
-    await seed_epic(repo, key="DEMO-E2", project="DEMO", waiting_on="agent:a", last=NOW)
+    e2 = await seed_epic(repo, key="DEMO-E2", project="DEMO", waiting_on="agent:a", last=NOW)
     pid = (await repo.first("select id from projects where key='DEMO'"))["id"]
     tid = (await repo.first("select id from tasks where key='DEMO-1'"))["id"]
     await repo.execute(
         "insert into decisions(reply_code, project_id, task_id, question, options, status, link_how, source, "
         "external_id, created_at, updated_at, status_at, seq) "
         "values('D-1', ?, ?, 'Ship it?', '[\"yes\", \"no\"]', 'open', 'task', 'kanban', 'x', 5, 5, 5, 1)", (pid, tid))
-    await mk_task(repo, project_id=pid, summary="idle", waiting_on="agent:a", last=NOW - 200 * H)
+    # An epic and a goal keep the idle task on the default view, so it stalls (the quiet board parks the rest)
+    idle = await mk_task(repo, epic_id=e2, summary="idle", waiting_on="agent:a", last=NOW - 200 * H)
+    await repo.execute("update tasks set goal = 'Keep it moving' where id = ?", (idle,))
 
 
 def has_data(tool, data):

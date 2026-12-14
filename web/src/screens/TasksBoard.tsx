@@ -5,7 +5,7 @@ import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
 import TaskCard from '../components/TaskCard'
 import TokenPrompt from '../components/TokenPrompt'
-import { announceChange, nowSeconds, TASK_COLUMNS, taskHref, waitKind } from '../format'
+import { announceChange, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
@@ -66,6 +66,8 @@ export default function TasksBoard() {
   const [folded, setFolded] = useState<string[]>(() => (project ? readFolded(project) : []))
   const [tab, setTab] = useState(0)
   const [adding, setAdding] = useState(false)
+  // Quiet board: tasks the worker marks `in_backlog` show only while Backlog is open.
+  const [backlogOpen, setBacklogOpen] = useState(false)
   const seq = useRef(0)
 
   useEffect(() => setFolded(project ? readFolded(project) : []), [project])
@@ -118,14 +120,17 @@ export default function TasksBoard() {
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
 
   const now = nowSeconds()
-  const keep = (t: TaskView) => !waiting || waitKind(t.waiting_on) === waiting
-  const cell = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
+  // "you" means a question of its own on Needs you (onYou), not the stored waiter.
+  const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) : waitKind(t.waiting_on) === waiting)
+  const matching = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
+  const cell = (lane: TaskLane, col: string) => matching(lane, col).filter((t) => backlogOpen || !t.in_backlog)
   const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
   const lanes = epic ? allLanes.filter((l) => l.epic?.key === epic) : allLanes
   const epicLane = epic ? lanes[0] : undefined
   const waitingOnYou = epicLane
-    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => waitKind(t.waiting_on) === 'human').length
+    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter(onYou).length
     : 0
+  const backlog = lanes.reduce((n, l) => n + TASK_COLUMNS.reduce((m, [c]) => m + matching(l, c).filter((t) => t.in_backlog).length, 0), 0)
   const card = (t: TaskView, epicTitle: string | null) => (
     <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} epicTitle={epicTitle} />
   )
@@ -143,6 +148,13 @@ export default function TasksBoard() {
             <option value="source">a source</option>
           </select>
         </label>
+        {backlog > 0 && (
+          <button type="button" className="chip backlog-toggle" aria-expanded={backlogOpen}
+            title="Todo tasks with no question for you and no epic or no goal"
+            onClick={() => setBacklogOpen(!backlogOpen)}>
+            {`Backlog (${backlog})`}
+          </button>
+        )}
         {project && <button type="button" className="btn add-task" onClick={() => setAdding(true)}>+ Task</button>}
       </div>
       <Breadcrumb screen="board" project={project} epic={epic} epicTitle={allLanes.find((l) => l.epic?.key === epic)?.epic?.title} projects={projects} />
