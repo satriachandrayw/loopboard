@@ -673,6 +673,27 @@ assert not [r for r in d["activity"] if r["type"] == "event" and r["kind"] == "t
 st, a = call("GET", f"/api/tasks/{key}?activity_limit=50&changes=all", os.environ["LB_RW"])
 assert a["activity_total"] == d["activity_total"] + d["sync_hidden"], (a["activity_total"], d["activity_total"])
 PY
+
+# 21: the project status page (docs/design-task-page-f.md, Part B). The moving Orca task of step 20 shows in the
+# week's update with its newest runner line as written; an unknown project is a 404.
+LB_BASE="$BASE" LB_RW="$RW" python3 - <<'PY' && ok "21 GET /api/projects/DEMO/status shows the runner line" || fail "21 project status"
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + os.environ["LB_RW"],
+                                                       "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, None
+st, s = get("/api/projects/DEMO/status")
+assert st == 200, st
+assert s["project"]["key"] == "DEMO" and s["forget_days"] == 7, s["project"]
+assert ("Reel scheduled for Thursday.", "helper") in [(u["text"], u["by"]) for u in s["update"]], s["update"]
+assert s["headline"]["moving"] >= 1, s["headline"]
+assert get("/api/projects/NOPE/status")[0] == 404
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
