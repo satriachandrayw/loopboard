@@ -151,6 +151,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             v = getattr(it, name)
             if v is not None and parse_ts(v) > now + MAX_FUTURE_SECONDS:
                 raise ValidationError(f"{name} is more than 1 hour in the future (item {it.external_id})")
+        for p in it.progress or ():
+            if parse_ts(p.at) > now + MAX_FUTURE_SECONDS:
+                raise ValidationError(f"progress at is more than 1 hour in the future (item {it.external_id})")
     # Resolve every referenced epic/project before any write. An unknown or canceled epic is not an
     # error (v1a.4): the item is ingested as if it had no epic_key and counted in unknown_epic.
     # F3 keys are looked up with the prefix keys, in the same selects (no extra D1 call).
@@ -369,6 +372,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out, touched=touched,
                             source=source, actor=actor, via=via, now=now)
+    # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
+    _store_progress(items, source=source, stmts=stmts, now=now)
     if stmts:
         changes = await repo.batch(stmts)
         for i in guarded:
@@ -377,6 +382,25 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     return out
+
+
+PROGRESS_SQL = (
+    "insert or ignore into progress (item_id, ref, at, by, kind, text, created_at) "
+    "select i.id, json_extract(j.value, '$.ref'), json_extract(j.value, '$.at'), json_extract(j.value, '$.by'), "
+    "json_extract(j.value, '$.kind'), json_extract(j.value, '$.text'), ? "
+    "from json_each(?) j join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext') "
+    "order by j.key")
+
+
+def _store_progress(items, *, source, stmts, now):
+    """The runner's progress lines (docs/design-task-page-f.md, Part A) as one statement at the end of the
+    batch, so an item made in this request is found. `insert or ignore` on (item, ref): a line re-sent by
+    every sync is stored once, and its first text stands. No event rows: the line is the record. A
+    payload with no lines adds no statement."""
+    rows = [{"ext": it.external_id, "ref": p.ref, "at": parse_ts(p.at), "by": p.by, "kind": p.kind,
+             "text": p.text} for it in items for p in it.progress or ()]
+    if rows:
+        stmts.append((PROGRESS_SQL, (now, json.dumps(rows), source)))
 
 
 def _by_title_key(key, *, tasks, epics, project_id, out):

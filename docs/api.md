@@ -132,6 +132,16 @@ repeat is dropped) and read by the change type rules ([Filing format](#get-apifo
 leaves the stored labels. The `task_key` or `epic_key` an item sends is stored as its `named_key`
 (the format check reads it).
 
+**Progress** (optional, [design-task-page-f.md](design-task-page-f.md) § Part A; the Orca and Kanban
+connectors send it with `send_progress = true`): `progress`, at most 5 lines the runner wrote on its own
+record, newest first, each `{ref, at, by, kind, text}`: `ref` (1–80 chars) the source's own id for the line
+(an Orca event id, `report:<dispatch>`, `comment:<id>` or `event:<id>` for Kanban), `at` (ISO 8601 with an
+offset, at most 1 hour ahead, else 422 for the request) when it was written, `by` (1–64) who wrote it, `kind`
+`comment|report|result|blocked`, and `text` (1–300 chars after stripping) plain text. Each line is stored once
+per item and `ref` (`insert or ignore`: a re-sent line keeps its first text), on every ingest that sends it,
+whatever `skipped_older` says; no event row is written for it. A payload without `progress` is unchanged.
+Deploy the Worker before a connector sends `progress`: an older one refuses the key (422).
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 

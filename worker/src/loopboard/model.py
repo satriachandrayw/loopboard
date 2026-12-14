@@ -98,6 +98,29 @@ class DecisionIn(BaseModel):
     context_drafted: StrictBool | None = None
 
 
+PROGRESS_KINDS = ("comment", "report", "result", "blocked")
+PROGRESS_MAX = 5
+PROGRESS_TEXT_MAX = 300
+
+
+class ProgressIn(BaseModel):
+    """One plain line a runner wrote on its own record (docs/design-task-page-f.md, Part A): `ref` is the
+    source's own id for it, so a re-sent line is stored once."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ref: str = Field(min_length=1, max_length=80)
+    at: str
+    by: str = Field(min_length=1, max_length=64)
+    kind: Literal[PROGRESS_KINDS]  # type: ignore[valid-type]
+    text: str = Field(min_length=1, max_length=PROGRESS_TEXT_MAX)
+
+    @field_validator("at")
+    @classmethod
+    def _ts(cls, v):
+        parse_ts(v)
+        return v
+
+
 class ItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -145,6 +168,8 @@ class ItemIn(BaseModel):
     # The source's own text (a GitHub issue body, a Kanban card body), stored on the item: the task made
     # from it reads its goal, description and done when from it (docs/design-source-text.md).
     body: str | None = Field(default=None, max_length=BODY_MAX)
+    # The runner's newest progress lines on this record (Orca, Kanban; docs/design-task-page-f.md, Part A).
+    progress: list[ProgressIn] | None = Field(default=None, max_length=PROGRESS_MAX)
 
     _url = field_validator("url")(_http_url)
 
