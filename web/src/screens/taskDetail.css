@@ -175,3 +175,78 @@
 .side-row-word { color: var(--mute); font-weight: 500; }
 .side-row-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .td-sheet { max-height: 85vh; overflow-y: auto; padding: 16px 12px calc(16px + env(safe-area-inset-bottom)); background: var(--td-page); }
+
+/* The page: a top bar with Back, the breadcrumb and `…`, then the panels on the grey page background. */
+.task-page { min-height: 100%; background: var(--td-page); }
+.task-page .tp-bar { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 4px 8px 4px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.task-page .tp-bar .td-back { flex: none; padding: 0; }
+.task-page .tp-bar .td-back a { margin-left: 0; }
+.tp-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 13px;
+  color: var(--mute); white-space: nowrap; }
+.tp-crumbs > * { flex: none; }
+.tp-crumbs .td-epic { flex: 0 1 auto; min-width: 0; display: inline-flex; gap: 4px; color: inherit; }
+.tp-crumbs .td-epic .etitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tp-key { color: var(--text); font-weight: 700; }
+.tp-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
+.tp-more:hover { background: var(--accent); color: var(--text); }
+.tp-more svg { width: 18px; height: 18px; }
+.tp-error { margin: 12px 20px 0; }
+
+/* One column below 840 px of the page's own width; two from 840 (sidebar 300 px, 20 px gap), wider from 1400. */
+.tp-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 1320px;
+  padding: 16px 20px 32px; box-sizing: border-box; }
+@container td (min-width: 840px) {
+  .tp-cols.wide { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+}
+@media (min-width: 1400px) {
+  .tp-cols.wide { grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; }
+  .task-page .tp-main > .td-title { font-size: 24px; }
+}
+.tp-main, .tp-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tp-side { position: sticky; top: 12px; }
+.task-page .tp-main > .td-title { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* The question card: the existing answer box as one amber-bordered panel. */
+.td-q .panel-t { display: flex; align-items: center; gap: 6px; color: var(--you); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+.td-q .panel-t svg { flex: none; width: 14px; height: 14px; }
+.td-q .q { margin-top: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.td-q .q::before { content: none; }
+.td-q .answer-option { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
+.td-q .btns { margin-top: 10px; }
+
+/* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
+.td-actions .panel-body > .td-none + .rq-form { margin-top: 8px; }
+.pr-goes { margin-top: 6px; font-size: 12px; }
+.pr-actions .rq-form { margin-top: 0; }
+
+/* Activity: oldest first; a time column, then a name tag or an icon, then the words. */
+.panel-link { padding: 0; border: 0; background: none; color: var(--td-blue); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.act-earlier { display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 12px; border: 0;
+  border-bottom: 1px solid var(--line); background: none; color: var(--td-blue); font: inherit; font-size: 12.5px;
+  font-weight: 600; text-align: left; cursor: pointer; }
+.act-earlier svg { width: 14px; height: 14px; }
+.act-log { padding: 0 12px; }
+.act-log > li.act-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; font-size: 13.5px; }
+.act-log > li.act-row:last-child { border-bottom: 0; }
+.act-time { padding-top: 1px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.act-head { display: flex; align-items: flex-start; gap: 8px; }
+.act-what { flex: 1; min-width: 0; }
+.act-log .td-what { font-weight: 500; }
+.act-what .td-by { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); }
+.act-tag { flex: none; margin-top: 1px; padding: 0 6px; border-radius: 4px; background: var(--secondary); color: var(--text);
+  font-size: 11px; font-weight: 700; line-height: 18px; }
+.act-tag.act-you { background: color-mix(in oklab, var(--td-blue) 14%, transparent); color: var(--td-blue); }
+.act-icon { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--mute); }
+
+/* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
+.td-sheet.td-details-sheet { max-height: none; height: 100%; }
+.td-details-body { display: flex; flex-direction: column; gap: 14px; }
+.td-details-body .td-sec { margin: 0; }
+.td-props .note.reason { flex-basis: 100%; font-size: 12px; color: var(--mute); }
+@media (max-width: 640px) {
+  .tp-cols { padding: 12px 12px 24px; }
+  .tp-crumbs .td-epic .etitle { display: none; }
+  .task-page .tp-main > .td-title { font-size: 19px; }
+}

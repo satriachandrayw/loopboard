@@ -3,6 +3,7 @@ import { useAnswerOn } from '../answerFlag'
 import AnswerControls from './AnswerControls'
 import CopyCode from './CopyCode'
 import DecisionContext from './DecisionContext'
+import Panel from './Panel'
 import type { Ask } from '../types'
 
 export const KIND_LABEL: Record<string, string> = {
@@ -40,18 +41,30 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 
 // Task page and desktop detail: the answer box on top. `action` holds an existing button (Confirm done).
 // `controls` false: the box shows the question read-only (the desktop split; the Needs-you card holds the live form).
-export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
+// `title`: the task page's question card (design F), one amber-bordered panel with that header line.
+export default function AnswerBox({ ask, action, controls = true, title }: {
+  ask: Ask; action?: ReactNode; controls?: boolean; title?: ReactNode
+}) {
   const [live, setLive] = useState(false)
+  const body = (
+    <>
+      <Question ask={ask}>
+        {ask.decision && <DecisionContext decision={ask.decision} />}
+        {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
+      </Question>
+      {action && <div className="btns">{action}</div>}
+    </>
+  )
   return (
     <ControlsHere.Provider value={controls && live}>
-      <section className="box ans" aria-label="Your answer">
-        <h2 className="bh">Your answer</h2>
-        <Question ask={ask}>
-          {ask.decision && <DecisionContext decision={ask.decision} />}
-          {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
-        </Question>
-        {action && <div className="btns">{action}</div>}
-      </section>
+      {title ? (
+        <Panel title={title} tone="you" label="Your answer" className="td-q"><div className="panel-body">{body}</div></Panel>
+      ) : (
+        <section className="box ans" aria-label="Your answer">
+          <h2 className="bh">Your answer</h2>
+          {body}
+        </section>
+      )}
     </ControlsHere.Provider>
   )
 }

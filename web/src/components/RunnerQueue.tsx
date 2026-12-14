@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
 import { fmtWib } from '../format'
-import { useApi } from '../useApi'
+import { queueKinds, queueShown, useQueue } from '../runnerQueue'
 import { QUEUE, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import type { RunnerMessage, TaskMessagesResponse } from '../types'
 
@@ -36,22 +36,16 @@ function MessageLine({ m }: { m: RunnerMessage }) {
   )
 }
 
-export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; onChanged?: () => void | Promise<void> }) {
+// The kind buttons and the form of one send. `onSent` reloads the queue and tells the page.
+export function QueueForm({ taskKey, kinds, onSent, onAuth, label = QUEUE.heading }: {
+  taskKey: string; kinds: SendKind[]; onSent: () => Promise<void>; onAuth: () => void; label?: string
+}) {
   const k = encodeURIComponent(taskKey)
-  const { data, load, setNeedsAuth } = useApi<TaskMessagesResponse>(`/api/tasks/${k}/messages`, 'Could not load the queue.')
   const [kind, setKind] = useState<SendKind | null>(null)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textId = `rq-text-${useId()}`
-  const q = data && !Array.isArray(data) ? data : null
-  if (!q || (!q.runner && !q.tracked_only && !q.review && q.messages.length === 0)) return null
-
-  // An open PR waiting on the owner: Merge, Send back and Close first; the task's own actions when an agent owns it.
-  // Ask to validate goes to whoever would get the task's messages: its agent, else the review's runner.
-  const kinds: SendKind[] = q.review
-    ? ['merge', 'send_back', 'close', 'validate', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
-    : q.runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
   const needsText = kind === 'send_back' || kind === 'revise'
   const ready = !!kind && !sending && (!needsText || text.trim().length > 0) && text.length <= TEXT_MAX
 
@@ -63,10 +57,9 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
       setKind(null)
       setText('')
       setError(null)
-      await load()
-      await onChanged?.()
+      await onSent()
     } catch (e) {
-      if (e instanceof AuthError) setNeedsAuth(true)
+      if (e instanceof AuthError) onAuth()
       else if (e instanceof ApiError && e.status === 403) setError(QUEUE.forbidden)
       else if (e instanceof ApiError && e.status === 409) {
         const why = (e.body as { detail?: string } | null)?.detail ?? ''
@@ -78,9 +71,39 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
   }
 
   return (
-    <section className="td-sec runner-queue" aria-label={QUEUE.heading}>
-      <h2 className="td-h">{QUEUE.heading}</h2>
-      {q.review && (
+    <form className="rq-form" aria-label={label} onSubmit={(e) => { e.preventDefault(); void send() }}>
+      <div className="btns" role="group" aria-label="What to send">
+        {kinds.map((x) => (
+          <button key={x} type="button" className={`btn${kind === x ? '' : ' g'}`} aria-pressed={kind === x}
+            disabled={sending} onClick={() => { setKind(kind === x ? null : x); setError(null) }}>{QUEUE.kind[x]}</button>
+        ))}
+      </div>
+      {kind && (
+        <div className="answer-text">
+          {kind === 'validate' && <p className="td-none">{QUEUE.validateHint}</p>}
+          <label htmlFor={textId}>{QUEUE.textLabel[kind]}</label>
+          <textarea id={textId} rows={3} maxLength={TEXT_MAX} value={text} disabled={sending}
+            onChange={(e) => setText(e.target.value)} />
+          <span className="answer-count">{`${text.length}/${TEXT_MAX}`}</span>
+          <div className="btns">
+            <button type="submit" className={`btn${kind === 'cancel' ? ' danger' : ''}`} disabled={!ready}>{QUEUE.send[kind]}</button>
+          </div>
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
+// The queue's body: where messages go, the send form and what was sent. `part="task"` leaves the PR review line and
+// its three actions to the PR row (task page F).
+export function QueueBody({ taskKey, q, part = 'all', onSent, onAuth }: {
+  taskKey: string; q: TaskMessagesResponse; part?: 'all' | 'task'; onSent: () => Promise<void>; onAuth: () => void
+}) {
+  const kinds = queueKinds(q, part)
+  return (
+    <>
+      {part === 'all' && q.review && (
         <p className="td-none">
           {q.review.url
             ? <a href={q.review.url} target="_blank" rel="noopener noreferrer">{QUEUE.reviewLink(q.review.pr)}</a>
@@ -96,32 +119,22 @@ export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; o
       ) : q.runner && q.target && (
         <p className="td-none">{QUEUE.goesTo(q.runner, q.target)}</p>
       )}
-      {kinds.length > 0 && q.can_send && (
-        <form className="rq-form" aria-label={QUEUE.heading} onSubmit={(e) => { e.preventDefault(); void send() }}>
-          <div className="btns" role="group" aria-label="What to send">
-            {kinds.map((x) => (
-              <button key={x} type="button" className={`btn${kind === x ? '' : ' g'}`} aria-pressed={kind === x}
-                disabled={sending} onClick={() => { setKind(kind === x ? null : x); setError(null) }}>{QUEUE.kind[x]}</button>
-            ))}
-          </div>
-          {kind && (
-            <div className="answer-text">
-              {kind === 'validate' && <p className="td-none">{QUEUE.validateHint}</p>}
-              <label htmlFor={textId}>{QUEUE.textLabel[kind]}</label>
-              <textarea id={textId} rows={3} maxLength={TEXT_MAX} value={text} disabled={sending}
-                onChange={(e) => setText(e.target.value)} />
-              <span className="answer-count">{`${text.length}/${TEXT_MAX}`}</span>
-              <div className="btns">
-                <button type="submit" className={`btn${kind === 'cancel' ? ' danger' : ''}`} disabled={!ready}>{QUEUE.send[kind]}</button>
-              </div>
-            </div>
-          )}
-          {error && <p className="error" role="alert">{error}</p>}
-        </form>
-      )}
+      {kinds.length > 0 && q.can_send && <QueueForm taskKey={taskKey} kinds={kinds} onSent={onSent} onAuth={onAuth} />}
       {q.messages.length > 0 ? (
         <ul className="rq-list">{q.messages.map((m) => <MessageLine key={m.id} m={m} />)}</ul>
-      ) : kinds.length > 0 && <p className="td-none">{QUEUE.noMessages}</p>}
+      ) : queueKinds(q).length > 0 && <p className="td-none">{QUEUE.noMessages}</p>}
+    </>
+  )
+}
+
+export default function RunnerQueue({ taskKey, onChanged }: { taskKey: string; onChanged?: () => void | Promise<void> }) {
+  const { q, load, setNeedsAuth } = useQueue(taskKey)
+  if (!queueShown(q)) return null
+  return (
+    <section className="td-sec runner-queue" aria-label={QUEUE.heading}>
+      <h2 className="td-h">{QUEUE.heading}</h2>
+      <QueueBody taskKey={taskKey} q={q} onAuth={() => setNeedsAuth(true)}
+        onSent={async () => { await load(); await onChanged?.() }} />
     </section>
   )
 }

@@ -146,8 +146,9 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
   render(<NeedsYou selected="DEMO-3" />)
   const pane = await waitFor(() => document.querySelector('.split .r')!)
   await within(pane as HTMLElement).findByText('Full context.')
-  expect(within(pane as HTMLElement).getByText('Your answer')).toBeTruthy()
-  expect(within(pane as HTMLElement).getByText('Write the plan.')).toBeTruthy()
+  expect(within(pane as HTMLElement).getByRole('region', { name: 'Your answer' })).toBeTruthy()
+  await userEvent.click(within(pane as HTMLElement).getByRole('button', { name: 'Details' }))
+  expect(within(await screen.findByRole('dialog', { name: 'Details' })).getByText('Write the plan.')).toBeTruthy()
   const sel = document.querySelector('.split .l .card.sel')!
   expect(sel.textContent).toContain('Title DEMO-3')
   expect(screen.getAllByText('Title DEMO-1')[0].closest('a')!.getAttribute('href')).toBe('#/inbox?tab=needs&sel=DEMO-1')

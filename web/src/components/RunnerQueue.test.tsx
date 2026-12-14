@@ -132,7 +132,7 @@ const LINK = { id: 9, ref: 'orca:helper#7', external_id: 'helper#7', title: 'Shi
 it('test_task_page_loads_the_queue_only_for_a_task_an_agent_or_a_pr_owns', async () => {
   const f = stubApi({ 'GET /api/tasks/DEMO-41': detail([{ ...LINK, source: 'github-issues' }]), 'GET /api/tasks/DEMO-41/messages': queue() })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('complementary', { name: 'Properties' })
+  await screen.findByRole('region', { name: 'Brief' })
   expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/tasks/DEMO-41/messages'))).toBe(false)
   cleanup()
   stubApi({ 'GET /api/tasks/DEMO-41': detail([{ ...LINK, source: 'orca' }]), 'GET /api/tasks/DEMO-41/messages': queue() })

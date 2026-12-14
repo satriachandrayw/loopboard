@@ -1,0 +1,43 @@
+// The runner queue's reads and rules (components/RunnerQueue.tsx renders them).
+import { useCallback, useEffect, useState } from 'react'
+import { apiGet, AuthError } from './api'
+import type { SendKind } from './runnerQueueCopy'
+import type { TaskMessagesResponse } from './types'
+
+// The queue of a task: what was sent back and who would get a new message. `on` false makes no read (a task
+// no agent or PR owns has no queue).
+export function useQueue(taskKey: string, on = true) {
+  const k = encodeURIComponent(taskKey)
+  const [data, setData] = useState<TaskMessagesResponse | null>(null)
+  const [needsAuth, setNeedsAuth] = useState(false)
+  const load = useCallback(async () => {
+    if (!on) return
+    try {
+      setData(await apiGet<TaskMessagesResponse>(`/api/tasks/${k}/messages`))
+    } catch (e) {
+      if (e instanceof AuthError) setNeedsAuth(true)
+    }
+  }, [k, on])
+  useEffect(() => { void load() }, [load])
+  const q = data && !Array.isArray(data) ? data : null
+  return { q, load, needsAuth, setNeedsAuth }
+}
+
+export const REVIEW_KINDS: SendKind[] = ['merge', 'send_back', 'close']
+
+// What the owner may send. An open PR waiting on him: Merge, Send back and Close first; the task's own actions when
+// an agent owns it. Ask to validate goes to whoever would get the task's messages: its agent, else the review's runner.
+// `part`: `review` the PR row's three, `task` the rest (the actions panel of the task page), `all` both.
+export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'review' = 'all'): SendKind[] {
+  const all: SendKind[] = q.review
+    ? [...REVIEW_KINDS, 'validate', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
+    : q.runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
+  if (part === 'all') return all
+  if (part === 'review') return q.review ? REVIEW_KINDS : []
+  return q.review ? all.filter((x) => !REVIEW_KINDS.includes(x)) : all
+}
+
+// Whether a queue has anything to show at all.
+export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
+  !!q && !!(q.runner || q.tracked_only || q.review || q.messages.length > 0)
+

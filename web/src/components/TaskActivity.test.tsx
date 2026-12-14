@@ -11,7 +11,7 @@ const ev = (id: number, kind: string, payload: Record<string, unknown>, extra: R
 } as ActivityRow)
 
 const show = (rows: ActivityRow[]) =>
-  render(<TaskActivity rows={rows} total={rows.length} offset={0} limit={10} onPage={() => {}} />)
+  render(<TaskActivity rows={rows} total={rows.length} />)
 
 it('test_row_says_what_changed_and_who_in_plain_words', () => {
   const { container } = show([ev(1, 'task.updated', { waiting_on: { from: 'human:owner', to: 'agent:hermes' } },
@@ -57,5 +57,5 @@ it('test_decision_row_shows_the_answer_text', () => {
   } as unknown as ActivityRow])
   expect(screen.getByText('Decision D-12 answered')).toBeTruthy()
   expect(screen.getByText('Yes, ship it.')).toBeTruthy()
-  expect(document.querySelector('.td-log li')!.textContent).toContain('you')
+  expect(document.querySelector('.td-log li .act-tag')!.textContent).toBe('You')
 })

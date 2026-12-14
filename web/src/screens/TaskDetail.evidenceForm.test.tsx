@@ -40,7 +40,11 @@ const writes = (f: ReturnType<typeof stubApi>, method: string) => f.mock.calls
 const taskGets = (f: ReturnType<typeof stubApi>) => f.mock.calls
   .filter((c) => String(c[0]).startsWith('/api/tasks/DEMO-41') && (c[1]?.method ?? 'GET') === 'GET').length
 const panel = () => screen.getByRole('complementary', { name: 'Properties' })
-const loaded = () => screen.findByRole('complementary', { name: 'Properties' })
+// The Properties panel sits in the Details sheet, behind the `…` (Details) button of the top bar.
+const loaded = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+  return screen.findByRole('complementary', { name: 'Properties' })
+}
 
 async function openForm() {
   await loaded()

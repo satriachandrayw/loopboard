@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import css from '../index.css?raw'
@@ -13,6 +13,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const ev = (id: number, at: number, kind: string, payload: Record<string, unknown> = {}) =>
   ({ type: 'event', id, at, actor: 'owner', via: 'api', kind, payload })
 
+// Every property and the description and criteria sit in the Details sheet behind the `…` (Details) button.
+const openDetails = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+  return screen.findByRole('dialog', { name: 'Details' })
+}
+
 function detail(extra: Record<string, unknown> = {}) {
   return {
     ...taskView(41, 'todo', { summary: 'Pin the runtime', description: 'Pin it in one place.', reason: 'Moved by hand', links_summary: {} }),
@@ -23,24 +29,29 @@ function detail(extra: Record<string, unknown> = {}) {
 
 it('test_goal_labels_and_criteria_render', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail({ goal: 'Ship it', labels: ['ops', 'infra'], acceptance_criteria: ['Tests pass', 'Docs updated'] }) })
-  const { container } = render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByText('Ship it')
-  expect(container.querySelectorAll('.td-head .lbl-soft')).toHaveLength(2)
-  expect([...container.querySelectorAll('.td-crit li')].map((l) => l.textContent)).toEqual(['Tests pass', 'Docs updated'])
+  render(<TaskDetail taskKey="DEMO-41" />)
+  // The goal is the brief's What.
+  expect(within(await screen.findByRole('region', { name: 'Brief' })).getByText('Ship it')).toBeTruthy()
+  const sheet = await openDetails()
+  expect(sheet.querySelectorAll('.td-props .lbl-soft')).toHaveLength(2)
+  expect([...sheet.querySelectorAll('.td-crit li')].map((l) => l.textContent)).toEqual(['Tests pass', 'Docs updated'])
 })
 
 it('test_empty_states', async () => {
-  stubApi({ '/api/tasks/DEMO-41': detail({ goal: null, acceptance_criteria: [], decisions: [] }) })
+  stubApi({ '/api/tasks/DEMO-41': detail({ goal: null, description: 'Created from a Kanban card.', acceptance_criteria: [], decisions: [] }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  expect(await screen.findByText('No goal yet — Hermes fills this when it files the work.')).toBeTruthy()
-  expect(screen.getByText('No acceptance criteria yet — Hermes fills these when it files the work.')).toBeTruthy()
-  expect(screen.getByText('No decisions linked.')).toBeTruthy()
+  // No goal and only the auto stub: the brief says so instead of showing the stub.
+  expect(within(await screen.findByRole('region', { name: 'Brief' })).getByText('No goal yet')).toBeTruthy()
+  expect(screen.getByText('No decisions')).toBeTruthy()
+  const sheet = await openDetails()
+  expect(within(sheet).getByText('No acceptance criteria yet — Hermes fills these when it files the work.')).toBeTruthy()
 })
 
 it('test_created_from_description_is_muted', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail({ description: 'Created from a Kanban card.' }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  expect((await screen.findByText('Created from a Kanban card.')).className).toContain('td-muted')
+  const sheet = await openDetails()
+  expect(within(sheet).getByText('Created from a Kanban card.').className).toContain('td-muted')
 })
 
 it('test_priority_icon_only_high_or_low_but_panel_shows_medium', async () => {
@@ -48,28 +59,32 @@ it('test_priority_icon_only_high_or_low_but_panel_shows_medium', async () => {
   const { container } = render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByText('Pin the runtime')
   expect(container.querySelector('.td-head .picon')).toBeNull()
-  expect(container.querySelector('.td-side')!.textContent).toContain('Medium')
+  const sheet = await openDetails()
+  expect(sheet.querySelector('.td-props')!.textContent).toContain('Medium')
+  expect(sheet.querySelector('.picon')).toBeNull()
   cleanup()
   stubApi({ '/api/tasks/DEMO-41': detail({ priority: 'high' }) })
   render(<TaskDetail taskKey="DEMO-41" />)
+  await openDetails()
   expect((await screen.findByRole('img', { name: 'high priority' })).className).toContain('high')
 })
 
 it('test_epic_chip_shows_the_epic_title', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail(), '/api/epics/DEMO-E1': { epic: { key: 'DEMO-E1', title: 'First epic' } } })
   const { container } = render(<TaskDetail taskKey="DEMO-41" />)
-  await waitFor(() => expect(container.querySelectorAll('.etitle')).toHaveLength(2))
-  await waitFor(() => expect(container.querySelector('.etitle')!.textContent).toBe('First epic'))
-  expect(container.querySelector('.ekey')!.textContent).toBe('E1')
+  // The breadcrumb names the epic by its short key and title; the Details sheet keeps the chip.
+  await waitFor(() => expect(container.querySelector('.td-head .etitle')!.textContent).toBe('First epic'))
+  expect(container.querySelector('.td-head .ekey')!.textContent).toBe('E1')
+  const sheet = await openDetails()
+  expect(sheet.querySelector('.echip .etitle')!.textContent).toBe('First epic')
 })
 
 it('test_activity_pages_with_offset', async () => {
   const rows = Array.from({ length: 10 }, (_, i) => ev(i + 1, 100 - i, 'task.updated'))
   const f = stubApi({ '/api/tasks/DEMO-41': detail({ activity: rows, activity_total: 14 }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  expect(await screen.findByText('Showing 1–10 of 14')).toBeTruthy()
-  expect((screen.getByRole('button', { name: 'Newer' }) as HTMLButtonElement).disabled).toBe(true)
-  await userEvent.click(screen.getByRole('button', { name: 'Older' }))
+  // Oldest first: the next older page loads above the shown rows.
+  await userEvent.click(await screen.findByRole('button', { name: '4 earlier updates' }))
   await waitFor(() => expect(urls(f).some((u) => u.includes('activity_offset=10') && u.includes('activity_limit=10'))).toBe(true))
 })
 
