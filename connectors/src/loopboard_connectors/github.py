@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from . import routing
 from .client import USER_AGENT
 from .contract import Item, SourceError, clean_labels, split_key_prefix
 
@@ -125,7 +126,9 @@ def _epoch(ts: str) -> float:
 
 def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, agent_logins: dict[str, str],
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
-            filing_hints: bool = False, send_labels: bool = False) -> list[Item]:
+            filing_hints: bool = False, send_labels: bool = False,
+            route: routing.Route = routing.identity) -> list[Item]:
+    """`route` may move a PR to another project by its title, head branch and labels (routing rules)."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
@@ -143,7 +146,9 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
                     reviews = _fetch_reviews(
                         fetch_json, f"{API}/repos/{repo}/pulls/{pr['number']}/reviews?per_page=100")
                 pr = dict(pr, _repo=repo)
-                items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=project, human=human,
+                labels = [x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict)]
+                key = route(project, texts=[pr.get("title"), (pr.get("head") or {}).get("ref"), *labels])
+                items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=key, human=human,
                                     agent_logins=agent_logins, live_branches=live_branches.get(repo, []),
                                     filing_hints=filing_hints, send_labels=send_labels))
             except (KeyError, TypeError, ValueError, AttributeError):

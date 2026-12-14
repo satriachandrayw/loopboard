@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from . import routing
 from .contract import Item, SourceError, clean_labels, split_key_prefix
 
 SOURCE = "github-issues"
@@ -139,13 +140,13 @@ def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: f
 def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human: str,
             agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int,
             triage_by_project: dict[str, str] | None = None, needs_info_waiting_on: str | None = None,
-            send_labels: bool = False) -> list[Item]:
+            send_labels: bool = False, route: routing.Route = routing.identity) -> list[Item]:
     """Every open issue, plus issues closed within the lookback, of every watched repo. A project in
-    `triage_by_project` has its own triage waiter (its triage runner); the rest use `triage_waiting_on`."""
+    `triage_by_project` has its own triage waiter (its triage runner); the rest use `triage_waiting_on`.
+    `route` may move an issue to another project by its title and labels (routing rules)."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
-    for repo, project in repos.items():
-        triager = (triage_by_project or {}).get(project, triage_waiting_on)
+    for repo, repo_project in repos.items():
         seen: set[int] = set()
         try:
             for kind, window in ((OPEN, None), (CLOSED, cutoff)):
@@ -155,6 +156,9 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
                     if raw["state"] == "CLOSED" and _epoch(raw.get("closedAt") or raw["updatedAt"]) < cutoff:
                         continue
                     seen.add(raw["number"])
+                    labels = [x.get("name") for x in (raw.get("labels") or {}).get("nodes") or []]
+                    project = route(repo_project, texts=[raw.get("title"), *labels])
+                    triager = (triage_by_project or {}).get(project, triage_waiting_on)
                     items.append(map_issue(raw, repo=repo, project_key=project, human=human,
                                            agent_logins=agent_logins, repos=repos,
                                            triage_waiting_on=triager, needs_info_waiting_on=needs_info_waiting_on,

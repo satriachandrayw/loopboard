@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, github_issues, kanban, orca, paperclip
+from . import asks, github, github_issues, kanban, orca, paperclip, routing
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -33,6 +33,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             args.events_db or cfg.get("kanban", {}).get("events_db") or None)
         if events_db is not None and not isinstance(events_db, str):
             raise ConfigError("[kanban] events_db must be a path string")
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 2
@@ -50,7 +51,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
     try:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
-                               events_db=events_db)
+                               events_db=events_db, route=route)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -109,6 +110,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         if not isinstance(hints, bool):
             raise ConfigError("[github] filing_hints must be true or false")
         send_labels = labels_flag(gcfg)
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
@@ -119,7 +121,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
-                               send_labels=send_labels)
+                               send_labels=send_labels, route=route)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -200,6 +202,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
             raise ConfigError("[github.issues.triage_by_project] values must look like human:<name>, "
                               "agent:<name> or source:<name>")
         send_labels = labels_flag(gcfg)
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": name, "error": str(e)})
         return 2
@@ -209,7 +212,8 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
         items = github_issues.collect(graphql, repos=repos, human=human, agent_logins=agents,
                                       lookback_days=lookback, triage_waiting_on=waiting,
                                       triage_by_project=by_project, needs_info_waiting_on=needs_info,
-                                      now=int(time.time()) if now is None else now, send_labels=send_labels)
+                                      now=int(time.time()) if now is None else now, send_labels=send_labels,
+                                      route=route)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -265,12 +269,14 @@ def _sync_asks(args, env, post) -> int:
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
         path, source, projects, default = _asks_config(cfg, args.config)
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "asks", "error": str(e)})
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        items = asks.collect(path, source=source, human=human, projects=projects, default_project=default)
+        items = asks.collect(path, source=source, human=human, projects=projects, default_project=default,
+                             route=route)
     except SourceError as e:
         _emit({"connector": "asks", "error": str(e)})
         return 1
@@ -312,6 +318,10 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
         return p if p.is_absolute() else Path(config_path).parent / p
     # The repo map: [github.repos] of the repos_from file, else of this file; then [orca.repos].
     base = load_config(path(ocfg["repos_from"])) if ocfg.get("repos_from") else cfg
+    # Routing rules: this file's own, else those of the repos_from file (it owns the repo map).
+    rules = routing.load_rules(cfg, config_path)
+    if not rules and base is not cfg:
+        rules = routing.load_rules(base, path(ocfg["repos_from"]))
     repos: dict = dict(base.get("github", {}).get("repos", {}))
     repos.update(ocfg.get("repos", {}))
     if not all(isinstance(k, str) and _REPO.match(k) and isinstance(v, str) and _PROJECT.match(v)
@@ -323,7 +333,7 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
         raise ConfigError("[orca.repo_aliases] must map owner/repo to owner/repo")
     cache = ocfg.get("cache")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
-            "aliases": aliases, "cache": path(cache) if cache else None}
+            "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules)}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -349,7 +359,8 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     try:
         items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
-                             closed_days=o["closed_days"], now=int(time.time()) if now is None else now)
+                             closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
+                             route=o["route"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1

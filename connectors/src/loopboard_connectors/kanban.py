@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import routing
 from .contract import Item, SourceError, split_key_prefix
 
 CATEGORY = {
@@ -48,7 +49,8 @@ def _block_kind(events: list) -> str:
     return "needs_input" if payload.get("kind") == "needs_input" else "other"
 
 
-def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str]) -> Item:
+def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
+             route: routing.Route = routing.identity) -> Item:
     status = _need(task, "status")
     if status not in CATEGORY:
         raise SourceError(f"unknown status: {status}")
@@ -75,12 +77,14 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str]) -> 
     stamps += [e["created_at"] for e in events]
     if not stamps:
         raise SourceError("no timestamps")
-    epic_key, task_key, title = split_key_prefix(str(_need_value(task, "title")))
+    raw_title = str(_need_value(task, "title"))
+    epic_key, task_key, title = split_key_prefix(raw_title)
+    project = route(tenants.get(task.get("tenant")), texts=[raw_title])
     return Item(
         source="kanban", external_id=str(_need(task, "id")), title=title[:300], url=None,
         status_category=category, raw_status=status,
         owner=agent, waiting_on=waiting, blocked_reason=reason, next_step=None,
-        project_key=tenants.get(task.get("tenant")), epic_key=epic_key, task_key=task_key,
+        project_key=project, epic_key=epic_key, task_key=task_key,
         last_activity_at=_iso(max(stamps)),
     )
 
@@ -150,7 +154,8 @@ def read_events(path, task_ids: list) -> dict[str, dict]:
 
 
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
-            board: str | None, events_db=None) -> list[Item]:
+            board: str | None, events_db=None, route: routing.Route = routing.identity) -> list[Item]:
+    """`route` may move a card to another project by its title (routing rules)."""
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
     if not isinstance(tasks, list):
@@ -164,7 +169,7 @@ def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[st
         else:
             show = _parse(run_cli(base + ["show", str(tid), "--json"]))
         try:
-            items.append(map_task(t, show, human=human, tenants=tenants))
+            items.append(map_task(t, show, human=human, tenants=tenants, route=route))
         except SourceError:
             raise
         except (KeyError, TypeError, ValueError, AttributeError):

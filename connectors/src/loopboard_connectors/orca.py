@@ -17,6 +17,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import routing
 from .contract import Item, SourceError, split_key_prefix
 
 # Orca status -> (status_category, who it waits on)
@@ -207,7 +208,8 @@ def _load_cache(path) -> dict:
 
 
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
-            aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin) -> list[Item]:
+            aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
+            route: routing.Route = routing.identity) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored)."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
@@ -250,6 +252,9 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             if r.get("status") not in STATUS:
                 raise SourceError(f"unknown status: {r.get('status')}")
             project, _ = project_for(r, repos=repos, aliases=aliases, worker_repo=worker_repo)
+            # Routing rules read the item's own words and its workers' titles; its workers go with it.
+            project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
+                                            *(d.get("title") for d in _dispatches(r))])
             ws = [map_worker(d, item=r, prefix=prefix, project=project) for d in _dispatches(r)] if project else []
             workers += ws
             items.append(map_item(r, prefix=prefix, human=human, project=project,

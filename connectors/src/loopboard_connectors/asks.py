@@ -16,6 +16,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import routing
 from .contract import Item, SourceError
 
 STATUSES = ("open", "answered", "resolved", "expired", "dropped")
@@ -175,7 +176,7 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
 
 
 def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None) -> Item:
+            stats: dict | None = None, route: routing.Route = routing.identity) -> Item:
     if not isinstance(ask, dict):
         raise SourceError("ask must be an object")
     code = _text(ask, "code")
@@ -203,6 +204,9 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
     # files its decision Unsorted. An open ask keeps the default project, because its Needs you task needs one.
     closed = not is_open and decision is not None and decision["status"] != "open"
     key = names.get(normalise(project or "")) or (None if closed else default_project)
+    # Routing rules read the question, its context and its task key (one project name, two products).
+    key = route(key, texts=[question, ask.get("context") if isinstance(ask.get("context"), str) else None],
+                keys=[ask.get("task") if isinstance(ask.get("task"), str) else None])
     return Item(
         source=source, external_id=code, title=question, url=url,
         status_category="todo" if is_open else "done", raw_status=status, owner=None,
@@ -226,10 +230,10 @@ def load(path) -> list:
 
 
 def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None) -> list[Item]:
+            stats: dict | None = None, route: routing.Route = routing.identity) -> list[Item]:
     stats = {} if stats is None else stats
     items = [map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
-                     stats=stats)
+                     stats=stats, route=route)
              for a in load(path)]
     if stats.get("decision_fields_dropped"):
         print(f"decision_fields_dropped: {stats['decision_fields_dropped']}", file=sys.stderr)
