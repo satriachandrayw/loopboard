@@ -416,6 +416,8 @@ export interface TaskLink {
   live_at: number | null
   stalled: boolean
   format_missing?: string[]
+  // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.
+  next_step?: string | null
 }
 
 // One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.

@@ -1,0 +1,133 @@
+import { expect, it } from 'vitest'
+import { agentMarker, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
+import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
+
+const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
+  id, ref: `${source}:${id}`, source, external_id: `acme/app#${id}`, title: `Link ${id}`, url: null, status_category: 'review',
+  category: 'review', owner: null, waiting_on: null, last_activity_at: 100, merged_at: null, live_at: null, stalled: false,
+  next_step: null, ...extra,
+})
+
+const task = (extra: Partial<TaskDetailResponse> = {}) => ({
+  goal: null, description: 'What it is.', reason: 'In progress: a linked item is running', waiting_on: null, flags: [],
+  ask: null, ...extra,
+}) as unknown as TaskDetailResponse
+
+it('test_stage_words', () => {
+  expect(stageWord('todo', [])).toBe('Todo')
+  expect(stageWord('in_progress', [])).toBe('In progress')
+  expect(stageWord('blocked', [])).toBe('In progress')
+  expect(stageWord('review', [])).toBe('Review')
+  expect(stageWord('review', ['merged_not_live'])).toBe('Review · waits for release')
+  expect(stageWord('done', [])).toBe('Done')
+  expect(stageWord('canceled', [])).toBe('Canceled')
+})
+
+it('test_pr_tags_first_match_wins', () => {
+  expect(prTag(link(1, 'github', { merged_at: 5, live_at: 6, waiting_on: 'human:owner' }))).toEqual({ word: 'Live', tone: 'live' })
+  expect(prTag(link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }))).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  expect(prTag(link(3, 'github', { category: 'in_progress', waiting_on: 'agent:bot' }))).toEqual({ word: 'Draft', tone: 'draft' })
+  expect(prTag(link(4, 'github', { waiting_on: 'human:owner' }))).toEqual({ word: 'Your review', tone: 'you' })
+  expect(prTag(link(5, 'github', { waiting_on: 'source:CI' }))).toEqual({ word: 'Checks', tone: 'checks' })
+  expect(prTag(link(6, 'github', { waiting_on: 'agent:bot' }))).toEqual({ word: 'Agent fixing', tone: 'agent' })
+  // An open PR nobody waits on gets a plain grey word, never a made-up owner.
+  expect(prTag(link(7, 'github', { waiting_on: null }))).toEqual({ word: 'Open', tone: 'draft' })
+  // Only PRs get tags.
+  expect(prTag(link(8, 'kanban', { waiting_on: 'human:owner' }))).toBeNull()
+  expect(prTag(link(9, 'github-issues', { waiting_on: 'human:owner' }))).toBeNull()
+})
+
+it('test_closed_pr_is_not_listed', () => {
+  expect(prTag(link(1, 'github', { category: 'canceled', status_category: 'canceled' }))).toBeNull()
+  expect(prBar([link(1, 'github', { category: 'canceled' })])).toBeNull()
+})
+
+it('test_pr_bar_labels_open_and_all_merged', () => {
+  expect(prBar([])).toBeNull()
+  expect(prBar([link(1, 'kanban')])).toBeNull()
+  const open = [
+    link(1, 'github', { waiting_on: 'agent:bot' }), link(2, 'github', { merged_at: 5, live_at: 6 }),
+    link(3, 'github', { waiting_on: 'human:owner' }), link(4, 'github', { merged_at: 5, live_at: 6 }),
+    link(5, 'github', { waiting_on: 'source:CI' }), link(6, 'github', { category: 'canceled' }),
+  ]
+  expect(prBar(open)).toEqual({ segments: ['live', 'live', 'you', 'checks', 'agent'], label: '2 of 5 PRs live' })
+  const merged = [link(1, 'github', { merged_at: 5 }), link(2, 'github', { merged_at: 5, live_at: 6 }), link(3, 'github', { merged_at: 5 })]
+  expect(prBar(merged)).toEqual({ segments: ['live', 'merged', 'merged'], label: '3 of 3 merged · 1 live' })
+})
+
+it('test_what_skips_created_from_stub', () => {
+  expect(whatOf(task({ goal: '  Ship the reader. ', description: 'Long text.' }))).toBe('Ship the reader.')
+  expect(whatOf(task({ goal: null, description: 'The reader reads PDFs.' }))).toBe('The reader reads PDFs.')
+  expect(whatOf(task({ goal: '', description: 'Created from a Kanban card.' }))).toBeNull()
+  expect(whatOf(task({ goal: null, description: 'Migrated from item 12.' }))).toBeNull()
+  expect(whatOf(task({ goal: null, description: '  ' }))).toBeNull()
+})
+
+it('test_now_prefers_agent_next_step_then_reason', () => {
+  const t = task({ reason: 'In progress: a linked item is running' })
+  expect(nowOf(t, [])).toBe('In progress: a linked item is running')
+  const links = [
+    link(1, 'orca', { category: 'in_progress', next_step: 'Older words', last_activity_at: 100 }),
+    link(2, 'kanban', { category: 'in_progress', next_step: 'Newest words', last_activity_at: 300 }),
+    link(3, 'kanban', { category: 'done', next_step: 'A done card', last_activity_at: 900 }),
+    link(4, 'github', { category: 'review', next_step: 'Not an agent', last_activity_at: 999 }),
+    link(5, 'orca', { category: 'in_progress', next_step: '  ', last_activity_at: 950 }),
+  ]
+  expect(nowOf(t, links)).toBe('Newest words')
+  expect(nowOf(t, [links[2], links[3]])).toBe('In progress: a linked item is running')
+})
+
+it('test_next_order', () => {
+  const ask = (extra: Record<string, unknown>) => ({ ask_kind: 'decide', question: 'Ship it?', answer_how: null, reply_code: null,
+    auto: false, missing_question: false, ...extra })
+  const running = [link(1, 'orca', { category: 'in_progress', next_step: 'finish the walk', last_activity_at: 50 })]
+  // 1. an open question with a reply code
+  expect(nextOf(task({ ask: ask({ reply_code: 'D-7' }) as never, waiting_on: 'human:owner' }), running))
+    .toEqual({ who: 'you', name: 'You', text: 'answer D-7 below' })
+  // 2. another human ask: its question
+  expect(nextOf(task({ ask: ask({}) as never, waiting_on: 'human:owner' }), [])).toEqual({ who: 'you', name: 'You', text: 'Ship it?' })
+  // 3. the release, by its ask or by the flag; never amber
+  expect(nextOf(task({ ask: ask({ ask_kind: 'release', reply_code: 'D-8' }) as never }), []))
+    .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
+  expect(nextOf(task({ flags: ['merged_not_live'], waiting_on: 'human:owner' }), []))
+    .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
+  // 4. an agent: the running link's next step, else a plain line
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), running)).toEqual({ who: 'agent', name: 'bot', text: 'finish the walk' })
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'is working on it' })
+  // 5. a source
+  expect(nextOf(task({ waiting_on: 'source:CI' }), [])).toEqual({ who: 'source', name: 'CI', text: 'Waiting on CI' })
+  // A stored human waiter with nothing to answer is grey: amber needs a question of its own.
+  expect(nextOf(task({ waiting_on: 'human:owner' }), [])).toEqual({ who: 'owner', name: 'You', text: 'nothing to answer' })
+  // 6. nobody
+  expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
+})
+
+it('test_last_uses_activity_wording', () => {
+  expect(lastOf([])).toBeNull()
+  const rows = [
+    { type: 'event', id: 1, at: 100, actor: 'owner', via: 'api', kind: 'task.created', payload: {} },
+    { type: 'event', id: 2, at: 300, actor: 'owner', via: 'api', kind: 'task.status_changed', payload: { from: 'todo', to: 'review' } },
+    { type: 'event', id: 3, at: 200, actor: 'owner', via: 'api', kind: 'stall.started', payload: {} },
+  ] as ActivityRow[]
+  expect(lastOf(rows)).toEqual({ at: 300, text: 'Status: todo → review' })
+  const item = [{ type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
+    payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } }] as ActivityRow[]
+  expect(lastOf(item)!.text).toMatch(/^GitHub PR acme\/app#5: Reader v2 · Merged: none → /)
+})
+
+it('test_short_time_today_and_older', () => {
+  const now = Date.UTC(2026, 11, 14, 10, 0) / 1000  // 17:00 WIB
+  expect(shortTime(now - 3600, now)).toBe('16:00')
+  expect(shortTime(now - 3 * 86400, now)).toBe('11 Dec')
+})
+
+it('test_agent_marker_running_not_running_none', () => {
+  expect(agentMarker([link(1, 'github'), link(2, 'github-issues'), link(3, 'paperclip', { category: 'in_progress' })])).toBeNull()
+  expect(agentMarker([link(1, 'orca', { category: 'in_progress', owner: 'agent:bot', last_activity_at: 70 }), link(2, 'kanban', { category: 'done' })]))
+    .toEqual({ state: 'running', agent: 'bot', at: 70 })
+  expect(agentMarker([link(1, 'kanban', { category: 'done', waiting_on: null, owner: 'agent:coder', last_activity_at: 40 }),
+    link(2, 'orca', { category: 'todo', owner: null, last_activity_at: 90 })]))
+    .toEqual({ state: 'not_running', agent: 'coder', at: 90 })
+  expect(agentMarker([link(1, 'kanban', { category: 'todo', owner: null, waiting_on: null, last_activity_at: 40 })]))
+    .toEqual({ state: 'not_running', agent: null, at: 40 })
+})

@@ -1,0 +1,136 @@
+// Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
+// Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
+import { describeActivity } from './activity'
+import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
+
+const STAGE: Record<string, string> = {
+  todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
+}
+
+// The stage word on the brief's header line, from the derived status.
+export function stageWord(status: string, flags: string[]): string {
+  if (status === 'review' && flags.includes('merged_not_live')) return 'Review · waits for release'
+  return STAGE[status] ?? status.replaceAll('_', ' ')
+}
+
+export type PrTone = 'live' | 'merged' | 'you' | 'checks' | 'agent' | 'draft'
+export interface PrTag { word: string; tone: PrTone }
+
+// The bar's and the list's order.
+export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', 'draft']
+
+// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge.
+export function prTag(l: TaskLink): PrTag | null {
+  if (l.source !== 'github' || l.category === 'canceled') return null
+  if (l.merged_at && l.live_at) return { word: 'Live', tone: 'live' }
+  if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
+  if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
+  const w = l.waiting_on ?? ''
+  if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }
+  if (w === 'source:CI') return { word: 'Checks', tone: 'checks' }
+  if (w.startsWith('agent:')) return { word: 'Agent fixing', tone: 'agent' }
+  // An open PR the source names no waiter for: a plain word, never a guessed owner.
+  return { word: 'Open', tone: 'draft' }
+}
+
+export interface PrBar { segments: PrTone[]; label: string }
+
+// One segment per listed PR in tag order, and the count on its right; null without PRs.
+export function prBar(links: TaskLink[]): PrBar | null {
+  const tones = links.map(prTag).filter((t): t is PrTag => t !== null).map((t) => t.tone)
+  if (!tones.length) return null
+  const segments = [...tones].sort((a, b) => PR_TONES.indexOf(a) - PR_TONES.indexOf(b))
+  const n = tones.length
+  const live = tones.filter((t) => t === 'live').length
+  const open = tones.some((t) => t !== 'live' && t !== 'merged')
+  return { segments, label: open ? `${live} of ${n} PRs live` : `${n} of ${n} merged · ${live} live` }
+}
+
+const STUB = /^(Created|Migrated) from\b/
+
+// What the task is: its goal, else a description that is not the auto stub, else null (muted "No goal yet").
+export function whatOf(t: Pick<TaskDetailResponse, 'goal' | 'description'>): string | null {
+  const goal = t.goal?.trim()
+  if (goal) return goal
+  const d = t.description?.trim()
+  return d && !STUB.test(d) ? d : null
+}
+
+const AGENT_SOURCES = new Set(['orca', 'kanban'])
+const CLOSED = new Set(['done', 'canceled'])
+const newestFirst = (a: TaskLink, b: TaskLink) => b.last_activity_at - a.last_activity_at
+const isAgentLink = (l: TaskLink) => AGENT_SOURCES.has(l.source)
+const isOpen = (l: TaskLink) => !CLOSED.has(l.category) && !l.live_at
+
+// The agent's own words for now: the newest open Orca or Kanban link's next step, else the derived reason.
+export function nowOf(t: Pick<TaskDetailResponse, 'reason'>, links: TaskLink[]): string {
+  const own = links.filter((l) => isAgentLink(l) && isOpen(l) && l.next_step?.trim()).sort(newestFirst)[0]
+  return own ? own.next_step!.trim() : t.reason
+}
+
+export type NextWho = 'you' | 'owner' | 'agent' | 'source' | 'release' | 'nobody'
+export interface Next { who: NextWho; name: string; text: string }
+
+const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
+
+// Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[]): Next {
+  const ask = t.ask
+  if (ask && ask.ask_kind !== 'release') {
+    if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${ask.reply_code} below` }
+    return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
+  }
+  if (ask?.ask_kind === 'release' || t.flags.includes('merged_not_live')) {
+    return { who: 'release', name: 'Waits for the release', text: '' }
+  }
+  const w = t.waiting_on ?? ''
+  if (w.startsWith('agent:')) {
+    const run = links.filter((l) => isAgentLink(l) && l.category === 'in_progress' && l.next_step?.trim()).sort(newestFirst)[0]
+    return { who: 'agent', name: afterColon(w), text: run ? run.next_step!.trim() : 'is working on it' }
+  }
+  if (w.startsWith('source:')) return { who: 'source', name: afterColon(w), text: `Waiting on ${afterColon(w)}` }
+  // A stored human waiter with no question of its own: grey, the board's own words (format.ts quietWait).
+  if (w.startsWith('human:')) return { who: 'owner', name: 'You', text: 'nothing to answer' }
+  return { who: 'nobody', name: 'Nobody', text: '' }
+}
+
+// One line for an activity row, in the activity's own wording (#12).
+export function activityLine(row: ActivityRow): string {
+  const a = describeActivity(row)
+  if (a.what && a.changes.length) return `${a.what} · ${a.changes[0]}`
+  return a.what || a.changes.join('; ') || a.texts[0]?.body || ''
+}
+
+// The last thing that happened: the newest activity row.
+export function lastOf(rows: ActivityRow[]): { at: number; text: string } | null {
+  if (!rows.length) return null
+  const newest = rows.reduce((a, b) => (b.at > a.at ? b : a))
+  return { at: newest.at, text: activityLine(newest) }
+}
+
+const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })
+const WIB_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false })
+const WIB_DM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' })
+
+// A log time in WIB: `HH:MM` today, `D Mon` on another day.
+export function shortTime(at: number, now = Math.floor(Date.now() / 1000)): string {
+  const d = new Date(at * 1000)
+  return WIB_DAY.format(d) === WIB_DAY.format(new Date(now * 1000)) ? WIB_HM.format(d) : WIB_DM.format(d)
+}
+
+export interface Marker { state: 'running' | 'not_running'; agent: string | null; at: number }
+
+const agentOf = (l: TaskLink): string | null => {
+  for (const w of [l.waiting_on, l.owner]) if (w?.startsWith('agent:')) return afterColon(w)
+  return null
+}
+
+// Before the heartbeat (slice 3): Running when an Orca or Kanban link is in progress, Not running when such links
+// exist but none runs, null when the task has none.
+export function agentMarker(links: TaskLink[]): Marker | null {
+  const agents = links.filter(isAgentLink).sort(newestFirst)
+  if (!agents.length) return null
+  const running = agents.find((l) => l.category === 'in_progress')
+  if (running) return { state: 'running', agent: agentOf(running) ?? agents.map(agentOf).find(Boolean) ?? null, at: running.last_activity_at }
+  return { state: 'not_running', agent: agents.map(agentOf).find(Boolean) ?? null, at: agents[0].last_activity_at }
+}
