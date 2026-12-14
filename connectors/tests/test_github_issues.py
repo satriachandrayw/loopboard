@@ -59,9 +59,9 @@ def raw(n=1, *, state="OPEN", reason=None, labels=(), assignees=(), author="alic
                 {"number": num, "repository": {"nameWithOwner": r}} for r, num in prs]}}
 
 
-def mapped(r):
+def mapped(r, triage_waiting_on="human:owner", **kw):
     return github_issues.map_issue(r, repo="acme/app", project_key="DEMO", human="owner", agent_logins=AGENTS,
-                                   repos=REPOS, triage_waiting_on="human:owner")
+                                   repos=REPOS, triage_waiting_on=triage_waiting_on, **kw)
 
 
 @pytest.mark.parametrize("kw,cat,waiting,reason", [
@@ -70,22 +70,46 @@ def mapped(r):
     (dict(state="CLOSED", reason="DUPLICATE"), "canceled", None, None),
     (dict(labels=["wontfix", "blocked"]), "canceled", None, None),
     (dict(labels=["blocked", "needs-info"]), "blocked", "source:github", "other"),
-    (dict(labels=["needs-info"]), "blocked", "human:alice", "needs_input"),
-    (dict(labels=["needs-info"], author="builder-bot"), "blocked", "agent:builder", "needs_input"),
-    (dict(labels=["needs-info"], author=None), "blocked", "human:owner", "needs_input"),
+    # needs-info waits on the reporter: an outside reporter answers on the issue (source:github, never
+    # human:<login>, which reads as the owner); an agent's or the owner's own report goes to the
+    # needs-info waiter (the triage waiter when none is set), since the owner cannot owe himself info
+    (dict(labels=["needs-info"]), "blocked", "source:github", "needs_input"),
+    (dict(labels=["needs-info"], author="builder-bot"), "blocked", "agent:triager", "needs_input"),
+    (dict(labels=["needs-info"], author="owner"), "blocked", "agent:triager", "needs_input"),
+    (dict(labels=["needs-info"], author=None), "blocked", "agent:triager", "needs_input"),
     (dict(labels=["ready-for-agent"], assignees=["alice", "builder-bot"]), "todo", "agent:builder", None),
     (dict(labels=["ready-for-agent"], assignees=["alice"]), "todo", "source:github", None),
     (dict(labels=["ready-for-human"], assignees=["builder-bot", "alice"]), "todo", "human:alice", None),
     (dict(labels=["ready-for-human"]), "todo", "human:owner", None),
     (dict(assignees=["builder-bot"]), "todo", "agent:builder", None),
     (dict(assignees=["alice"]), "todo", "human:alice", None),
-    (dict(labels=["needs-triage"]), "backlog", "human:owner", None),
-    (dict(labels=["bug"]), "backlog", "human:owner", None),
+    (dict(labels=["needs-triage"]), "backlog", "agent:triager", None),
+    (dict(labels=["bug"]), "backlog", "agent:triager", None),
 ])
 def test_issue_status_table(kw, cat, waiting, reason):
-    i = mapped(raw(**kw))
+    i = mapped(raw(**kw), triage_waiting_on="agent:triager")
     assert (i.status_category, i.waiting_on, i.blocked_reason) == (cat, waiting, reason)
     assert i.source == "github-issues" and i.raw_status
+
+
+@pytest.mark.parametrize("author", ["builder-bot", "owner", None])
+def test_needs_info_from_an_agent_or_the_owner_waits_on_the_needs_info_waiter(author):
+    i = mapped(raw(labels=["needs-info"], author=author), triage_waiting_on="agent:triager",
+               needs_info_waiting_on="agent:helper")
+    assert (i.waiting_on, i.raw_status) == ("agent:helper", "needs-info")
+    # an outside reporter still answers on the issue
+    assert mapped(raw(labels=["needs-info"]), needs_info_waiting_on="agent:helper").waiting_on == "source:github"
+
+
+def test_owner_login_matches_ignoring_case():
+    i = mapped(raw(labels=["needs-info"], author="Owner"), triage_waiting_on="agent:triager")
+    assert i.waiting_on == "agent:triager"
+
+
+def test_ready_for_human_still_waits_on_the_owner():
+    i = mapped(raw(labels=["ready-for-human", "needs-triage"]), triage_waiting_on="agent:triager",
+               needs_info_waiting_on="agent:helper")
+    assert (i.status_category, i.waiting_on, i.own_task) == ("todo", "human:owner", True)
 
 
 def test_labels_match_ignoring_case():
@@ -124,6 +148,23 @@ def test_own_task_only_when_triaged():
 def test_untriaged_issues_wait_on_the_triage_waiter():
     i = collect(triage_waiting_on="agent:triager")
     assert {x.external_id: x.waiting_on for x in i}["acme/app#1"] == "agent:triager"
+
+
+def test_a_project_can_have_its_own_triage_waiter():
+    def fetch(query, variables):
+        nodes = [raw(1, labels=["needs-triage"]), raw(2, labels=["needs-info"], author="owner")] \
+            if variables["states"] == ["OPEN"] else []
+        return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False, "endCursor": None},
+                                                   "nodes": nodes}}}}
+    items = collect(fetch, repos={"acme/app": "DEMO", "acme/site": "SITE"}, triage_waiting_on="agent:hermes",
+                    triage_by_project={"DEMO": "agent:CTO"})
+    got = {(i.project_key, i.external_id.split("#")[1]): i.waiting_on for i in items}
+    assert got == {("DEMO", "1"): "agent:CTO", ("DEMO", "2"): "agent:CTO",
+                   ("SITE", "1"): "agent:hermes", ("SITE", "2"): "agent:hermes"}
+    # a needs-info waiter, when set, wins over the project's triage waiter for needs-info only
+    items = collect(fetch, repos={"acme/app": "DEMO"}, triage_waiting_on="agent:hermes",
+                    triage_by_project={"DEMO": "agent:CTO"}, needs_info_waiting_on="agent:hermes")
+    assert [i.waiting_on for i in items] == ["agent:CTO", "agent:hermes"]
 
 
 def test_claims_closing_prs_in_watched_repos_only():
@@ -317,6 +358,18 @@ def test_cli_triage_waiting_on(tmp_path, capsys):
     assert first["waiting_on"] == "agent:triager"
 
 
+def test_cli_triage_by_project_and_needs_info_waiter(tmp_path, capsys):
+    post = Poster()
+    code, s = run(tmp_path, capsys, post=post, config=cfg(
+        tmp_path, '[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\ntriage_waiting_on = "agent:hermes"\n'
+                  'needs_info_waiting_on = "agent:helper"\n[github.issues.triage_by_project]\nDEMO = "agent:CTO"\n'))
+    assert code == 0, s
+    got = {i["external_id"]: i["waiting_on"] for i in post.calls[0][1]["items"]}
+    assert got["acme/app#1"] == "agent:CTO"  # untriaged: the project's triage waiter
+    assert got["acme/app#4"] == "agent:helper"  # needs-info reported by an agent
+    assert got["acme/app#7"] == "human:owner"  # ready-for-human stays on the owner
+
+
 def test_cli_dry_run_posts_nothing_and_needs_no_ingest_token(tmp_path, capsys):
     post = Poster()
     code, s = run(tmp_path, capsys, "--dry-run", post=post, env={"GH_TOKEN": GH_TOKEN})
@@ -330,6 +383,12 @@ def test_cli_dry_run_posts_nothing_and_needs_no_ingest_token(tmp_path, capsys):
      "[github.issues] lookback_days must be a positive integer"),
     ('[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\ntriage_waiting_on = "owner"\n', None,
      "[github.issues] triage_waiting_on must look like human:<name>, agent:<name> or source:<name>"),
+    ('[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\nneeds_info_waiting_on = "hermes"\n', None,
+     "[github.issues] needs_info_waiting_on must look like human:<name>, agent:<name> or source:<name>"),
+    ('[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\n[github.issues.triage_by_project]\nDEMO = "CTO"\n', None,
+     "[github.issues.triage_by_project] values must look like human:<name>, agent:<name> or source:<name>"),
+    ('[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\ntriage_by_project = "agent:CTO"\n', None,
+     "[github.issues.triage_by_project] values must look like human:<name>, agent:<name> or source:<name>"),
     ('[github.issues]\ntoken_env = "LB_ISSUES_TOKEN"\n', {"LB_ISSUES_TOKEN": TOKEN},
      "GitHub token environment variable is not set"),
 ])

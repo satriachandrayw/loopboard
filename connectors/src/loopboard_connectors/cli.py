@@ -190,6 +190,15 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
         if not isinstance(waiting, str) or not _WAITING.match(waiting):
             raise ConfigError("[github.issues] triage_waiting_on must look like human:<name>, agent:<name> "
                               "or source:<name>")
+        needs_info = icfg.get("needs_info_waiting_on")
+        if needs_info is not None and (not isinstance(needs_info, str) or not _WAITING.match(needs_info)):
+            raise ConfigError("[github.issues] needs_info_waiting_on must look like human:<name>, agent:<name> "
+                              "or source:<name>")
+        by_project = icfg.get("triage_by_project", {})
+        if not isinstance(by_project, dict) or not all(
+                isinstance(v, str) and _WAITING.match(v) for v in by_project.values()):
+            raise ConfigError("[github.issues.triage_by_project] values must look like human:<name>, "
+                              "agent:<name> or source:<name>")
         send_labels = labels_flag(gcfg)
     except ConfigError as e:
         _emit({"connector": name, "error": str(e)})
@@ -199,6 +208,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
     try:
         items = github_issues.collect(graphql, repos=repos, human=human, agent_logins=agents,
                                       lookback_days=lookback, triage_waiting_on=waiting,
+                                      triage_by_project=by_project, needs_info_waiting_on=needs_info,
                                       now=int(time.time()) if now is None else now, send_labels=send_labels)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})

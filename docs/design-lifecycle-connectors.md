@@ -225,9 +225,11 @@ Part 2 also widens the 1.5 join from `own_task` items to any item that sends `cl
   closed within 14 days. The issue body is never read.
 - Status from the triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
   `wontfix`, plus `blocked`) and the assignee: closed completed → done; not planned or `wontfix` →
-  canceled; `blocked` → blocked; `needs-info` → blocked (needs input) on the author; `ready-for-agent`
-  → todo on the assigned agent, else `source:github`; `ready-for-human` → todo on the assignee or
-  owner; assigned → todo; otherwise backlog.
+  canceled; `blocked` → blocked; `needs-info` → blocked (needs input) on the reporter (an outside
+  reporter: `source:github`; an agent or the owner: the needs-info waiter, since agents file under
+  the owner's login); `ready-for-agent` → todo on the assigned agent, else `source:github`;
+  `ready-for-human` → todo on the assignee or owner; assigned → todo; otherwise backlog on the
+  project's triage runner. Only `ready-for-human` puts an issue on the owner.
 - Proposed: an issue asks for its own task once triaged or when a PR closes it; untriaged issues stay
   in Unfiled as the triage inbox. The issue claims its closing PRs, so issue and PR are one task.
 

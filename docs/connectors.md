@@ -190,11 +190,18 @@ Labels match ignoring case; the first matching row sets the status:
 | closed as completed | Done | none | |
 | closed otherwise, or open with label `wontfix` | Canceled | none | |
 | label `blocked` | Blocked | `source:github` | `other` |
-| label `needs-info` | Blocked (needs input) | the author (`agent:` or `human:`), else `human:<human>` | `needs_input` |
+| label `needs-info` | Blocked (needs input) | an outside reporter: `source:github`; an agent, `<human>` or no author: `needs_info_waiting_on` | `needs_input` |
 | label `ready-for-agent` | To do | the first assignee that is an agent, else `source:github` | |
 | label `ready-for-human` | To do | the first human assignee, else `human:<human>` | |
 | open with an assignee | To do | the first assignee | |
-| otherwise (`needs-triage` or no triage label) | Backlog | `[github.issues] triage_waiting_on` | |
+| otherwise (`needs-triage` or no triage label) | Backlog | the project's triage waiter (`triage_by_project`, else `triage_waiting_on`) | |
+
+Only `ready-for-human` (and a human assignee) puts an issue on the owner. A `needs-info` issue waits
+on whoever owes the info: an outside reporter answers on the issue, so it waits on `source:github`
+(any `human:` waiter reads as the owner on the board). Agents file issues under the owner's login,
+and the owner cannot owe himself information, so the owner's own report, an agent's report and an
+issue with no known author go to `needs_info_waiting_on`. A question only the owner can answer is
+asked as a real question on the task, not implied by a label.
 
 The issue's task takes this waiter when the task is made and again only when the issue's status row,
 first assignee or waiter changes. A sync that finds the same labels and assignee leaves the task's
@@ -451,6 +458,10 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   (required unless `--dry-run`). `[github.issues] lookback_days`: closed issues are sent this many
   days after closing (default 14; `--lookback-days N` overrides it for one run). `[github.issues]
   triage_waiting_on`: who untriaged issues wait on (default `human:<human>`).
+  `[github.issues.triage_by_project]`: a project key's own triage waiter, for a project whose
+  triage runs elsewhere (for example `DEMO = "agent:triager"`); other projects use
+  `triage_waiting_on`. `[github.issues] needs_info_waiting_on`: who a `needs-info` issue waits on
+  when an agent, the owner or nobody known reported it (default: the project's triage waiter).
 - `[asks] file`: path of the asks file; a relative path is relative to the config file.
 - `[asks] source`: ingest source name (default `asks`).
 - `[asks] default_project`: project key for open asks whose project is empty or unmapped, and for closed asks with no decision keys (required). A closed decision with an unmapped project is sent with no project (Unsorted).

@@ -51,9 +51,21 @@ def _who(login: str | None, agent_logins: dict[str, str]) -> str | None:
     return f"agent:{agent}" if agent else f"human:{login}"
 
 
+def _reporter_waiter(login: str | None, *, human: str, agent_logins: dict[str, str], needs_info: str) -> str:
+    """Who a needs-info issue waits on. An outside reporter answers on the issue (`source:github`: a
+    `human:` waiter would read as the owner). The owner's own report, an agent's report or an unknown
+    reporter goes to the needs-info waiter: agents file issues under the owner's login, and the owner
+    cannot owe himself more info, so a real question for him is asked as one, not implied by a label."""
+    if login and login.lower() != human.lower() and (_who(login, agent_logins) or "").startswith("human:"):
+        return "source:github"
+    return needs_info
+
+
 def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_logins: dict[str, str],
-              repos: dict[str, str], triage_waiting_on: str, send_labels: bool = False) -> Item:
-    """One issue → one item. Status rows are checked in order; the first match wins."""
+              repos: dict[str, str], triage_waiting_on: str, needs_info_waiting_on: str | None = None,
+              send_labels: bool = False) -> Item:
+    """One issue → one item. Status rows are checked in order; the first match wins.
+    `triage_waiting_on` is the project's triage waiter; `needs_info_waiting_on` defaults to it."""
     labels = {(x.get("name") or "").lower() for x in (raw.get("labels") or {}).get("nodes") or []}
     assignees = [_who(a.get("login"), agent_logins) for a in (raw.get("assignees") or {}).get("nodes") or []]
     assignees = [a for a in assignees if a]
@@ -69,8 +81,9 @@ def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_login
     elif "blocked" in labels:
         cat, waiting, blocked, rawst = "blocked", "source:github", "other", "blocked"
     elif "needs-info" in labels:
-        author = _who((raw.get("author") or {}).get("login"), agent_logins)
-        cat, waiting, blocked, rawst = "blocked", author or f"human:{human}", "needs_input", "needs-info"
+        author = _reporter_waiter((raw.get("author") or {}).get("login"), human=human, agent_logins=agent_logins,
+                                  needs_info=needs_info_waiting_on or triage_waiting_on)
+        cat, waiting, blocked, rawst = "blocked", author, "needs_input", "needs-info"
     elif "ready-for-agent" in labels:
         cat, waiting, rawst = "todo", agents[0] if agents else "source:github", "ready-for-agent"
     elif "ready-for-human" in labels:
@@ -125,11 +138,14 @@ def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: f
 
 def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human: str,
             agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int,
+            triage_by_project: dict[str, str] | None = None, needs_info_waiting_on: str | None = None,
             send_labels: bool = False) -> list[Item]:
-    """Every open issue, plus issues closed within the lookback, of every watched repo."""
+    """Every open issue, plus issues closed within the lookback, of every watched repo. A project in
+    `triage_by_project` has its own triage waiter (its triage runner); the rest use `triage_waiting_on`."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     for repo, project in repos.items():
+        triager = (triage_by_project or {}).get(project, triage_waiting_on)
         seen: set[int] = set()
         try:
             for kind, window in ((OPEN, None), (CLOSED, cutoff)):
@@ -141,7 +157,8 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
                     seen.add(raw["number"])
                     items.append(map_issue(raw, repo=repo, project_key=project, human=human,
                                            agent_logins=agent_logins, repos=repos,
-                                           triage_waiting_on=triage_waiting_on, send_labels=send_labels))
+                                           triage_waiting_on=triager, needs_info_waiting_on=needs_info_waiting_on,
+                                           send_labels=send_labels))
         except (KeyError, TypeError, ValueError, AttributeError):
             raise SourceError("unexpected GitHub response") from None
     return items
