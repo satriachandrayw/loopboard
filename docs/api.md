@@ -345,8 +345,9 @@ Each task falls in one group, first match wins:
 - **you:** `waits_on_you` (the quiet-board rule);
 - **release:** its only open work is merged, not live; never forgotten;
 - **forgotten:** its last real progress is older than `forget_days` (7) days. Last real progress is the newest of
-  its newest runner progress line, its live links' `last_activity_at` and its `created_at`; the task's own
-  `last_activity_at` (field edits) is not used;
+  its newest runner progress line and its live links' `last_activity_at`; a task with no live link counts its
+  `created_at` instead. The task's own `last_activity_at` (field edits) is not used, and neither is a linked
+  task's `created_at` (filing old work into a new task is no progress);
 - **moving:** derived `in_progress` or `review`;
 - **not started:** the rest.
 

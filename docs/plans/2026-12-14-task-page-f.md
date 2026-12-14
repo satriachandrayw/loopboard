@@ -619,8 +619,9 @@ changes (`<summary>: PR #228 merged`), so the page is honest either way.
 **Interfaces (`status.py`):**
 - `FORGET_DAYS = 7`. `web/src/status.ts` mirrors it; `test_status.py::test_web_and_worker_share_forget_days`
   reads the TS file with a regex.
-- `last_real_progress(task, items, line) -> int`: the newest of the line's `at`, the live links'
-  `last_activity_at` and the task's `created_at`. It never uses the task's own `last_activity_at`.
+- `last_real_progress(task, items, line) -> int`: the newest of the line's `at` and the live links'
+  `last_activity_at`; the task's `created_at` only when it has no live link. It never uses the task's own
+  `last_activity_at`.
 - `group(task, items, derived, line, now) -> "you" | "release" | "forgotten" | "moving" | "not_started"`: the
   design's table, first match wins.
 - `nothing_running(task, items, derived, line, now) -> bool`: forgotten, `in_progress`, and no `orca` or `kanban`

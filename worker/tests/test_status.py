@@ -86,6 +86,18 @@ def test_last_real_progress_ignores_task_field_edits():
     assert grp(t, items, L(FRESH)) == "moving"
 
 
+def test_filing_old_work_is_no_progress():
+    """A task filed this week for an issue nobody touched for weeks is forgotten: with live links, only the links
+    and the lines count, not when the task was made (the counts the owner picked 7 days on: 16 forgotten in one
+    project on 14 Dec, docs/design-task-page-f.md § Decisions). Without links, its creation does."""
+    issue = I("acme/app#12", "backlog", source="github-issues", last=OLD)
+    assert status.last_real_progress(T(created_at=FRESH), [issue], None) == OLD
+    assert grp(T(created_at=FRESH), [issue]) == "forgotten"
+    assert grp(T(created_at=FRESH)) == "not_started"
+    # An ignored link is no link: the task's creation counts again.
+    assert grp(T(created_at=FRESH), [I("c1", "todo", last=OLD, filing="ignored")]) == "not_started"
+
+
 def test_nothing_running_needs_in_progress_and_no_running_link():
     def nr(task, items=()):
         items = list(items)

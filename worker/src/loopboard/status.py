@@ -22,10 +22,12 @@ def _merged_not_live(i: dict) -> bool:
 
 
 def last_real_progress(task: dict, items: list[dict], line: dict | None) -> int:
-    """The newest of the task's newest progress line, its live links' activity and its own creation. The task's
-    own `last_activity_at` is left out: field edits (the work-type pass, a relabel) would make old work look
-    fresh."""
-    times = [task.get("created_at") or 0] + [i["last_activity_at"] or 0 for i in live_links(items)]
+    """The newest of the task's newest progress line and its live links' activity; a task with no live link counts
+    its own creation instead. The task's own `last_activity_at` is left out: field edits (the work-type pass, a
+    relabel) would make old work look fresh. So is a linked task's creation: filing an issue nobody touched for
+    weeks into a new task is no progress (these are the counts the owner picked 7 days on, design § Decisions)."""
+    links = live_links(items)
+    times = [i["last_activity_at"] or 0 for i in links] if links else [task.get("created_at") or 0]
     if line:
         times.append(line["at"])
     return max(times)
