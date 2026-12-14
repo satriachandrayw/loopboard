@@ -36,9 +36,12 @@ PR_REF = re.compile(r"^([\w.-]+/[\w.-]+)#([0-9]+)$")
 REMOTE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 _NAME = re.compile(r"[^A-Za-z0-9._-]+")
 _ARG = r"[A-Za-z0-9][A-Za-z0-9._=+/-]{0,199}"
+# A page cursor as Orca returns it: base64-ish text or `<ms>:<n>` (`1797250000000:42`). The colon is allowed here
+# only; never whitespace or a shell character.
+_CURSOR = r"[A-Za-z0-9][A-Za-z0-9._=+/:-]{0,199}"
 # The only Orca commands this connector runs (argv after the binary), matched in full.
 ALLOWED = (
-    re.compile(rf"bot\x00item\x00list\x00--bot\x00{_ARG}\x00--all\x00--json\x00--limit\x00100(\x00--cursor\x00{_ARG})?"),
+    re.compile(rf"bot\x00item\x00list\x00--bot\x00{_ARG}\x00--all\x00--json\x00--limit\x00100(\x00--cursor\x00{_CURSOR})?"),
     re.compile(r"repo\x00list\x00--json"),
     re.compile(r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json"),
 )

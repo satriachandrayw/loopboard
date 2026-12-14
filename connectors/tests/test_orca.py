@@ -266,6 +266,42 @@ def test_runner_accepts_the_three_commands():
         orca.check_argv(argv)
 
 
+LIST = ["bot", "item", "list", "--bot", "Helper", "--all", "--json", "--limit", "100", "--cursor"]
+
+
+@pytest.mark.parametrize("cursor", ["1797250000000:42", "ms:1797250000000:42", "abc=", "eyJhIjoxfQ=="])
+def test_cursor_with_colons_is_accepted(cursor):
+    orca.check_argv([*LIST, cursor])
+
+
+@pytest.mark.parametrize("cursor", ["1797250000000 42", "1797250000000:42;rm", "ms:1;b", ":42", "-x", "a|b", "a$b",
+                                    "a`b`", "a\nb", "a&b", "", "a" * 201])
+def test_cursor_with_spaces_or_shell_characters_is_refused(cursor, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a process was started"))
+    with pytest.raises(SourceError, match="refused orca command"):
+        orca.run_cli_subprocess(["orca", *LIST, cursor])
+
+
+def test_colon_stays_refused_outside_the_cursor():
+    with pytest.raises(SourceError, match="refused orca command"):
+        orca.check_argv(["bot", "item", "list", "--bot", "a:b", "--all", "--json", "--limit", "100"])
+
+
+def test_collect_pages_through_a_colon_cursor():
+    pages = {None: {"items": [], "nextCursor": "1797250000000:42"}, "1797250000000:42": {"items": [], "nextCursor": None}}
+    seen = []
+
+    def run(argv):
+        orca.check_argv(argv[1:])
+        cursor = argv[argv.index("--cursor") + 1] if "--cursor" in argv else None
+        seen.append(cursor)
+        return json.dumps({"ok": True, "result": pages[cursor]})
+
+    assert orca.collect(run, cli="orca", bot="Helper", prefix="helper", human="owner", repos={}, aliases={},
+                        now=1_800_000_000) == []
+    assert seen == [None, "1797250000000:42"]
+
+
 def test_child_env_has_no_tokens(monkeypatch):
     seen = {}
 
