@@ -104,6 +104,12 @@ async def test_plan_reports_problems_instead_of_guessing(repo):
         await moves.apply(repo, p, actor="hermes", now=NOW + 60)
 
 
+async def test_kept_decisions_stay_even_with_a_word(repo):
+    await seed(repo)
+    p = await moves.plan(repo, **SPEC, keep_decisions=["D-2"])
+    assert [d["reply_code"] for d in p["decisions"]] == ["D-1"]
+
+
 async def test_labels_on_a_moved_task_are_a_problem(repo):
     await seed(repo)
     await writes.patch_task(repo, key="LAW-3", changes=TaskPatch(labels=["urgent"]), actor="t", now=NOW)

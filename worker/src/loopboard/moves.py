@@ -41,13 +41,14 @@ async def _in(repo, sql: str, ids, args=()) -> list[dict]:
     return out
 
 
-async def plan(repo, *, src: str, dst: str, epics=(), tasks=(), keep=(), words=()) -> dict:
+async def plan(repo, *, src: str, dst: str, epics=(), tasks=(), keep=(), words=(), keep_decisions=()) -> dict:
     """What moving `epics` (with their tasks, less `keep`) and `tasks` from `src` to `dst` changes.
     Tasks merged into a moving task move too, so their keys keep resolving. Items and decisions that are
     in `src` but on no task or epic move when their text has one of `words` (matched like the connectors'
-    routing rules). Problems are listed, never guessed around; `apply` refuses a plan with any."""
+    routing rules), unless they are in `keep_decisions`. Problems are listed, never guessed around; `apply`
+    refuses a plan with any."""
     spec = {"src": src, "dst": dst, "epics": list(epics), "tasks": list(tasks), "keep": list(keep),
-            "words": list(words)}
+            "words": list(words), "keep_decisions": list(keep_decisions)}
     out = {"spec": spec, "problems": [], "epics": [], "tasks": [], "kept": [], "items": [], "decisions": [],
            "no_word": [], "word_left": []}
     projects = {r["key"]: r["id"] for r in await repo.query("select id, key from projects where key in (?, ?)",
@@ -156,7 +157,8 @@ async def plan(repo, *, src: str, dst: str, epics=(), tasks=(), keep=(), words=(
     for d in sorted({d["id"]: d for d in decs}.values(), key=lambda d: d["id"]):
         free = d["task_id"] is None and d["epic_id"] is None
         if d["task_id"] in why or d["epic_id"] in moved_epic_ids or (
-                free and d["project_id"] == sid and norm_words and _has_word([d["question"]], norm_words)):
+                free and d["project_id"] == sid and d["reply_code"] not in keep_decisions and norm_words
+                and _has_word([d["question"]], norm_words)):
             if d["project_id"] != did:
                 out["decisions"].append({"id": d["id"], "reply_code": d["reply_code"], "old_project_id": d["project_id"],
                                          "question": d["question"]})

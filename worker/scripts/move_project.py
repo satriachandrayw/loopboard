@@ -9,7 +9,7 @@ database and prints.
   uv run python scripts/move_project.py PLAN.json --d1 --undo DIR/move-undo-<ts>.json
 
 PLAN.json: {"src": "OLD", "dst": "NEW", "epics": ["OLD-E6"], "tasks": ["OLD-130"], "keep": ["OLD-49"],
-            "words": ["cekmitra"], "reorganise": {"new_epics": [{"title": "...", "goal": "...",
+            "words": ["cekmitra"], "keep_decisions": ["D-12"], "reorganise": {"new_epics": [{"title": "...", "goal": "...",
             "waiting_on": "agent:hermes", "tasks": ["OLD-129"]}], "renames": {"NEW-E8": "New title"}}}
 Tasks in `reorganise` may be named by their old keys.
 
@@ -144,7 +144,7 @@ def listing(p: dict) -> str:
 
 
 def _spec(plan_file: dict) -> dict:
-    return {k: plan_file.get(k, []) for k in ("epics", "tasks", "keep", "words")} | {
+    return {k: plan_file.get(k, []) for k in ("epics", "tasks", "keep", "words", "keep_decisions")} | {
         "src": plan_file["src"], "dst": plan_file["dst"]}
 
 
