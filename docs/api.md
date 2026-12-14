@@ -151,9 +151,12 @@ See [connectors.md](connectors.md).
 
 ### GET /api/health
 
-`{"ok": true, "principal": "<name>", "answer_enabled": <bool>}`. 200. `answer_enabled` is true only for a
+`{"ok": true, "principal": "<name>", "answer_enabled": <bool>, "obsidian_vault": "<name>", "obsidian_prefix": "<folder>"}`.
+200. `answer_enabled` is true only for a
 signed-in Access session while `DECISIONS_ANSWER_ENABLED` is `true`; a token always gets false, whatever its
-scopes. The web shows the answer controls only when it is true.
+scopes. The web shows the answer controls only when it is true. `obsidian_vault` and `obsidian_prefix` are the
+Worker vars `OBSIDIAN_VAULT` and `OBSIDIAN_PREFIX` (`""` when unset); with a vault, the web opens wiki note links
+as Obsidian deep links ([install](install.md#wiki-note-links-obsidian)).
 
 ### GET /api/projects
 

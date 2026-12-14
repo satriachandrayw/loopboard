@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EpicDetail from './EpicDetail'
 import { clearToken } from '../token'
 import { resetAnswerFlag } from '../answerFlag'
+import { resetNoteConfig } from '../noteLinks'
 import { board, epicCard, posts, PROJECTS, stubApi, taskView } from '../test/api'
 import phoneCss from './taskDetail.css?raw'
 
@@ -22,7 +23,7 @@ function detail(flags: string[] = []) {
     ],
   }
 }
-beforeEach(() => { clearToken(); resetAnswerFlag() })
+beforeEach(() => { clearToken(); resetAnswerFlag(); resetNoteConfig() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('test_epic_detail_lists_tasks_and_add_task', async () => {
@@ -263,4 +264,44 @@ it('test_done_epic_keeps_stage_chip_and_docs_links_are_underlined', async () => 
   await screen.findByText('T-todo')
   expect(container.querySelector('.td-top .lbl')!.textContent).toBe('done')
   expect(phoneCss).toContain('.td-docs a { color: var(--acc); text-decoration: underline; }')
+})
+
+const EPIC_NOTE = { kind: 'note', ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design", role: 'design', added_by: 'hermes', added_at: 1 }
+const EPIC_URL = { kind: 'url', ref: 'https://docs.test/plan', title: 'Rollout plan', role: 'plan', added_by: 'hermes', added_at: 2 }
+const docsSection = () => screen.getByRole('heading', { name: 'Docs' }).closest('section')!
+
+it('test_epic_doc_links_show_and_notes_open_in_obsidian_when_a_vault_is_set', async () => {
+  stubApi({
+    '/api/health': { principal: 'me', obsidian_vault: 'team-notes', obsidian_prefix: 'wiki/' },
+    '/api/epics/DEMO-E1': { ...detail(), docs: [EPIC_NOTE, EPIC_URL] }, '/api/projects': PROJECTS,
+  })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
+  const note = await within(list).findByRole('link', { name: "Ann's Board - Design" })
+  expect(note.getAttribute('href')).toBe('obsidian://open?vault=team-notes&file=wiki%2Fdesigns%2FAnn%27s%20Board%20-%20Design')
+  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
+  const url = within(list).getByRole('link', { name: 'Rollout plan' })
+  expect(url.getAttribute('href')).toBe(EPIC_URL.ref)
+  expect(url.getAttribute('target')).toBe('_blank')
+  expect(within(list).getAllByRole('listitem').map((li) => li.querySelector('.ev-role')!.textContent)).toEqual(['Design', 'Plan'])
+  expect(within(docsSection()).queryByText('No docs linked.')).toBeNull()
+})
+
+it('test_epic_note_links_stay_plain_text_without_a_vault', async () => {
+  stubApi({ '/api/health': { principal: 'me' }, '/api/epics/DEMO-E1': { ...detail(), docs: [EPIC_NOTE] }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
+  expect(within(list).getByText(EPIC_NOTE.title).tagName).toBe('SPAN')
+  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
+  expect(document.querySelector('a[href^="obsidian:"]')).toBeNull()
+})
+
+it('test_epic_without_doc_links_still_says_no_docs', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), docs: [] }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(within(docsSection()).getByText('No docs linked.')).toBeTruthy()
+  expect(within(docsSection()).queryByRole('list', { name: 'Doc links' })).toBeNull()
 })

@@ -207,6 +207,7 @@ export interface EpicDetailResponse {
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]
+  docs?: DocLink[]  // the epic's own doc links
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'

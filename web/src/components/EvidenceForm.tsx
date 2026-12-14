@@ -1,14 +1,12 @@
 import { useEffect, useId, useState } from 'react'
 import { X } from 'lucide-react'
 import { apiGet, apiPatch, apiPut, ApiError, AuthError } from '../api'
+import { DOC_ROLE_NAME, DOC_ROLES } from '../docRoles'
+import { type NoteConfig, obsidianHref } from '../noteLinks'
 import type { DocLink, TaskEvidence } from '../types'
 import { localPart } from './NewEpicForm'
 
-// The roles and kinds PUT /api/doc-links takes (docs/api.md, Doc links).
-const DOC_ROLES: [string, string][] = [
-  ['design', 'Design'], ['plan', 'Plan'], ['artifact', 'Artifact'], ['adr', 'ADR'], ['research', 'Research'], ['other', 'Other'],
-]
-const ROLE_NAME = Object.fromEntries(DOC_ROLES)
+const ROLE_NAME = DOC_ROLE_NAME
 type Kind = 'note' | 'url'
 type Link = Pick<DocLink, 'kind' | 'ref' | 'title' | 'role'>
 
@@ -49,12 +47,14 @@ interface Props {
   owner: string
   evidence: TaskEvidence
   docs: DocLink[]
+  // Where wiki notes open (null: note titles stay plain text).
+  cfg?: NoteConfig | null
   onChanged: () => Promise<void> | void
 }
 
 // Fills evidence gaps from the task page: doc links through PUT /api/doc-links (which replaces only this
 // writer's links, so the body is my links plus or minus one), and "This is mine" through PATCH owner.
-export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged }: Props) {
+export default function EvidenceForm({ taskKey, owner, evidence, docs, cfg = null, onChanged }: Props) {
   const id = useId()
   const [me, setMe] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -149,6 +149,7 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
         <ul className="ev-docs" aria-label="Doc links">
           {docs.map((d) => {
             const own = me !== null && d.added_by === me
+            const note = d.kind === 'note' ? obsidianHref(d.ref, cfg) : null
             return (
               <li key={`${d.role} ${d.ref}`} className="ev-doc">
                 <span className="ev-doc-text">
@@ -156,7 +157,9 @@ export default function EvidenceForm({ taskKey, owner, evidence, docs, onChanged
                     <span className="ev-role">{ROLE_NAME[d.role] ?? d.role}</span>
                     {d.kind === 'url'
                       ? <a href={d.ref} target="_blank" rel="noopener noreferrer">{d.title}</a>
-                      : <span className="ev-doc-title" title={d.ref}>{d.title}</span>}
+                      : note
+                        ? <a className="ev-doc-title" href={note} title={`Open ${d.ref} in Obsidian`}>{d.title}</a>
+                        : <span className="ev-doc-title" title={d.ref}>{d.title}</span>}
                   </span>
                   {d.kind === 'note' && <span className="ev-doc-ref">{d.ref}</span>}
                   {!own && me !== null && (

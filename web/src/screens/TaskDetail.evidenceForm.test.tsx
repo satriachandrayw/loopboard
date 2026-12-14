@@ -2,11 +2,12 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { REFRESH_EVENT } from '../format'
+import { resetNoteConfig } from '../noteLinks'
 import { clearToken } from '../token'
 import { json, stubApi, taskView } from '../test/api'
 import TaskDetail from './TaskDetail'
 
-beforeEach(() => clearToken())
+beforeEach(() => { clearToken(); resetNoteConfig() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const ME = 'owner@example.com'
@@ -190,3 +191,47 @@ it('test_this_is_mine_shows_only_when_the_agent_rule_is_missing', async () => {
   await within(panel()).findByRole('button', { name: 'Add link' })
   expect(within(panel()).queryByRole('button', { name: 'This is mine' })).toBeNull()
 })
+
+const VAULT = { principal: ME, obsidian_vault: 'team-notes', obsidian_prefix: 'wiki/' }
+
+it('test_note_links_open_in_obsidian_when_a_vault_is_set', async () => {
+  const quoted = { ...MY_DESIGN, ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design" }
+  stubApi({ '/api/health': VAULT, 'GET /api/tasks/DEMO-41': detail({
+    docs: [quoted, THEIR_RESEARCH],
+    evidence: { ...READY, checks: [{ rule: 'design', ok: true, ref: quoted.ref, from: 'task' }, { rule: 'plan', ok: false }] },
+  }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await loaded()
+  const list = await within(panel()).findByRole('list', { name: 'Doc links' })
+  const title = await within(list).findByRole('link', { name: "Ann's Board - Design" })
+  const href = 'obsidian://open?vault=team-notes&file=wiki%2Fdesigns%2FAnn%27s%20Board%20-%20Design'
+  expect(title.getAttribute('href')).toBe(href)
+  expect(within(list).getByText(quoted.ref).tagName).toBe('SPAN')
+  const ev = within(panel()).getByRole('list', { name: 'Evidence' })
+  expect(within(ev).getByRole('link', { name: `Open ${quoted.ref} in Obsidian` }).getAttribute('href')).toBe(href)
+  expect(within(list).getByRole('link', { name: 'Field notes' }).getAttribute('href')).toBe(THEIR_RESEARCH.ref)
+})
+
+it('test_epic_notes_in_the_evidence_open_in_obsidian_too', async () => {
+  const epicPlan = { ...MY_DESIGN, ref: 'plans/Checkout - Plan.md', role: 'plan', added_by: 'hermes' }
+  stubApi({ '/api/health': VAULT, 'GET /api/tasks/DEMO-41': detail({
+    epic_docs: [epicPlan], evidence: READY_DONE_FROM_EPIC,
+  }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await loaded()
+  const ev = within(panel()).getByRole('list', { name: 'Evidence' })
+  expect((await within(ev).findByRole('link', { name: 'Open plans/Checkout - Plan.md in Obsidian' })).getAttribute('href'))
+    .toBe('obsidian://open?vault=team-notes&file=wiki%2Fplans%2FCheckout%20-%20Plan')
+})
+
+it('test_without_a_vault_note_links_stay_plain_text', async () => {
+  stubApi({ '/api/health': { principal: ME }, 'GET /api/tasks/DEMO-41': detail() })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await loaded()
+  const list = await within(panel()).findByRole('list', { name: 'Doc links' })
+  await within(list).findByRole('button', { name: 'Remove Checkout - Design' })
+  expect(within(list).getByText('Checkout - Design').tagName).toBe('SPAN')
+  expect(document.querySelector('a[href^="obsidian:"]')).toBeNull()
+})
+
+const READY_DONE_FROM_EPIC = { ...READY, missing: [], checks: [READY.checks[0], { rule: 'plan', ok: true, ref: 'plans/Checkout - Plan.md', from: 'epic' }] }

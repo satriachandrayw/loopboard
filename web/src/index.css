@@ -563,6 +563,10 @@ table.t a { color: var(--text); }
 .ev-row .ev-rule { color: var(--mute); }
 .ev-row.missing .ev-ref { color: var(--text); }
 .ev-row.exempt .ev-ref, .ev-row .ev-from { color: var(--mute); }
+/* Opens an evidence note in Obsidian; the path beside it stays plain text to copy. */
+.ev-row .ev-open { display: inline-flex; vertical-align: -4px; padding: 4px; margin: -4px -4px -4px 0; color: var(--mute); }
+.ev-row .ev-open:hover { color: var(--text); }
+.ev-row .ev-open svg { width: 12px; height: 12px; }
 .ev-group h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 8px; }
 .ev-group:first-child h2 { margin-top: 4px; }
 .erow .h .ti { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
@@ -575,6 +579,8 @@ table.t a { color: var(--text); }
 .ev-role { display: inline-block; margin-right: 6px; font-size: 10.5px; line-height: 1.4; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }
 .ev-doc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .ev-doc-ref, .ev-doc-by { color: var(--mute); font-size: 11px; }
+/* A note title that opens in Obsidian (only with a vault set) and the epic page's doc links read as links. */
+.ev-doc a.ev-doc-title, .td-doclinks .ev-doc-head a { color: var(--acc); text-decoration: underline; }
 .ev-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: -3px;
   border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--mute); cursor: pointer; }
 .ev-x:hover { border-color: var(--line); color: var(--text); }

@@ -19,6 +19,7 @@ import { announceChange, epicHref, FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STAT
 import { projectBadgeColor } from '../labelColor'
 import { QUEUE_SOURCES } from '../runnerQueueCopy'
 import { navHref } from '../nav'
+import { useNoteConfig } from '../noteLinks'
 import { useApi } from '../useApi'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
 import './taskDetail.css'
@@ -81,6 +82,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const [asking, setAsking] = useState(false)
   const [confirming, setConfirming] = useState(false)  // a linked task's Confirm done asks once more
   const [busy, setBusy] = useState(false)
+  const notes = useNoteConfig()
 
   const act = async (path: string, body: unknown, failure: string) => {
     setBusy(true)
@@ -238,8 +240,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 )}
                 {t.evidence && (
                   <Prop name="Evidence">
-                    <EvidenceBlock evidence={t.evidence} />
-                    <EvidenceForm taskKey={t.key} owner={t.owner ?? ''} evidence={t.evidence} docs={t.docs ?? []}
+                    <EvidenceBlock evidence={t.evidence} docs={[...(t.docs ?? []), ...(t.epic_docs ?? [])]} cfg={notes} />
+                    <EvidenceForm taskKey={t.key} owner={t.owner ?? ''} evidence={t.evidence} docs={t.docs ?? []} cfg={notes}
                       onChanged={async () => { await load(); announceChange() }} />
                   </Prop>
                 )}

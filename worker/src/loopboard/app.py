@@ -30,7 +30,7 @@ class ApiHeaders:
 
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
-              answer_enabled=None, evidence_since=None, format_since=None) -> FastAPI:
+              answer_enabled=None, evidence_since=None, format_since=None, obsidian=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -43,12 +43,15 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.answer_enabled = answer_enabled
     app.state.evidence_since = evidence_since
     app.state.format_since = format_since
+    app.state.obsidian = obsidian
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
         # Answering is owner-only: a token is never the owner, so it never sees the answer controls.
         enabled = get_answer_enabled(request) and p.kind == "access"
-        return {"ok": True, "principal": p.name, "answer_enabled": enabled}
+        vault, prefix = get_obsidian(request)
+        return {"ok": True, "principal": p.name, "answer_enabled": enabled,
+                "obsidian_vault": vault, "obsidian_prefix": prefix}
 
     from loopboard.routes import ingest as ingest_routes
 
@@ -102,6 +105,21 @@ def get_answer_enabled(request: Request) -> bool:
         return bool(override)
     env = request.scope.get("env")
     return getattr(env, "DECISIONS_ANSWER_ENABLED", "") == "true"
+
+
+def get_obsidian(request) -> tuple[str, str]:
+    """(vault, prefix) for wiki note deep links, from OBSIDIAN_VAULT and OBSIDIAN_PREFIX. A blank vault (the
+    default) means note links stay plain text; the prefix is the notes' folder inside the vault (e.g. `wiki/`)."""
+    override = getattr(request.app.state, "obsidian", None)
+    if override is not None:
+        return override
+    env = request.scope.get("env")
+
+    def var(name):
+        v = getattr(env, name, "")
+        return v.strip() if isinstance(v, str) else ""
+
+    return var("OBSIDIAN_VAULT"), var("OBSIDIAN_PREFIX")
 
 
 def parse_since(value) -> int | None:

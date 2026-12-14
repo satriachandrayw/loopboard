@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import EvidenceBlock from './EvidenceBlock'
-import type { TaskEvidence } from '../types'
+import type { DocLink, TaskEvidence } from '../types'
 
 afterEach(cleanup)
 
@@ -56,4 +56,31 @@ it('test_evidence_block_unknown_kind_and_empty', () => {
   cleanup()
   const { container } = render(<EvidenceBlock evidence={null} />)
   expect(container.innerHTML).toBe('')
+})
+
+const NOTE = (ref: string, role = 'design'): DocLink => ({ kind: 'note', ref, title: ref, role, added_by: 'hermes', added_at: 1 })
+const CFG = { vault: 'team-notes', prefix: 'wiki/' }
+
+it('test_evidence_note_rows_open_in_obsidian_and_keep_the_path_as_text', () => {
+  render(<EvidenceBlock evidence={REVIEW} docs={[NOTE('designs/Checkout - Design.md')]} cfg={CFG} />)
+  const rows = within(screen.getByRole('list', { name: 'Evidence' })).getAllByRole('listitem')
+  const open = within(rows[1]).getByRole('link', { name: 'Open designs/Checkout - Design.md in Obsidian' })
+  expect(open.getAttribute('href')).toBe('obsidian://open?vault=team-notes&file=wiki%2Fdesigns%2FCheckout%20-%20Design')
+  expect(within(rows[1]).getByText('designs/Checkout - Design.md').tagName).toBe('SPAN')
+  expect(within(rows[0]).queryByRole('link')).toBeNull()
+})
+
+it('test_evidence_refs_that_are_not_notes_get_no_obsidian_link', () => {
+  const url: DocLink = { ...NOTE('designs/Checkout - Design.md'), kind: 'url' }
+  render(<EvidenceBlock evidence={REVIEW} docs={[url]} cfg={CFG} />)
+  expect(screen.queryAllByRole('link')).toHaveLength(0)
+})
+
+it('test_evidence_without_a_vault_renders_exactly_as_before', () => {
+  const { container: before } = render(<EvidenceBlock evidence={REVIEW} />)
+  const html = before.innerHTML
+  cleanup()
+  const { container } = render(<EvidenceBlock evidence={REVIEW} docs={[NOTE('designs/Checkout - Design.md')]} cfg={null} />)
+  expect(container.innerHTML).toBe(html)
+  expect(screen.queryAllByRole('link')).toHaveLength(0)
 })

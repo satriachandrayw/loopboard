@@ -8,12 +8,14 @@ import NewTaskForm from '../components/NewTaskForm'
 import Prop from '../components/Prop'
 import TokenPrompt from '../components/TokenPrompt'
 import { DECISIONS_HEADING } from '../decisionCopy'
+import { DOC_ROLE_NAME } from '../docRoles'
 import { announceChange, FLAG_TEXT, linkChips, RED_FLAGS, STATUS_TEXT, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
+import { type NoteConfig, obsidianHref, useNoteConfig } from '../noteLinks'
 import { useProjects } from '../project'
 import { useApi } from '../useApi'
-import type { EpicDetailResponse, Relation, TaskView } from '../types'
+import type { DocLink, EpicDetailResponse, Relation, TaskView } from '../types'
 import './taskDetail.css'
 
 const LINKS: ['home_url' | 'spec_url' | 'plan_url', string][] = [
@@ -56,6 +58,33 @@ function relationLines(epicId: number, tasks: TaskView[], relations: Relation[])
   )
 }
 
+// The epic's doc links: role, title (a URL opens in a new tab; a wiki note opens in Obsidian when a vault is set),
+// and a note's path as plain text to copy.
+function DocLinks({ docs, cfg }: { docs: DocLink[]; cfg: NoteConfig | null }) {
+  return (
+    <ul className="ev-docs td-doclinks" aria-label="Doc links">
+      {docs.map((d) => {
+        const note = d.kind === 'note' ? obsidianHref(d.ref, cfg) : null
+        return (
+          <li key={`${d.role} ${d.ref}`} className="ev-doc">
+            <span className="ev-doc-text">
+              <span className="ev-doc-head">
+                <span className="ev-role">{DOC_ROLE_NAME[d.role] ?? d.role}</span>
+                {d.kind === 'url'
+                  ? <a href={d.ref} target="_blank" rel="noopener noreferrer">{d.title}</a>
+                  : note
+                    ? <a className="ev-doc-title" href={note} title={`Open ${d.ref} in Obsidian`}>{d.title}</a>
+                    : <span className="ev-doc-title" title={d.ref}>{d.title}</span>}
+              </span>
+              {d.kind === 'note' && <span className="ev-doc-ref">{d.ref}</span>}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 // One task in the epic's list: key, summary with its link chips, status and owner.
 function TaskRow({ task }: { task: TaskView }) {
   const chips = linkChips(task.links_summary)
@@ -78,6 +107,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const k = encodeURIComponent(epicKey)
   const projects = useProjects()
   const [adding, setAdding] = useState(false)
+  const notes = useNoteConfig()
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
   const confirm = async () => {
     try {
@@ -96,6 +126,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const stageText = epic ? (epic.column === 'done' ? 'done' : epic.stage) : null
   const badge = epic ? projectBadgeColor(epic.project_key) : ''
   const docs = epic ? LINKS.filter(([f]) => epic[f]) : []
+  const docLinks = Array.isArray(data?.docs) ? data.docs : []
   const done = epic?.progress.done ?? 0
   const total = epic?.progress.total ?? 0
   // Up from an epic opened by a link: its project's board.
@@ -156,13 +187,15 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               <ActivityLog events={data.events} />
               <section className="td-sec docs">
                 <h2 className="td-h">Docs</h2>
-                {docs.length ? (
+                {docs.length > 0 && (
                   <ul className="td-docs">
                     {docs.map(([f, label]) => (
                       <li key={f}><a href={epic[f]!} target="_blank" rel="noreferrer">{label}</a></li>
                     ))}
                   </ul>
-                ) : <p className="td-none">{NO_DOCS}</p>}
+                )}
+                {docLinks.length > 0 && <DocLinks docs={docLinks} cfg={notes} />}
+                {!docs.length && !docLinks.length && <p className="td-none">{NO_DOCS}</p>}
               </section>
             </div>
             <aside className="td-side" aria-label="Properties">

@@ -34,7 +34,7 @@ async def test_bearer_token_authenticates_with_its_scopes(make_app, client_for):
     async with client_for(app) as c:
         r = await c.get("/api/health", headers=bearer(t))
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "principal": "bot", "answer_enabled": False}
+    assert r.json() == {"ok": True, "principal": "bot", "answer_enabled": False, "obsidian_vault": "", "obsidian_prefix": ""}
 
 
 async def test_unknown_bearer_is_401(make_app, client_for):
