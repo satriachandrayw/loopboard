@@ -515,7 +515,7 @@ becomes `Last`. Its text is `<who>: <text>`.
   Plain lines):
   1. take the first paragraph (up to the first blank line), drop markdown emphasis (`**`, `__`) and leading `#`,
      `>` and `-`, and join its lines with a space;
-  2. remove links with the brackets around them, ` as <hash>` and bare hex hashes (7 to 40 characters with a
+  2. remove links with the brackets around them, ` as <hash>`, ` at <hash>` and bare hex hashes (7 to 40 characters with a
      digit), `ctx_<hex>`-style tokens, and `<hh:mm> UTC`;
   3. keep the first sentence (up to `. `, `! ` or `? `);
   4. cut to 140 at a word boundary with `…`. It returns `None` for an empty result, and the line is then

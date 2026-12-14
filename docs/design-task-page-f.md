@@ -384,7 +384,7 @@ comments and summaries unread.
   own setup, outside this repo. The page shows that sentence as written.
 - **The rule, applied by the connectors to every line:**
   1. take the first paragraph, drop markdown emphasis, heading and quote marks, and join its lines;
-  2. remove links (with the brackets around them), ` as <hash>` and any bare hex hash of 7 or more
+  2. remove links (with the brackets around them), ` as <hash>`, ` at <hash>` and any bare hex hash of 7 or more
      characters with a digit, tokens like `ctx_<hex>`, and times marked `UTC`;
   3. keep the first sentence (up to `. `, `! ` or `? `);
   4. cut it to 140 characters at a word boundary, adding `…`.
