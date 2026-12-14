@@ -33,9 +33,10 @@ function What({ text }: { text: string | null }) {
 
 // The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
 // PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
-export default function TaskBrief({ task: t, activity, now = nowSeconds() }: {
-  task: TaskDetailResponse; activity: ActivityRow[]; now?: number
+export default function TaskBrief({ task: t, activity, narrow = false, now = nowSeconds() }: {
+  task: TaskDetailResponse; activity: ActivityRow[]; narrow?: boolean; now?: number
 }) {
+  const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
   const marker = agentMarker(links)
   const bar = prBar(links)
@@ -70,9 +71,14 @@ export default function TaskBrief({ task: t, activity, now = nowSeconds() }: {
         </Row>
         <Row name="Last">
           {last ? (() => {
-            // One line, like the activity rows; the whole line is the pointer's title and is in the activity.
+            // Wide: one line, like the activity rows; the whole line is the pointer's title and is in the activity.
+            // Narrow (the phone): up to two lines, the owner's pick, since this row says where the task stands; a
+            // tap shows the whole line.
             const text = `${shortTime(last.at, now)} · ${last.text}`
-            return <span className="brief-last" title={text}>{text}</span>
+            return narrow
+              ? <button type="button" className="brief-last two" title={text} aria-expanded={lastOpen}
+                  onClick={() => setLastOpen((o) => !o)}>{text}</button>
+              : <span className="brief-last" title={text}>{text}</span>
           })() : <span className="td-none">No activity yet</span>}
         </Row>
       </dl>

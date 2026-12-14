@@ -120,7 +120,9 @@ container is about 890 px and still gets two columns.
        `<what> · <text>`, with the whole text on a tap.
      - **The one exception is an answer the owner gave:** `D-12 answered · <his answer>` wraps instead of
        being cut, so his own answer is never hidden. The question is in the row's detail.
-     - **Brief:** the brief's `Last` row uses the same one-line wording.
+     - **Brief:** the brief's `Last` row uses the same one-line wording. It is one line on a wide page; on a
+       narrow one (the phone) it takes up to two lines, and a tap shows the whole line (owner's pick, 15 Dec
+       2026: "Up to two lines on the phone"). Activity rows stay one line at every width.
    - **A sent nudge** shows `Delivered <time>` and `<agent> acted <time>` under its text, and the agent's
      reply as its own row when there is one.
    - **An open question** shows as a system row: `<agent> asked <code> (answer box above)`.

@@ -473,3 +473,15 @@ it('test_sync_changes_fold_and_load_all', async () => {
   expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/tasks/DEMO-41?') && String(c[0]).includes('changes=all'))).toBe(true)
   expect(within(act).getByRole('button', { name: 'Hide sync changes' })).toBeTruthy()
 })
+
+it('test_last_two_lines_on_the_phone_one_line_wide', async () => {
+  for (const [w, cls] of [[390, 'brief-last two'], [1133, 'brief-last']] as const) {
+    mockWidth(w)
+    stubApi(pageRoutes(full()))
+    const { unmount } = render(<TaskDetail taskKey="DEMO-41" />)
+    await screen.findByRole('region', { name: 'Back to the agent' })
+    await waitFor(() => expect(brief().querySelector('.brief-last')).toBeTruthy())
+    expect(brief().querySelector('.brief-last')!.className).toBe(cls)
+    unmount()
+  }
+})

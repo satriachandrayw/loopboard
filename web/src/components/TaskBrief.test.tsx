@@ -115,3 +115,39 @@ it('test_last_is_one_line_with_the_full_text_as_title', async () => {
   expect(rule).toMatch(/white-space: nowrap/)
   expect(rule).toMatch(/text-overflow: ellipsis/)
 })
+
+it('test_last_takes_two_lines_when_narrow_with_the_full_text_on_tap', async () => {
+  const text = 'The 4 carousels for 23–28 Dec are queued, and the 3 Reels are with the video maker; Tue 22 comes to you by Sun 20 evening.'
+  const line = [{ type: 'progress', id: 1, at: 150, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment', text,
+    source: 'orca', external_id: '7', item: null }] as ActivityRow[]
+  render(<TaskBrief task={task()} activity={line} now={200} narrow />)
+  const last = document.querySelector('.brief-last')!
+  // Narrow: up to two lines, the whole line still the title; a tap shows all of it, a second tap folds it again.
+  expect(last.className).toBe('brief-last two')
+  expect(last.textContent).toMatch(new RegExp(` · Bot: ${text}$`))
+  expect(last.getAttribute('title')).toBe(last.textContent)
+  expect(last.getAttribute('aria-expanded')).toBe('false')
+  await userEvent.click(last)
+  expect(last.getAttribute('aria-expanded')).toBe('true')
+  await userEvent.click(last)
+  expect(last.getAttribute('aria-expanded')).toBe('false')
+  const css = (await import('../screens/taskDetail.css?raw')).default.replace(/\s+/g, ' ')
+  const two = /\.brief-last\.two \{([^}]*)\}/.exec(css)?.[1] ?? ''
+  expect(two).toMatch(/white-space: normal/)
+  expect(two).toMatch(/-webkit-line-clamp: 2/)
+  expect(two).toMatch(/line-clamp: 2/)
+  const open = /\.brief-last\.two\[aria-expanded="true"\] \{([^}]*)\}/.exec(css)?.[1] ?? ''
+  expect(open).toMatch(/-webkit-line-clamp: unset/)
+  // Activity rows stay one line at every width.
+  const act = /\.act-line \{([^}]*)\}/.exec(css)?.[1] ?? ''
+  expect(act).toMatch(/white-space: nowrap/)
+  expect(act).toMatch(/text-overflow: ellipsis/)
+})
+
+it('test_last_stays_one_line_when_wide', () => {
+  render(<TaskBrief task={task()} activity={rows} now={200} />)
+  const last = document.querySelector('.brief-last')!
+  expect(last.className).toBe('brief-last')
+  expect(last.tagName).toBe('SPAN')
+  expect(last.hasAttribute('aria-expanded')).toBe(false)
+})

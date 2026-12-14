@@ -120,6 +120,11 @@ section.panel-you { border-color: var(--you); }
 .brief-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .brief-what { white-space: pre-line; }
 .brief-last { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Narrow (the phone): up to two lines, then the whole line on a tap. Activity rows stay one line. */
+.brief-last.two { display: -webkit-box; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-clamp: 2; cursor: pointer; }
+.brief-last.two[aria-expanded="true"] { display: block; -webkit-line-clamp: unset; line-clamp: none; }
 .brief-now { display: block; }
 .brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
 .prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
