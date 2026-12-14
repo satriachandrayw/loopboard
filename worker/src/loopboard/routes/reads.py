@@ -68,6 +68,15 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
     return out
 
 
+@router.get("/api/projects/{project_key}/status")
+async def project_status(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
+                         now: int = Depends(get_now)):
+    out = await reads.project_status(repo, project_key=project_key, now=now)
+    if out is None:
+        raise HTTPException(404, f"project {project_key} not found")
+    return out
+
+
 @router.get("/api/tasks/{key}")
 async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
                       activity_offset: int = Query(0, ge=0), changes: Changes = "default",

@@ -332,6 +332,44 @@ description. `labels` is the sorted list of the task's label names. `acceptance_
 auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unchanged. `priority`
 (`high|medium|low`) and `type` (`task|bug`) are returned as stored.
 
+### GET /api/projects/{project_key}/status
+
+The project's status page (docs/design-task-page-f.md, Part B): what waits on the owner, what moved this week and
+what is forgotten. Scope `read`. 200, 404 unknown project.
+
+It reads the project's open tasks (derived `todo`, `in_progress` or `review`), leaving out the mirror tasks of
+decisions (a decision's open ask is on [Needs you](#get-apineeds-you)) and tasks of canceled epics. Tasks of parked
+(Backlog) epics are only counted in `parked_epics`, except one that waits on the owner, which lists in `needs`.
+Each task falls in one group, first match wins:
+
+- **you:** `waits_on_you` (the quiet-board rule);
+- **release:** its only open work is merged, not live; never forgotten;
+- **forgotten:** its last real progress is older than `forget_days` (7) days. Last real progress is the newest of
+  its newest runner progress line, its live links' `last_activity_at` and its `created_at`; the task's own
+  `last_activity_at` (field edits) is not used;
+- **moving:** derived `in_progress` or `review`;
+- **not started:** the rest.
+
+Response:
+- `project` `{key, name}`, `forget_days`;
+- `headline` `{moving, waits_on_you, forgotten, top_epic}`: `top_epic` is `{key, title, count}` of the epic with
+  the most forgotten tasks (`key` and `title` null for the tasks with no epic), null when nothing is forgotten;
+- `needs`: `[{key, kind, text, summary, epic, at, button, url}]`. First every `you` task, oldest wait first
+  (`kind` `you`; `text` its stored question, or `<summary>: <question>` for a computed one such as
+  `Merge PR app#226?`; `button` `Review` with the PR or card `url`, else `Answer`). Then up to 3 forgotten tasks
+  that claim to be in progress with no Orca or Kanban link running, oldest first (`kind` `nothing_running`,
+  `text` the summary, `at` the last real progress, `button` `Open`, `url` null). `epic` is `{key, title}` or null;
+- `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window: its newest
+  progress line as stored (`by` the runner) when that line is in the window, else `<summary>: <link words>` of
+  its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`; `by` null);
+  `more_moved` counts the rest;
+- `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
+  tasks (`epic` null for tasks with no epic), most first, then the oldest first; tasks oldest first;
+- `not_started` `[{key, summary}]`, `release` (count) and `parked_epics` (count of the project's epics in the
+  Backlog column).
+
+Text goes through the same secret redaction as a task's activity. Six D1 queries whatever the project's size.
+
 ### GET /api/tasks/{key}
 
 Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`;

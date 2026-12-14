@@ -3,6 +3,8 @@ import json
 
 from . import evidence as ev
 from . import filing_format as ff
+from . import status as st
+from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -1056,6 +1058,85 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
             continue
         lane["tasks"][d.status].append(_view(row, now, th, dc, since, fsince))
     return {"project": project_key, "columns": list(TASK_COLUMNS), "lanes": lanes}
+
+
+# --- Project status page (docs/design-task-page-f.md, Part B) ---
+
+async def project_status(repo, *, project_key, now) -> dict | None:
+    """What a project's status page shows: what waits on the owner, the week's update, forgotten work per epic and
+    the rest, over the project's open tasks (derived todo, in progress or review). Mirror tasks of decisions and
+    tasks of canceled epics are left out; tasks of parked (Backlog) epics are only counted, except one that waits
+    on the owner, which lists as the Inbox lists it. None for an unknown project. Six queries whatever the size:
+    the project, its open tasks and their links, its epics, each task's newest progress line, and the mirrors."""
+    p = await repo.first("select id, key, name from projects where key = ?", (project_key,))
+    if p is None:
+        return None
+    rows = [r for r in await load_tasks(repo, project_id=p["id"], open_only=True, with_parked=False)
+            if r["derived"].status in OPEN_TASK]
+    # The project's epics, with how many non-canceled tasks each holds: an epic none of whose tasks may be open
+    # derives its column from that (no tasks: its manual column; only done ones: done).
+    epics = await repo.query(
+        "select e.*, (select count(*) from tasks t where t.epic_id = e.id and t.status != 'canceled') as task_n "
+        "from epics e where e.project_id = ? order by e.id", (p["id"],))
+    by_epic: dict[int, list] = {}
+    for r in rows:
+        if r["task"]["epic_id"] is not None:
+            by_epic.setdefault(r["task"]["epic_id"], []).append(r["derived"])
+    canceled, parked = set(), set()
+    for e in epics:
+        if e["manual_column"] == "canceled":
+            canceled.add(e["id"])
+            continue
+        open_ = by_epic.get(e["id"])
+        if open_ or not e["task_n"]:
+            if derive_epic(e, open_ or [], now).board_column == "backlog":
+                parked.add(e["id"])
+    lines = {r["task_id"]: r for r in await repo.query(
+        "select task_id, at, by, text from (select i.task_id, p.at, p.by, p.text, "
+        "row_number() over (partition by i.task_id order by p.at desc, p.id desc) as rn "
+        "from progress p join items i on i.id = p.item_id join tasks t on t.id = i.task_id "
+        "where t.project_id = ? and i.filing != 'ignored' and i.status_category != 'canceled') where rn = 1",
+        (p["id"],))}
+    mirrors = {r["id"] for r in await repo.query(
+        f"select t.id from decisions d join tasks t on {MIRROR_TASK} where t.project_id = ?", (p["id"],))}
+    titles = {e["id"]: {"key": e["key"], "title": e["title"]} for e in epics}
+    srows, needs_you, stuck = [], [], []
+    for r in rows:
+        t, items, d = r["task"], r["items"], r["derived"]
+        if t["id"] in mirrors or t["epic_id"] in canceled:
+            continue
+        waits = waits_on_you(t, items, d, now)
+        if t["epic_id"] in parked and not waits:
+            continue
+        ln = lines.get(t["id"])
+        g = st.group(t, items, d, ln, now, waits=waits)
+        s = {"task": t, "items": items, "derived": d, "line": ln, "group": g,
+             "last_at": st.last_real_progress(t, items, ln)}
+        srows.append(s)
+        epic = titles.get(t["epic_id"])
+        if g == "you":
+            a = resolve_ask(t, items, d.flags, now)
+            text = a["question"] if not a["auto"] else f"{t['summary']}: {a['question']}"
+            needs_you.append({"key": t["key"], "kind": "you", "text": text, "summary": t["summary"], "epic": epic,
+                              "at": task_waiting_since(t, items), "button": "Review" if a["url"] else "Answer",
+                              "url": a["url"]})
+        elif st.nothing_running(items, d, g):
+            stuck.append({"key": t["key"], "kind": "nothing_running", "text": t["summary"], "summary": t["summary"],
+                          "epic": epic, "at": s["last_at"], "button": "Open", "url": None})
+    needs_you.sort(key=lambda n: (n["at"], n["key"]))
+    stuck.sort(key=lambda n: (n["at"], n["key"]))
+    counts = {g: sum(1 for s in srows if s["group"] == g) for g in st.GROUPS}
+    forgotten = st.forgotten_by_epic(srows, titles)
+    update, more = st.update_lines(srows, now)
+    return redact({
+        "project": {"key": p["key"], "name": p["name"]}, "forget_days": st.FORGET_DAYS,
+        "headline": st.headline(counts, forgotten),
+        "needs": needs_you + stuck[:st.NOTHING_RUNNING_LIMIT],
+        "update": update, "more_moved": more, "forgotten": forgotten,
+        "not_started": [{"key": s["task"]["key"], "summary": s["task"]["summary"]} for s in srows
+                        if s["group"] == "not_started"],
+        "release": counts["release"], "parked_epics": len(parked),
+    })
 
 
 # --- Evidence gaps (docs/design-lifecycle-evidence.md) ---
