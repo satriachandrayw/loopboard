@@ -4,6 +4,7 @@ import ActivityLog from '../components/ActivityLog'
 import BackLink from '../components/BackLink'
 import { ChangeTypeSelect, ChangeTypeTag, FormatGaps } from '../components/ChangeType'
 import DecisionRow from '../components/DecisionRow'
+import NeedsInput from '../components/NeedsInput'
 import NewTaskForm from '../components/NewTaskForm'
 import Prop from '../components/Prop'
 import TokenPrompt from '../components/TokenPrompt'
@@ -160,6 +161,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
                   ))}
                 </div>
               )}
+              {epic.flags.includes('blocked_needs_input') && <NeedsInput asks={epic.needs_input} />}
               {epic.flags.includes('awaiting_confirmation') && (
                 <div className="btns">
                   <button type="button" className="btn" onClick={() => void confirm()}>Confirm done</button>

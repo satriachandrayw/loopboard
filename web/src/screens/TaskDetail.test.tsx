@@ -212,3 +212,13 @@ it('test_task_detail_without_evidence_has_no_block', async () => {
   expect(screen.queryByRole('list', { name: 'Evidence' })).toBeNull()
   expect([...document.querySelectorAll('.td-side dt')].map((d) => d.textContent)).not.toContain('Evidence')
 })
+
+it('test_task_page_label_names_the_orca_ask', async () => {
+  const ask = { task_key: 'DEMO-41', kind: 'input', text: 'Merge PR #238 to start the test?', source: 'orca', ref: 'bot#105', url: null }
+  stubApi({ '/api/tasks/DEMO-41': noLinks({ flags: ['blocked_needs_input'], needs_input: [ask] }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const list = await screen.findByRole('list', { name: 'Needs your input' })
+  expect(within(list).getByText('Merge PR #238 to start the test?')).toBeTruthy()
+  expect(within(list).getByText('Answer in Orca · bot#105')).toBeTruthy()
+  expect(within(list).queryByRole('link', { name: 'DEMO-41' })).toBeNull()
+})

@@ -5,6 +5,7 @@ import { projectBadgeColor } from '../labelColor'
 import type { Card as CardT } from '../types'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import Menu from './Menu'
+import NeedsInput from './NeedsInput'
 
 const MOVES: Record<string, { label: string; column: string }[]> = {
   backlog: [{ label: 'Todo', column: 'todo' }, { label: 'Canceled', column: 'canceled' }],
@@ -99,6 +100,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
           )}
         </div>
       )}
+      {card.flags.includes('blocked_needs_input') && <NeedsInput asks={card.needs_input} />}
     </article>
   )
 }

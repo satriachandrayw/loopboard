@@ -58,6 +58,7 @@ export default function Stalled() {
                         <span className="src">{r.kind === 'item' ? (r.source ?? r.ref.split(':')[0]) : r.kind}</span>
                         {` ${r.kind === 'item' ? (r.external_id ?? r.ref) : r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
                       </div>
+                      {r.no_question && <span className="flag nq">waiting on you, no question</span>}
                     </li>
                   )
                 })}

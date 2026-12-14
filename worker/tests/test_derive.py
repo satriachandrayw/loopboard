@@ -58,7 +58,7 @@ def test_task_done_when_kanban_card_done():
 
 
 def test_task_blocked_only_is_in_progress_with_flag():
-    d = derive_task(tk(), [it("blocked", blocked="needs_input"), it("todo")])
+    d = derive_task(tk(), [it("blocked", blocked="needs_input", waiting="human:owner"), it("todo")])
     assert d.status == "in_progress"
     assert d.flags == ["blocked", "blocked_needs_input"]
     assert d.reason == "In progress: a linked item is blocked"
@@ -185,7 +185,7 @@ CASES = [
     ("canceled", ep("canceled"), [], "canceled", [], None),
     ("done plus canceled", ep(), [it("done", merged=1, live=2), it("canceled")], "done", [], None),
     ("blocked", ep(), [it("blocked")], "in_progress", ["blocked"], None),
-    ("blocked needs input", ep(), [it("blocked", blocked="needs_input")], "in_progress",
+    ("blocked needs input", ep(), [it("blocked", blocked="needs_input", waiting="human:owner")], "in_progress",
      ["blocked", "blocked_needs_input"], None),
     ("awaiting approval", ep("todo", stage="spec", waiting="human:owner"), [], "todo",
      ["awaiting_approval"], None),

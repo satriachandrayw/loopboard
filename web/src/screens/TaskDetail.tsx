@@ -3,6 +3,7 @@ import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
+import NeedsInput from '../components/NeedsInput'
 import BackLink from '../components/BackLink'
 import { ChangeTypeSelect, ChangeTypeTag, FormatChip, FormatGaps } from '../components/ChangeType'
 import DecisionRow from '../components/DecisionRow'
@@ -172,6 +173,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   ))}
                 </div>
               )}
+              {t.flags.includes('blocked_needs_input') && <NeedsInput asks={t.needs_input} here={t.key} />}
               {t.status !== 'canceled' && (
                 <div className="btns">
                   {awaiting && !t.ask && confirmBtn}

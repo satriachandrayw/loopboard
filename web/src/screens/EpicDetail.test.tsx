@@ -305,3 +305,14 @@ it('test_epic_without_doc_links_still_says_no_docs', async () => {
   expect(within(docsSection()).getByText('No docs linked.')).toBeTruthy()
   expect(within(docsSection()).queryByRole('list', { name: 'Doc links' })).toBeNull()
 })
+
+it('test_epic_page_label_lists_the_asking_task_and_where_to_answer', async () => {
+  const d = detail(['blocked_needs_input'])
+  const ask = { task_key: 'DEMO-4', kind: 'pr', text: 'PR #238 waiting for your review', source: 'github', ref: 'owner/app#238', url: 'https://github.com/owner/app/pull/238' }
+  stubApi({ '/api/epics/DEMO-E1': { ...d, epic: { ...d.epic, needs_input: [ask] } }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  const list = await screen.findByRole('list', { name: 'Needs your input' })
+  expect(list.textContent).toContain('PR #238 waiting for your review')
+  expect(list.querySelector('a[href="#/task/DEMO-4"]')).not.toBeNull()
+  expect(list.querySelector('a[href="https://github.com/owner/app/pull/238"]')!.textContent).toBe('Review app#238')
+})

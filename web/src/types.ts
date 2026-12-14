@@ -1,6 +1,17 @@
 export type WaitingGroup = 'agent' | 'human' | 'source'
 export type ColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
 
+// One task behind the "blocked: needs your input" label: its question, the open PR waiting on you, or the
+// ask of an item blocked on you (an Orca Needs-you item, a Kanban card), and where to answer it.
+export interface NeedsInputAsk {
+  task_key: string
+  kind: 'question' | 'input' | 'pr'
+  text: string
+  source: string | null
+  ref: string | null
+  url: string | null
+}
+
 export interface Card {
   id: number
   key: string
@@ -24,6 +35,8 @@ export interface Card {
   change_type_confidence?: number | null
   // The filing template parts it misses (GET /api/format rules).
   format_missing?: string[]
+  // What its "needs your input" label stands for; absent when nothing is asked.
+  needs_input?: NeedsInputAsk[]
 }
 
 export interface ColumnData {
@@ -103,6 +116,8 @@ export interface StalledRow {
   stalled_for_hours: number
   source?: string
   external_id?: string
+  // A task waiting on you with nothing to answer: listed at once, as "waiting on you, no question".
+  no_question?: boolean
 }
 
 export interface UnfiledRow {
@@ -254,6 +269,7 @@ export interface TaskView {
   likely_duplicate_of?: string | null
   last_activity_at: number
   decisions_open?: number
+  needs_input?: NeedsInputAsk[]
 }
 
 // One row of GET /api/format.

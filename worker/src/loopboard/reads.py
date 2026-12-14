@@ -20,6 +20,8 @@ LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done",
 
 TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key, "
              "dup.key as likely_duplicate_key, "
+             # the status of the decision behind the task's question (derive.task_asks), null without one
+             "(select d.status from decisions d where d.reply_code = t.reply_code) as reply_status, "
              "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
              "where tl.task_id = t.id) as label_names "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
@@ -226,6 +228,12 @@ def change_type_fields(row) -> dict:
             "change_type_confidence": row.get("change_type_confidence")}
 
 
+def _needs_input(asks) -> dict:
+    """`needs_input`: what the "needs your input" label lists (derive.task_asks); absent when it is empty, so a
+    card or task with nothing to answer is unchanged."""
+    return {"needs_input": list(asks)} if asks else {}
+
+
 def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
     """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
     shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
@@ -240,6 +248,7 @@ def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
         "flags": d.flags, "review_owner": d.review_owner,
         **change_type_fields(e),
         "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
+        **_needs_input(d.needs_input),
     }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
@@ -309,6 +318,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "format_missing": list(format_missing or []),
         "likely_duplicate_of": task.get("likely_duplicate_key"),
         "last_activity_at": task_activity(task, items),
+        **_needs_input(derived.asks),
     }, decisions_open)
 
 
@@ -608,7 +618,7 @@ def _task_reasons(t, d) -> list[str]:
         reasons.append("awaiting your confirmation")
     if "merged_not_live" in d.flags:
         reasons.append("merged, not live")
-    if "blocked_needs_input" in d.flags:
+    if any(a["kind"] == "input" for a in d.asks):  # an item blocked on his input; a question or PR has its own row
         reasons.append("blocked: needs your input")
     return reasons
 
@@ -740,12 +750,17 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
         if epic_stalled(e, items, row["tasks"], d, now, th):
             add("epic", e["id"], e["key"], e["title"], e["waiting_on"],
                 _waiting_since(e, items, row["tasks"]), {})
+    # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
+    # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.
     for row in tasks:
         t = row["task"]
-        if row["parked"] or t["epic_id"] in canceled or not task_stalled(t, row["items"], row["derived"], now, th):
+        if row["parked"] or t["epic_id"] in canceled:
+            continue
+        stale = row["derived"].stale_wait
+        if not stale and not task_stalled(t, row["items"], row["derived"], now, th):
             continue
         add("task", t["id"], t["key"], t["summary"], t["waiting_on"], task_activity(t, row["items"]),
-            {"epic_key": t["epic_key"]})
+            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {})})
     return sorted(rows, key=lambda r: (r["waiting_since"], r["kind"], r["id"]))
 
 

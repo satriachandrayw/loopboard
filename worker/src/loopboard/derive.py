@@ -20,6 +20,7 @@ class Derived:
     total: int = 0
     has_code: bool = False
     hidden: bool = False
+    needs_input: list[dict] = field(default_factory=list)  # the asks of its open tasks (task_asks), in task order
 
 
 def _human(w) -> bool:
@@ -54,6 +55,10 @@ class TaskDerived:
     # status and flags it had before (the epic rules are unchanged).
     epic_status: str | None = None
     epic_flags: list[str] | None = None
+    # What this open task asks the human (task_asks), behind its `blocked_needs_input` flag; and whether it
+    # waits on the human with nothing to answer (a stale waiter, listed as "waiting on you, no question").
+    asks: list[dict] = field(default_factory=list)
+    stale_wait: bool = False
 
 
 def live_links(items: list[dict]) -> list[dict]:
@@ -65,7 +70,66 @@ def _merged_not_live(i: dict) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
 
+OPEN_STATUSES = ("todo", "in_progress", "review")
+
+
+def _ask(task, kind, text, item=None) -> dict:
+    return {"task_key": task.get("key"), "kind": kind, "text": text,
+            "source": item and item.get("source"), "ref": item and item.get("external_id"),
+            "url": item and item.get("url")}
+
+
+def _open_pr(i: dict) -> bool:
+    return i.get("source") == "github" and not i.get("merged_at") and effective_category(i) not in ("done", "canceled")
+
+
+def _input_text(i: dict) -> str:
+    if i.get("next_step"):
+        return i["next_step"]
+    if i.get("source") == "kanban":
+        return f"What should card {i.get('external_id')} do next?"
+    return f"{i.get('source')} {i.get('external_id')} needs your input"
+
+
+def task_asks(task: dict, items: list[dict]) -> list[dict]:
+    """What an open task asks the human, as the "needs your input" label lists it: its stored question
+    (answered on the task), else a live item blocked on his input (an Orca Needs-you item, a Kanban card),
+    else an open PR waiting on him. [] when nothing here is his to answer, even if the task waits on him."""
+    links = live_links(items)
+    human = _human(task.get("waiting_on"))
+    needs = [i for i in links if effective_category(i) == "blocked" and i.get("blocked_reason") == "needs_input"
+             and _human(i.get("waiting_on"))]
+    # A question whose decision was answered here (or moved on) waits on the agent now, as in Needs you.
+    asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
+    if asked and (human or needs):
+        return [_ask(task, "question", task["question"])]
+    if needs:
+        return [_ask(task, "input", _input_text(needs[0]), needs[0])]
+    prs = [i for i in links if _open_pr(i) and (human or _human(i.get("waiting_on")))]
+    if prs:
+        prs.sort(key=lambda i: not _human(i.get("waiting_on")))
+        n = prs[0]["external_id"].rpartition("#")[2]
+        return [_ask(task, "pr", f"PR #{n} waiting for your review", prs[0])]
+    return []
+
+
 def derive_task(task: dict, items: list[dict], merged_into_key: str | None = None) -> TaskDerived:
+    """Displayed status of a task (spec "Lifecycle"), then what it asks the human (task_asks)."""
+    d = _derive_task(task, items, merged_into_key)
+    if d.status not in OPEN_STATUSES:
+        return d
+    d.asks = task_asks(task, items)
+    if d.asks:
+        at = d.flags.index("blocked") + 1 if "blocked" in d.flags else len(d.flags)
+        d.flags.insert(at, "blocked_needs_input")
+    else:
+        d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question")
+                        and "awaiting_confirmation" not in d.flags
+                        and not any(_merged_not_live(i) for i in live_links(items)))
+    return d
+
+
+def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = None) -> TaskDerived:
     """Displayed status of a task (spec "Lifecycle"): canceled wins; live links decide; else manual."""
     links = live_links(items)
     cats = [effective_category(i) for i in links]
@@ -96,8 +160,6 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     blocked = [i for i, c in zip(links, cats) if c == "blocked"]
     if blocked:
         d.flags.append("blocked")
-        if any(i.get("blocked_reason") == "needs_input" for i in blocked):
-            d.flags.append("blocked_needs_input")
     if any(_merged_not_live(i) for i in links):
         d.flags.append("merged_not_live")
     if "in_progress" in cats:
@@ -132,6 +194,7 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
         for f in t.flags:
             if f not in flags:
                 flags.append(f)
+    d.needs_input = [a for t in live for a in t.asks]
 
     confirmed = bool(epic.get("done_confirmed_at"))
     if "in_progress" in stats:

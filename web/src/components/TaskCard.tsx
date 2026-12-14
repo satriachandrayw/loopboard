@@ -7,6 +7,7 @@ import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHr
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
+import NeedsInput from './NeedsInput'
 import { EpicChip, LabelPills } from './TaskChips'
 
 // `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
@@ -131,6 +132,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
           ))}
         </div>
       )}
+      {task.flags.includes('blocked_needs_input') && <NeedsInput asks={task.needs_input} keys={false} />}
     </article>
   )
 }

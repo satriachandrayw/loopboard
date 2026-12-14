@@ -3580,7 +3580,8 @@
    "waiting_group": "human",
    "waiting_since": 1799136000,
    "stalled_for_hours": 240.0,
-   "epic_key": null
+   "epic_key": null,
+   "no_question": true
   },
   {
    "kind": "task",
@@ -3605,6 +3606,18 @@
    "epic_key": "SAMPLE-E1"
   },
   {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
+  },
+  {
    "kind": "epic",
    "id": 9,
    "ref": "SAMPLE-E1",
@@ -3625,7 +3638,8 @@
    "waiting_group": "human",
    "waiting_since": 1799136000,
    "stalled_for_hours": 240.0,
-   "epic_key": null
+   "epic_key": null,
+   "no_question": true
   },
   {
    "kind": "task",
@@ -3637,6 +3651,18 @@
    "waiting_since": 1799740800,
    "stalled_for_hours": 72.0,
    "epic_key": null
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
   },
   {
    "kind": "epic",
@@ -3670,7 +3696,20 @@
    "waiting_group": "human",
    "waiting_since": 1799136000,
    "stalled_for_hours": 240.0,
-   "epic_key": null
+   "epic_key": null,
+   "no_question": true
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
   }
  ],
  "/api/stalled?project=EMPTY": [
@@ -3711,7 +3750,9 @@
       "waiting_on": "human:owner",
       "waiting_since": 1799222400,
       "stalled": false,
-      "flags": [],
+      "flags": [
+       "blocked_needs_input"
+      ],
       "review_owner": null,
       "change_type": null,
       "change_class": null,
@@ -3722,6 +3763,16 @@
        "design",
        "plan",
        "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-16",
+        "kind": "question",
+        "text": "Parked?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
       ]
      }
     ]
@@ -3787,8 +3838,8 @@
       "stalled": false,
       "flags": [
        "awaiting_confirmation",
-       "blocked",
        "blocked_needs_input",
+       "blocked",
        "merged_not_live"
       ],
       "review_owner": null,
@@ -3800,6 +3851,40 @@
        "design",
        "plan",
        "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-2",
+        "kind": "question",
+        "text": "Which plan?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-3",
+        "kind": "question",
+        "text": "Later?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-4",
+        "kind": "pr",
+        "text": "PR #7 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#7",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-5",
+        "kind": "input",
+        "text": "What should card t_blocked do next?",
+        "source": "kanban",
+        "ref": "t_blocked",
+        "url": null
+       }
       ],
       "decisions_open": 3
      },
@@ -3889,7 +3974,8 @@
       "waiting_since": 1799999910,
       "stalled": false,
       "flags": [
-       "merged_not_live"
+       "merged_not_live",
+       "blocked_needs_input"
       ],
       "review_owner": "human",
       "change_type": null,
@@ -3901,6 +3987,24 @@
        "design",
        "plan",
        "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-9",
+        "kind": "pr",
+        "text": "PR #3 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#3",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-11",
+        "kind": "question",
+        "text": "Ignored?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
       ]
      }
     ]
@@ -3963,7 +4067,9 @@
       "waiting_on": "human:owner",
       "waiting_since": 1799222400,
       "stalled": false,
-      "flags": [],
+      "flags": [
+       "blocked_needs_input"
+      ],
       "review_owner": null,
       "change_type": null,
       "change_class": null,
@@ -3974,6 +4080,16 @@
        "design",
        "plan",
        "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-16",
+        "kind": "question",
+        "text": "Parked?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
       ]
      }
     ]
@@ -4039,8 +4155,8 @@
       "stalled": false,
       "flags": [
        "awaiting_confirmation",
-       "blocked",
        "blocked_needs_input",
+       "blocked",
        "merged_not_live"
       ],
       "review_owner": null,
@@ -4052,6 +4168,40 @@
        "design",
        "plan",
        "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-2",
+        "kind": "question",
+        "text": "Which plan?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-3",
+        "kind": "question",
+        "text": "Later?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-4",
+        "kind": "pr",
+        "text": "PR #7 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#7",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-5",
+        "kind": "input",
+        "text": "What should card t_blocked do next?",
+        "source": "kanban",
+        "ref": "t_blocked",
+        "url": null
+       }
       ],
       "decisions_open": 3
      },

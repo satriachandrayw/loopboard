@@ -171,6 +171,18 @@ waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_cla
 change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
 for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
 
+`needs_input` (only when its `flags` hold `blocked_needs_input`) says what that label stands for: one
+`{task_key, kind, text, source, ref, url}` per open task that asks the human something, in task order. A task
+asks (first match wins): `question`, its stored question while the task or a blocked-on-input link waits on
+a human and its decision, if any, is still `open` (answered on the task page; `source`, `ref`, `url` null);
+`input`, a live link blocked with reason `needs_input` that waits on a human, such as an Orca Needs-you item
+or a Kanban card (`text` is the link's `next_step`, else `What should card <id> do next?` for a card; `url`
+the link's, null for an Orca item); `pr`, a linked open GitHub PR that waits on a human, or any linked open
+PR when the task does (`text` `PR #<n> waiting for your review`, `ref` `<owner>/<repo>#<n>`). A task that
+waits on a human with none of these raises no label; it lists in [Stalled](#get-apistalled) with
+`no_question: true`. Task views (epic page, task page, tasks board) carry the task's own `needs_input` the
+same way.
+
 ### GET /api/needs-you
 
 Query: `project` (key), `limit` (1-100), `offset` (0 or more), `sort` (`asc` oldest first, the default, or `desc`
@@ -241,6 +253,10 @@ but open tasks (status todo, in progress or review), it uses the `planned` thres
 set with `PUT /api/sources/planned`) over the newest of the epic's and those tasks' activity; done
 and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An epic row's
 `waiting_since` (and `stalled_for_hours`) is measured from the same point. 200.
+A task that waits on a human with nothing to answer (no open question, no blocked-on-input link waiting
+on a human, no open PR waiting on one, not awaiting confirmation and with no merged-not-live link) lists at
+once, whatever its threshold, with `no_question: true` ("waiting on you, no question"); the field is absent
+on every other row.
 
 ### GET /api/unfiled
 

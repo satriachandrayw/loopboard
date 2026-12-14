@@ -54,7 +54,11 @@ A task's **live links** are its linked items that are not `ignored` and whose ca
    - else every link `done` → **Done**;
    - else any link `blocked` → **In progress** with the blocked flag;
    - else → **Todo**.
-   - Any blocked link sets `blocked`; one blocked with reason `needs_input` also sets `blocked_needs_input`.
+   - Any blocked link sets `blocked`.
+   - An open task sets `blocked_needs_input` only when it asks the human something he can answer: a stored
+     question, a link blocked on his input (Orca Needs-you item, Kanban card), or an open PR waiting on him
+     (docs/api.md, `needs_input`). A task waiting on him with none of these is a stale waiter: no label, and
+     it lists in Stalled as "waiting on you, no question".
 3. **Without live links:** the manual status. A manual `done` that no human has confirmed shows as **Review** with flag `awaiting_confirmation` until a human confirms it. A human's own move to `done` confirms it at once.
 
 Who is a human: a request signed in through Cloudflare Access, or an API token with the new `human` scope. Every other token is an agent.
