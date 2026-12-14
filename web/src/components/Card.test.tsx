@@ -3,7 +3,6 @@ import { afterEach, expect, it } from 'vitest'
 import Card from './Card'
 import { formatAge, parkedText } from '../format'
 import type { Card as CardT } from '../types'
-import css from '../index.css?raw'
 
 const base: CardT = {
   id: 1, key: 'DEMO-E1', title: 'Epic', goal: null, project_key: 'DEMO', column: 'todo',
@@ -78,7 +77,7 @@ it('test_format_age', () => {
   expect(formatAge(48 * 3600)).toBe('2d')
 })
 
-it('test_card_shows_goal_as_one_line_under_title', () => {
+it('test_card_shows_goal_under_title', () => {
   const { container } = show({ goal: 'Ship the thing. '.repeat(120) })
   const g = container.querySelector('.goal')!
   expect(g.textContent).toContain('Ship the thing.')
@@ -87,8 +86,7 @@ it('test_card_shows_goal_as_one_line_under_title', () => {
   expect(g.previousElementSibling!.className).toBe('ti')
   expect(g.nextElementSibling!.className).toBe('pb')
   expect(container.querySelector('.desc')).toBeNull()
-  // The epic override of the task-card two-line clamp is in the real stylesheet.
-  expect(css).toMatch(/\.task-card\.epic-card \.goal\s*\{[^}]*-webkit-line-clamp:\s*1;[^}]*line-clamp:\s*1/)
+  // The 3-line clamp is the task card's rule, shared (CardGoal.test.tsx).
 })
 
 it('test_card_without_goal_has_no_goal_line', () => {

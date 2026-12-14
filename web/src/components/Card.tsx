@@ -3,6 +3,7 @@ import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { ageSince, epicHref, FLAG_TEXT, initials, parkedText, RED_FLAGS, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { Card as CardT } from '../types'
+import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import Menu from './Menu'
 import NeedsInput from './NeedsInput'
@@ -47,7 +48,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
     ...card.flags.map((f) => ({ id: f, text: FLAG_TEXT[f] ?? f.replaceAll('_', ' '), red: RED_FLAGS.has(f) })),
     ...(card.review_owner ? [{ id: 'review_owner', text: `review · ${card.review_owner === 'human' ? 'you' : 'agent'}`, red: false }] : []),
   ]
-  // Same look as the task card: the project colour is the edge, the goal is one line, the owner
+  // Same look as the task card: the project colour is the edge, the goal is up to 3 lines, the owner
   // sits in the foot. Only a human wait gets the amber "On you" tag. Backlog is never stalled.
   const onYou = card.column !== 'backlog' && card.column !== 'done' && waitKind(card.waiting_on) === 'human'
   const stalled = card.stalled && card.column !== 'backlog'
@@ -73,7 +74,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
         <span className="pbadge" style={{ background: badge }} aria-hidden="true">{card.project_key.slice(0, 1)}</span>
       </div>
       <h3 className="ti"><a href={epicHref(card.key)}>{card.title}</a></h3>
-      {card.goal?.trim() && <p className="goal">{card.goal}</p>}
+      {card.goal?.trim() && <CardGoal goal={card.goal} />}
       {(card.format_missing ?? []).length > 0 && <div className="meta"><FormatChip missing={card.format_missing} v={card} /></div>}
       {total > 0 && (
         <div className="pb" aria-hidden="true"><i style={{ width: `${Math.round((100 * done) / total)}%` }} /></div>

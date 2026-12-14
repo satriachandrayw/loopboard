@@ -6,6 +6,7 @@ import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, parkedText, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
+import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import NeedsInput from './NeedsInput'
 import { EpicChip, LabelPills } from './TaskChips'
@@ -58,7 +59,7 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
 }
 
 // One task on the Tasks board: key, coloured type and priority icons, 2-line title, the
-// task's own goal line, epic chip, soft label pills, owner and the flags that are set.
+// task's own goal (up to 3 lines), epic chip, soft label pills, owner and the flags that are set.
 // Only a task without links is dragged between columns.
 export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Props) {
   const open = (e: MouseEvent) => {
@@ -100,7 +101,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
         <span className="pbadge" style={{ background: badge }} aria-hidden="true">{task.project_key.slice(0, 1)}</span>
       </div>
       <h3 className="ti"><a href={taskHref(task.key)}>{task.summary}</a></h3>
-      {goal && <p className="goal">{goal}</p>}
+      {goal && <CardGoal goal={goal} />}
       {(labels.length > 0 || (task.epic_key && epicTitle) || evChip || (task.format_missing ?? []).length > 0) && (
         <div className="meta">
           {task.epic_key && epicTitle && <EpicChip epicKey={task.epic_key} title={epicTitle} color={badge} />}
