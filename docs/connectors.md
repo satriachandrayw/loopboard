@@ -411,6 +411,46 @@ to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `ac
 `approvals.json`, `agents.json` and `issue-<id>.json` in DIR (one company), still through the
 allowlist, and needs no key.
 
+## Routing rules
+
+One repo, Kanban tenant or ask project can hold two products: the repo map sends everything from it to
+one project, and a routing rule sends the items that belong to the second product to that product's
+project instead. A rule applies only to items its `from` project would get, and moves an item to `to`
+when:
+
+- it names a key of the `to` project (`NEW-12`, `NEW-E3`), as its title prefix or anywhere in a text
+  below, or (asks) as its `task`; or
+- one of the rule's `words` appears in one of its texts, ignoring case, spaces, `-` and `_`
+  (`"Cek Mitra"`, `cek-mitra` and `cekmitra` are one word).
+
+| Connector | Texts read |
+| --- | --- |
+| `github` | PR title, head branch, label names (the branch is read even with `filing_hints` off; it is still only sent with them on) |
+| `github-issues` | issue title, label names |
+| `kanban` | card title |
+| `orca` | item title, description, done-means, worker titles (the item's workers go with it) |
+| `asks` | question, context, `task` key |
+
+The first matching rule wins; an item no rule matches keeps its project. Nothing else changes: the item
+then files, links and waits exactly as any item of the `to` project. A rule only decides the project an
+item is sent with; ingest never moves an item already filed to an epic or task, so moving existing work
+is a separate step (`worker/scripts/move_project.py`, docs/design-project-moves.md). Connectors never
+see changed file paths, so a path cannot be a signal; a word in the title or branch is the way to say
+which product a change is for.
+
+```toml
+# routing.toml, shared by the connector configs that name it in [general] routing_file
+[[routing]]
+from = "SITE"
+to = "TOOL"
+words = ["acme tool", "toolapp"]
+```
+
+`[[routing]]` tables can also sit in a connector config itself; that config's own rules come first, then
+the shared file's. The Orca connector uses the rules of its `repos_from` file when its own config has
+none. A rule with another key, a `from` equal to `to`, a key that is not a project key, or an empty or
+missing `words` list is a config error (exit 2, nothing posted).
+
 ## CLI
 
 ```
@@ -444,6 +484,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[loopboard] url`: base URL; posts go to `<url>/api/ingest`. Must be `https://`; plain `http://` is accepted only for `localhost` and `127.0.0.1` (otherwise exit 2).
 - `[loopboard] token_env`: name of the environment variable holding the bearer token.
 - `[general] human`: name used in `human:<human>` (for example `owner`).
+- `[general] routing_file`: a TOML file of `[[routing]]` rules (see [Routing rules](#routing-rules));
+  a relative path is relative to the config file. `[[routing]]`: rules in the config itself, each
+  `from`, `to` and `words`.
 - `[kanban] board`: optional Hermes board slug.
 - `[kanban] events_db`: optional absolute path of the Hermes Kanban SQLite file, for example
   `events_db = "/srv/hermes/kanban.db"`. When set, the connector still runs `hermes kanban list --archived --json`

@@ -253,6 +253,9 @@ one of its non-canceled tasks) and `activity` (events and decisions interleaved,
 a task). An epic card gains `decisions_open` (its own open decisions plus its tasks', a canceled task's
 left out) when that count is above 0. 200, or 404 if the epic does not exist.
 
+An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the
+epic under its current key, plus `redirected_from` (the key asked for).
+
 The epic column is derived from its tasks: any task in progress → in_progress; else any in review
 → review; all done → done; no tasks → the manual column (done if a human confirmed it).
 `progress` is done tasks / tasks, canceled tasks left out.
@@ -284,6 +287,9 @@ auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unch
 ### GET /api/tasks/{key}
 
 Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`.
+
+An old key of a task moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the task
+under its current key, plus `redirected_from` (the key asked for).
 
 A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`, `updated_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `work_kind`
@@ -859,6 +865,18 @@ duplicated. A merged-away task key writes to the task it was merged into. Record
 "removed": [refs]}` (both empty when nothing changed). It does not touch the task's activity clock.
 Returns `{"subject": "<key>", "links": [{kind, ref, title, role, added_by, added_at}]}`, this
 writer's links. 200, 404 unknown task or epic, 422 bad body. Not part of `/api/ingest`.
+
+## Old keys of moved work
+
+Epics and tasks moved to another project (`worker/scripts/move_project.py`, see
+[design-project-moves.md](design-project-moves.md)) keep their rows and get the target project's next keys;
+each old key is stored in `key_redirects` (migration 0012). Then:
+
+- `GET /api/tasks/{key}` and `GET /api/epics/{key}` with an old key answer as for the current key, plus
+  `redirected_from`; the task and epic writes (`PATCH`, status, confirm-done, merge) accept an old key too and
+  act on the moved row. The runner queue and the decision routes take current keys only.
+- Ingest resolves an old `task_key` or `epic_key` (a title prefix) to the moved task or epic.
+- A project never hands out a key it gave away: new task and epic keys count the moved keys' numbers.
 
 ## Runner queue
 
