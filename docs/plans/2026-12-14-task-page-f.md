@@ -5,8 +5,8 @@
 **Goal:** The task page, board cards and Needs you rows in design F. An opened task says what it is, where it
 stands, who holds the next step and what happened last. It shows whether an agent is working, and lets the
 owner answer the agent's question or nudge the agent from the task. Nothing is orphaned: the runner's own
-progress lines reach the task, and each project has one open-work list of every open task, with or without an
-epic, that marks the quiet ones.
+progress lines reach the task, and (once its design is picked) each project gets a view of what is moving, what
+waits on the owner and what is forgotten.
 
 **Spec:** `docs/design-task-page-f.md`. Read it first: its layout, copy, colours, states a/b/c and the
 "What ships when" fallbacks are binding. When this plan and the design disagree, the design wins; fix the
@@ -19,7 +19,7 @@ part. Each is live on its own and shows nothing made up:
 2. nothing orphaned (#20):
    - 2A: runner progress on every task (`progress` per item from the Orca and Kanban connectors, shown in the
      task's Last row and activity);
-   - 2B: the open-work list per project, with the Quiet mark;
+   - 2B: the project view of what is moving, waiting and forgotten: being redesigned, planned once the owner picks;
    - 2C (follow-up, scoped but not yet in tasks): push progress on the event, with the syncs as the backup;
 3. the nudge (`comment` runner-queue kind);
 4. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
@@ -100,8 +100,6 @@ part. Each is live on its own and shows nothing made up:
   `test_orca_progress_only_with_send_progress`, `test_ingest_stores_a_line_once`).
 - The default activity hides `waiting_on` flips and runner status changes, never a PR or issue change (slice 2A
   `test_activity_hides_sync_changes_keeps_pr_changes`).
-- Quiet never marks a row that waits on the owner, waits only for the release or sits in a Backlog epic (slice
-  2B `test_quiet_skips_on_you_release_and_parked`).
 - A connector sends `beat_at` only when its opt-in is on, so an older Worker never gets an unknown key (slice 4
   `test_kanban_beat_only_with_send_beat`, `test_orca_beat_only_with_send_beat`).
 - Ingest and board reads keep their D1 call counts (slice 4 `test_ingest_budget_with_beats`, slice 5
@@ -382,8 +380,8 @@ Format, Evidence with its form, Links table, Created, Updated), the epic next st
 
 ## Slice 2: nothing orphaned (#20)
 
-Two parts, each its own branch and card, A first (design § Nothing orphaned, Split and order). Both build on
-slice 1's page.
+2A is planned below and ships first, on its own branch and card (design § Nothing orphaned, Split and order).
+2B, the project view, is being redesigned. 2C is a scoped follow-up. All build on slice 1's page.
 
 ## Slice 2A: runner progress on every task
 
@@ -569,138 +567,12 @@ block reasons (`ref` `event:<id>`, `kind` `blocked`); same text cleaning as Orca
 
 ---
 
-## Slice 2B: the open-work list
+## Slice 2B: the project view (being redesigned)
 
-**What the owner sees when it is live:** a project link opens `Open work`: every open task of the project, with
-or without an epic, one row each, with its stage, epic, who holds the next step, the newest progress line and how
-long ago it moved. Chips filter to `Quiet`, `On you` and `No epic`. Quiet rows carry a red `Quiet <n> d`. Tasks
-of Backlog epics fold at the foot. The Tasks board no longer has a `No epic` lane.
-
-**Size:** medium (one read route, one screen, a nav change). **Issues:** #20, done-when points 2 to 5.
-
-**Migrations:** none. **Release:** one merge.
-
-### Task 2B.1: The open-work read
-
-**Files:**
-- Create: `worker/src/loopboard/openwork.py` (pure rules), `worker/tests/test_openwork.py`
-- Modify: `worker/src/loopboard/reads.py` (`open_work(repo, *, project_key, now)`),
-  `worker/src/loopboard/routes/reads.py` (`GET /api/projects/{key}/open-work`, scope `read`), `docs/api.md`
-- Test: `worker/tests/test_reads_cost.py`
-
-**Interfaces (`openwork.py`):**
-- `QUIET_DAYS = 3`. `web/src/openWork.ts` mirrors it;
-  `test_openwork.py::test_web_and_worker_share_quiet_days` reads the TS file with a regex.
-- `next_of(task, items, derived, ask) -> {"who": "you"|"release"|"agent"|"source"|"human"|"nobody",
-  "name": str, "text": str}`: the design's list Next table, first match wins.
-- `last_change(items) -> {"at", "text"} | None`: the newest live link, worded `PR #<n> open|merged|live`,
-  `Issue #<n> · <raw status>`, `Orca #<n> <raw status>`, `Card <id> <raw status>`.
-- `last_of(task, items, line) -> {"at", "by", "text"}`: the newest progress line; else `last_change`; else
-  `Task created`/`Task edited` at the task's `last_activity_at`.
-- `moved_at(task, items, line) -> int`: the newest of `reads.task_activity` and the line's `at`.
-- `is_quiet(row, now) -> bool`: open, not parked, no `merged_not_live` as its only open work, not
-  `waits_on_you`, and `now - moved_at > QUIET_DAYS * 86400`. (The other option of the open question is a
-  one-line change here: started work only, `derived.status in ("in_progress", "review")`.)
-
-**Read (`reads.open_work`):** `load_tasks(project_id=..., open_only=True, with_parked=True)`, then drop the
-mirror tasks of decisions (`ask_tasks.py`: the task whose origin item is the decision's own ask item; Needs you
-lists them) and tasks of canceled epics; one select of the
-project's epic titles; one select of each task's newest progress line
-(`row_number() over (partition by i.task_id order by p.at desc) = 1`). Sort: `waits_on_you` first, then
-`moved_at` newest first. Parked rows go to `parked`, not `rows`.
-
-- [ ] **Step 1: Failing tests:**
-  - `test_rows_include_tasks_with_and_without_epic`
-  - `test_decision_copies_and_canceled_epics_left_out`
-  - `test_next_rules_first_match_wins`: one case per table row, including `not started` and `no run linked`
-  - `test_last_prefers_progress_then_link_then_task`
-  - `test_quiet_skips_on_you_release_and_parked`
-  - `test_quiet_after_quiet_days`
-  - `test_sort_on_you_first_then_newest`
-  - `test_open_work_cost`: at most 6 queries for a project of 300 tasks
-  - `test_web_and_worker_share_quiet_days`
-- [ ] **Step 2: Run** the tests. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the worker suite, including `test_api_doc.py`. Expected: PASS.
-- [ ] **Step 5: Commit**: `feat(worker): open-work read per project with the Quiet rule (#20)`.
-
-### Task 2B.2: The Open work screen
-
-**Files:**
-- Create: `web/src/screens/OpenWork.tsx`, `web/src/screens/OpenWork.test.tsx`, `web/src/openWork.ts`
-  (`QUIET_DAYS`, the chip filters, the age words)
-- Modify: `web/src/nav.ts` (screen `open-work`, `#/open-work?project=<KEY>[&quiet=1]`, English path and query
-  names), `web/src/App.tsx`, `web/src/types.ts`, `web/src/screens/taskDetail.css` or a new `openWork.css`
-
-**Layout (design § Nothing orphaned; mockup layout):**
-- **Header:** the project name, one muted line (`Every open task, with or without an epic · waits on you first,
-  then newest progress`; with Quiet: `Nothing moved for over 3 days · not waiting for the release or on you`),
-  a two-way switch `Open work` / `Epics board`, then the chips `All <n>`, `Quiet <n>`, `On you <n>`,
-  `No epic <n>`.
-- **List:** one panel (the slice-1 `Panel` style).
-  - **Wide (container 840 px or wider):** a heading row `TASK`, `WHAT · LAST PROGRESS`, `NEXT · EPIC`,
-    `LAST MOVED`; columns `112px`, the rest, `210px`, `70px`. Line 1: key, title (one line), Next (two lines at
-    most), age. Line 2: stage word, `Last` (two lines at most), epic (`No epic` muted italic).
-  - **Narrow:** per row, `<key> · <stage> · <epic>` and the age on the first line, then the title (two lines),
-    Next, and Last (two lines).
-- **Marks:** an amber dot before the age only for `waits_on_you` (amber `You` pill in Next); the red ringed dot
-  and `Quiet <n> d` in place of the age for quiet rows. No other amber.
-- **Foot:** `<n> in Backlog epics · show` expands the parked rows in place; a legend line under the panel.
-- **Empty:** `No open work in <project>.`; with Quiet and none: `Nothing is quiet.`
-
-- [ ] **Step 1: Failing tests:**
-  - `test_rows_in_one_panel_with_heading_inside`
-  - `test_chip_quiet_filters_and_sets_query`
-  - `test_on_you_row_is_the_only_amber`
-  - `test_quiet_row_shows_red_mark_and_days`
-  - `test_no_epic_rows_in_the_same_list`
-  - `test_parked_fold_expands`
-  - `test_narrow_row_order`
-- [ ] **Step 2: Run** the tests. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the web suite, lint and build. Expected: PASS.
-- [ ] **Step 5: Commit**: `feat(web): open-work list per project with a Quiet filter (#20)`.
-
-### Task 2B.3: Navigation: the project opens Open work; the No-epic lane goes
-
-**Files:**
-- Modify: `web/src/components/Sidebar.tsx` (the project row links to `open-work`; its epics stay under it),
-  `web/src/components/BottomNav.tsx` (the Projects sheet's project rows likewise), `web/src/screens/TasksBoard.tsx`
-  (no `No epic` lane), `worker/src/loopboard/reads.py` (`tasks_board` stops adding the `None` lane),
-  `web/src/screens/Board.tsx` (the `Open work` / `Epics board` switch on the project epics board)
-- Test: `Sidebar.test.tsx`, `BottomNav.test.tsx`, `TasksBoard.test.tsx`, `TasksBoard.backlog.test.tsx`,
-  `worker/tests/test_reads.py`
-
-(With the other option of the open question, a `List` switch on the Tasks board, this task changes only
-`TasksBoard.tsx` and keeps the lane.)
-
-- [ ] **Step 1: Failing tests:**
-  - `test_project_link_opens_open_work`
-  - `test_projects_sheet_opens_open_work`
-  - `test_tasks_board_has_no_no_epic_lane` (web and worker)
-  - `test_epics_board_switch_back_to_open_work`
-- [ ] **Step 2: Run** the tests. Expected: FAIL.
-- [ ] **Step 3: Implement.** Keep every existing board test's behaviour other than the lane.
-- [ ] **Step 4: Run** the full gate. Expected: PASS.
-- [ ] **Step 5: Commit**: `feat(web): projects open on their open work; the Tasks board loses its No-epic lane (#20)`.
-
-### Task 2B.4: Screens and gate
-
-- [ ] **Step 1:** Seed a local instance with one project of about 30 open tasks: some in epics and four
-  without, one waiting on the owner with an open PR, six Orca-linked with progress lines, nine with nothing
-  moved for weeks (back-dated `last_activity_at` through the ingest's `last_activity_at`), and five in a parked
-  epic.
-- [ ] **Step 2:** Shoot `#/open-work?project=<P>` and `&quiet=1` at 390, 1133 and 1440, light and dark. Log the
-  row count per view and confirm no element past the frame edge.
-- [ ] **Step 3:** Run the gate.
-
-**Done when:**
-- The list holds every open task of the project, with or without an epic; parked ones fold at the foot.
-- Quiet marks only rows that moved more than 3 days ago and neither wait on the owner nor only on the release.
-- An Orca-linked task's row reads the runner's newest line in `Last`.
-- The project link opens the list, and the Tasks board has no `No epic` lane.
-- The open-work read stays within its query cap.
-- The gate is green.
+The owner rejected the first design, an open-work list per project, on 14 Dec 2026 ("i dont like the open work
+list concept. please re-design again"). Three concepts are drawn for him to pick from: the board carries it, a
+project status page, or a what-moved feed (design § Part B). This slice gets its tasks, routes, tests and
+done-when once he picks. Everything it shows reads the progress lines 2A stores, so 2A does not wait for it.
 
 ---
 
@@ -721,8 +593,8 @@ sync.
   builds the same payload as the full sync for one record and posts it to `/api/ingest` with the same token and
   config. It is idempotent, so it may race the timed sync. Tests: argv allowlisted; payload equal to the full
   sync's entry for that record; no other record read.
-- **This repo, web:** refetch the task view and the open-work list on `visibilitychange` to visible. Test: a
-  focus event triggers one fetch.
+- **This repo, web:** refetch the task view (and 2B's project view, once built) on `visibilitychange` to
+  visible. Test: a focus event triggers one fetch.
 - **This repo, Worker:** nothing. No new route, token scope or Access path: `/api/ingest` already has its bypass
   app, and each source already has its ingest token.
 - **Owner's home repo (outside this repo):**
@@ -1019,10 +891,11 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - **`pr_counts`:** `{"live": n, "merged": n, "you": n, "checks": n, "agent": n, "draft": n}` over the task's
   live `github` links, with the same first-match rules as `prTag` (slice 1). Closed unmerged PRs are not
   counted.
-- **`last_change`:** `openwork.last_change(items)` from slice 2B, reused as is (the newest live link's short
-  ref and state). It is `null` with no links.
-- **`next_hint`:** the `text` of `openwork.next_of(...)` from slice 2B when `who` is `agent` or `source`, else
-  `null`; reused, not rewritten.
+- **`last_change`:** `{"at": ts, "text": str}` from the live link with the newest `last_activity_at`. The
+  text is the link's short ref (`PR #<n>`, `card <id>`, `Orca #<n>`) plus its state word (`merged`, `live`,
+  `in review`, `running`, `done`, `blocked`). It is `null` with no links. If slice 2B already built the same rule,
+  reuse it.
+- **`next_hint`:** the `next_step` of the newest open `orca`/`kanban` link with text, else `null`.
 - **`reply_code`:** the task's own, already a column.
 - **Mirror:** `web/src/brief.ts` gets `prBarFromCounts(pr_counts)` and `nextOfView(view)`, which reuse the
   slice-1 rules on these fields. `worker/tests/test_reads.py::test_pr_counts_match_web_tags` checks the tag
@@ -1112,6 +985,6 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - **Runner-written lines through a runner route:** slice 2C pushes through the connectors' one-record sync. A
   runner write route with runner tokens and a new event kind would let any runner write a line with no connector.
 - **The owner's own Orca comments as `You` rows** in the activity.
-- **Orca items with no project** stay in Unfiled only (no project's open-work list holds them).
+- **Orca items with no project** stay in Unfiled only (no project view holds them).
 - **The epic page in F, with the same Next rule (#10):** writing goals and descriptions to a standard (#13)
   makes the What row useful on every task.
