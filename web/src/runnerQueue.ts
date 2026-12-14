@@ -41,3 +41,9 @@ export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'revi
 export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
   !!q && !!(q.runner || q.tracked_only || q.review || q.messages.length > 0)
 
+
+// The task page's actions panel shows only when it holds something: an action this session may send, what was
+// already sent, or (an item tracked only) the link to answer at its source. A bare caption is not rendered.
+export const actionsShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
+  queueShown(q) && (q.messages.length > 0 || (q.can_send && queueKinds(q, 'task').length > 0)
+    || (q.tracked_only && !q.review && !!q.source_url))

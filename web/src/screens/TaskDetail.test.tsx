@@ -424,3 +424,25 @@ it('test_review_actions_sit_on_the_pr_row_and_task_actions_in_the_panel', async 
   const row = [...document.querySelectorAll('.pr-row')].find((r) => r.textContent!.includes('District pages'))!
   expect(within(row as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Send back', 'Close'])
 })
+
+it('test_actions_panel_absent_when_no_action', async () => {
+  mockWidth(1133)
+  // A session that may not send (not the owner) and nothing sent yet: no panel at all, not a bare caption.
+  const f = stubApi(pageRoutes(full(), queue({ can_send: false })))
+  const r = render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByRole('region', { name: 'Pull requests' })
+  // The queue is read after the task: let that read land before asserting the panel is absent.
+  await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).endsWith('/messages'))).toBe(true))
+  await new Promise((done) => setTimeout(done, 50))
+  expect(screen.queryByRole('region', { name: 'Back to the agent' })).toBeNull()
+  expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
+  r.unmount()
+  // What was already sent still shows, even when this session may not send more.
+  const sent = { id: 1, kind: 'validate', text: null, state: 'queued', created_at: 5, delivered_at: null, acted_at: null,
+    delivered_evidence: null, acted_evidence: null, reply: null, decision_code: null, pr: null }
+  stubApi(pageRoutes(full(), queue({ can_send: false, messages: [sent] })))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const panel = await screen.findByRole('region', { name: 'Back to the agent' })
+  expect(within(panel).queryAllByRole('button')).toHaveLength(0)
+  expect(panel.querySelectorAll('.rq-msg')).toHaveLength(1)
+})

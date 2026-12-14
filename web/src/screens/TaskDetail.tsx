@@ -18,7 +18,7 @@ import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
-import { queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
+import { actionsShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { useApi } from '../useApi'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse } from '../types'
@@ -173,7 +173,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
-            {q && (
+            {actionsShown(q) && (
               <Panel title={QUEUE.heading} className="td-actions">
                 <div className="panel-body runner-queue">
                   <QueueBody taskKey={taskKey} q={q} part="task" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
