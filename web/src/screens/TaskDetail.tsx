@@ -13,6 +13,7 @@ import TaskDetails from '../components/TaskDetails'
 import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
 import { Sheet, SheetContent, SheetTitle } from '../components/ui/sheet'
+import { prRepos } from '../activityRow'
 import { shortTime } from '../brief'
 import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
@@ -182,7 +183,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             )}
             <PrList links={t.links} review={review} />
             {!wide && sidebar}
-            <TaskActivity rows={rows} total={total} narrow={!wide} loading={loadingEarlier} onEarlier={() => void loadEarlier()}
+            <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
           {wide && <aside className="tp-side" aria-label="Decisions, epic and notes">{sidebar}</aside>}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, ChevronUp, CircleHelp, GitPullRequest, Link2 } from 'lucide-react'
-import { describeActivity, type ActivityText } from '../activity'
+import { rowLine } from '../activityRow'
 import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
 import type { ActivityRow } from '../types'
@@ -18,72 +18,46 @@ interface Props {
   narrow?: boolean
   // An open question: one system row after the newest, pointing at the answer box above.
   ask?: { code: string; at: number | null } | null
+  // How many repositories the task's PRs come from (a row names the repository only when it is more than one).
+  repos?: number
   now?: number
 }
 
-// Text a person wrote shows its first 200 characters; tapping Show all opens the rest.
-const CLAMP = 200
 const NARROW_ROWS = 4
-
-function ClampText({ text }: { text: ActivityText }) {
-  const [open, setOpen] = useState(false)
-  const long = text.body.length > CLAMP
-  const shown = long && !open ? `${text.body.slice(0, CLAMP)}…` : text.body
-  return (
-    <div className="td-quote">
-      {text.label && <span className="td-quote-label">{`${text.label}: `}</span>}
-      <span className="td-text-body">{shown}</span>
-      {long && (
-        <button type="button" className="td-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show all'}
-        </button>
-      )}
-    </div>
-  )
-}
-
 const rowKey = (row: ActivityRow) => (row.type === 'event' ? `e${row.id}` : `d${row.id}`)
 
-// A person's own row gets a name tag (You, or the agent's name); a system change gets a small icon.
-function Who({ row, by }: { row: ActivityRow; by: string | null }) {
-  const agent = row.type === 'event' && row.actor?.startsWith('agent:')
-  if (by === 'you' || agent) return <span className={`act-tag${by === 'you' ? ' act-you' : ''}`}>{by === 'you' ? 'You' : by}</span>
-  const Icon = row.type === 'decision' ? CircleHelp
+function Icon({ row }: { row: ActivityRow }) {
+  const I = row.type === 'decision' ? CircleHelp
     : row.kind.startsWith('item.') ? (row.item?.source === 'github' ? GitPullRequest : Link2) : ArrowRight
-  return <Icon className="act-icon" aria-hidden="true" />
+  return <I className="act-icon" aria-hidden="true" />
 }
 
-function Row({ row, now }: { row: ActivityRow; now: number }) {
-  const a = describeActivity(row)
-  const tagged = a.by === 'you' || (row.type === 'event' && row.actor?.startsWith('agent:'))
+// One row, one line: time, a name tag (a person or an agent wrote it) or an icon, then the text cut with an
+// ellipsis. A tap opens the row in full (and the link to its item); the full text is also the pointer's title.
+// An answer the owner gave wraps instead of being cut.
+function Row({ row, repos, now }: { row: ActivityRow; repos: number; now: number }) {
+  const [open, setOpen] = useState(false)
+  const r = rowLine(row, { repos })
+  const cls = ['act-row', open ? 'open' : r.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
   return (
-    <li className="act-row" data-id={rowKey(row)}>
+    <li className={cls} data-id={rowKey(row)}>
       <time className="act-time" dateTime={new Date(row.at * 1000).toISOString()} title={fmtWib(row.at)}>{shortTime(row.at, now)}</time>
-      <div className="act-body">
-        <div className="act-head">
-          <Who row={row} by={a.by} />
-          <div className="act-what">
-            {a.what && (
-              <span className="td-what">
-                {a.href ? <a href={a.href} target="_blank" rel="noreferrer">{a.what}</a> : a.what}
-              </span>
-            )}
-            {a.changes.length > 0 && (
-              <ul className="td-changes">
-                {a.changes.map((c, j) => <li key={j} className={a.what ? undefined : 'td-what'}>{c}</li>)}
-              </ul>
-            )}
-            {a.texts.map((t, j) => <ClampText key={j} text={t} />)}
-            {!tagged && a.by && <span className="td-by">{a.by}</span>}
-          </div>
+      {r.tag ? <span className={`act-tag${r.tag === 'You' ? ' act-you' : ''}`}>{r.tag}</span> : <Icon row={row} />}
+      <button type="button" className="act-line" aria-expanded={open} title={[r.line, ...r.detail].join('\n')}
+        onClick={() => setOpen(!open)}>{r.line}</button>
+      {open && (r.detail.length > 0 || r.href) && (
+        <div className="act-detail">
+          {r.detail.map((d, i) => <p key={i}>{d}</p>)}
+          {r.href && <a href={r.href} target="_blank" rel="noreferrer">{`Open ${r.name ?? 'link'}`}</a>}
         </div>
-      </div>
+      )}
     </li>
   )
 }
 
-// A task's activity (design F): a timestamped log, oldest first. Earlier pages load above the shown rows.
-export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, now = nowSeconds() }: Props) {
+// A task's activity (design F): a timestamped log, oldest first, one line per row. Earlier pages load above.
+export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1,
+  now = nowSeconds() }: Props) {
   const [all, setAll] = useState(false)
   const folded = narrow && !all
   const shown = folded ? rows.slice(0, NARROW_ROWS) : rows
@@ -104,16 +78,12 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
       )}
       {rows.length === 0 && !ask ? <p className="panel-body td-none">No activity yet.</p> : (
         <ol className="td-log act-log">
-          {[...shown].reverse().map((row) => <Row key={rowKey(row)} row={row} now={now} />)}
+          {[...shown].reverse().map((row) => <Row key={rowKey(row)} row={row} repos={repos} now={now} />)}
           {ask && (
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
-              <div className="act-body">
-                <div className="act-head">
-                  <CircleHelp className="act-icon" aria-hidden="true" />
-                  <span className="act-what">{`Asked ${ask.code} (answer box above)`}</span>
-                </div>
-              </div>
+              <CircleHelp className="act-icon" aria-hidden="true" />
+              <span className="act-line act-static">{`Asked ${ask.code} (answer box above)`}</span>
             </li>
           )}
         </ol>

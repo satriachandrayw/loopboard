@@ -105,7 +105,22 @@ container is about 890 px and still gets two columns.
    - **Hidden:** closed (not merged) PRs are not listed.
 6. **Activity:** a panel headed `ACTIVITY` (with `oldest first` on the right), oldest first.
    - **Fold:** the newest 10 rows show, and `<n> earlier updates` loads the next older page above them.
-   - **Rows:** each row is a time column, then a name tag or icon, then the text.
+   - **Rows, one line each** (owner's pick, 14 Dec 2026: "make the activity to be one-liner as possible"):
+     - **Layout:** a time column, then a name tag or an icon, then the text on one line, cut with an
+       ellipsis.
+     - **Opening a row:** a tap or click opens it in full, with its detail below and a link to its item. A
+       pointer also sees the full text as the row's title.
+     - **No actor line:** a small name tag (`You`, the agent's name) shows only when a person or an agent
+       wrote the row. System and connector rows get an icon and no name.
+     - **Connector wording is short,** with the item's title last so the ellipsis cuts the title, not the
+       event: `PR #443 opened · Store parties as rows`, `PR #5 merged · <title>`, `PR #5 went live · <title>`,
+       `Orca bot#4 added · <title>`, `Card <id> linked · <title>`. The repository shows only when the task's
+       pull requests come from more than one (`PR acme/app#443 opened · …`).
+     - **Rows someone wrote** (a note, a message, an agent's reply) are clamped to one line like the rest:
+       `<what> · <text>`, with the whole text on a tap.
+     - **The one exception is an answer the owner gave:** `D-12 answered · <his answer>` wraps instead of
+       being cut, so his own answer is never hidden. The question is in the row's detail.
+     - **Brief:** the brief's `Last` row uses the same one-line wording.
    - **A sent nudge** shows `Delivered <time>` and `<agent> acted <time>` under its text, and the agent's
      reply as its own row when there is one.
    - **An open question** shows as a system row: `<agent> asked <code> (answer box above)`.

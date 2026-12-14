@@ -10,52 +10,77 @@ const ev = (id: number, kind: string, payload: Record<string, unknown>, extra: R
   type: 'event', id, at: 100, actor: 'hermes', via: 'api', kind, payload, ...extra,
 } as ActivityRow)
 
-const show = (rows: ActivityRow[]) =>
-  render(<TaskActivity rows={rows} total={rows.length} />)
+const show = (rows: ActivityRow[], repos = 1) =>
+  render(<TaskActivity rows={rows} total={rows.length} repos={repos} />)
+const line = (row: Element) => row.querySelector('.act-line') as HTMLButtonElement
 
-it('test_row_says_what_changed_and_who_in_plain_words', () => {
+it('test_row_says_what_changed_in_plain_words_without_an_actor_line', () => {
   const { container } = show([ev(1, 'task.updated', { waiting_on: { from: 'human:owner', to: 'agent:hermes' } },
     { actor: 'github-sync-1794502819' })])
-  const row = container.querySelector('.td-log li') as HTMLElement
-  expect(within(row).getByText('Waiting on: you → Hermes')).toBeTruthy()
-  expect(row.textContent).toContain('GitHub sync')
-  expect(row.textContent).not.toContain('github-sync-1794502819')
+  const row = container.querySelector('.act-row')!
+  expect(line(row).textContent).toBe('Waiting on: you → Hermes')
+  // A connector's row: an icon, no name tag and no actor line.
+  expect(row.querySelector('.act-tag')).toBeNull()
+  expect(row.querySelector('.act-icon')).toBeTruthy()
+  expect(row.textContent).not.toContain('GitHub sync')
 })
 
-it('test_long_text_shows_200_characters_then_expands', async () => {
+it('test_each_row_is_one_line_and_opens_in_full', async () => {
   const text = 'a'.repeat(190) + ' ' + 'tail-words '.repeat(10)
-  show([ev(1, 'task.message_queued', { kind: 'send_back', runner: 'hermes', message: 2 },
-    { message: { kind: 'send_back', text } })])
-  const body = document.querySelector('.td-text-body') as HTMLElement
-  expect(body.textContent).toBe(text.slice(0, 200) + '…')
-  await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-  expect(body.textContent).toBe(text)
-  await userEvent.click(screen.getByRole('button', { name: 'Show less' }))
-  expect(body.textContent).toBe(text.slice(0, 200) + '…')
+  const { container } = show([ev(1, 'task.message_queued', { kind: 'send_back', runner: 'hermes', message: 2 },
+    { actor: 'owner@example.com', message: { kind: 'send_back', text } })])
+  const row = container.querySelector('.act-row')!
+  const btn = line(row)
+  // One line, cut by CSS; the full text is the pointer's title and one tap away.
+  expect(row.className).toBe('act-row')
+  expect(btn.getAttribute('title')).toContain(text.trim())
+  expect(btn.getAttribute('aria-expanded')).toBe('false')
+  expect(row.querySelector('.act-detail')).toBeNull()
+  await userEvent.click(btn)
+  expect(btn.getAttribute('aria-expanded')).toBe('true')
+  expect(row.className).toBe('act-row open')
+  expect(row.querySelector('.act-detail')!.textContent).toContain(text.trim())
+  await userEvent.click(btn)
+  expect(row.querySelector('.act-detail')).toBeNull()
 })
 
-it('test_short_text_has_no_expand_button', () => {
-  show([ev(1, 'task.message_acted', { message: 2, reply: 'Fixed in #9.' })])
-  expect(screen.getByText('Fixed in #9.')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
-})
-
-it('test_link_row_points_at_the_item', () => {
+it('test_link_row_points_at_the_item_when_opened', async () => {
   show([ev(1, 'item.linked', { task_key: 'DEMO-1' }, {
-    subject_type: 'item',
+    subject_type: 'item', actor: 'github-sync-1',
     item: { source: 'github', title: 'fix: retry uploads', url: 'https://github.com/o/r/pull/5', external_id: 'o/r#5' },
   })])
-  const a = screen.getByRole('link', { name: 'Linked GitHub PR o/r#5: fix: retry uploads' }) as HTMLAnchorElement
+  const btn = screen.getByRole('button', { name: 'PR #5 linked · fix: retry uploads' })
+  await userEvent.click(btn)
+  const a = screen.getByRole('link', { name: 'Open PR #5' }) as HTMLAnchorElement
   expect(a.href).toBe('https://github.com/o/r/pull/5')
 })
 
-it('test_decision_row_shows_the_answer_text', () => {
-  show([{
+it('test_repo_shows_when_prs_span_repos', () => {
+  show([ev(1, 'item.created', {}, { item: { source: 'github', title: 'T', url: null, external_id: 'o/r#5' } })], 2)
+  expect(screen.getByRole('button', { name: 'PR o/r#5 opened · T' })).toBeTruthy()
+})
+
+it('test_decision_row_keeps_the_whole_answer', () => {
+  const { container } = show([{
     type: 'decision', at: 100, id: 4, reply_code: 'D-12', question: 'Ship on Friday?', status: 'answered',
     answer: 'Yes, ship it.', answered_by: 'owner@example.com', task_key: 'DEMO-1', options: [], pick: null, target: null,
     answered_via: 'loopboard', answered_at: 100, outcome_evidence: null,
   } as unknown as ActivityRow])
-  expect(screen.getByText('Decision D-12 answered')).toBeTruthy()
-  expect(screen.getByText('Yes, ship it.')).toBeTruthy()
-  expect(document.querySelector('.td-log li .act-tag')!.textContent).toBe('You')
+  const row = container.querySelector('.act-row')!
+  expect(line(row).textContent).toBe('D-12 answered · Yes, ship it.')
+  // His answer wraps instead of being cut.
+  expect(row.className).toBe('act-row wrap')
+  expect(within(row as HTMLElement).getByText('You').className).toBe('act-tag act-you')
+})
+
+it('test_row_text_is_cut_to_one_line_by_the_stylesheet', async () => {
+  const css = (await import('../screens/taskDetail.css?raw')).default.replace(/\s+/g, ' ')
+  const rule = (sel: string) => new RegExp(`${sel.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+  expect(rule('.act-line')).toMatch(/white-space: nowrap/)
+  expect(rule('.act-line')).toMatch(/text-overflow: ellipsis/)
+  expect(rule('.act-line')).toMatch(/overflow: hidden/)
+  // Opened rows and an answer he gave wrap.
+  expect(css).toContain('.act-row.open .act-line, .act-row.wrap .act-line { white-space: normal;')
+  // No separate actor line any more.
+  expect(css).not.toContain('.td-by { display: block')
 })

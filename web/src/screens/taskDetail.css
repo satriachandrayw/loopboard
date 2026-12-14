@@ -230,17 +230,25 @@ section.panel-you { border-color: var(--you); }
   font-weight: 600; text-align: left; cursor: pointer; }
 .act-earlier svg { width: 14px; height: 14px; }
 .act-log { padding: 0 12px; }
-.act-log > li.act-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; font-size: 13.5px; }
+/* One line per row (Satria, 14 Dec 2026): time, a name tag or an icon, then the text cut with an ellipsis.
+   A tap opens the row (it wraps, and its detail shows below); an answer the owner gave wraps (`wrap`). */
+.act-log > li.act-row { display: grid; grid-template-columns: 40px auto minmax(0, 1fr); align-items: baseline;
+  column-gap: 8px; padding: 6px 0; font-size: 13.5px; line-height: 20px; }
 .act-log > li.act-row:last-child { border-bottom: 0; }
-.act-time { padding-top: 1px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.act-head { display: flex; align-items: flex-start; gap: 8px; }
-.act-what { flex: 1; min-width: 0; }
-.act-log .td-what { font-weight: 500; }
-.act-what .td-by { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); }
-.act-tag { flex: none; margin-top: 1px; padding: 0 6px; border-radius: 4px; background: var(--secondary); color: var(--text);
-  font-size: 11px; font-weight: 700; line-height: 18px; }
+.act-time { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.act-line { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.act-line:hover { color: var(--td-blue); }
+.act-row.open .act-line, .act-row.wrap .act-line { white-space: normal; overflow-wrap: anywhere; }
+.act-static { cursor: default; }
+.act-static:hover { color: var(--text); }
+.act-detail { grid-column: 3; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.act-detail p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.act-detail a { color: var(--td-blue); font-weight: 600; }
+.act-tag { align-self: center; padding: 0 6px; border-radius: 4px; background: var(--secondary); color: var(--text);
+  font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .act-tag.act-you { background: color-mix(in oklab, var(--td-blue) 14%, transparent); color: var(--td-blue); }
-.act-icon { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--mute); }
+.act-icon { align-self: center; width: 14px; height: 14px; color: var(--mute); }
 
 /* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
 .td-sheet.td-details-sheet { max-height: none; height: 100%; }
@@ -259,5 +267,3 @@ section.panel-you { border-color: var(--you); }
 .td-q .answer-options legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .td-q .answer-option { padding: 6px 10px; }
 .td-q .answer-form button[type="submit"] { padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
-.act-log .td-what a { text-decoration: none; }
-.act-log .td-what a:hover { text-decoration: underline; }

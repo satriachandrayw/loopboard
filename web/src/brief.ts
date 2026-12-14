@@ -1,6 +1,6 @@
 // Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
-import { describeActivity } from './activity'
+import { rowLine } from './activityRow'
 import { formatAge, nowSeconds } from './format'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
@@ -98,18 +98,11 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   return { who: 'nobody', name: 'Nobody', text: '' }
 }
 
-// One line for an activity row, in the activity's own wording (#12).
-export function activityLine(row: ActivityRow): string {
-  const a = describeActivity(row)
-  if (a.what && a.changes.length) return `${a.what} · ${a.changes[0]}`
-  return a.what || a.changes.join('; ') || a.texts[0]?.body || ''
-}
-
-// The last thing that happened: the newest activity row.
-export function lastOf(rows: ActivityRow[]): { at: number; text: string } | null {
+// The last thing that happened: the newest activity row, in the activity's own one-line wording.
+export function lastOf(rows: ActivityRow[], repos = 1): { at: number; text: string } | null {
   if (!rows.length) return null
   const newest = rows.reduce((a, b) => (b.at > a.at ? b : a))
-  return { at: newest.at, text: activityLine(newest) }
+  return { at: newest.at, text: rowLine(newest, { repos }).line }
 }
 
 const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })

@@ -114,7 +114,9 @@ it('test_last_uses_activity_wording', () => {
   expect(lastOf(rows)).toEqual({ at: 300, text: 'Status: todo → review' })
   const item = [{ type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
     payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } }] as ActivityRow[]
-  expect(lastOf(item)!.text).toMatch(/^GitHub PR acme\/app#5: Reader v2 · Merged: none → /)
+  // The same one-line wording as the activity rows.
+  expect(lastOf(item)!.text).toBe('PR #5 merged · Reader v2')
+  expect(lastOf(item, 2)!.text).toBe('PR acme/app#5 merged · Reader v2')
 })
 
 it('test_short_time_today_and_older', () => {

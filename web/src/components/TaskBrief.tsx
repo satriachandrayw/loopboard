@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Bot, Package, User } from 'lucide-react'
+import { prRepos } from '../activityRow'
 import { agentMarker, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
 import { nowSeconds } from '../format'
 import type { ActivityRow, TaskDetailResponse } from '../types'
@@ -42,7 +43,7 @@ export default function TaskBrief({ task: t, activity, now = nowSeconds() }: {
   const next = nextOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text
-  const last = lastOf(activity)
+  const last = lastOf(activity, prRepos(links))
   const note = markerNote(marker, now)
   return (
     <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} />} label="Brief" className="td-brief">

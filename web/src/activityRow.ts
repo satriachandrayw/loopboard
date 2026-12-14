@@ -1,0 +1,89 @@
+// One activity row as one line (task page F; Satria, 14 Dec 2026: "make the activity to be one-liner as possible").
+// `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
+// `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
+// `wrap`: an answer the owner gave is never cut, so its row may wrap.
+import { actorName, describeActivity, personName } from './activity'
+import type { ActivityRow, TaskLink } from './types'
+
+export interface RowLine {
+  line: string
+  detail: string[]
+  tag: string | null
+  wrap: boolean
+  href?: string
+  // What the link in the opened row is called (`PR #5`), when there is one.
+  name?: string
+}
+
+const SHORT: Record<string, string> = {
+  github: 'PR', 'github-issues': 'Issue', kanban: 'Card', orca: 'Orca', paperclip: 'Paperclip', 'hermes-asks': 'Ask',
+  asks: 'Ask', 'hermes-threads': 'Thread',
+}
+const NUMBERED = new Set(['github', 'github-issues'])
+const REPO_NUM = /^(.+)#(\d+)$/
+
+// How many repositories the task's pull requests come from: the row names the repository only when it is more than one.
+export function prRepos(links: TaskLink[]): number {
+  return new Set(links.filter((l) => l.source === 'github').map((l) => REPO_NUM.exec(l.external_id)?.[1] ?? l.external_id)).size
+}
+
+function shortName(source: string, externalId: string | null | undefined, repos: number): string {
+  const kind = SHORT[source] ?? source
+  if (!externalId) return kind
+  const m = NUMBERED.has(source) ? REPO_NUM.exec(externalId) : null
+  return `${kind} ${m && repos <= 1 ? `#${m[2]}` : externalId}`
+}
+
+const toValue = (v: unknown) => (v && typeof v === 'object' && 'to' in v ? (v as { to: unknown }).to : v)
+const join = (parts: (string | null | undefined)[]) => parts.filter((p) => p && p.trim()).join(' · ')
+
+function tagOf(actor: string | null | undefined): string | null {
+  if (!actor) return null
+  if (actor.includes('@') || actor.startsWith('human:')) return 'You'
+  if (actor.startsWith('agent:')) return personName(actor)
+  return null
+}
+
+const DECISION_VERB: Record<string, string> = {
+  open: 'asked', answered: 'answered', picked_up: 'picked up', done: 'done', failed: 'failed', moot: 'closed as moot',
+  canceled: 'canceled', expired: 'expired',
+}
+
+export function rowLine(row: ActivityRow, { repos = 1 }: { repos?: number } = {}): RowLine {
+  if (row.type === 'decision') {
+    const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
+    const answer = row.answer?.trim()
+    const yours = actorName(row.answered_by) === 'you' || (!row.answered_by && !!row.answered_via && !!answer)
+    const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
+      row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
+    return {
+      line: join([`${row.reply_code} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
+      detail, tag: yours ? 'You' : null, wrap: !!answer,
+    }
+  }
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const d = describeActivity(row)
+  const texts = d.texts.map((t) => (t.label ? `${t.label}: ${t.body}` : t.body))
+  const tag = tagOf(row.actor)
+  const it = row.item
+  if (it && row.kind.startsWith('item.')) {
+    const name = shortName(it.source, it.external_id, repos)
+    const opened = NUMBERED.has(it.source) ? 'opened' : 'added'
+    let head: string
+    switch (row.kind) {
+      case 'item.created': head = `${name} ${opened}`; break
+      case 'item.linked': head = `${name} linked`; break
+      case 'item.unlinked': head = `${name} unlinked`; break
+      case 'item.filed': head = `${name} ${p.filing === 'ignored' ? 'ignored' : 'filed'}`; break
+      case 'item.deployed': head = `${name} went live`; break
+      default:
+        head = toValue(p.live_at) ? `${name} went live` : toValue(p.merged_at) ? `${name} merged` : join([name, d.changes[0]])
+    }
+    const extra = row.kind === 'item.updated' && !toValue(p.live_at) && !toValue(p.merged_at) ? d.changes.slice(1) : d.changes
+    return {
+      line: join([head, it.title]), detail: [...extra.filter((c) => !c.startsWith('Merged:') && !c.startsWith('Live:')), ...texts],
+      tag, wrap: false, href: it.url ?? undefined, name,
+    }
+  }
+  return { line: join([d.what, ...d.changes, d.texts[0]?.body]), detail: texts, tag, wrap: false, href: d.href }
+}

@@ -1,0 +1,83 @@
+import { expect, it } from 'vitest'
+import { prRepos, rowLine } from './activityRow'
+import type { ActivityRow, TaskLink } from './types'
+
+const ev = (kind: string, payload: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+  ({ type: 'event', id: 1, at: 100, actor: 'github-sync-1794502819', via: 'ingest', kind, payload, ...extra }) as ActivityRow
+const pr = (n: number, title = 'Store parties as rows', repo = 'acme/app') =>
+  ({ source: 'github', title, url: `https://github.com/${repo}/pull/${n}`, external_id: `${repo}#${n}` })
+
+it('test_connector_rows_are_short_and_untagged', () => {
+  expect(rowLine(ev('item.created', {}, { item: pr(443) }))).toMatchObject({
+    line: 'PR #443 opened · Store parties as rows', tag: null, wrap: false, href: 'https://github.com/acme/app/pull/443' })
+  expect(rowLine(ev('item.linked', {}, { item: pr(5) })).line).toBe('PR #5 linked · Store parties as rows')
+  expect(rowLine(ev('item.deployed', {}, { item: pr(5) })).line).toBe('PR #5 went live · Store parties as rows')
+  expect(rowLine(ev('item.updated', { merged_at: { from: null, to: 400 } }, { item: pr(5) })).line)
+    .toBe('PR #5 merged · Store parties as rows')
+  expect(rowLine(ev('item.updated', { live_at: { from: null, to: 400 } }, { item: pr(5) })).line)
+    .toBe('PR #5 went live · Store parties as rows')
+  expect(rowLine(ev('item.updated', { status_category: { from: 'review', to: 'done' } }, { item: pr(5) })).line)
+    .toBe('PR #5 · Status: review → done · Store parties as rows')
+  // Other sources keep their own id; a card is a card.
+  const orca = { source: 'orca', title: 'Night walk', url: null, external_id: 'bot#4' }
+  expect(rowLine(ev('item.created', {}, { item: orca })).line).toBe('Orca bot#4 added · Night walk')
+  const card = { source: 'kanban', title: 'Fix export', url: null, external_id: 't_9' }
+  expect(rowLine(ev('item.linked', {}, { item: card })).line).toBe('Card t_9 linked · Fix export')
+})
+
+it('test_repo_named_only_when_prs_span_repos', () => {
+  expect(rowLine(ev('item.created', {}, { item: pr(443) }), { repos: 2 }).line).toBe('PR acme/app#443 opened · Store parties as rows')
+  const links = [
+    { source: 'github', external_id: 'acme/app#1' }, { source: 'github', external_id: 'acme/app#2' },
+    { source: 'orca', external_id: 'bot#4' },
+  ] as TaskLink[]
+  expect(prRepos(links)).toBe(1)
+  expect(prRepos([...links, { source: 'github', external_id: 'acme/api#3' } as TaskLink])).toBe(2)
+})
+
+it('test_tag_only_for_a_person_or_an_agent', () => {
+  expect(rowLine(ev('task.created', {}, { actor: 'owner@example.com' })).tag).toBe('You')
+  expect(rowLine(ev('task.created', {}, { actor: 'human:owner' })).tag).toBe('You')
+  expect(rowLine(ev('task.message_acted', { reply: 'Fixed in #9.' }, { actor: 'agent:bot' })).tag).toBe('Bot')
+  for (const actor of ['github-sync-1794502819', 'cron', 'hermes', 'ui-rw', 'source:CI']) {
+    expect(rowLine(ev('task.created', {}, { actor })).tag).toBeNull()
+  }
+})
+
+it('test_task_rows_one_line_with_detail', () => {
+  const r = rowLine(ev('task.updated', { waiting_on: { from: 'human:owner', to: 'agent:bot' }, status: { from: 'todo', to: 'review' } }))
+  expect(r.line).toBe('Waiting on: you → Bot · Status: todo → review')
+  expect(rowLine(ev('task.created')).line).toBe('Task created')
+  const long = 'word '.repeat(80).trim()
+  const g = rowLine(ev('task.updated', { goal: { from: null, to: long } }))
+  expect(g.line).toBe(`Goal: changed · ${long}`)
+  expect(g.wrap).toBe(false)
+  expect(g.detail).toEqual([long])
+})
+
+it('test_written_text_is_one_line_clamped_with_detail', () => {
+  const text = 'Please retry the night walk at 20 per job and tell me when the first court is done.'
+  const r = rowLine(ev('task.message_queued', { kind: 'send_back', runner: 'orca', message: 2 },
+    { actor: 'owner@example.com', message: { kind: 'send_back', text } }))
+  expect(r.tag).toBe('You')
+  expect(r.line.endsWith(` · ${text}`)).toBe(true)
+  expect(r.wrap).toBe(false)
+  expect(r.detail).toContain(text)
+  expect(rowLine(ev('task.message_acted', { reply: 'Fixed in #9.' }, { actor: 'agent:bot' })).line).toBe('Agent replied · Fixed in #9.')
+})
+
+const dec = (extra: Record<string, unknown>) => ({
+  type: 'decision', at: 100, id: 4, reply_code: 'D-12', question: 'Ship on Friday?', status: 'answered', answer: 'Yes, ship it.',
+  answered_by: 'owner@example.com', answered_via: 'loopboard', answered_at: 100, task_key: 'DEMO-1', options: [], pick: null,
+  target: null, outcome_evidence: null, ...extra,
+}) as unknown as ActivityRow
+
+it('test_an_answer_he_gave_is_never_cut', () => {
+  const r = rowLine(dec({}))
+  expect(r).toMatchObject({ line: 'D-12 answered · Yes, ship it.', tag: 'You', wrap: true })
+  expect(r.detail).toEqual(['Question: Ship on Friday?'])
+  // The asks ingest stores no name, only the channel: still his answer.
+  expect(rowLine(dec({ answered_by: null, answered_via: 'telegram' })).tag).toBe('You')
+  const open = rowLine(dec({ status: 'open', answer: null, answered_by: null, answered_via: null }))
+  expect(open).toMatchObject({ line: 'D-12 asked · Ship on Friday?', tag: null, wrap: false })
+})
