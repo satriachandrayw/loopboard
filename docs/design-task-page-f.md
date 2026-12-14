@@ -1,8 +1,9 @@
 # Task page F: a tracker page that explains itself
 
-GitHub issues #17, #18 and #19. After three mockup rounds the owner picked one design, called F here, for the
-task page, the board card and the Needs you row. This document is the spec the build follows. Its plan is
-`docs/plans/2026-12-14-task-page-f.md`.
+GitHub issues #17, #18, #19 and #20. After three mockup rounds the owner picked one design, called F here, for
+the task page, the board card and the Needs you row. Issue #20 adds one slice right after the task page: runner
+progress on every task, and one open-work list per project (§ Nothing orphaned). This document is the spec the
+build follows. Its plan is `docs/plans/2026-12-14-task-page-f.md`.
 
 ## Why
 
@@ -203,7 +204,7 @@ right:
 | amber `You` + `answer <code> below` | the task has an open question (`ask` with a reply code) |
 | amber `You` + the ask's question | another `human:` ask |
 | grey `Waits for the release` | the task's only open work is merged, not live |
-| grey agent name + the newest running link's `next_step` (or `is working on it`) | `waiting_on` is an `agent:` |
+| grey agent name + the newest running link's `next_step` (or `is working on it`); with no running link, `not started` (todo) or `no run linked` | `waiting_on` is an `agent:` |
 | grey `Waiting on <source>` | `waiting_on` is a `source:` |
 | `Nobody` | none of the above |
 
@@ -237,7 +238,7 @@ beats at least hourly and a running card with no beat for over an hour counts as
 - **What counts:** an agent link is a linked item from `kanban` or `orca`. An active run is such a link in
   category `in_progress`.
 - **Paperclip:** its links have no beat source yet, so they never make a task `Working` or `Quiet`.
-- **Data:** per item `beat_at` and `beat_note`, sent by the connectors (plan slice 3):
+- **Data:** per item `beat_at` and `beat_note`, sent by the connectors (plan slice 4):
   - The Kanban beat is the card's newest `heartbeat` event; its note only with an opt-in.
   - The Orca beat is a working dispatch whose `worker-show` reports `liveness: live`, stamped at collection
     time, with the dispatch title as its note.
@@ -289,24 +290,190 @@ The release roll-up row keeps its meaning. Its strip shows purple segments and `
 0 of <n> live`, its body reads `Release · oldest merged <date>` over `<n> merged, waiting for the release`,
 and its button is `Review`.
 
+## Nothing orphaned: runner progress on every task, one open-work list per project
+
+Issue #20. The owner, 14 Dec 2026: "the main idea of i building loopboard is to track all my project's since the
+works are scattered across many apps" ... "leaving many left idea or progress that out of my watch, being
+orphan so many times."
+
+His example was a content plan run from an Orca item. It is on the board, linked to its Orca item and its GitHub
+issue, but it cannot be followed from Loopboard:
+- it has no epic, so it sits in the last "No epic" lane of the project's Tasks board;
+- it has no goal;
+- its activity is six `waiting_on` flips, while the runner's own progress (a post queued, a post scheduled, a
+  piece handed to a maker) stays on the Orca item.
+
+On the owner's board on 14 Dec, 52 of 326 open tasks had no epic, and 29 had runner progress Loopboard does not
+read (27 through an Orca item, 2 through a Kanban card).
+
+### What the owner sees when it is live
+
+**Part A, runner progress on the task.** On a task linked to an Orca item or a Kanban card:
+- the brief's `Last` row reads the runner's newest line, `<time> · <who>: <text>` (for example
+  `20:19 · Bot: Reel scheduled for Thu 20:00. The posting check passed.`);
+- the activity shows each progress line as its own row, tagged with the runner's name;
+- `waiting_on` flips and other runner status changes fold behind one `Show sync changes (<n> hidden)` line at
+  the foot of the activity panel. Pull request and issue changes (opened, merged, live) stay in the log.
+
+**Part B, the open-work list.** Each project has one list, `Open work`, of every open task in the project, with
+or without an epic, one row each:
+- the task key, the stage word (`Todo`, `In progress`, `Review`) and the epic (`No epic` in muted italics);
+- the title;
+- `Next`: who holds the next step and what it is (the Next rule below);
+- `Last`: the newest progress line and its time (the Last rule below);
+- on the right, how long ago the task last moved, or the Quiet mark.
+
+Chips over the list filter it: `All <n>`, `Quiet <n>`, `On you <n>`, `No epic <n>`. Tasks of a Backlog (parked)
+epic fold into one line at the foot, `<n> in Backlog epics · show`, and are never Quiet.
+
+### Part A: what the runners record, and what Loopboard reads
+
+| Runner record | Read today | Read with this slice |
+| --- | --- | --- |
+| Orca item: the bot's comments (its own progress words, markdown) | no | the first paragraph, cut to 300 characters |
+| Orca item: the owner's comments (his answers) | no | no (answers with a decision code already reach the decision log) |
+| Orca item: status changes | as the item's status | unchanged (these are the `waiting_on` flips) |
+| Orca worker: its report (`subject`, `body`) | no | the subject only, cut to 300 |
+| Kanban card: comments (author, body) | no | the first paragraph, cut to 300 |
+| Kanban card: the summary of a `completed` or `review_requested` event (the card's result) | no | yes, cut to 300 |
+| Kanban card: the reason of a `blocked` event | only its `kind` | the reason, cut to 300 |
+| Kanban card: heartbeat notes | no | no (slice 4, the heartbeat) |
+| Kanban card: the `result` column | no | no (it is empty on most cards; the `completed` summary carries the result) |
+
+This reverses one rule of `docs/design-source-text.md`, which kept Orca comments, worker reports and Kanban
+comments and summaries unread.
+
+**Ingest field.** An item may carry `progress`: at most 5 entries, newest first, each
+`{ref, at, by, kind, text}`:
+- `ref`: the source's own id for the line (an Orca event id, `report:<dispatch>`, `comment:<id>` or
+  `event:<id>` for Kanban), 1 to 80 characters;
+- `at`: when it was written; `by`: who wrote it (the Orca bot's name, the Kanban comment's author or the card's
+  assignee), 1 to 64 characters;
+- `kind`: `comment`, `report`, `result` or `blocked`;
+- `text`: 1 to 300 characters, plain text (the connector strips markdown emphasis and joins the paragraph's
+  lines).
+
+A 100-item ingest with 5 lines each is about 175 KB. An older Worker refuses the unknown `progress` key (422,
+the whole request), so each connector sends it only with `send_progress = true` (off by default), switched on
+once the Worker that takes it is live, as `send_body` and `send_beat` are.
+
+**Storage.** Migration `0015_progress.sql` (expand-only): a new table `progress` (`item_id`, `ref`, `at`, `by`,
+`kind`, `text`, `created_at`), unique on `(item_id, ref)`. Ingest adds one `insert or ignore` statement to its
+existing batch when any item carries lines, so a line is stored once however often a sync re-sends it, the
+ingest call budget stays as it is, and old code ignores the table. No event row is written per line; the line is
+the record. Text is shown through the Worker's existing secret redaction.
+
+**How the connectors read.**
+- **Orca:** one more allowed command, `bot item show <n> --json [--after <event id>]`, for open items only. The
+  connector keeps each item's newest seen event id and `lastActivityAt` in its state file and reads an item
+  again only when its `lastActivityAt` moved, so a quiet sync reads nothing new. Worker report subjects are
+  already in the item list's dispatch links: no extra read.
+- **Kanban:** the read-only events pass already in place also selects `task_comments` and the `summary` and
+  `reason` of `completed`, `review_requested` and `blocked` events, for the listed cards, in the same pass.
+
+**On the task page** (slice 1's page):
+- the activity read adds the task's progress lines (one query, task page only) as rows of type `progress`;
+- the default activity hides sync changes: a `task.updated` whose only change is `waiting_on`, and an
+  `item.updated` of an `orca` or `kanban` item whose only changes are its status, waiter, block reason, next
+  step, title or activity time. `?changes=all` shows them, and the response counts them (`sync_hidden`);
+- `Last` keeps its rule (the newest activity row), which now is the newest progress line when there is one.
+
+### Part B: the open-work list
+
+**Rows:** every task of the project whose derived status is `todo`, `in_progress` or `review`, except the mirror
+tasks of decisions (one per decision code, made from its ask item; Needs you lists them) and tasks of canceled
+epics.
+
+**Order:** tasks that wait on the owner (`waits_on_you`) first, then the newest move first, so quiet rows sink to
+the bottom.
+
+**Next** (the brief's Next rule, read from the row's own data):
+
+| Next shows | When |
+| --- | --- |
+| amber `You` + the ask's question | the task waits on the owner with a question (`waits_on_you`) |
+| grey `Waits for the release` | the task's only open work is merged, not live |
+| grey agent name + the newest running Orca or Kanban link's `next_step` | `waiting_on` is an `agent:` and such a link runs |
+| grey agent name + `not started` (todo) or `no run linked` | `waiting_on` is an `agent:` and no link runs |
+| grey source name + the Orca item's wait text, else `Waiting on <source>` | `waiting_on` is a `source:` |
+| grey `You` + `no question recorded` | `waiting_on` is a `human:` with nothing to answer |
+| `Nobody` | none of the above |
+
+**Last** (first match wins):
+1. the newest progress line: `<time> · <who>: <text>`;
+2. the newest live link's change: `PR #<n> open`, `PR #<n> merged`, `PR #<n> live`, `Issue #<n> · <state>`,
+   `Orca #<n> <status>`, `Card <id> <status>`;
+3. `Task created` or `Task edited`, at the task's own time.
+
+**Moved:** the newest of the task's own activity time, its live links' activity times and its newest progress
+line. The right-hand column shows its age (`16 h`, `22 d`).
+
+**Quiet.** A row is Quiet when all of these hold:
+- it is open and not in a Backlog epic;
+- it does not only wait for the release (`merged_not_live`);
+- it does not wait on the owner with a question (that is Needs you's job);
+- it has not moved for more than `QUIET_DAYS` days.
+
+`QUIET_DAYS = 3`, one constant in the Worker, mirrored in the web code with a cross-file test. The Quiet mark is
+the heartbeat's red ringed dot with `Quiet <age>` in days: same word and colour as the heartbeat's Quiet (work
+that should move and has not), on a clock of days instead of an hour.
+
+The threshold was picked from a count of the owner's open work on 14 Dec (303 open tasks outside Backlog epics):
+
+| Quiet after | Every row except release and on-you waits | Started work only (in progress, review) |
+| --- | --- | --- |
+| 2 days | 61 | 5 |
+| 3 days | 60 | 4 |
+| 5 days | 60 | 4 |
+| 7 days | 60 | 4 |
+
+The count barely moves with the threshold: most quiet rows are planned todo tasks that no runner ever started
+(56 of 60), which are the orphans the issue is about, and the rest are tasks marked in progress by hand weeks ago
+with no run linked. Three days matches the Orca stall threshold.
+
+**Where it lives** (the plan's pick; the other options are one route change each):
+- The project link in the sidebar and in the phone's Projects sheet opens `Open work`
+  (`#/open-work?project=<KEY>`; `&quiet=1` for the Quiet chip). A two-way switch at the top, `Open work` and
+  `Epics board`, leads to today's project epics board.
+- The project Tasks board drops its `No epic` lane: that work is in the list.
+- Stalled stays as it is.
+
+**Read:** `GET /api/projects/{key}/open-work` returns `{project, quiet_days, counts: {all, quiet, on_you,
+no_epic, parked}, rows, parked}`. Each row: `key`, `summary`, `status`, `epic` (`{key, title}` or null),
+`waits_on_you`, `parked`, `next` (`{who, name, text}`), `last` (`{at, by, text}`), `moved_at`, `quiet`. It
+loads the project's open tasks with their links once, plus one select of the epics' titles and one select of
+each task's newest progress line.
+
+### Split and order
+
+The slice ships as two parts, A first:
+- **Part A** (runner progress) carries the data. Without it, the example task's row would read
+  `worker running: <the worker's title>` instead of the runner's line about where the work stands.
+- **Part B** (the list) is front end plus one read route, no migration, and reads part A's table. Built second, it
+  shows real progress lines on day one.
+
 ## What ships when
 
-The plan ships F in four slices that each stand alone:
+The plan ships F in five slices that each stand alone:
 
 1. **The task page on today's data** (front end only, no migration).
-2. **The nudge.**
-3. **The heartbeat.**
-4. **Board cards and Needs you rows.**
+2. **Nothing orphaned**, in two parts: **2A** runner progress on every task, then **2B** the open-work list
+   (§ Nothing orphaned).
+3. **The nudge.**
+4. **The heartbeat.**
+5. **Board cards and Needs you rows.**
 
 **What the page shows before each slice lands, so nothing on it is made up:**
 
-- **Heartbeat before slice 3:** the marker shows only what the links already say.
+- **Progress before slice 2A:** `Last` is the newest activity row as it is today, and the activity shows the
+  sync changes, as now.
+- **Heartbeat before slice 4:** the marker shows only what the links already say.
   - `Running` (green dot, no age rule) with the note `<agent> · last activity <age>`, when an agent link is in
     progress.
   - `Not running` (grey ring) when agent links exist but none is in progress.
   - Nothing when there is no agent link.
   - There is no `Quiet` state until beats exist.
-- **Nudge before slice 2:** the nudge slot holds the runner-queue actions that exist today (`RunnerQueue`),
+- **Nudge before slice 3:** the nudge slot holds the runner-queue actions that exist today (`RunnerQueue`),
   restyled into the same panel. It is not a nudge box.
 - **The "Now" sentence:** the rule above uses only existing fields (`next_step`, `reason`), so it ships in
   slice 1 as is.
@@ -320,15 +487,29 @@ The owner's answers (14 Dec 2026):
 - **A nudge when no agent is working:** it is sent, and the runner reopens the agent's record (§ The nudge,
   state c).
 - **Slice order:** the heartbeat ships before board cards, so the cards show the real marker on day one.
+- **Nothing orphaned moves up:** runner progress and the open-work list (#20) ship right after the task page,
+  ahead of the nudge, the heartbeat and the board cards.
 
-**Open, with a pick:** the Kanban beat note. The plan reads the heartbeat's short note under the same
-`send_beat` opt-in, cut to 120 characters. The other option is to send the beat time only; that changes one
-place (plan slice 3, Task 3.3).
+**Open, with a pick:**
+- **The Kanban beat note.** The plan reads the heartbeat's short note under the same `send_beat` opt-in, cut to
+  120 characters. The other option is to send the beat time only; that changes one place (plan slice 4,
+  Task 4.3).
+- **Where the open-work list lives** (§ Nothing orphaned, Where it lives). Pick: the project's home, the
+  `No epic` lane goes, Stalled stays. Other options: a List switch on the Tasks board with nothing removed; or
+  the project's home, with Stalled turned into an all-projects Quiet list.
+- **Which rows can be Quiet, after how many days.** Pick: 3 days, every open row except release and on-you
+  waits. Other options: 7 days on the same rows; or 3 days on started work only. One constant and one predicate
+  (plan Task 2B.1).
+- **Which part ships first.** Pick: 2A (progress), then 2B (the list). The other option is the list first on
+  today's data; the plan's parts then swap places and 2B's Last rule starts at its second step.
+- **Activity order.** Pick: oldest first, as F has it (#20's done-when says newest first). The list always shows
+  the newest line.
 
 ## Later (named, not planned)
 
-- **Agent-written lines in the log:** progress lines the agent writes on its own, not as a reply to a nudge.
-  This needs a runner write route that does not exist.
-- **Orca item comments in the activity:** the Orca connector reads no comments by design
-  (`docs/design-source-text.md`).
+- **Agent-written lines pushed by the runner:** today the connectors pull the runner's lines on each sync. A
+  runner write route (runner tokens, a new event kind) would make them arrive at once.
+- **The owner's own comments on an Orca item** as `You` rows in the activity.
+- **Orca items with no project:** an item with no PR, GitHub link or worker stays Unfiled by the owner's ruling,
+  so it is in no project's open-work list. It shows in Unfiled only.
 - **The epic page:** in F's look, with the same Next rule (#10).

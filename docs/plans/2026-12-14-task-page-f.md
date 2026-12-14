@@ -4,19 +4,25 @@
 
 **Goal:** The task page, board cards and Needs you rows in design F. An opened task says what it is, where it
 stands, who holds the next step and what happened last. It shows whether an agent is working, and lets the
-owner answer the agent's question or nudge the agent from the task.
+owner answer the agent's question or nudge the agent from the task. Nothing is orphaned: the runner's own
+progress lines reach the task, and each project has one open-work list of every open task, with or without an
+epic, that marks the quiet ones.
 
 **Spec:** `docs/design-task-page-f.md`. Read it first: its layout, copy, colours, states a/b/c and the
 "What ships when" fallbacks are binding. When this plan and the design disagree, the design wins; fix the
 plan.
 
-**Architecture:** four slices, one branch and one card each, shipped in order. Each slice is live on its own
-and shows nothing made up:
+**Architecture:** five slices, shipped in order; slice 2 has two parts. One branch and one card per slice or
+part. Each is live on its own and shows nothing made up:
 
 1. the task page on today's data (web only);
-2. the nudge (`comment` runner-queue kind);
-3. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
-4. board cards and Needs you rows, with per-state PR counts.
+2. nothing orphaned (#20):
+   - 2A: runner progress on every task (`progress` per item from the Orca and Kanban connectors, shown in the
+     task's Last row and activity);
+   - 2B: the open-work list per project, with the Quiet mark;
+3. the nudge (`comment` runner-queue kind);
+4. the heartbeat (`beat_at` per item from the connectors, a derived agent state);
+5. board cards and Needs you rows, with per-state PR counts.
 
 **Tech Stack:**
 - **Worker:** Python 3.13 FastAPI on Cloudflare Workers + D1 (pytest, fake D1 in `worker/tests/fakes/`).
@@ -50,8 +56,8 @@ and shows nothing made up:
 - **Public repo:** neutral names in tests and fixtures (`DEMO`, `owner`, `acme/app`, agent `bot`). No push, no
   deploy, no remote migration, no token minting.
 - **Migrations are expand-only:** they apply before the new code ships, and the live code must keep working
-  with them. Number each with the next free number at build time (this plan assumes `0015` for slice 2 and
-  `0016` for slice 3).
+  with them. Number each with the next free number at build time (this plan assumes `0015` for slice 2A,
+  `0016` for slice 3 and `0017` for slice 4).
 - **Docs:** every new `/api/*` route needs a `### METHOD /path` heading in `docs/api.md`
   (`worker/tests/test_api_doc.py`).
 - **D1 budgets stay as they are:**
@@ -71,11 +77,12 @@ and shows nothing made up:
     `wrangler d1 execute --local`.
   - **Seed:** seed it through the API with a throwaway script that is not committed: `POST /api/projects`,
     `POST /api/projects/<P>/epics` and `POST /api/projects/<P>/tasks` as the acceptance script does,
-    `POST /api/ingest` with `github`, `orca`, `kanban` and `asks` items (one token per source), and
+    `POST /api/ingest` with `github`, `orca`, `kanban` and `asks` items (one token per source; `orca` and
+    `kanban` items with `progress` lines from slice 2A on), and
     `PUT /api/doc-links`.
   - **Answer controls:** they render only for an Access session (`/api/health` `answer_enabled`). For shots,
     fulfil that one route in Playwright with
-    `{"ok": true, "principal": "owner", "answer_enabled": true}` (plus `"nudge_enabled": true` from slice 2);
+    `{"ok": true, "principal": "owner", "answer_enabled": true}` (plus `"nudge_enabled": true` from slice 3);
     every other call goes to the local Worker.
 
 ## Review Focus
@@ -85,11 +92,18 @@ and shows nothing made up:
 - Nothing on the page is invented: with no agent link there is no heartbeat marker, and with no question the
   question card is absent (slice 1 `test_no_marker_without_agent_links`,
   `test_no_question_card_without_ask`).
-- A `comment` is refused until the Worker var turns it on, and the UI shows the box only then (slice 2
+- A `comment` is refused until the Worker var turns it on, and the UI shows the box only then (slice 3
   `test_comment_refused_while_nudge_off`, `test_nudge_box_hidden_while_nudge_off`).
-- A connector sends `beat_at` only when its opt-in is on, so an older Worker never gets an unknown key (slice 3
+- A connector sends `progress` only with `send_progress`, so an older Worker never gets an unknown key, and a
+  line re-sent by every sync is stored once (slice 2A `test_kanban_progress_only_with_send_progress`,
+  `test_orca_progress_only_with_send_progress`, `test_ingest_stores_a_line_once`).
+- The default activity hides `waiting_on` flips and runner status changes, never a PR or issue change (slice 2A
+  `test_activity_hides_sync_changes_keeps_pr_changes`).
+- Quiet never marks a row that waits on the owner, waits only for the release or sits in a Backlog epic (slice
+  2B `test_quiet_skips_on_you_release_and_parked`).
+- A connector sends `beat_at` only when its opt-in is on, so an older Worker never gets an unknown key (slice 4
   `test_kanban_beat_only_with_send_beat`, `test_orca_beat_only_with_send_beat`).
-- Ingest and board reads keep their D1 call counts (slice 3 `test_ingest_budget_with_beats`, slice 4
+- Ingest and board reads keep their D1 call counts (slice 4 `test_ingest_budget_with_beats`, slice 5
   `test_board_cost_unchanged_with_pr_counts`).
 
 ---
@@ -365,7 +379,327 @@ Format, Evidence with its form, Links table, Created, Updated), the epic next st
 
 ---
 
-## Slice 2: the nudge
+## Slice 2: nothing orphaned (#20)
+
+Two parts, each its own branch and card, A first (design § Nothing orphaned, Split and order). Both build on
+slice 1's page.
+
+## Slice 2A: runner progress on every task
+
+**What the owner sees when it is live** (once `send_progress` is on in the owner's connector configs):
+- on a task linked to an Orca item or a Kanban card, the brief's `Last` row reads the runner's newest line,
+  `<time> · <who>: <text>`;
+- the activity shows each runner line as a row tagged with the runner's name;
+- `waiting_on` flips and runner status changes fold behind `Show sync changes (<n> hidden)`; PR and issue changes
+  stay.
+
+Until the switch is on, the page looks as in slice 1, except that the sync changes fold.
+
+**Size:** medium (Worker, two connectors, a small web change). **Issues:** #20, done-when point 1.
+
+**Migrations:** `0015_progress.sql`, expand-only:
+
+```sql
+create table progress (
+  id integer primary key,
+  item_id integer not null references items(id),
+  ref text not null,
+  at integer not null,
+  by text not null,
+  kind text not null check (kind in ('comment', 'report', 'result', 'blocked')),
+  text text not null check (length(text) between 1 and 300),
+  created_at integer not null,
+  unique (item_id, ref)
+);
+create index progress_item_at on progress (item_id, at);
+```
+
+**Release order:**
+1. Merge (CI applies 0015 and deploys the Worker that takes `progress`). The connectors in the same merge send it
+   only with `send_progress = true`, off by default.
+2. Fast-forward the owner's sync checkout (the sync runs the connectors from it).
+3. Set `[orca] send_progress = true` and `[kanban] send_progress = true` in the owner's connector configs. A
+   Worker older than step 1 refuses the unknown key (422 on the whole request), so this comes only after the
+   deploy is live.
+
+### Task 2A.1: Migration, model and ingest
+
+**Files:**
+- Create: `worker/migrations/0015_progress.sql`, `worker/tests/test_migration_0015.py`
+- Modify: `worker/src/loopboard/model.py` (`ProgressIn`: `ref` 1-80, `at: datetime`, `by` 1-64, `kind` one of
+  `comment`/`report`/`result`/`blocked`, `text` 1-300, stripped; `ItemIn.progress: list[ProgressIn] | None`,
+  max 5), `worker/src/loopboard/ingest.py`, `docs/api.md` (the `progress` field)
+- Test: `worker/tests/test_ingest.py`
+
+**Rule:** after the item loop, outside the `skipped_older`/unchanged gates (as `_upsert_decisions` runs), when
+any item carries `progress`, append one statement to the existing batch:
+`insert or ignore into progress (item_id, ref, at, by, kind, text, created_at) select i.id, ... from
+json_each(?) j join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext')`. It runs after
+the item upserts in the same batch, so an item made in this request is found. No event rows. A payload with no
+`progress` adds no statement.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_0015_keeps_rows`: seed 0014 with items, apply 0015, compare
+  - `test_ingest_stores_progress_lines`
+  - `test_ingest_stores_a_line_once`: the same payload twice → one row per `(item, ref)`
+  - `test_progress_text_capped_and_kind_checked`: 301 characters and an unknown kind → 422
+  - `test_progress_on_new_item_in_same_request`
+  - `test_ingest_budget_with_progress`: 100 items with 5 lines each stay within the existing cap (≤ 10 calls)
+- [ ] **Step 2: Run** `cd worker && uv run --python 3.13 pytest -q tests/test_migration_0015.py tests/test_ingest.py`.
+  Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite, including `test_api_doc.py`. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): items carry the runner's progress lines (#20)`.
+
+### Task 2A.2: Progress in the task's activity; sync changes fold
+
+**Files:**
+- Modify: `worker/src/loopboard/reads.py` (`task_detail`: one select of the task's progress lines,
+  `select p.*, i.source, i.external_id from progress p join items i on i.id = p.item_id where i.task_id = ?
+  order by p.at desc limit 200`, merged into `_activity` as rows of `type` `progress`; a `changes` argument,
+  `default` or `all`; `sync_hidden` in the response), `worker/src/loopboard/routes/reads.py`
+  (`GET /api/tasks/{key}?changes=all`), `docs/api.md`
+- Modify (web): `web/src/types.ts` (`ActivityRow` gains `progress`), `web/src/activity.ts` (a progress row reads
+  as the runner's text; `describeActivity` unchanged for the rest), `web/src/components/TaskActivity.tsx`
+  (progress rows with the runner's name tag; `Show sync changes (<n> hidden)` at the foot loads `changes=all`)
+- Test: `worker/tests/test_activity.py`, `web/src/components/TaskActivity.test.tsx`, `web/src/brief.test.ts`
+
+**Sync change** (hidden by default): a `task.updated` whose payload changes only `waiting_on`; an `item.updated`
+of an `orca` or `kanban` item whose payload keys are all in `status_category`, `raw_status`, `waiting_on`,
+`blocked_reason`, `next_step`, `title`, `last_activity_at`. Every other event shows, including every
+`github`/`github-issues` item change.
+
+**Last:** `lastOf` (slice 1) keeps its rule over the default activity, so a progress line that is the newest row
+becomes `Last`. Its text is `<who>: <text>`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_activity_includes_progress_rows_in_time_order`
+  - `test_activity_hides_sync_changes_keeps_pr_changes`
+  - `test_changes_all_shows_everything_and_counts_hidden`
+  - `test_progress_text_is_redacted`: a token shape in a line reads `[redacted]`
+  - `test_task_detail_cost_one_more_query_only_on_the_task_page` (`test_reads_cost.py`)
+  - web: `test_progress_row_has_runner_tag`, `test_show_sync_changes_loads_all`,
+    `test_last_is_newest_progress_line`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker and web suites, lint and build. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat: runner progress in the task's activity, sync changes folded (#20)`.
+
+### Task 2A.3: The Orca connector reads the bot's comments and worker reports
+
+**Files:**
+- Modify: `connectors/src/loopboard_connectors/contract.py` (`Item.progress: list[dict] | None`, omitted when
+  None like `body`), `orca.py`, `cli.py` (`[orca] send_progress`, checked like `send_body` in `body_flag`),
+  `docs/connectors.md`, `connectors/config.example.toml`
+- Test: `connectors/tests/test_orca.py`, fixtures under `connectors/tests/fixtures/orca/` (`show-<n>.json`,
+  neutral data)
+
+**Rules (with `send_progress` only):**
+- **Allowlist:** add `bot item show <n> --json` and `bot item show <n> --after <event id> --json` (full match,
+  `<n>` digits, the event id `e` + digits).
+- **Which items:** open items whose `lastActivityAt` differs from the value kept in the connector's state file
+  (the existing `cache` file gains a `progress` map: item number → `{last_activity, last_event}`). Others are not
+  read again.
+- **Lines:** `commented` events whose actor kind is `bot`, newest first, at most 5: `ref` = the event id,
+  `at` = its time, `by` = the item owner's bot name, `kind` = `comment`, `text` = the first paragraph (up to the
+  first blank line), markdown emphasis (`**`, `__`, leading `#`, `>`, `-`) removed, lines joined with a space,
+  cut to 300 at a word boundary with `…`.
+- **Reports:** on each worker item, the dispatch link's `report.subject` (already in `bot item list`), as one line
+  `ref` = `report:<dispatch ref>`, `kind` = `report`, `at` = `settledAt`. The report body is never read.
+- **Never read:** owner comments, event `data` other than `text`, attachments.
+- **Docstring:** update the module docstring's free-text list.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_orca_progress_only_with_send_progress`: off → payloads byte-for-byte as before
+  - `test_orca_bot_comments_first_paragraph_cut_to_300`
+  - `test_orca_owner_comments_never_sent`
+  - `test_orca_report_subject_only`
+  - `test_orca_reads_item_again_only_when_it_moved`
+  - `test_orca_show_argv_allowlisted`
+- [ ] **Step 2: Run** `cd connectors && uv run --python 3.13 pytest -q tests/test_orca.py`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the connector suite. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(connectors): Orca sends the bot's progress lines with send_progress (#20)`.
+
+### Task 2A.4: The Kanban connector reads comments, results and block reasons
+
+**Files:**
+- Modify: `connectors/src/loopboard_connectors/kanban.py` (`read_events` also selects, for the listed cards,
+  `task_comments` (`id`, `author`, `body`, `created_at`) and the payload `summary` of `completed` and
+  `review_requested` events and `reason` of `blocked` events; `map_task` builds `progress`), `cli.py`
+  (`[kanban] send_progress`), `docs/connectors.md`
+- Test: `connectors/tests/test_kanban.py`, `connectors/tests/test_kanban_events_db.py`
+
+**Rules (with `send_progress` only):** newest 5 of: comments (`ref` `comment:<id>`, `by` the author, `kind`
+`comment`), completion and review summaries (`ref` `event:<id>`, `by` the card's assignee, `kind` `result`),
+block reasons (`ref` `event:<id>`, `kind` `blocked`); same text cleaning as Orca. `send_progress` needs
+`events_db`: without it (the slow per-card path) the config is refused with
+`[kanban] send_progress needs events_db`. Heartbeat notes stay for slice 4.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_kanban_progress_only_with_send_progress`
+  - `test_kanban_comments_and_summaries_newest_five`
+  - `test_kanban_events_db_one_pass_still`: still one read-only query batch for all cards
+  - `test_payload_omits_progress_when_none`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the connector suite. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(connectors): Kanban sends comments, results and block reasons with send_progress (#20)`.
+
+### Task 2A.5: Acceptance, screens and gate
+
+- [ ] **Step 1:** `scripts/acceptance-local.sh`: one `orca` ingest with two `progress` lines, sent twice; assert
+  the task view's activity has two progress rows and `sync_hidden` counts the flips.
+- [ ] **Step 2:** Seed a local instance (Global Constraints) with an Orca item carrying five lines and several
+  status flips; shoot the task page at 390, 1133 and 1440, light and dark.
+- [ ] **Step 3:** Run the gate.
+
+**Done when:**
+- A seeded Orca-linked task shows its newest runner line in `Last`, each line as a tagged row, and the flips
+  folded behind `Show sync changes`.
+- Sending the same payload twice stores each line once.
+- With `send_progress` off, both connectors' payloads are byte-for-byte what they were.
+- Ingest stays within its D1 call cap; the task page read adds one query and the board reads none.
+- The gate is green.
+
+---
+
+## Slice 2B: the open-work list
+
+**What the owner sees when it is live:** a project link opens `Open work`: every open task of the project, with
+or without an epic, one row each, with its stage, epic, who holds the next step, the newest progress line and how
+long ago it moved. Chips filter to `Quiet`, `On you` and `No epic`. Quiet rows carry a red `Quiet <n> d`. Tasks
+of Backlog epics fold at the foot. The Tasks board no longer has a `No epic` lane.
+
+**Size:** medium (one read route, one screen, a nav change). **Issues:** #20, done-when points 2 to 5.
+
+**Migrations:** none. **Release:** one merge.
+
+### Task 2B.1: The open-work read
+
+**Files:**
+- Create: `worker/src/loopboard/openwork.py` (pure rules), `worker/tests/test_openwork.py`
+- Modify: `worker/src/loopboard/reads.py` (`open_work(repo, *, project_key, now)`),
+  `worker/src/loopboard/routes/reads.py` (`GET /api/projects/{key}/open-work`, scope `read`), `docs/api.md`
+- Test: `worker/tests/test_reads_cost.py`
+
+**Interfaces (`openwork.py`):**
+- `QUIET_DAYS = 3`. `web/src/openWork.ts` mirrors it;
+  `test_openwork.py::test_web_and_worker_share_quiet_days` reads the TS file with a regex.
+- `next_of(task, items, derived, ask) -> {"who": "you"|"release"|"agent"|"source"|"human"|"nobody",
+  "name": str, "text": str}`: the design's list Next table, first match wins.
+- `last_change(items) -> {"at", "text"} | None`: the newest live link, worded `PR #<n> open|merged|live`,
+  `Issue #<n> · <raw status>`, `Orca #<n> <raw status>`, `Card <id> <raw status>`.
+- `last_of(task, items, line) -> {"at", "by", "text"}`: the newest progress line; else `last_change`; else
+  `Task created`/`Task edited` at the task's `last_activity_at`.
+- `moved_at(task, items, line) -> int`: the newest of `reads.task_activity` and the line's `at`.
+- `is_quiet(row, now) -> bool`: open, not parked, no `merged_not_live` as its only open work, not
+  `waits_on_you`, and `now - moved_at > QUIET_DAYS * 86400`. (The other option of the open question is a
+  one-line change here: started work only, `derived.status in ("in_progress", "review")`.)
+
+**Read (`reads.open_work`):** `load_tasks(project_id=..., open_only=True, with_parked=True)`, then drop the
+mirror tasks of decisions (`ask_tasks.py`: the task whose origin item is the decision's own ask item; Needs you
+lists them) and tasks of canceled epics; one select of the
+project's epic titles; one select of each task's newest progress line
+(`row_number() over (partition by i.task_id order by p.at desc) = 1`). Sort: `waits_on_you` first, then
+`moved_at` newest first. Parked rows go to `parked`, not `rows`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_rows_include_tasks_with_and_without_epic`
+  - `test_decision_copies_and_canceled_epics_left_out`
+  - `test_next_rules_first_match_wins`: one case per table row, including `not started` and `no run linked`
+  - `test_last_prefers_progress_then_link_then_task`
+  - `test_quiet_skips_on_you_release_and_parked`
+  - `test_quiet_after_quiet_days`
+  - `test_sort_on_you_first_then_newest`
+  - `test_open_work_cost`: at most 6 queries for a project of 300 tasks
+  - `test_web_and_worker_share_quiet_days`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the worker suite, including `test_api_doc.py`. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(worker): open-work read per project with the Quiet rule (#20)`.
+
+### Task 2B.2: The Open work screen
+
+**Files:**
+- Create: `web/src/screens/OpenWork.tsx`, `web/src/screens/OpenWork.test.tsx`, `web/src/openWork.ts`
+  (`QUIET_DAYS`, the chip filters, the age words)
+- Modify: `web/src/nav.ts` (screen `open-work`, `#/open-work?project=<KEY>[&quiet=1]`, English path and query
+  names), `web/src/App.tsx`, `web/src/types.ts`, `web/src/screens/taskDetail.css` or a new `openWork.css`
+
+**Layout (design § Nothing orphaned; mockup layout):**
+- **Header:** the project name, one muted line (`Every open task, with or without an epic · waits on you first,
+  then newest progress`; with Quiet: `Nothing moved for over 3 days · not waiting for the release or on you`),
+  a two-way switch `Open work` / `Epics board`, then the chips `All <n>`, `Quiet <n>`, `On you <n>`,
+  `No epic <n>`.
+- **List:** one panel (the slice-1 `Panel` style).
+  - **Wide (container 840 px or wider):** a heading row `TASK`, `WHAT · LAST PROGRESS`, `NEXT · EPIC`,
+    `LAST MOVED`; columns `112px`, the rest, `210px`, `70px`. Line 1: key, title (one line), Next (two lines at
+    most), age. Line 2: stage word, `Last` (two lines at most), epic (`No epic` muted italic).
+  - **Narrow:** per row, `<key> · <stage> · <epic>` and the age on the first line, then the title (two lines),
+    Next, and Last (two lines).
+- **Marks:** an amber dot before the age only for `waits_on_you` (amber `You` pill in Next); the red ringed dot
+  and `Quiet <n> d` in place of the age for quiet rows. No other amber.
+- **Foot:** `<n> in Backlog epics · show` expands the parked rows in place; a legend line under the panel.
+- **Empty:** `No open work in <project>.`; with Quiet and none: `Nothing is quiet.`
+
+- [ ] **Step 1: Failing tests:**
+  - `test_rows_in_one_panel_with_heading_inside`
+  - `test_chip_quiet_filters_and_sets_query`
+  - `test_on_you_row_is_the_only_amber`
+  - `test_quiet_row_shows_red_mark_and_days`
+  - `test_no_epic_rows_in_the_same_list`
+  - `test_parked_fold_expands`
+  - `test_narrow_row_order`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the web suite, lint and build. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): open-work list per project with a Quiet filter (#20)`.
+
+### Task 2B.3: Navigation: the project opens Open work; the No-epic lane goes
+
+**Files:**
+- Modify: `web/src/components/Sidebar.tsx` (the project row links to `open-work`; its epics stay under it),
+  `web/src/components/BottomNav.tsx` (the Projects sheet's project rows likewise), `web/src/screens/TasksBoard.tsx`
+  (no `No epic` lane), `worker/src/loopboard/reads.py` (`tasks_board` stops adding the `None` lane),
+  `web/src/screens/Board.tsx` (the `Open work` / `Epics board` switch on the project epics board)
+- Test: `Sidebar.test.tsx`, `BottomNav.test.tsx`, `TasksBoard.test.tsx`, `TasksBoard.backlog.test.tsx`,
+  `worker/tests/test_reads.py`
+
+(With the other option of the open question, a `List` switch on the Tasks board, this task changes only
+`TasksBoard.tsx` and keeps the lane.)
+
+- [ ] **Step 1: Failing tests:**
+  - `test_project_link_opens_open_work`
+  - `test_projects_sheet_opens_open_work`
+  - `test_tasks_board_has_no_no_epic_lane` (web and worker)
+  - `test_epics_board_switch_back_to_open_work`
+- [ ] **Step 2: Run** the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.** Keep every existing board test's behaviour other than the lane.
+- [ ] **Step 4: Run** the full gate. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(web): projects open on their open work; the Tasks board loses its No-epic lane (#20)`.
+
+### Task 2B.4: Screens and gate
+
+- [ ] **Step 1:** Seed a local instance with one project of about 30 open tasks: some in epics and four
+  without, one waiting on the owner with an open PR, six Orca-linked with progress lines, nine with nothing
+  moved for weeks (back-dated `last_activity_at` through the ingest's `last_activity_at`), and five in a parked
+  epic.
+- [ ] **Step 2:** Shoot `#/open-work?project=<P>` and `&quiet=1` at 390, 1133 and 1440, light and dark. Log the
+  row count per view and confirm no element past the frame edge.
+- [ ] **Step 3:** Run the gate.
+
+**Done when:**
+- The list holds every open task of the project, with or without an epic; parked ones fold at the foot.
+- Quiet marks only rows that moved more than 3 days ago and neither wait on the owner nor only on the release.
+- An Orca-linked task's row reads the runner's newest line in `Last`.
+- The project link opens the list, and the Tasks board has no `No epic` lane.
+- The open-work read stays within its query cap.
+- The gate is green.
+
+---
+
+## Slice 3: the nudge
 
 **What the owner sees when it is live:** a nudge box under the question, or in its place when no question is
 open. A sent nudge appears in the activity as a `You` row, then `Delivered <time>`, then
@@ -376,7 +710,7 @@ the PR row.
 question card at the top plus the activity row `<agent> asked <code> (answer box above)`, which is the owner's
 pick of layout.
 
-**Migrations:** `0015_comment_kind.sql`, expand-only. It rebuilds `runner_messages` with `comment` added to the
+**Migrations:** `0016_comment_kind.sql`, expand-only. It rebuilds `runner_messages` with `comment` added to the
 `kind` check, keeping every row and id, exactly as `0012_validate.sql` did. No table references
 `runner_messages`.
 
@@ -389,30 +723,30 @@ pick of layout.
   the kind behind a variable.
 
 **Release order:**
-1. Merge (CI applies 0015 and deploys; `NUDGE_ENABLED` unset, so `comment` is refused and the box stays
+1. Merge (CI applies 0016 and deploys; `NUDGE_ENABLED` unset, so `comment` is refused and the box stays
    hidden).
 2. Ship the runner change and restart what loads it.
 3. Set `NUDGE_ENABLED = "true"` in the private Worker config and its CI copy, then redeploy.
 
-### Task 2.1: Migration and model
+### Task 3.1: Migration and model
 
 **Files:**
-- Create: `worker/migrations/0015_comment_kind.sql`, `worker/tests/test_migration_0015.py`
+- Create: `worker/migrations/0016_comment_kind.sql`, `worker/tests/test_migration_0016.py`
 - Modify: `worker/src/loopboard/runner_queue.py` (`KINDS`, `OWNER_KINDS` add `comment`; `NEEDS_TEXT` add
   `comment`)
 
 - [ ] **Step 1: Failing tests:**
-  - `test_0015_keeps_every_message_row_and_id`: seed 0014, insert messages of every kind, apply 0015, compare
+  - `test_0016_keeps_every_message_row_and_id`: seed 0015, insert messages of every kind, apply 0016, compare
     rows
-  - `test_0015_accepts_comment_and_refuses_unknown`
-- [ ] **Step 2: Run** `cd worker && uv run --python 3.13 pytest -q tests/test_migration_0015.py`. Expected:
+  - `test_0016_accepts_comment_and_refuses_unknown`
+- [ ] **Step 2: Run** `cd worker && uv run --python 3.13 pytest -q tests/test_migration_0016.py`. Expected:
   FAIL.
 - [ ] **Step 3: Write the migration** as a copy of 0012's rebuild with the new check, keeping the three
   indexes.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit**: `feat(worker): runner queue takes a comment kind (#17)`.
 
-### Task 2.2: The route, the flag and the activity context
+### Task 3.2: The route, the flag and the activity context
 
 **Files:**
 - Modify: `worker/src/loopboard/routes/runners.py` (`MessageIn.kind` adds `comment`),
@@ -442,7 +776,7 @@ pick of layout.
 - [ ] **Step 4: Run** the worker suite, including `test_api_doc.py` and `test_reads_cost.py`. Expected: PASS.
 - [ ] **Step 5: Commit**: `feat(worker): owner comments reach the agent behind NUDGE_ENABLED (#17)`.
 
-### Task 2.3: The nudge box
+### Task 3.3: The nudge box
 
 **Files:**
 - Create: `web/src/components/NudgeBox.tsx`, `web/src/components/NudgeBox.test.tsx`, `web/src/nudgeFlag.ts`
@@ -492,7 +826,7 @@ pick of layout.
 
 ---
 
-## Slice 3: the heartbeat
+## Slice 4: the heartbeat
 
 **What the owner sees when it is live:** the marker in the brief reads `Working` (green, beat under an hour
 old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (grey). Under the PR bar,
@@ -504,19 +838,19 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - **#9:** covers "an agent works but the card looks idle" for Kanban and Orca runs. Orca item comments stay
   out (see Later).
 
-**Migrations:** `0016_item_beat.sql`, expand-only: `alter table items add column beat_at integer;` and
+**Migrations:** `0017_item_beat.sql`, expand-only: `alter table items add column beat_at integer;` and
 `alter table items add column beat_note text check (beat_note is null or length(beat_note) <= 120);`.
 
 **Release order:**
-1. Merge (CI applies 0016 and deploys the Worker that accepts `beat_at` and `beat_note`). The connectors in
+1. Merge (CI applies 0017 and deploys the Worker that accepts `beat_at` and `beat_note`). The connectors in
    this same merge send them only with `send_beat = true`, which is off by default.
 2. Set `[kanban] send_beat = true` and `[orca] send_beat = true` in the owner's connector config. A Worker
    older than this release refuses the unknown keys (422), so switch them on only once it is live.
 
-### Task 3.1: Migration, model and ingest
+### Task 4.1: Migration, model and ingest
 
 **Files:**
-- Create: `worker/migrations/0016_item_beat.sql`, `worker/tests/test_migration_0016.py`
+- Create: `worker/migrations/0017_item_beat.sql`, `worker/tests/test_migration_0017.py`
 - Modify: `worker/src/loopboard/model.py` (`ItemIn.beat_at: datetime | None`, `beat_note: str | None`, max 120,
   stripped), `worker/src/loopboard/ingest.py` (write both in the existing item upsert statement; a null
   `beat_at` keeps the stored one only when the item is still `in_progress`, else clears it),
@@ -524,7 +858,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - Test: `worker/tests/test_ingest.py`
 
 - [ ] **Step 1: Failing tests:**
-  - `test_0016_keeps_rows`
+  - `test_0017_keeps_rows`
   - `test_ingest_stores_beat`
   - `test_ingest_clears_beat_when_run_ends`
   - `test_ingest_budget_with_beats`: the 100-item cap unchanged
@@ -534,7 +868,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - [ ] **Step 4: Run** the worker suite. Expected: PASS.
 - [ ] **Step 5: Commit**: `feat(worker): items carry the agent's last heartbeat (#7, #9)`.
 
-### Task 3.2: The derived agent state
+### Task 4.2: The derived agent state
 
 **Files:**
 - Create: `worker/src/loopboard/heartbeat.py`, `worker/tests/test_heartbeat.py`
@@ -573,7 +907,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - [ ] **Step 4: Run** the worker and web suites. Expected: PASS.
 - [ ] **Step 5: Commit**: `feat: working, quiet and not working from the agent's heartbeat (#7, #9)`.
 
-### Task 3.3: Connectors send the beat
+### Task 4.3: Connectors send the beat
 
 **Files:**
 - Modify: `connectors/src/loopboard_connectors/contract.py` (`Item.beat_at`, `Item.beat_note`, omitted when
@@ -618,7 +952,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 ---
 
-## Slice 4: board cards and Needs you rows in F
+## Slice 5: board cards and Needs you rows in F
 
 **What the owner sees when it is live:**
 - **Board cards:** the key, a small amber dot when the task waits on him, and the heartbeat marker on the top
@@ -635,7 +969,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 **Migrations:** none. **Release:** one merge.
 
-### Task 4.1: Per-state PR counts and card facts in the task view
+### Task 5.1: Per-state PR counts and card facts in the task view
 
 **Files:**
 - Modify: `worker/src/loopboard/reads.py` (`task_view` adds `pr_counts`, `last_change`, `next_hint` and
@@ -646,10 +980,10 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - **`pr_counts`:** `{"live": n, "merged": n, "you": n, "checks": n, "agent": n, "draft": n}` over the task's
   live `github` links, with the same first-match rules as `prTag` (slice 1). Closed unmerged PRs are not
   counted.
-- **`last_change`:** `{"at": ts, "text": str}` from the live link with the newest `last_activity_at`. The
-  text is the link's short ref (`PR #<n>`, `card <id>`, `Orca #<n>`) plus its state word (`merged`, `live`,
-  `in review`, `running`, `done`, `blocked`). It is `null` with no links.
-- **`next_hint`:** the `next_step` of the newest open `orca`/`kanban` link with text, else `null`.
+- **`last_change`:** `openwork.last_change(items)` from slice 2B, reused as is (the newest live link's short
+  ref and state). It is `null` with no links.
+- **`next_hint`:** the `text` of `openwork.next_of(...)` from slice 2B when `who` is `agent` or `source`, else
+  `null`; reused, not rewritten.
 - **`reply_code`:** the task's own, already a column.
 - **Mirror:** `web/src/brief.ts` gets `prBarFromCounts(pr_counts)` and `nextOfView(view)`, which reuse the
   slice-1 rules on these fields. `worker/tests/test_reads.py::test_pr_counts_match_web_tags` checks the tag
@@ -666,7 +1000,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - [ ] **Step 4: Run** the worker suite. Expected: PASS.
 - [ ] **Step 5: Commit**: `feat(worker): task view carries PR counts, last change and next hint (#18)`.
 
-### Task 4.2: The board card
+### Task 5.2: The board card
 
 **Files:**
 - Modify: `web/src/components/TaskCard.tsx`, its tests (`TaskCard.test.tsx`, `TaskCard.board.test.tsx`,
@@ -698,7 +1032,7 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - [ ] **Step 4: Run** the web suite. Expected: PASS.
 - [ ] **Step 5: Commit**: `feat(web): board cards in design F (#18)`.
 
-### Task 4.3: Needs you rows
+### Task 5.3: Needs you rows
 
 **Files:**
 - Modify: `web/src/screens/NeedsYou.tsx` and its tests; `worker/src/loopboard/reads.py` (task rows of
@@ -736,8 +1070,9 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 
 ## Later (named, not planned)
 
-- **Agent-written lines in the activity:** progress lines the agent posts on its own, not replies to a nudge.
-  This needs a runner write route with runner tokens and a new event kind.
-- **Orca item comments in the activity (#9):** the connector reads no comments by design.
+- **Agent-written lines pushed by the runner:** slice 2A pulls the runner's lines on each sync. A runner write
+  route with runner tokens and a new event kind would make them arrive at once.
+- **The owner's own Orca comments as `You` rows** in the activity.
+- **Orca items with no project** stay in Unfiled only (no project's open-work list holds them).
 - **The epic page in F, with the same Next rule (#10):** writing goals and descriptions to a standard (#13)
   makes the What row useful on every task.
