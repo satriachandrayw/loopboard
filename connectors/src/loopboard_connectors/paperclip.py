@@ -36,12 +36,16 @@ LIMIT = 500  # rows per activity page, the server's maximum
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 REFUSED = "refused paperclip route"
 
-# path pattern -> (allowed query values, required query keys)
-ROUTES: tuple[tuple[re.Pattern, dict[str, set[str]], set[str]], ...] = (
+# path pattern -> (allowed query values: a set, or a pattern the whole value must match; required query keys)
+ROUTES: tuple[tuple[re.Pattern, dict[str, set[str] | re.Pattern], set[str]], ...] = (
     (re.compile(rf"/api/companies/{UUID}/activity"), {"limit": {str(LIMIT)}, "entityType": {"issue"}}, {"limit"}),
     (re.compile(rf"/api/companies/{UUID}/approvals"), {"status": {"pending"}}, {"status"}),
     (re.compile(rf"/api/companies/{UUID}/agents"), {}, set()),
     (re.compile(rf"/api/issues/{UUID}/activity"), {}, set()),
+    # Only with [paperclip.projects]: the issue each open workspace was made for. Always one project and
+    # status=active: a project's full list holds every archived workspace too (thousands of rows, MBs).
+    (re.compile(rf"/api/companies/{UUID}/execution-workspaces"), {"projectId": re.compile(UUID), "status": {"active"}},
+     {"projectId", "status"}),
 )
 
 CATEGORY = {"backlog": "backlog", "todo": "todo", "in_progress": "in_progress", "in_review": "review",
@@ -64,7 +68,10 @@ def check_route(method: str, path: str, query: dict) -> None:
             if not required <= query.keys():
                 raise SourceError(REFUSED)
             for k, v in query.items():
-                if k not in allowed or not isinstance(v, str) or v not in allowed[k]:
+                rule = allowed.get(k)
+                if rule is None or not isinstance(v, str):
+                    raise SourceError(REFUSED)
+                if not (rule.fullmatch(v) if isinstance(rule, re.Pattern) else v in rule):
                     raise SourceError(REFUSED)
             return
     raise SourceError(REFUSED)
@@ -261,6 +268,10 @@ def _apply(issue: dict, r: dict) -> None:
             issue["assignee_agent_id"] = changes["assigneeAgentId"]["to"]
         if isinstance(changes.get("title"), dict) and isinstance(changes["title"].get("to"), str):
             issue["title"] = changes["title"]["to"]
+        moved = changes.get("projectId")
+        if isinstance(moved, dict) and "to" in moved:
+            to = moved["to"]
+            issue["project_id"] = to if isinstance(to, str) and re.fullmatch(UUID, to) else None
     if status is not None:
         issue["status"] = status
         if status == "blocked":
@@ -269,14 +280,20 @@ def _apply(issue: dict, r: dict) -> None:
 
 
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
-            closed_days: int, now: int, state: dict, approval_url: str | None = None) -> Result:
+            closed_days: int, now: int, state: dict, approval_url: str | None = None,
+            projects: dict | None = None) -> Result:
+    """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
+    to a key that wins over its company's. An issue's project comes from the workspace made for it, or
+    from an `issue.updated` row that moved it; until then it files under the company key."""
     get = guarded(get)
+    projects = projects or {}
     st = copy.deepcopy(state) if state else {}
     st.setdefault("version", 1)
     seen_by_company = st.setdefault("companies", {})
     issues = st.setdefault("issues", {})
     approvals = st.setdefault("approvals", {})
     pending = st.setdefault("backfill", [])
+    issue_projects = st.setdefault("issue_projects", {}) if projects else st.get("issue_projects", {})
     stats = {"activity_rows": 0, "backfilled": 0, "gap_companies": [], "new_issues_per_day": {}}
     gap = False
     names: dict[str, str] = {}
@@ -327,6 +344,12 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         for a in _list(get(base + "/approvals", {"status": "pending"}), "approvals"):
             if isinstance(a.get("id"), str) and a.get("status") == "pending":
                 open_approvals[a["id"]] = {**a, "_company": cid}
+        for pid in sorted(projects):
+            for w in _list(get(base + "/execution-workspaces", {"projectId": pid, "status": "active"}), "execution workspaces"):
+                sid = w.get("sourceIssueId")
+                if (w.get("projectId") == pid and w.get("companyId") in (cid, None)
+                        and isinstance(sid, str) and re.fullmatch(UUID, sid)):
+                    issue_projects[sid] = pid
 
     # Back-fill issues the feed shows only after their issue.created row: that issue's own activity.
     for uid in list(pending[:BACKFILL_MAX]):
@@ -349,6 +372,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         key = companies.get(i.get("company_id"))
         if key is None or i.get("routine") or not i.get("created_seen") or not i.get("identifier"):
             continue
+        key = projects.get(i.get("project_id") or issue_projects.get(uid)) or key
         if scope == "v1" and i["identifier"] not in extra and not i.get("blocked_seen"):
             continue
         status = i.get("status") or "todo"

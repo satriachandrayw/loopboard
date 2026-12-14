@@ -658,8 +658,14 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
             isinstance(k, str) and _UUID.fullmatch(k) and isinstance(v, str) and _PROJECT.match(v)
             for k, v in companies.items()):
         raise ConfigError("[paperclip.companies] must map lowercase company ids to project keys")
+    projects = pcfg.get("projects", {})
+    if not isinstance(projects, dict) or not all(
+            isinstance(k, str) and _UUID.fullmatch(k) and isinstance(v, str) and _PROJECT.match(v)
+            for k, v in projects.items()):
+        raise ConfigError("[paperclip.projects] must map lowercase Paperclip project ids to project keys")
     return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
-            "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies}
+            "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies,
+            "projects": projects}
 
 
 def _sync_paperclip(args, env, post, get, now) -> int:
@@ -689,7 +695,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
         state = paperclip.load_state(p["state"])
         r = paperclip.collect(get, companies=p["companies"], human=human, scope=p["scope"], extra=p["extra"],
                               issue_url=p["issue_url"], approval_url=p["approval_url"],
-                              closed_days=p["closed_days"], state=state,
+                              closed_days=p["closed_days"], state=state, projects=p["projects"],
                               now=int(time.time()) if now is None else now)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})

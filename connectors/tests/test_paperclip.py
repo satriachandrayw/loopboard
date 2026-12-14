@@ -300,6 +300,86 @@ def test_unmapped_company_skipped():
     assert collect(Recorder(), companies={}).items == []
 
 
+# --- per-project mapping ---
+
+P = "00000000-0000-4000-8000-0000000f0001"
+P2 = "00000000-0000-4000-8000-0000000f0002"
+
+
+def ws(issue, project, n=1, company=C):
+    return {"id": f"00000000-0000-4000-8000-0000000d{n:04d}", "companyId": company, "projectId": project,
+            "sourceIssueId": issue, "mode": "isolated_workspace", "status": "active"}
+
+
+class WsRecorder(Recorder):
+    """Also answers the execution-workspace list, ignoring its filter like a careless server would."""
+
+    def __init__(self, workspaces, d=FIX, activity=None):
+        super().__init__(d, activity)
+        self.workspaces = workspaces
+
+    def __call__(self, path, query):
+        if path.endswith("/execution-workspaces"):
+            self.calls.append((path, dict(query)))
+            return list(self.workspaces)
+        return super().__call__(path, query)
+
+
+def test_allowlist_accepts_the_active_workspace_list_for_one_project():
+    paperclip.check_route("GET", f"/api/companies/{C}/execution-workspaces", {"projectId": P, "status": "active"})
+
+
+@pytest.mark.parametrize("query", [
+    {}, {"projectId": P}, {"status": "active"}, {"projectId": "x", "status": "active"},
+    {"projectId": P.upper(), "status": "active"}, {"projectId": P + "\n", "status": "active"},
+    {"projectId": P, "status": "archived"}, {"projectId": P, "status": "active", "summary": "true"},
+    {"projectId": P, "status": "active", "issueId": iid(1)}, {"projectId": [P], "status": "active"}])
+def test_allowlist_refuses_other_workspace_list_queries(query):
+    with pytest.raises(SourceError, match="refused paperclip route"):
+        paperclip.check_route("GET", f"/api/companies/{C}/execution-workspaces", query)
+
+
+def test_no_projects_configured_never_reads_workspaces():
+    rec = Recorder()
+    collect(rec)
+    assert not [p for p, _ in rec.calls if "execution-workspaces" in p]
+
+
+def test_a_mapped_project_overrides_the_company_key():
+    rec = WsRecorder([ws(iid(1), P, 1), ws(iid(2), P2, 2), ws(None, P, 3)])
+    r = collect(rec, projects={P: "WEB"})
+    items = by_id(r)
+    assert items["OPS-1"].project_key == "WEB"
+    assert items["OPS-2"].project_key == "DEMO"  # its project is not mapped
+    assert items["OPS-3"].project_key == "DEMO"  # no workspace yet: the company key
+    assert items["approval:a0000001-0000-4000-8000-00000000d001"].project_key == "DEMO"
+    assert [(p, q) for p, q in rec.calls if "execution-workspaces" in p] == [
+        (f"/api/companies/{C}/execution-workspaces", {"projectId": P, "status": "active"})]
+    for p, q in rec.calls:
+        paperclip.check_route("GET", p, q)
+
+
+def test_the_project_an_issue_was_seen_in_is_kept():
+    first = collect(WsRecorder([ws(iid(1), P)]), projects={P: "WEB"})
+    second = collect(WsRecorder([], d=FIX / "run2"), state=first.state, projects={P: "WEB"})
+    assert by_id(second)["OPS-1"].project_key == "WEB"
+    assert first.state["issue_projects"] == {iid(1): P}
+
+
+def test_workspace_rows_for_another_company_are_ignored():
+    r = collect(WsRecorder([ws(iid(1), P, company=OTHER)]), projects={P: "WEB"})
+    assert by_id(r)["OPS-1"].project_key == "DEMO"
+
+
+def test_an_issue_moved_to_a_mapped_project_follows_it():
+    rows = json.loads((FIX / "activity.json").read_text())
+    move = dict(rows[0])
+    move.update(id="00000000-0000-4000-8000-0000000c0998", action="issue.updated", entityId=iid(3),
+                details={"identifier": "OPS-3", "changes": {"projectId": {"from": None, "to": P}}})
+    r = collect(WsRecorder([], activity=[move, *rows]), projects={P: "WEB"})
+    assert by_id(r)["OPS-3"].project_key == "WEB"
+
+
 # --- CLI ---
 
 def cfg(tmp_path, **over):
@@ -417,6 +497,22 @@ def test_bad_company_map_is_a_config_error(tmp_path, capsys):
     p.write_text(p.read_text() + '"not-a-uuid" = "DEMO"\n')
     code, out, _ = run(tmp_path, capsys, "--dry-run", "--replay", str(FIX), config=p, env={})
     assert code == 2 and "[paperclip.companies]" in summary(out)["error"]
+
+
+def test_project_map_counts_by_project(tmp_path, capsys):
+    p = cfg(tmp_path)
+    p.write_text(p.read_text() + f'[paperclip.projects]\n"{P}" = "WEB"\n')
+    code, out, _ = run(tmp_path, capsys, "--dry-run", get=WsRecorder([ws(iid(1), P)]), config=p, env={})
+    assert code == 0, out
+    assert summary(out)["by_project"] == {"DEMO": 6, "WEB": 1}
+
+
+@pytest.mark.parametrize("line", ['"not-a-uuid" = "WEB"', f'"{P.upper()}" = "WEB"', f'"{P}" = "web"', f'"{P}" = 3'])
+def test_bad_project_map_is_a_config_error(tmp_path, capsys, line):
+    p = cfg(tmp_path)
+    p.write_text(p.read_text() + f"[paperclip.projects]\n{line}\n")
+    code, out, _ = run(tmp_path, capsys, "--dry-run", "--replay", str(FIX), config=p, env={})
+    assert code == 2 and "[paperclip.projects]" in summary(out)["error"]
 
 
 def test_example_config_parses_for_paperclip(tmp_path, capsys):

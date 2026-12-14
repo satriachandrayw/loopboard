@@ -576,7 +576,7 @@ Part 4). Use a key that can only read: a Paperclip board key belongs to a user, 
 role in each company is **Viewer** (and who is not an instance admin) is refused every write
 (`Viewer access is read-only`). Put it in the variable named by `[paperclip] key_env`.
 
-It calls four GET routes and refuses anything else before any request (`refused paperclip
+It calls these GET routes and refuses anything else before any request (`refused paperclip
 route`, exit 1), matching the whole path and every query value:
 
 | Route | Query | Used for |
@@ -585,6 +585,7 @@ route`, exit 1), matching the whole path and every query value:
 | `/api/companies/<id>/approvals` | `status=pending` | pending approvals |
 | `/api/companies/<id>/agents` | none | agent names for assignees |
 | `/api/issues/<id>/activity` | none | back-fill of an issue first seen through an update |
+| `/api/companies/<id>/execution-workspaces` | `projectId=<project id>`, `status=active` | only with `[paperclip.projects]`: which issue each open workspace was made for |
 
 The company issue list, the bare issue route, recovery actions, heartbeat context and any
 `breakGlass` query are never called: the issue routes can run recovery revalidation, which writes.
@@ -608,6 +609,16 @@ run); one with no `issue.created` row at all is a routine run's issue and is lef
 `[paperclip] issue_url`, `owner` and `waiting_on` `agent:<assignee name>` (an unassigned open issue
 waits on `source:paperclip`), `own_task` and `task_refs: [identifier]`, so its task carries the
 identifier and any PR whose title names it (`fix(OPS-1): …`) files to that task.
+
+**Per-project keys.** An item's project key is its company's, unless `[paperclip.projects]` maps the
+issue's Paperclip project to another key. The feed does not carry an issue's project, so for each mapped
+project the run lists that project's active execution workspaces (one call per company and project) and
+takes each workspace's `sourceIssueId`; an `issue.updated` row with `changes.projectId` also moves an
+issue. Both are kept in the state file, so an issue keeps its project after its workspace closes. Only
+active workspaces are read because a project's full list keeps every archived one (for a busy project,
+thousands of rows and megabytes per call). An issue files under the company key until a run sees its
+workspace active, so an issue that was never started, or whose workspace closed before any run saw it,
+stays there.
 
 | Paperclip status | Column | waiting_on |
 |---|---|---|
@@ -821,6 +832,8 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   `[wiki.projects]`: hub note name to project key (required; one hub per project). See [Wiki hubs](#wiki-hubs).
 - `[paperclip.companies]`: Paperclip company id (lowercase) to project key; other companies are never
   read.
+- `[paperclip.projects]` (optional): Paperclip project id (lowercase) to project key; it wins over the
+  company key for that project's issues (see Per-project keys).
 
 ```toml
 [orca]

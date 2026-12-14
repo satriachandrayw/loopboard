@@ -82,6 +82,9 @@ issue_url = "https://paperclip.example.test/issues/{identifier}"  # an issue's l
 [paperclip.companies]          # Paperclip company id -> Loopboard project key; other companies are never read
 "00000000-0000-4000-8000-000000000001" = "DEMO"
 
+# [paperclip.projects]         # optional: Paperclip project id -> project key, wins over the company key
+# "00000000-0000-4000-8000-0000000000a1" = "WEB"
+
 [wiki]                         # `loopboard sync wiki`: each project's Context panel from its wiki hub, source wiki
 path = "~/notes/wiki"          # the wiki folder; hubs are <path>/<hubs_dir>/<Name>.md
 # hubs_dir = "projects"
