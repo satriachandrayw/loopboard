@@ -24,6 +24,22 @@ def split_key_prefix(title: str) -> tuple[str | None, str | None, str]:
 LABELS_MAX = 20
 LABEL_MAX = 50
 BODY_MAX = 16000  # the Worker's limit on an item's `body`
+PROGRESS_MAX = 5  # the Worker takes at most 5 progress lines per item
+
+
+def progress_line(ref: str, at: str, by: str, kind: str, text: str | None) -> dict | None:
+    """One progress line as the Worker takes it; None when the text is empty (the plain-line rule left nothing)."""
+    if not text:
+        return None
+    return {"ref": ref[:80], "at": at, "by": (by or "agent")[:64], "kind": kind, "text": text}
+
+
+def newest_lines(lines) -> list[dict]:
+    """At most PROGRESS_MAX lines, newest first, one per ref (the first seen wins)."""
+    out: dict[str, dict] = {}
+    for ln in sorted((x for x in lines if x), key=lambda x: x["at"], reverse=True):
+        out.setdefault(ln["ref"], ln)
+    return list(out.values())[:PROGRESS_MAX]
 
 
 def clean_body(text) -> str:
@@ -101,13 +117,16 @@ class Item:
     # The source's own text (GitHub issue and Kanban card bodies, with `send_body = true`): the Worker reads
     # the task's goal, description and done when from it (docs/design-source-text.md).
     body: str | None = None
+    # The runner's newest progress lines (Orca and Kanban, with `send_progress = true`), newest first, at most 5:
+    # `{ref, at, by, kind, text}` (docs/design-task-page-f.md, Part A).
+    progress: list[dict] | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "task_refs", "branch",
-                  "closes", "labels", "body"):
+                  "closes", "labels", "body", "progress"):
             if d[k] is None:
                 del d[k]
         return d

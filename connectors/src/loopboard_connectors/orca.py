@@ -1,10 +1,12 @@
 """Orca bot item connector (read-only; docs/design-lifecycle-connectors.md, Part 1).
 
-Runs three Orca CLI reads only: `bot item list`, `repo list` and `orchestration worker-show`. Each
-Orca item becomes one item that asks for its own task; each of its worker dispatches becomes one
-more item that the Orca item claims, as are its PRs. Free text read: title, description, done-means,
-the wait text, the question's first prompt and its decision codes, worker titles. Worker reports,
-item comments, events and close notes are never read.
+Runs four Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show` and, with
+`send_progress`, `bot item show`. Each Orca item becomes one item that asks for its own task; each of its worker
+dispatches becomes one more item that the Orca item claims, as are its PRs. Free text read: title, description,
+done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
+`send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
+subject, each cut to one plain line (`plainline.plain_line`). The owner's comments, report bodies, event data
+other than a comment's text, attachments and close notes are never read.
 """
 from __future__ import annotations
 
@@ -18,7 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import Item, SourceError, split_key_prefix
+from .contract import Item, SourceError, newest_lines, progress_line, split_key_prefix
+from .plainline import plain_line
 
 # Orca status -> (status_category, who it waits on)
 STATUS = {
@@ -44,7 +47,10 @@ ALLOWED = (
     re.compile(rf"bot\x00item\x00list\x00--bot\x00{_ARG}\x00--all\x00--json\x00--limit\x00100(\x00--cursor\x00{_CURSOR})?"),
     re.compile(r"repo\x00list\x00--json"),
     re.compile(r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json"),
+    re.compile(r"bot\x00item\x00show\x00[0-9]{1,9}(\x00--after\x00e[0-9]{1,15})?\x00--json"),
 )
+# The most `bot item show` pages (50 events each) one item read may take.
+MAX_SHOW_PAGES = 40
 MAX_CLAIMS = 50
 MAX_CODES = 20
 MAX_PAGES = 50
@@ -151,16 +157,28 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
         claims=claims or None, decision_codes=decision_codes(raw))
 
 
-def map_worker(d: dict, *, item: dict, prefix: str, project: str | None) -> Item:
+def report_line(d: dict, *, prefix: str) -> dict | None:
+    """A settled worker's report subject as one plain line (the body is never read)."""
+    report = d.get("report") if isinstance(d.get("report"), dict) else {}
+    at = d.get("settledAt") or d.get("startedAt")
+    if not at or not isinstance(report.get("subject"), str):
+        return None
+    return progress_line(f"report:{d['ref']}", _iso(at), slug(d.get("agent") or "") or prefix, "report",
+                         plain_line(report["subject"]))
+
+
+def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progress: bool = False) -> Item:
     state = d.get("state") or "completed"
     category = WORKER.get(state, "done")
     agent = f"agent:{slug(d.get('agent') or '') or prefix}"
     stamps = [s for s in (d.get("settledAt"), d.get("startedAt"), item.get("createdAt")) if s]
+    line = report_line(d, prefix=prefix) if progress else None
     return Item(
         source="orca", external_id=f"{prefix}#{item['number']}/{d['ref']}",
         title=(_text(d.get("title"), 300) or d["ref"]), url=None, status_category=category, raw_status=state,
         owner=agent, waiting_on=agent if category == "in_progress" else None, blocked_reason=None,
-        next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)))
+        next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)),
+        progress=[line] if line else None)
 
 
 def git_origin(path: str) -> str | None:
@@ -210,10 +228,56 @@ def _load_cache(path) -> dict:
         return {}
 
 
+def _load_progress(path) -> dict:
+    """The cache file's `progress` map: item number -> {last_activity, last_event, lines}."""
+    if not path:
+        return {}
+    try:
+        d = json.loads(Path(path).read_text()).get("progress")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+
+def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None) -> dict:
+    """The item's progress state after reading the events that came after `state`'s last event: the bot's own
+    comments, each cut to one plain line, merged with the lines kept so far (newest 5)."""
+    state = dict(state or {})
+    cursor, events = state.get("last_event"), []
+    for _ in range(MAX_SHOW_PAGES):
+        res = _envelope(run_cli([cli, "bot", "item", "show", str(raw["number"]),
+                                 *(["--after", cursor] if cursor else []), "--json"]))
+        page = res.get("events") if isinstance(res, dict) else None
+        if not isinstance(page, list):
+            raise SourceError("unexpected item show shape")
+        events += page
+        nxt = res.get("nextCursor")
+        if not nxt or nxt == cursor or not page:
+            break
+        cursor = nxt
+    else:
+        raise SourceError("too many item event pages")
+    by = ((raw.get("owner") or {}).get("name") if isinstance(raw.get("owner"), dict) else None) or bot
+    new = []
+    for e in events:
+        actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("kind") == "commented" and actor.get("kind") == "bot" and e.get("id") and e.get("at"):
+            new.append(progress_line(str(e["id"]), _iso(e["at"]), by, "comment", plain_line(data.get("text"))))
+    last = events[-1]["id"] if events else state.get("last_event")
+    return {"last_activity": raw.get("lastActivityAt"), "last_event": last,
+            "lines": newest_lines([*reversed(new), *(state.get("lines") or [])])}
+
+
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
-            route: routing.Route = routing.identity) -> list[Item]:
-    """Workers first, then Orca items (a claim is filed once both are stored)."""
+            route: routing.Route = routing.identity, progress: bool = False) -> list[Item]:
+    """Workers first, then Orca items (a claim is filed once both are stored).
+
+    With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
+    moved since the last read (kept in the cache file's `progress` map): an open item, or a closed one already
+    read while open (its closing comment). Each item sends its newest 5 lines on every sync; ingest stores a
+    line once."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -230,6 +294,9 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         raws = [r for r in raws if not r.get("closedAt") or now - r["closedAt"] / 1000 <= closed_days * 86400]
     seen: dict = _load_cache(cache)
     loaded = dict(seen)
+    prog: dict = _load_progress(cache) if progress else {}
+    prog_loaded = json.dumps(prog, sort_keys=True)
+    kept: dict = {}
     records = None
 
     def worker_repo(d: dict) -> str | None:
@@ -258,16 +325,27 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             # Routing rules read the item's own words and its workers' titles; its workers go with it.
             project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
                                             *(d.get("title") for d in _dispatches(r))])
-            ws = [map_worker(d, item=r, prefix=prefix, project=project) for d in _dispatches(r)] if project else []
+            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress)
+                  for d in _dispatches(r)] if project else []
             workers += ws
-            items.append(map_item(r, prefix=prefix, human=human, project=project,
-                                  worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases))
+            it = map_item(r, prefix=prefix, human=human, project=project,
+                          worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
+            num = str(r["number"])
+            if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
+                st = prog.get(num)
+                if st is None or st.get("last_activity") != r.get("lastActivityAt"):
+                    st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st)
+                kept[num] = st
+                it.progress = st["lines"] or None
+            items.append(it)
     except SourceError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("malformed orca item") from None
-    if cache and seen != loaded:
-        Path(cache).write_text(json.dumps(seen, sort_keys=True))
+    if cache and (seen != loaded or (progress and json.dumps(kept, sort_keys=True) != prog_loaded)):
+        # The progress map rides in the same file; with progress off, a map kept earlier is left as it was.
+        rest = kept if progress else _load_progress(cache)
+        Path(cache).write_text(json.dumps({**seen, **({"progress": rest} if rest else {})}, sort_keys=True))
     return workers + items
 
 
@@ -294,8 +372,8 @@ def run_cli_subprocess(argv: list[str], *, exclude=()) -> str:
 
 
 def replay_runner(directory) -> Callable[[list[str]], str]:
-    """Answers from recorded files: list-1.json (then list-<cursor>.json), repos.json and
-    worker-<dispatch>.json."""
+    """Answers from recorded files: list-1.json (then list-<cursor>.json), repos.json, worker-<dispatch>.json and
+    show-<n>.json (show-<n>-after-<event>.json for `--after`)."""
     d = Path(directory)
 
     def run(argv: list[str]) -> str:
@@ -305,6 +383,8 @@ def replay_runner(directory) -> Callable[[list[str]], str]:
             name = f"list-{args[-1]}.json" if "--cursor" in args else "list-1.json"
         elif args[:2] == ["repo", "list"]:
             name = "repos.json"
+        elif args[:3] == ["bot", "item", "show"]:
+            name = f"show-{args[3]}-after-{args[5]}.json" if "--after" in args else f"show-{args[3]}.json"
         else:
             name = f"worker-{args[3]}.json"
         try:

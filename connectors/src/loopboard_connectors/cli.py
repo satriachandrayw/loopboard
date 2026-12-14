@@ -35,6 +35,9 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             raise ConfigError("[kanban] events_db must be a path string")
         route = routing.router(routing.load_rules(cfg, args.config))
         send_body = body_flag(cfg.get("kanban", {}), "kanban")
+        send_progress = progress_flag(cfg.get("kanban", {}), "kanban")
+        if send_progress and events_db is None:
+            raise ConfigError("[kanban] send_progress needs events_db")
     except ConfigError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 2
@@ -52,7 +55,8 @@ def _sync_kanban(args, env, post, run_cli) -> int:
     try:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
-                               events_db=events_db, route=route, send_body=send_body)
+                               events_db=events_db, route=route, send_body=send_body,
+                               send_progress=send_progress)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -67,7 +71,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             return 3
         posts = client.posts
     _emit({"connector": "kanban", "collected": len(items), **totals, "posts": posts,
-           "dry_run": bool(args.dry_run)})
+           "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {})})
     return 0
 
 
@@ -154,9 +158,23 @@ def body_flag(section: dict, name: str) -> bool:
     """`send_body` in a connector's section (`[kanban]`, `[github.issues]`): send the source's body
     (docs/design-source-text.md). Off by default; switch it on only once the Worker that accepts `body` is
     live (it refuses unknown item fields)."""
-    v = section.get("send_body", False)
+    return switch(section, name, "send_body")
+
+
+def progress_count(items) -> int:
+    return sum(len(i.progress or ()) for i in items)
+
+
+def progress_flag(section: dict, name: str) -> bool:
+    """`send_progress` in `[orca]` or `[kanban]`: send the runner's progress lines (docs/design-task-page-f.md,
+    Part A). Off by default; switch it on only once the Worker that accepts `progress` is live."""
+    return switch(section, name, "send_progress")
+
+
+def switch(section: dict, name: str, key: str) -> bool:
+    v = section.get(key, False)
     if not isinstance(v, bool):
-        raise ConfigError(f"[{name}] send_body must be true or false")
+        raise ConfigError(f"[{name}] {key} must be true or false")
     return v
 
 
@@ -345,7 +363,8 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
         raise ConfigError("[orca.repo_aliases] must map owner/repo to owner/repo")
     cache = ocfg.get("cache")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
-            "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules)}
+            "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
+            "progress": progress_flag(ocfg, "orca")}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -372,13 +391,14 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
         items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
-                             route=o["route"])
+                             route=o["route"], progress=o["progress"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1
     own = [i for i in items if i.own_task]
     extra = {"items": len(own), "workers": len(items) - len(own),
-             "unfiled": [i.external_id for i in own if i.project_key is None]}
+             "unfiled": [i.external_id for i in own if i.project_key is None],
+             **({"progress_lines": progress_count(items)} if o["progress"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:

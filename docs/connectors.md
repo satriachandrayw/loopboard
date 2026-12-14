@@ -18,8 +18,25 @@ A connector reads one external source and pushes its items to Loopboard through
   A non-zero exit or unparseable output posts nothing.
 - Free text (comments, summaries, results, block reasons) is never read or sent. The exceptions: the
   asks file, whose question text is the point of the connector; Orca item descriptions and done-means;
-  and, with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
-  task's goal, description and done when ([design-source-text.md](design-source-text.md)).
+  with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
+  task's goal, description and done when ([design-source-text.md](design-source-text.md)); and, with
+  `send_progress = true`, the runner's progress lines (below).
+
+### Progress lines (`send_progress`)
+
+With `[orca] send_progress = true` or `[kanban] send_progress = true` (default `false`), an item carries
+`progress`: the runner's newest 5 lines on its own record, newest first, each `{ref, at, by, kind, text}`
+([design-task-page-f.md](design-task-page-f.md) § Part A; ingest field in [api.md](api.md#post-apiingest)).
+A Worker older than the progress release refuses the key (422 on the whole request), so switch it on only
+once that Worker is live. With the switch off the payloads are byte-for-byte what they were.
+
+Every text goes through the plain-line rule (`plainline.plain_line`): the first paragraph with markdown
+emphasis and leading `#`, `>` and `-` dropped and its lines joined; links (with their brackets), ` as <hash>`,
+bare hex hashes of 7 to 40 characters with a digit, `ctx_<hex>`-style tokens and `<hh:mm> UTC` times removed;
+the first sentence kept (up to `. `, `! ` or `? `); cut to 140 characters at a word boundary with `…`. A line
+left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
+
+Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
 
 ## Ingest payload
 
@@ -104,6 +121,15 @@ An unknown status fails the run.
 The title is truncated to 300 characters. An assignee that does not match the worker name
 pattern (`[A-Za-z0-9._-]{1,64}`) is treated as unassigned: `owner` is null and `waiting_on` falls
 back to `source:kanban` where it would have been the agent.
+
+With `send_progress = true` (it needs `events_db`; without it the run stops with exit 2,
+`[kanban] send_progress needs events_db`), the same one read-only query also returns the cards'
+`task_comments` (`id`, `author`, `body`, `created_at`), the `summary` of `completed` and `review_requested`
+events and the `reason` of `blocked` events. Each card sends its newest 5 of: comments (`ref`
+`comment:<id>`, `by` the author, the `default` profile as `hermes`, `kind` `comment`), summaries (`ref`
+`event:<id>`, `by` the assignee, `kind` `result`) and block reasons (`ref` `event:<id>`, `kind` `blocked`; a
+reason that is a bare code such as `initial_status` is skipped). The `result` column, heartbeat notes and
+every other payload are never read.
 
 Known limitation (parked): items are keyed by `(kanban, task id)`, so syncing two Kanban boards
 whose task ids overlap makes them collide and overwrite each other. Sync one board per Loopboard
@@ -315,7 +341,17 @@ Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all -
 [--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
 worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
-comments, events and close notes are never read.
+comments, events and close notes are never read, except with `send_progress` (below).
+
+With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
+<event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
+open, or closed but read before (its closing comment), and only when its `lastActivityAt` moved since the
+last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`), so a
+quiet sync reads nothing new and each item re-sends its newest 5 lines. Lines are the bot's own `commented`
+events (`ref` the event id, `by` the item owner's bot name, `kind` `comment`); each settled worker item
+sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the worker's agent, `kind`
+`report`, `at` its settle time; the subject is already in the item list, so no extra read). The owner's
+comments, report bodies, attachments and event data other than a comment's text are never read.
 
 Each Orca item is one item (`<prefix>#<number>`, `owner` `agent:<prefix>`) that asks for its own
 task (`own_task`), with the description and done-means as the task text, and claims its PRs
@@ -501,6 +537,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
   file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
+- `[kanban] send_progress`, `[orca] send_progress`: `true` sends the runner's progress lines (see
+  [Progress lines](#progress-lines-send_progress); default `false`). The Kanban one needs `events_db`. A
+  Worker older than the progress release refuses `progress` (422): switch it on only once that Worker is live.
 - `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
   16000 characters) as the item's `body` (default `false`). A Worker older than the source-text
   release refuses `body` (422): switch it on only once that Worker is live
