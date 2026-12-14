@@ -6,6 +6,7 @@ from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, 
                     TaskIn, TaskPatch, ValidationError)
 from .derive import derive_task
 from .recompute import recompute_epic, recompute_epics
+from .redirects import NEXT_EPIC_SEQ, NEXT_TASK_SEQ, current_key
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
          "values(?, ?, 'api', ?, ?, ?, ?)")
@@ -93,8 +94,18 @@ async def _project(repo, key):
     return await _one(repo, "select * from projects where key = ?", (key,), f"project {key} not found")
 
 
+async def _by_key_or_old_key(repo, table, stype, key):
+    """The row with this key; an old key of a moved row (key_redirects) gets the row it moved to."""
+    row = await repo.first(f"select * from {table} where key = ?", (key,))
+    if row is None and (new := await current_key(repo, key, stype)) is not None:
+        row = await repo.first(f"select * from {table} where key = ?", (new,))
+    if row is None:
+        raise NotFound(f"{stype} {key} not found")
+    return row
+
+
 async def _epic(repo, key):
-    return await _one(repo, "select * from epics where key = ?", (key,), f"epic {key} not found")
+    return await _by_key_or_old_key(repo, "epics", "epic", key)
 
 
 async def create_project(repo, *, key, name, actor, now):
@@ -112,7 +123,7 @@ async def create_epic(repo, *, project_key, body: EpicIn, actor, now):
     if _waits_without_ask(body.model_dump()):
         raise ValidationError(EPIC_ASK_RULE)
     project = await _project(repo, project_key)
-    row = await repo.first("select max(seq) as m from epics where project_id = ?", (project["id"],))
+    row = await repo.first(NEXT_EPIC_SEQ, (project["id"], project["id"]))
     seq = (row["m"] or 0) + 1
     key = f"{project_key}-E{seq}"
     fields = body.model_dump()
@@ -301,11 +312,11 @@ async def _item(repo, item_id):
 
 
 async def _task(repo, key):
-    return await _one(repo, "select * from tasks where key = ?", (key,), f"task {key} not found")
+    return await _by_key_or_old_key(repo, "tasks", "task", key)
 
 
 async def _next_seq(repo, project_id) -> int:
-    row = await repo.first("select max(seq) as m from tasks where project_id = ?", (project_id,))
+    row = await repo.first(NEXT_TASK_SEQ, (project_id, project_id))
     return (row["m"] or 0) + 1
 
 

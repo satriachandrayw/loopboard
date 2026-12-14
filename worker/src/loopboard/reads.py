@@ -7,6 +7,7 @@ from .worktype import class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .recompute import _qs, chunks
+from .redirects import current_key
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 
 COLUMNS = (("backlog", "Backlog"), ("todo", "Todo"), ("in_progress", "In progress"),
@@ -807,9 +808,11 @@ def _events(rows):
 
 
 async def epic_detail(repo, *, key, now, since=None, fsince=None):
-    e = await repo.first(
-        "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id "
-        "where e.key = ?", (key,))
+    sql = "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id where e.key = ?"
+    e = await repo.first(sql, (key,))
+    redirected = None
+    if e is None and (new := await current_key(repo, key, "epic")) is not None:  # an old key of a moved epic
+        e, redirected = await repo.first(sql, (new,)), key
     if e is None:
         return None
     th = await thresholds(repo)
@@ -838,11 +841,15 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
     events = _events(events)
     return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
-            "events": events, "decisions": decisions, "activity": _activity(events, decisions)}
+            "events": events, "decisions": decisions, "activity": _activity(events, decisions),
+            **({"redirected_from": redirected} if redirected else {})}
 
 
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
+    redirected = None
+    if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
+        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True), key
     if not rows:
         return None
     row = rows[0]
@@ -873,6 +880,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     activity = _activity(events, out["decisions"])
     out["activity_total"] = len(activity)
     out["activity"] = activity[activity_offset:activity_offset + activity_limit]
+    if redirected:
+        out["redirected_from"] = redirected
     return out
 
 

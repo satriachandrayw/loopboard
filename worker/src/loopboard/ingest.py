@@ -26,6 +26,7 @@ from . import decisions as dec
 from .derive import effective_category, live_links
 from .model import MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
+from .redirects import rows_by_old_key
 from .writes import auto_task_stmts
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
@@ -83,6 +84,10 @@ async def _tasks_by_key(repo, keys) -> dict:
     set at once: one chunked `id in (...)` select per hop, at most MERGE_DEPTH hops."""
     cols = "select id, key, project_id, epic_id, status, merged_into from tasks"
     found = await _by_key(repo, cols + " where key in ({})", keys)
+    # An old key of a moved task (key_redirects) names the task it moved to; looked up only on a miss.
+    if missing := set(keys) - found.keys():
+        found.update(await rows_by_old_key(repo, missing, "task",
+                                           "s.id, s.key, s.project_id, s.epic_id, s.status, s.merged_into"))
     by_id = {t["id"]: t for t in found.values()}
     merged = lambda t: t["status"] == "canceled" and t["merged_into"]  # noqa: E731
     for _ in range(MERGE_DEPTH):
@@ -111,8 +116,10 @@ async def _refs_and_seqs(repo, project_ids) -> tuple[dict[int, list], dict[int, 
     for part in chunks(sorted(project_ids), 49):
         q = _qs(len(part))
         for r in await repo.query(
+                # Keys that moved away (key_redirects) still count, so a project never reuses one.
                 "select 'seq' as kind, project_id, max(seq) as m, null as id, null as key, null as epic_id, "
-                f"null as refs from tasks where project_id in ({q}) group by project_id "
+                "null as refs from (select project_id, seq from tasks union all select project_id, seq "
+                f"from key_redirects where subject_type = 'task') where project_id in ({q}) group by project_id "
                 "union all select 'ref', project_id, null, id, key, epic_id, refs from tasks "
                 f"where status != 'canceled' and refs != '[]' and project_id in ({q}) order by id",
                 [*part, *part]):
@@ -148,9 +155,11 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     title_keys = {k for it in items if (k := _title_key(it))}
     epic_keys = {it.epic_key for it in items if it.epic_key} | {k for k in title_keys if EPIC_KEY.fullmatch(k)}
     project_keys = {it.project_key for it in items if it.project_key}
-    epics = {k: e for k, e in (await _by_key(
-        repo, "select id, project_id, key, manual_column from epics where key in ({})", epic_keys)).items()
-        if e["manual_column"] != "canceled"}
+    found_epics = await _by_key(repo, "select id, project_id, key, manual_column from epics where key in ({})",
+                                epic_keys)
+    if missing := epic_keys - found_epics.keys():  # old keys of moved epics, only on a miss
+        found_epics.update(await rows_by_old_key(repo, missing, "epic", "s.id, s.project_id, s.key, s.manual_column"))
+    epics = {k: e for k, e in found_epics.items() if e["manual_column"] != "canceled"}
     projects = await _by_key(repo, "select id, key from projects where key in ({})", project_keys)
     for k in sorted(project_keys - projects.keys()):
         raise ValidationError(f"unknown project_key {k}")
@@ -170,7 +179,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     ref_projects = {p["id"] for p in projects.values()} | {e["project_id"] for e in epics.values()} | {
         r["project_id"] for r in state.values() if r["project_id"] and r["filing"] == "unfiled"}
     refs, seqs = await _refs_and_seqs(repo, ref_projects) if ref_projects else ({}, {})
-    epic_keys_by_id = {e["id"]: k for k, e in epics.items()}
+    epic_keys_by_id = {e["id"]: e["key"] for e in epics.values()}
     # Items claimed by an item of this request (`<source>:<external_id>`): one select, only when
     # some item sends claims, so plain payloads keep their D1 budget.
     claim_refs = {c for it in items for c in it.claims or ()}
