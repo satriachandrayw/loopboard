@@ -446,3 +446,30 @@ it('test_actions_panel_absent_when_no_action', async () => {
   expect(within(panel).queryAllByRole('button')).toHaveLength(0)
   expect(panel.querySelectorAll('.rq-msg')).toHaveLength(1)
 })
+
+// ---- Runner progress (slice 2A) ----
+
+it('test_sync_changes_fold_and_load_all', async () => {
+  mockWidth(1133)
+  const line = { type: 'progress', id: 1, at: 70, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment',
+    text: 'Reel scheduled for Thursday.', source: 'orca', external_id: '3', item: null }
+  const flip = ev(9, 65, 'task.updated', { waiting_on: { from: 'agent:bot', to: 'human:owner' } })
+  const f = stubApi(pageRoutes(null))
+  f.mockImplementation(async (u: string) => {
+    const all = String(u).includes('changes=all')
+    const body = String(u).split('?')[0] === '/api/tasks/DEMO-41'
+      ? full({ activity: all ? [line, flip, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1 })
+      : String(u).includes('/messages') ? queue() : { epic: { key: 'DEMO-E1', title: 'Risk check', goal: 'g' } }
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const act = await screen.findByRole('region', { name: 'Activity' })
+  // The brief's Last is the runner's newest line.
+  await waitFor(() => expect(brief().querySelector('.brief-last')!.textContent).toContain('Bot: Reel scheduled for Thursday.'))
+  expect(act.querySelector('[data-id="p1"]')).toBeTruthy()
+  expect(act.querySelector('[data-id="e9"]')).toBeNull()
+  await userEvent.click(within(act).getByRole('button', { name: 'Show sync changes (1 hidden)' }))
+  await waitFor(() => expect(act.querySelector('[data-id="e9"]')).toBeTruthy())
+  expect(f.mock.calls.some((c) => String(c[0]).startsWith('/api/tasks/DEMO-41?') && String(c[0]).includes('changes=all'))).toBe(true)
+  expect(within(act).getByRole('button', { name: 'Hide sync changes' })).toBeTruthy()
+})

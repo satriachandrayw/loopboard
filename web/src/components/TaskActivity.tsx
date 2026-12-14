@@ -20,11 +20,15 @@ interface Props {
   ask?: { code: string; at: number | null } | null
   // How many repositories the task's PRs come from (a row names the repository only when it is more than one).
   repos?: number
+  // Sync changes (waiting_on flips, runner status changes) left out of `rows`; a line at the foot shows them.
+  syncHidden?: number
+  showingSync?: boolean
+  onSyncChanges?: (show: boolean) => void
   now?: number
 }
 
 const NARROW_ROWS = 4
-const rowKey = (row: ActivityRow) => (row.type === 'event' ? `e${row.id}` : `d${row.id}`)
+const rowKey = (row: ActivityRow) => `${row.type === 'event' ? 'e' : row.type === 'progress' ? 'p' : 'd'}${row.id}`
 
 function Icon({ row }: { row: ActivityRow }) {
   const I = row.type === 'decision' ? CircleHelp
@@ -57,7 +61,7 @@ function Row({ row, repos, now }: { row: ActivityRow; repos: number; now: number
 
 // A task's activity (design F): a timestamped log, oldest first, one line per row. Earlier pages load above.
 export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1,
-  now = nowSeconds() }: Props) {
+  syncHidden = 0, showingSync = false, onSyncChanges, now = nowSeconds() }: Props) {
   const [all, setAll] = useState(false)
   const folded = narrow && !all
   const shown = folded ? rows.slice(0, NARROW_ROWS) : rows
@@ -87,6 +91,11 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
             </li>
           )}
         </ol>
+      )}
+      {onSyncChanges && syncHidden > 0 && (
+        <button type="button" className="act-sync" disabled={loading} onClick={() => onSyncChanges(!showingSync)}>
+          {showingSync ? 'Hide sync changes' : `Show sync changes (${syncHidden} hidden)`}
+        </button>
       )}
     </Panel>
   )

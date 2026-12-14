@@ -68,8 +68,11 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const k = encodeURIComponent(taskKey)
   const [root, setRoot] = useState<HTMLElement | null>(null)
   const wide = useWideRoot(root) && !embedded
+  // Sync changes (waiting_on flips, runner status changes) fold by default; the activity's foot line shows them.
+  const [sync, setSync] = useState(false)
+  const changes = sync ? '&changes=all' : ''
   const { data, needsAuth, setNeedsAuth, error, setError, load } =
-    useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=0`, 'Could not load the task.')
+    useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=0${changes}`, 'Could not load the task.')
   const [earlier, setEarlier] = useState<ActivityRow[]>([])
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -109,7 +112,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const loadEarlier = async () => {
     setLoadingEarlier(true)
     try {
-      const older = await apiGet<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${rows.length}`)
+      const older = await apiGet<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${rows.length}${changes}`)
       setEarlier((prev) => [...prev, ...(older.activity ?? [])])
     } catch (e) {
       if (e instanceof AuthError) setNeedsAuth(true)
@@ -184,6 +187,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <PrList links={t.links} review={review} />
             {!wide && sidebar}
             <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} loading={loadingEarlier} onEarlier={() => void loadEarlier()}
+              syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
               ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
           {wide && <aside className="tp-side" aria-label="Decisions, epic and notes">{sidebar}</aside>}

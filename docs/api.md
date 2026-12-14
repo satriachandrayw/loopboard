@@ -334,7 +334,8 @@ auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unch
 
 ### GET /api/tasks/{key}
 
-Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`.
+Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`;
+`changes` (`default` or `all`, default `default`) says whether `activity` folds sync changes (below).
 
 An old key of a task moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the task
 under its current key, plus `redirected_from` (the key asked for).
@@ -353,14 +354,21 @@ Needs you list omits its row),
 owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
 each decision linked to the task, newest first) and `activity` (one page of its events and
-decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`). An event of a
+decisions interleaved with the runner's progress lines, newest first; each row has `type`, `event`,
+`decision` or `progress`, and `at`). An event of a
 linked item also carries `item` (`source, title, url, external_id`) and an event of a runner message carries
-`message` (`kind, text`), so the page can say what happened. Secret and token text in an activity row
+`message` (`kind, text`), so the page can say what happened. A `progress` row is one line a runner wrote on a
+linked item (see `progress` in [POST /api/ingest](#post-apiingest); the task's newest 200): `id, item_id, ref,
+at, by, kind, text, source, external_id` and `item` as above.
+By default the activity leaves out **sync changes**: a `task.updated` whose only change is `waiting_on`, and
+an `item.updated` of an `orca` or `kanban` item whose every change is in `status_category, raw_status,
+waiting_on, blocked_reason, next_step, title, last_activity_at`. Every other row shows, including every change
+of a GitHub item. `changes=all` keeps them; `sync_hidden` counts them in either mode. Secret and token text in an activity row
 (known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
 `[redacted]`.
-`activity_total` is the count of the whole merged list, so a client pages until
+`activity_total` is the count of the whole merged list (after the fold), so a client pages until
 `activity_offset + activity_limit >= activity_total`. 200, 404 unknown task, 422 for a bad
-`activity_limit` or `activity_offset`.
+`activity_limit`, `activity_offset` or `changes`.
 A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
 that count is above 0.
 

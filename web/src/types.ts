@@ -437,6 +437,23 @@ export type ActivityRow =
       message?: { kind: string; text: string | null }
     } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
+  | ProgressRow
+
+// One line a runner wrote on its own record (an Orca comment or report, a Kanban comment, result or block reason),
+// shown as the runner wrote it (docs/design-task-page-f.md, Part A).
+export interface ProgressRow {
+  type: 'progress'
+  id: number
+  at: number
+  item_id: number
+  ref: string
+  by: string
+  kind: 'comment' | 'report' | 'result' | 'blocked'
+  text: string
+  source: string
+  external_id: string
+  item?: ActivityItem | null
+}
 
 export interface TaskDetailResponse extends TaskView {
   merged_into: string | null
@@ -447,6 +464,8 @@ export interface TaskDetailResponse extends TaskView {
   events: EpicEvent[]
   activity?: ActivityRow[]
   activity_total?: number
+  // Sync changes (waiting_on flips, runner status changes) the default activity leaves out.
+  sync_hidden?: number
   question?: string | null
   answer_how?: string | null
   reply_code?: string | null

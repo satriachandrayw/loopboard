@@ -43,6 +43,12 @@ export function personName(w: string | null | undefined): string {
   return words(i >= 0 ? w.slice(i + 1) : w)
 }
 
+// Who wrote a progress line, as a name tag: `pinot` -> Pinot, `agent:coder` -> Coder; the owner is You.
+export function runnerName(by: string): string {
+  if (by.includes('@') || by.startsWith('human:')) return 'You'
+  return personName(by)
+}
+
 // Who wrote an event: the signed-in owner (an email) is you; `github-sync-1794502819` -> GitHub sync.
 export function actorName(actor: string | null | undefined): string | null {
   if (!actor) return null
@@ -149,6 +155,8 @@ function decisionLine(d: Decision & { type: 'decision' }): ActivityLine {
 
 export function describeActivity(row: ActivityRow): ActivityLine {
   if (row.type === 'decision') return decisionLine(row as Decision & { type: 'decision' })
+  // A runner's progress line reads as the runner's own text.
+  if (row.type === 'progress') return { what: row.text, changes: [], texts: [], by: runnerName(row.by) }
   const p = (row.payload ?? {}) as Record<string, unknown>
   const out: ActivityLine = { what: '', changes: [], texts: [], by: actorName(row.actor) }
   const item = itemName(row)

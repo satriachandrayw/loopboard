@@ -10,6 +10,7 @@ router = APIRouter()
 Group = Literal["agent", "human", "source"]
 Stage = Literal["backlog", "ready", "in_progress", "review"]
 Fixer = Literal["agent", "human"]
+Changes = Literal["default", "all"]  # the task page's activity: sync changes folded, or all
 Since = Depends(get_evidence_since)
 FSince = Depends(get_format_since)
 FormatKind = Literal["task", "epic", "pr"]
@@ -69,11 +70,11 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
 
 @router.get("/api/tasks/{key}")
 async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
-                      activity_offset: int = Query(0, ge=0), p: Principal = require("read"),
-                      repo=Depends(get_repo), now: int = Depends(get_now), since: int | None = Since,
-                      fsince: int | None = FSince):
+                      activity_offset: int = Query(0, ge=0), changes: Changes = "default",
+                      p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
+                      since: int | None = Since, fsince: int | None = FSince):
     out = await reads.task_detail(repo, key=key, now=now, activity_limit=activity_limit,
-                                  activity_offset=activity_offset, since=since, fsince=fsince)
+                                  activity_offset=activity_offset, since=since, fsince=fsince, changes=changes)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
     return out

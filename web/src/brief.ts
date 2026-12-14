@@ -102,7 +102,9 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
 export function lastOf(rows: ActivityRow[], repos = 1): { at: number; text: string } | null {
   if (!rows.length) return null
   const newest = rows.reduce((a, b) => (b.at > a.at ? b : a))
-  return { at: newest.at, text: rowLine(newest, { repos }).line }
+  const r = rowLine(newest, { repos })
+  // A runner's line reads `<who>: <text>` (design § Part A).
+  return { at: newest.at, text: newest.type === 'progress' ? `${r.tag}: ${r.line}` : r.line }
 }
 
 const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })

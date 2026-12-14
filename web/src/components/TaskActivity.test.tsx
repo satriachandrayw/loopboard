@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import TaskActivity from './TaskActivity'
 import type { ActivityRow } from '../types'
 
@@ -83,4 +83,59 @@ it('test_row_text_is_cut_to_one_line_by_the_stylesheet', async () => {
   expect(css).toContain('.act-row.open .act-line, .act-row.wrap .act-line { white-space: normal;')
   // No separate actor line any more.
   expect(css).not.toContain('.td-by { display: block')
+})
+
+// ---- Runner progress (slice 2A) ----
+
+const progress = (id: number, at: number, text: string, extra: Record<string, unknown> = {}): ActivityRow => ({
+  type: 'progress', id, at, item_id: 3, ref: `e${id}`, by: 'pinot', kind: 'comment', text, source: 'orca',
+  external_id: '188', item: { source: 'orca', title: 'Content plan', url: 'https://x.test/188', external_id: '188' }, ...extra,
+} as ActivityRow)
+
+it('test_progress_row_has_runner_tag', async () => {
+  const { container } = show([progress(1, 100, 'Reel scheduled for Thursday 20:00.')])
+  const row = container.querySelector('.act-row')!
+  expect(row.getAttribute('data-id')).toBe('p1')
+  // The runner's sentence as written, on one line, tagged with the runner's name (not You, no icon).
+  expect(line(row).textContent).toBe('Reel scheduled for Thursday 20:00.')
+  expect(row.className).toBe('act-row')
+  const tag = row.querySelector('.act-tag')!
+  expect(tag.textContent).toBe('Pinot')
+  expect(tag.className).toBe('act-tag')
+  expect(row.querySelector('.act-icon')).toBeNull()
+  // Opened: where it was written, and the link to the runner's record.
+  await userEvent.click(line(row))
+  expect(row.querySelector('.act-detail')!.textContent).toContain('Comment on Orca 188 · Content plan')
+  expect((screen.getByRole('link', { name: 'Open Orca 188' }) as HTMLAnchorElement).href).toBe('https://x.test/188')
+})
+
+it('test_progress_row_kinds_read_plainly', async () => {
+  const { container } = show([
+    progress(1, 100, 'Blocked on the API key.', { kind: 'blocked', by: 'coder', source: 'kanban', external_id: 't_9',
+      item: { source: 'kanban', title: 'Wire uploads', url: null, external_id: 't_9' } }),
+  ])
+  const row = container.querySelector('.act-row')!
+  expect(row.querySelector('.act-tag')!.textContent).toBe('Coder')
+  await userEvent.click(line(row))
+  expect(row.querySelector('.act-detail')!.textContent).toContain('Blocked on Card t_9 · Wire uploads')
+})
+
+it('test_show_sync_changes_loads_all', async () => {
+  const onSync = vi.fn()
+  const rows = [ev(1, 'task.created', {})]
+  const { rerender } = render(<TaskActivity rows={rows} total={1} syncHidden={3} onSyncChanges={onSync} />)
+  const act = screen.getByRole('region', { name: 'Activity' })
+  const btn = within(act).getByRole('button', { name: 'Show sync changes (3 hidden)' })
+  // At the foot of the panel, after the log.
+  expect(act.lastElementChild!.contains(btn)).toBe(true)
+  await userEvent.click(btn)
+  expect(onSync).toHaveBeenCalledWith(true)
+  rerender(<TaskActivity rows={rows} total={1} syncHidden={3} showingSync onSyncChanges={onSync} />)
+  await userEvent.click(within(act).getByRole('button', { name: 'Hide sync changes' }))
+  expect(onSync).toHaveBeenLastCalledWith(false)
+})
+
+it('test_no_sync_line_when_nothing_is_hidden', () => {
+  render(<TaskActivity rows={[ev(1, 'task.created', {})]} total={1} syncHidden={0} onSyncChanges={() => {}} />)
+  expect(screen.queryByRole('button', { name: /sync changes/ })).toBeNull()
 })

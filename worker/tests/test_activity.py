@@ -203,3 +203,120 @@ async def test_no_secret_reaches_a_task_activity_row(make_app, client_for):
     for s in SECRETS:
         assert s not in rows, s
     assert REDACTED in rows
+
+
+# --- runner progress lines in the task's activity; sync changes fold (docs/design-task-page-f.md, Part A) -------
+
+async def ev(repo, at, stype, sid, kind, payload):
+    await repo.execute("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+                       "values (?, 'sync', 'ingest', ?, ?, ?, ?)", (at, stype, sid, kind, json.dumps(payload)))
+
+
+async def mk_line(repo, item_id, ref, at, text, kind="comment", by="bot"):
+    await repo.execute("insert into progress(item_id, ref, at, by, kind, text, created_at) values (?,?,?,?,?,?,?)",
+                       (item_id, ref, at, by, kind, text, NOW))
+
+
+async def progress_world(repo):
+    """One task with an Orca item, a Kanban card and a PR, two runner lines, and a mix of sync and real changes."""
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    orca = await mk_item(repo, "12", epic_id=e, source="orca", task_id=t, title="Content plan")
+    card = await mk_item(repo, "t_1", epic_id=e, source="kanban", task_id=t, title="Write the post")
+    pr = await mk_item(repo, "o/r#5", epic_id=e, source="github", task_id=t, title="feat: post")
+    await mk_line(repo, orca, "e10", NOW - 50, "Reel scheduled for Thursday.")
+    await mk_line(repo, card, "event:7", NOW - 20, "Post drafted and ready for review.", kind="result", by="coder")
+    # hidden by default: waiting_on-only task change, runner status changes
+    await ev(repo, NOW - 60, "task", t, "task.updated", {"waiting_on": {"from": "agent:a", "to": "human:owner"}})
+    await ev(repo, NOW - 40, "item", orca, "item.updated", {"status_category": {"from": "todo", "to": "in_progress"},
+                                                          "waiting_on": {"from": "agent:a", "to": "agent:b"},
+                                                          "last_activity_at": {"from": 1, "to": 2}})
+    await ev(repo, NOW - 30, "item", card, "item.updated", {"next_step": {"from": None, "to": "Draft"},
+                                                          "title": {"from": "a", "to": "b"},
+                                                          "raw_status": {"from": "ready", "to": "running"},
+                                                          "blocked_reason": {"from": None, "to": "other"}})
+    # shown: a PR change, a task change beyond waiting_on, a runner item's owner change, an item's text change
+    await ev(repo, NOW - 35, "item", pr, "item.updated", {"status_category": {"from": "in_progress", "to": "review"},
+                                                        "waiting_on": {"from": "agent:a", "to": "human:owner"}})
+    await ev(repo, NOW - 25, "task", t, "task.updated", {"waiting_on": {"from": "human:owner", "to": "agent:a"},
+                                                       "priority": {"from": "low", "to": "high"}})
+    await ev(repo, NOW - 15, "item", orca, "item.updated", {"owner": {"from": "a", "to": "b"}})
+    await ev(repo, NOW - 10, "item", card, "item.updated", {"text_changed": True})
+    return t
+
+
+def shape(rows):
+    return [(r["type"], r.get("kind"), r.get("text") or r.get("payload")) for r in rows]
+
+
+async def test_activity_includes_progress_rows_in_time_order(repo):
+    await progress_world(repo)
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    rows = out["activity"]
+    assert [r["at"] for r in rows] == sorted((r["at"] for r in rows), reverse=True)
+    lines = [r for r in rows if r["type"] == "progress"]
+    assert [(r["at"], r["kind"], r["by"], r["text"], r["ref"]) for r in lines] == [
+        (NOW - 20, "result", "coder", "Post drafted and ready for review.", "event:7"),
+        (NOW - 50, "comment", "bot", "Reel scheduled for Thursday.", "e10")]
+    assert lines[0]["item"] == {"source": "kanban", "title": "Write the post", "url": None, "external_id": "t_1"}
+    assert lines[1]["item"]["source"] == "orca"
+
+
+async def test_activity_hides_sync_changes_keeps_pr_changes(repo):
+    await progress_world(repo)
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    events = [(r["kind"], sorted(r["payload"])) for r in out["activity"] if r["type"] == "event"]
+    assert events == [
+        ("item.updated", ["text_changed"]),
+        ("item.updated", ["owner"]),
+        ("task.updated", ["priority", "waiting_on"]),
+        ("item.updated", ["status_category", "waiting_on"]),  # the PR: a GitHub change always shows
+    ]
+    assert out["sync_hidden"] == 3
+    assert out["activity_total"] == 6
+    # the raw events list is unchanged
+    assert len(out["events"]) == 7
+
+
+async def test_changes_all_shows_everything_and_counts_hidden(repo):
+    await progress_world(repo)
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50, changes="all")
+    assert out["sync_hidden"] == 3
+    assert out["activity_total"] == 9
+    assert sum(r["type"] == "event" for r in out["activity"]) == 7
+
+
+async def test_activity_paging_counts_after_the_fold(repo):
+    await progress_world(repo)
+    page = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=2, activity_offset=2)
+    full = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert [r["at"] for r in page["activity"]] == [r["at"] for r in full["activity"][2:4]]
+
+
+async def test_progress_text_is_redacted(repo):
+    t = await progress_world(repo)
+    orca = (await repo.first("select id from items where source = 'orca' and task_id = ?", (t,)))["id"]
+    await mk_line(repo, orca, "e11", NOW - 5, f"Deployed with {SECRETS[1]} as the key.")
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    (row,) = [r for r in out["activity"] if r["type"] == "progress" and r["ref"] == "e11"]
+    assert SECRETS[1] not in row["text"] and REDACTED in row["text"]
+
+
+async def test_task_with_no_lines_and_no_sync_changes_keeps_its_activity(repo):
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    await ev(repo, NOW - 5, "task", t, "task.updated", {"priority": {"from": "low", "to": "high"}})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert out["sync_hidden"] == 0 and out["activity_total"] == 1
+
+
+async def test_task_page_route_takes_changes(make_app, client_for):
+    app, repo = make_app(clock=lambda: NOW)
+    await progress_world(repo)
+    h = bearer(await add_token(repo, name="reader", scopes="read"))
+    async with client_for(app) as c:
+        d = (await c.get("/api/tasks/DEMO-1?activity_limit=50", headers=h)).json()
+        a = (await c.get("/api/tasks/DEMO-1?activity_limit=50&changes=all", headers=h)).json()
+        bad = await c.get("/api/tasks/DEMO-1?changes=some", headers=h)
+    assert (d["activity_total"], a["activity_total"], d["sync_hidden"]) == (6, 9, 3)
+    assert bad.status_code == 422

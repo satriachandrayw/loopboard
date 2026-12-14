@@ -2,7 +2,7 @@
 // `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
-import { actorName, describeActivity, personName } from './activity'
+import { actorName, describeActivity, personName, runnerName } from './activity'
 import type { ActivityRow, TaskLink } from './types'
 
 export interface RowLine {
@@ -49,7 +49,15 @@ const DECISION_VERB: Record<string, string> = {
   canceled: 'canceled', expired: 'expired',
 }
 
+const PROGRESS_KIND: Record<string, string> = { comment: 'Comment', report: 'Report', result: 'Result', blocked: 'Blocked' }
+
 export function rowLine(row: ActivityRow, { repos = 1 }: { repos?: number } = {}): RowLine {
+  if (row.type === 'progress') {
+    // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
+    const name = shortName(row.source, row.external_id, repos)
+    const where = `${PROGRESS_KIND[row.kind] ?? 'Line'} on ${join([name, row.item?.title])}`
+    return { line: row.text, detail: [where], tag: runnerName(row.by), wrap: false, href: row.item?.url ?? undefined, name }
+  }
   if (row.type === 'decision') {
     const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
     const answer = row.answer?.trim()

@@ -475,12 +475,37 @@ def answer_posted_to(target, url, source) -> dict | None:
     return None if owned_by_target(target, source) else target_item(target, url)
 
 
-def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:
-    """Events and decisions interleaved, newest first; `type` is `event` or `decision` (a decision
-    sits at its status_at)."""
+def _activity(events: list[dict], decisions: list[dict], lines: list[dict] = ()) -> list[dict]:
+    """Events, decisions and runner progress lines interleaved, newest first; `type` is `event`, `decision`
+    or `progress` (a decision sits at its status_at, a line at its own `at`)."""
     rows = [{"type": "event", **e} for e in events] + [{"type": "decision", "at": d["status_at"], **d}
                                                       for d in decisions]
-    return sorted(rows, key=lambda r: -r["at"])  # stable: events first, then decisions, at a tie
+    rows += [{"type": "progress", **ln} for ln in lines]
+    return sorted(rows, key=lambda r: -r["at"])  # stable: events, decisions, then lines, at a tie
+
+
+# A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
+# waiter, block reason, next step, title or activity time. The task page folds these by default.
+RUNNER_SOURCES = ("orca", "kanban")
+SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
+                            "last_activity_at"))
+CHANGES = ("default", "all")
+
+
+def _sync_change(r: dict, sources: dict) -> bool:
+    """A `task.updated` that changes only `waiting_on`, or an `item.updated` of an Orca or Kanban item whose
+    every change is in SYNC_ITEM_KEYS. Every other row shows, including any GitHub item change."""
+    if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
+        return False
+    keys = r["payload"].keys()
+    if r["kind"] == "task.updated" and r["subject_type"] == "task":
+        return set(keys) == {"waiting_on"}
+    if r["kind"] == "item.updated" and r["subject_type"] == "item":
+        return sources.get(r["subject_id"]) in RUNNER_SOURCES and set(keys) <= SYNC_ITEM_KEYS
+    return False
+
+
+PROGRESS_LIMIT = 200
 
 
 ITEM_CONTEXT = ("source", "title", "url", "external_id")
@@ -498,7 +523,10 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         (json.dumps(sorted(mids)),))} if mids else {}
     out = []
     for r in rows:
-        if r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
+        if r["type"] == "progress":
+            r = {**r, "item": {k: by_id[r["item_id"]].get(k) for k in ITEM_CONTEXT} if r["item_id"] in by_id
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+        elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
             r = {**r, "item": {k: by_id[r["subject_id"]].get(k) for k in ITEM_CONTEXT}}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
@@ -922,7 +950,8 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
             **({"redirected_from": redirected} if redirected else {})}
 
 
-async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None):
+async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
+                      changes="default"):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
     redirected = None
     if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
@@ -954,7 +983,18 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     events = _events(events)
     out["events"] = events[:50]
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
-    activity = _activity(events, out["decisions"])
+    # The runner's progress lines (Part A): one query, on the task page only.
+    lines = await repo.query(
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        "join items i on i.id = p.item_id where i.task_id = ? order by p.at desc, p.id desc limit ?",
+        (t["id"], PROGRESS_LIMIT))
+    activity = _activity(events, out["decisions"], lines)
+    # Sync changes fold by default; `changes=all` shows them. Either way the response counts them.
+    sources = {i["id"]: i["source"] for i in row["items"]}
+    sync = [_sync_change(r, sources) for r in activity]
+    out["sync_hidden"] = sum(sync)
+    if changes != "all":
+        activity = [r for r, hide in zip(activity, sync) if not hide]
     out["activity_total"] = len(activity)
     page = activity[activity_offset:activity_offset + activity_limit]
     out["activity"] = redact(await _activity_context(repo, page, row["items"]))

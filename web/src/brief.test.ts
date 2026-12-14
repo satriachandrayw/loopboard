@@ -135,3 +135,16 @@ it('test_agent_marker_running_not_running_none', () => {
   expect(agentMarker([link(1, 'kanban', { category: 'todo', owner: null, waiting_on: null, last_activity_at: 40 })]))
     .toEqual({ state: 'not_running', agent: null, at: 40 })
 })
+
+it('test_last_is_newest_progress_line', () => {
+  const rows = [
+    { type: 'event', id: 1, at: 100, actor: 'orca-sync-1', via: 'ingest', kind: 'item.updated',
+      payload: { status_category: { from: 'todo', to: 'in_progress' } } },
+    { type: 'progress', id: 2, at: 300, item_id: 3, ref: 'e2', by: 'pinot', kind: 'comment',
+      text: 'Reel scheduled for Thursday 20:00.', source: 'orca', external_id: '188', item: null },
+    { type: 'progress', id: 1, at: 200, item_id: 3, ref: 'e1', by: 'pinot', kind: 'comment',
+      text: 'Older line.', source: 'orca', external_id: '188', item: null },
+  ] as ActivityRow[]
+  // `<who>: <text>`, the runner's first sentence as written.
+  expect(lastOf(rows)).toEqual({ at: 300, text: 'Pinot: Reel scheduled for Thursday 20:00.' })
+})
