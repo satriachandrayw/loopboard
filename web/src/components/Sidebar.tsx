@@ -111,7 +111,8 @@ export function Tree({ projects, route }: { projects: NavProject[]; route: Route
     <ul>
       {projects.map((p) => {
         const expanded = open.includes(p.key)
-        const current = route.screen === 'board' && route.project === p.key && !route.epic
+        // A project link opens its status page (docs/design-task-page-f.md, Part B); the boards are one tap away.
+        const current = route.screen === 'status' && route.project === p.key
         return (
           <li key={p.key}>
             <div className="flex items-center">
@@ -120,7 +121,7 @@ export function Tree({ projects, route }: { projects: NavProject[]; route: Route
                 onClick={() => toggle(p.key)}>
                 {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
               </button>
-              <a href={navHref({ screen: 'board', project: p.key })} className={cn(row, 'min-w-0 flex-1', current && on)}
+              <a href={navHref({ screen: 'status', project: p.key })} className={cn(row, 'min-w-0 flex-1', current && on)}
                 aria-current={current ? 'page' : undefined}
                 onClick={() => {
                   setProject(p.key)
