@@ -54,6 +54,26 @@ it('test_brief_shows_four_rows_and_stage', () => {
   expect(brief.querySelector('.panel-h .marker')!.textContent).toBe('Running')
 })
 
+it('test_brief_marker_follows_the_heartbeat', () => {
+  // Slice 4: with the Worker's agent_state the header reads Working / Quiet / Not working and the note says the beat.
+  const links = [link(1, 'kanban', { category: 'in_progress', waiting_on: 'agent:bot', last_activity_at: 100 })]
+  const now = 20_000
+  const { rerender } = render(<TaskBrief task={task({ links, agent_state: { state: 'working', agent: 'bot', beat_at: now - 120,
+    note: 'walk 12 of 20 cases' } })} activity={rows} now={now} />)
+  const brief = () => screen.getByRole('region', { name: 'Brief' })
+  expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Working')
+  expect(brief().querySelector('.marker-note')!.textContent).toBe('bot · beat 2 min ago · \u201cwalk 12 of 20 cases\u201d')
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })}
+    activity={rows} now={now} />)
+  expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Quiet 2 h')
+  expect(brief().querySelector('.panel-h .marker')!.className).toBe('marker quiet')
+  expect(brief().querySelector('.marker-note')!.textContent).toBe('bot · last beat 2 h ago')
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200 } })}
+    activity={rows} now={now} />)
+  expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Not working')
+  expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot stopped · last beat /)
+})
+
 it('test_brief_empty_states_say_so_without_inventing', () => {
   render(<TaskBrief task={task({ goal: null, description: 'Created from a Kanban card.', waiting_on: null, status: 'todo',
     reason: 'Moved by hand' })} activity={[]} now={200} />)

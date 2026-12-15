@@ -21,9 +21,10 @@ const CLOSED = new Set(['done', 'canceled'])
 // else where it goes (an agent stopped to wait for the owner keeps its record open: state a).
 export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target'>, agent: string,
   links: Pick<TaskLink, 'source' | 'category'>[]): string {
-  if (marker?.state === 'running') return NUDGE.working(agent)
+  // A quiet run (heartbeat: open but silent for over an hour) is not claimed as working: the hint says where it goes.
+  if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
   const open = links.some((l) => AGENT_SOURCES.has(l.source) && !CLOSED.has(l.category))
-  if (marker?.state === 'not_running' && !open) return NUDGE.notWorking(agent)
+  if ((marker?.state === 'not_running' || marker?.state === 'not_working') && !open) return NUDGE.notWorking(agent)
   return NUDGE.goesTo(q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent, q.target ?? '')
 }
 

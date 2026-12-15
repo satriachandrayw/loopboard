@@ -7,6 +7,7 @@ from . import status as st
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
+from .heartbeat import agent_state
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .recompute import _qs, chunks
 from .redact import redact
@@ -323,7 +324,14 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "likely_duplicate_of": task.get("likely_duplicate_key"),
         "last_activity_at": task_activity(task, items),
         **_needs_input(derived.asks),
+        **_agent(items, now),
     }, decisions_open)
+
+
+def _agent(items, now) -> dict:
+    """The heartbeat's agent state (heartbeat.agent_state); absent with no beat stored, so a task reads as before."""
+    s = agent_state(items, now)
+    return {"agent_state": s} if s else {}
 
 
 def row_format(row, fsince=None) -> list[str]:

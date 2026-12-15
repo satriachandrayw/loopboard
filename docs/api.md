@@ -337,6 +337,16 @@ task leaves the Backlog by itself once it moves, gets a question, or has an epic
 most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
 project.
 
+Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
+task page, tasks board) carries `agent_state` once a live `kanban` or `orca` link of the task carries a beat
+(`beat_at`, see [ingest](#post-apiingest)); with no beat stored the key is absent and the task reads as before.
+An active run is such a link `in_progress` and waiting on an `agent:` (an Orca item parked on `source:orca`, or a
+card blocked on the owner, is not one). `{"state": "working", "agent", "beat_at", "note"}` when an active run's
+newest beat is at most `BEAT_FRESH_SECONDS` (3600) old; `{"state": "quiet", "agent", "beat_at"}` when a run is
+active but its newest beat is older (`beat_at` null when no run has beaten); `{"state": "not_working", "agent",
+"beat_at"}` when no run is active (`beat_at` the newest beat of any agent link). `agent` is the link's `agent:`
+waiter or owner without the prefix, or null. Paperclip links never count.
+
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
 `done_when` split into lines: one item per non-empty line with a leading `- ` or `* ` removed; the

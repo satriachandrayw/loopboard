@@ -89,6 +89,18 @@ it('test_hint_copy_follows_the_agent_state', () => {
     .toBe('Goes to Hermes (hermes-ask:D-4). Shows Delivered, then Acted.')
 })
 
+it('test_hint_follows_the_heartbeat', () => {
+  const qq = q()
+  const orca = (category: string) => [{ source: 'orca', category }] as Parameters<typeof nudgeHint>[3]
+  expect(nudgeHint({ state: 'working', agent: 'bot', at: 1, note: null }, qq, 'Bot', orca('in_progress')))
+    .toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
+  // Quiet: the run is open but silent, so the hint says where it goes rather than claiming the agent works.
+  expect(nudgeHint({ state: 'quiet', agent: 'bot', at: 1, note: null }, qq, 'Bot', orca('in_progress')))
+    .toBe('Goes to Orca (orca:bot#3). Shows Delivered, then Acted.')
+  expect(nudgeHint({ state: 'not_working', agent: 'bot', at: 1, note: null }, qq, 'Bot', orca('done')))
+    .toBe('No agent is working: a nudge reopens Bot\u2019s record.')
+})
+
 it('test_send_button_carries_the_send_icon', () => {
   stubApi({})
   const { panel } = box()

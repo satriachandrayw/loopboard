@@ -39,7 +39,7 @@ export default function TaskBrief({ task: t, activity, narrow = false, now = now
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
-  const marker = agentMarker(links)
+  const marker = agentMarker(links, t.agent_state, now)
   const bar = prBar(links)
   const nowText = nowOf(t, links)
   const next = nextOf(t, links)
@@ -48,7 +48,7 @@ export default function TaskBrief({ task: t, activity, narrow = false, now = now
   const last = lastOf(activity, prRepos(links), agentName(marker))
   const note = markerNote(marker, now)
   return (
-    <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} />} label="Brief" className="td-brief">
+    <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} now={now} />} label="Brief" className="td-brief">
       <dl className="brief">
         <Row name="What"><What text={whatOf(t)} /></Row>
         <Row name="Now">

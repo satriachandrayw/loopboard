@@ -275,7 +275,15 @@ export interface TaskView {
   // Needs you; a stored human waiter without one is not "on you". Both absent from older servers.
   in_backlog?: boolean
   waits_on_you?: boolean
+  // The heartbeat (design F § The heartbeat marker): present once a Kanban or Orca link of the task carries a beat
+  // (connectors' `send_beat`); absent, the page keeps the links-only Running / Not running marker.
+  agent_state?: AgentState
 }
+
+export type AgentState =
+  | { state: 'working'; agent: string | null; beat_at: number; note: string | null }
+  | { state: 'quiet'; agent: string | null; beat_at: number | null }
+  | { state: 'not_working'; agent: string | null; beat_at: number }
 
 // One row of GET /api/format.
 export interface FormatRow {

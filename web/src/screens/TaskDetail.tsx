@@ -130,7 +130,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // revision), and the task's other actions (Ask to validate, Cancel) move into the Details sheet. Switched off, the
   // page is the one before the nudge.
   const nudge = nudgeShown(nudgeOn, q) ? q : null
-  const marker = t ? agentMarker(t.links) : null
+  const marker = t ? agentMarker(t.links, t.agent_state) : null
   const agent = nudge ? nudgeAgent(marker, nudge) : ''
 
   return (

@@ -1,13 +1,18 @@
-import type { Marker } from '../brief'
+import { markerWord, type Marker } from '../brief'
+import { nowSeconds } from '../format'
 
-// Whether an agent works on the task, from its Orca and Kanban links only (slice 1: no heartbeat yet, so no
-// Quiet state). Nothing at all when the task has no agent link.
-export default function AgentMarker({ marker }: { marker: Marker | null }) {
+const CLASS: Record<Marker['state'], string> = {
+  running: 'running', not_running: 'not-running', working: 'working', quiet: 'quiet', not_working: 'not-working',
+}
+
+// Whether an agent works on the task (design § The heartbeat marker): Working (green), Quiet <age> (red: still
+// running, no beat for over an hour), Not working (grey), from the Worker's heartbeat state; before any beat is
+// stored, Running or Not running from the Orca and Kanban links. Nothing at all when the task has no agent link.
+export default function AgentMarker({ marker, now = nowSeconds() }: { marker: Marker | null; now?: number }) {
   if (!marker) return null
-  const running = marker.state === 'running'
   return (
-    <span className={`marker ${running ? 'running' : 'not-running'}`}>
-      <span className="marker-dot" aria-hidden="true" />{running ? 'Running' : 'Not running'}
+    <span className={`marker ${CLASS[marker.state]}`}>
+      <span className="marker-dot" aria-hidden="true" />{markerWord(marker, now)}
     </span>
   )
 }

@@ -136,12 +136,15 @@ section.panel-you { border-color: var(--you); }
 .npill svg { width: 13px; height: 13px; flex: none; }
 .npill.tone-you { background: var(--tint-you); color: var(--you); }
 
-/* The agent marker (slice 1: from the links only): green Running, grey ring Not running. */
+/* The agent marker: green Running or Working, grey ring Not running or Not working, red ring Quiet (slice 4). */
 .marker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
 .marker-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; box-sizing: border-box; }
-.marker.running { color: var(--green); }
-.marker.running .marker-dot { background: var(--green); box-shadow: 0 0 0 3px var(--tint-green); }
-.marker.not-running .marker-dot { border: 1.5px solid var(--mute); }
+.marker.running, .marker.working { color: var(--green); }
+.marker.running .marker-dot, .marker.working .marker-dot { background: var(--green); box-shadow: 0 0 0 3px var(--tint-green); }
+.marker.not-running .marker-dot, .marker.not-working .marker-dot { border: 1.5px solid var(--mute); }
+/* Quiet: still running, no beat for over an hour. Red, never amber (amber is "waits on you"). */
+.marker.quiet { color: var(--red); }
+.marker.quiet .marker-dot { border: 2px solid var(--red); }
 
 /* Pull requests: one row per PR that still needs something; the live ones fold behind one line. */
 .pr-list { margin: 0; padding: 0; list-style: none; }

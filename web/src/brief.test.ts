@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { agentMarker, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
+import { BEAT_FRESH_SECONDS, agentMarker, beatAge, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
 const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
@@ -134,6 +134,37 @@ it('test_agent_marker_running_not_running_none', () => {
     .toEqual({ state: 'not_running', agent: 'coder', at: 90 })
   expect(agentMarker([link(1, 'kanban', { category: 'todo', owner: null, waiting_on: null, last_activity_at: 40 })]))
     .toEqual({ state: 'not_running', agent: null, at: 40 })
+})
+
+// Slice 4: the Worker's agent_state, when the task's agent links carry a beat, wins over the links-only rule.
+it('test_agent_marker_reads_agent_state', () => {
+  const links = [link(1, 'kanban', { category: 'in_progress', waiting_on: 'agent:bot', last_activity_at: 70 })]
+  const now = 10_000
+  expect(agentMarker(links, { state: 'working', agent: 'bot', beat_at: now - 120, note: 'gates running' }, now))
+    .toEqual({ state: 'working', agent: 'bot', at: now - 120, note: 'gates running' })
+  expect(agentMarker(links, { state: 'quiet', agent: 'bot', beat_at: now - 7200 }, now))
+    .toEqual({ state: 'quiet', agent: 'bot', at: now - 7200, note: null })
+  expect(agentMarker(links, { state: 'quiet', agent: 'bot', beat_at: null }, now))
+    .toEqual({ state: 'quiet', agent: 'bot', at: null, note: null })
+  expect(agentMarker(links, { state: 'not_working', agent: 'bot', beat_at: 40 }, now))
+    .toEqual({ state: 'not_working', agent: 'bot', at: 40, note: null })
+  // absent (no beat stored, send_beat off): exactly the slice-1 rule
+  expect(agentMarker(links, undefined, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })
+  expect(agentMarker(links, null, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })
+})
+
+it('test_working_turns_quiet_on_a_page_left_open', () => {
+  const s = { state: 'working' as const, agent: 'bot', beat_at: 1000, note: 'x' }
+  expect(agentMarker([], s, 1000 + BEAT_FRESH_SECONDS)!.state).toBe('working')
+  expect(agentMarker([], s, 1001 + BEAT_FRESH_SECONDS)).toEqual({ state: 'quiet', agent: 'bot', at: 1000, note: null })
+})
+
+it('test_beat_age_words', () => {
+  expect(beatAge(30)).toBe('now')
+  expect(beatAge(120)).toBe('2 min')
+  expect(beatAge(7200)).toBe('2 h')
+  expect(beatAge(6000)).toBe('1 h 40 m')
+  expect(beatAge(3 * 86400)).toBe('3 d')
 })
 
 it('test_last_is_newest_progress_line', () => {

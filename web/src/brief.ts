@@ -3,7 +3,7 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
+import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink } from './types'
 
 const STAGE: Record<string, string> = {
   todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
@@ -119,16 +119,34 @@ export function shortTime(at: number, now = Math.floor(Date.now() / 1000)): stri
   return WIB_DAY.format(d) === WIB_DAY.format(new Date(now * 1000)) ? WIB_HM.format(d) : WIB_DM.format(d)
 }
 
-export interface Marker { state: 'running' | 'not_running'; agent: string | null; at: number }
+// The links-only marker (slice 1: `running`, `not_running`; `at` is the link's last activity) or the heartbeat's
+// (slice 4: `working`, `quiet`, `not_working`; `at` is the newest beat, null for a quiet run that never beat).
+export type Marker =
+  | { state: 'running'; agent: string | null; at: number }
+  | { state: 'not_running'; agent: string | null; at: number }
+  | { state: 'working'; agent: string | null; at: number | null; note: string | null }
+  | { state: 'quiet'; agent: string | null; at: number | null; note: string | null }
+  | { state: 'not_working'; agent: string | null; at: number | null; note: string | null }
+
+// A run whose newest beat is at most this old is working. Mirrors BEAT_FRESH_SECONDS in
+// worker/src/loopboard/heartbeat.py (worker/tests/test_heartbeat.py::test_web_and_worker_share_the_threshold).
+export const BEAT_FRESH_SECONDS = 3600
 
 const agentOf = (l: TaskLink): string | null => {
   for (const w of [l.waiting_on, l.owner]) if (w?.startsWith('agent:')) return afterColon(w)
   return null
 }
 
-// Before the heartbeat (slice 3): Running when an Orca or Kanban link is in progress, Not running when such links
-// exist but none runs, null when the task has none.
-export function agentMarker(links: TaskLink[]): Marker | null {
+// The Worker's heartbeat state when the task's agent links carry a beat (a working beat that ages past the threshold
+// on a page left open reads quiet); without it, the links-only rule: Running when an Orca or Kanban link is in
+// progress, Not running when such links exist but none runs, null when the task has none.
+export function agentMarker(links: TaskLink[], state?: AgentState | null, now = nowSeconds()): Marker | null {
+  if (state) {
+    if (state.state === 'working' && now - state.beat_at > BEAT_FRESH_SECONDS) {
+      return { state: 'quiet', agent: state.agent, at: state.beat_at, note: null }
+    }
+    return { state: state.state, agent: state.agent, at: state.beat_at, note: state.state === 'working' ? state.note : null }
+  }
   const agents = links.filter(isAgentLink).sort(newestFirst)
   if (!agents.length) return null
   const running = agents.find((l) => l.category === 'in_progress')
@@ -136,9 +154,48 @@ export function agentMarker(links: TaskLink[]): Marker | null {
   return { state: 'not_running', agent: agents.map(agentOf).find(Boolean) ?? null, at: agents[0].last_activity_at }
 }
 
-// The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`.
+// A beat's age as the mockups write it: `now`, `2 min`, `2 h`, `1 h 40 m`, `3 d`.
+export function beatAge(seconds: number): string {
+  const s = Math.max(0, seconds)
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)} min`
+  if (s < 48 * 3600) {
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    return m ? `${h} h ${m} m` : `${h} h`
+  }
+  return `${Math.floor(s / 86400)} d`
+}
+
+// The marker's word: Running / Not running (links only), or Working / Quiet <age> / Not working (the heartbeat).
+export function markerWord(marker: Marker, now = nowSeconds()): string {
+  switch (marker.state) {
+    case 'running': return 'Running'
+    case 'not_running': return 'Not running'
+    case 'working': return 'Working'
+    case 'quiet': return `Quiet ${marker.at === null ? 'no beat' : beatAge(now - marker.at)}`
+    case 'not_working': return 'Not working'
+  }
+}
+
+const who = (agent: string | null, text: string) => (agent ? `${agent} · ${text}` : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
+
+// The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`;
+// with the heartbeat, `<agent> · beat 2 min ago · "<note>"`, `<agent> · last beat 2 h ago`, or
+// `<agent> stopped · last beat <time>`.
 export function markerNote(marker: Marker | null, now = nowSeconds()): string | null {
   if (!marker) return null
+  if (marker.state === 'working' || marker.state === 'quiet' || marker.state === 'not_working') {
+    if (marker.at === null) return who(marker.agent, 'no beat yet')
+    if (marker.state === 'not_working') {
+      const when = `last beat ${shortTime(marker.at, now)}`
+      return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
+    }
+    const age = beatAge(now - marker.at)
+    const ago = age === 'now' ? 'just now' : `${age} ago`
+    if (marker.state === 'quiet') return who(marker.agent, `last beat ${ago}`)
+    return who(marker.agent, `beat ${ago}`) + (marker.note ? ` · \u201c${marker.note}\u201d` : '')
+  }
   if (marker.state === 'running') {
     const age = formatAge(now - marker.at)
     const when = `last activity ${age === 'now' ? 'just now' : `${age} ago`}`

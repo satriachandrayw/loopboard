@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { markerNote } from '../brief'
+import css from '../screens/taskDetail.css?raw'
 import AgentMarker from './AgentMarker'
 
 afterEach(cleanup)
@@ -28,4 +29,42 @@ it('test_marker_notes', () => {
   const at = Date.UTC(2026, 11, 14, 10, 46) / 1000  // 17:46 WIB
   expect(markerNote({ state: 'not_running', agent: 'bot', at }, at + 60)).toBe('bot stopped · last activity 17:46')
   expect(markerNote({ state: 'not_running', agent: null, at }, at + 60)).toBe('Stopped · last activity 17:46')
+})
+
+// Slice 4: the heartbeat's three states (design § The heartbeat marker).
+it('test_marker_words_and_colours', () => {
+  const now = 50_000
+  const { container, rerender } = render(<AgentMarker marker={{ state: 'working', agent: 'bot', at: now - 120, note: 'x' }} now={now} />)
+  const m = () => container.querySelector('.marker')!
+  expect([m().textContent, m().className]).toEqual(['Working', 'marker working'])
+  rerender(<AgentMarker marker={{ state: 'quiet', agent: 'bot', at: now - 7200, note: null }} now={now} />)
+  expect([m().textContent, m().className]).toEqual(['Quiet 2 h', 'marker quiet'])
+  rerender(<AgentMarker marker={{ state: 'quiet', agent: 'bot', at: now - 6000, note: null }} now={now} />)
+  expect(m().textContent).toBe('Quiet 1 h 40 m')
+  rerender(<AgentMarker marker={{ state: 'quiet', agent: 'bot', at: null, note: null }} now={now} />)
+  expect(m().textContent).toBe('Quiet no beat')
+  rerender(<AgentMarker marker={{ state: 'not_working', agent: 'bot', at: now - 60, note: null }} now={now} />)
+  expect([m().textContent, m().className]).toEqual(['Not working', 'marker not-working'])
+  expect(m().querySelector('.marker-dot')).not.toBeNull()
+})
+
+it('test_heartbeat_notes', () => {
+  const now = Date.UTC(2026, 11, 14, 10, 46) / 1000  // 17:46 WIB
+  expect(markerNote({ state: 'working', agent: 'bot', at: now - 120, note: 'walk 12 of 20 cases' }, now))
+    .toBe('bot · beat 2 min ago · \u201cwalk 12 of 20 cases\u201d')
+  expect(markerNote({ state: 'working', agent: 'bot', at: now - 20, note: null }, now)).toBe('bot · beat just now')
+  expect(markerNote({ state: 'quiet', agent: 'bot', at: now - 7200, note: null }, now)).toBe('bot · last beat 2 h ago')
+  expect(markerNote({ state: 'quiet', agent: 'bot', at: null, note: null }, now)).toBe('bot · no beat yet')
+  expect(markerNote({ state: 'not_working', agent: 'bot', at: now - 600, note: null }, now)).toBe('bot stopped · last beat 17:36')
+  expect(markerNote({ state: 'not_working', agent: null, at: now - 600, note: null }, now)).toBe('Stopped · last beat 17:36')
+})
+
+it('test_quiet_is_red_not_amber', () => {
+  // Amber stays reserved for "waits on you": the quiet marker is drawn in the red token only.
+  const rules = [...css.matchAll(/([^{}]*\.marker\.quiet[^{}]*)\{([^}]*)\}/g)].map((m) => m[2])
+  expect(rules.length).toBeGreaterThan(0)
+  expect(rules.join(' ')).toContain('var(--red)')
+  expect(rules.join(' ')).not.toMatch(/amber|--you|orange|#f59e0b|#b45309/)
+  // and the working marker stays green
+  expect(css).toMatch(/\.marker\.working[^{]*\{[^}]*var\(--green\)/)
 })
