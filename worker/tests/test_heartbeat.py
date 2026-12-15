@@ -74,15 +74,15 @@ def test_an_idle_orca_worker_reads_not_working_not_quiet():
     """GitHub issue #26: an Orca worker that ended its turn and sits idle at its prompt (`beat_idle`, sent by the
     connector) is waiting for input, not silent: Not working with its last beat, never Quiet. Red Quiet stays for a
     worker that is gone (no fresh beat, not idle) or mid-step and silent for over an hour."""
-    def orca(beat_at, idle=None, waiting_on="agent:pinot"):
+    def orca(beat_at, idle=None, waiting_on="agent:helper"):
         return {**link(source="orca", waiting_on=waiting_on, beat_at=beat_at, note="Build #26"), "beat_idle": idle}
     # idle at the prompt for two hours: not working, last beat two hours ago
     assert agent_state([orca(NOW - 2 * H, idle=1)], NOW) == {
-        "state": "not_working", "agent": "pinot", "beat_at": NOW - 2 * H}
+        "state": "not_working", "agent": "helper", "beat_at": NOW - 2 * H}
     # idle a minute ago: still not working (it waits for input), never Working
     assert agent_state([orca(NOW - 60, idle=1)], NOW)["state"] == "not_working"
     # mid-step and silent for over an hour: quiet
-    assert agent_state([orca(NOW - 2 * H)], NOW) == {"state": "quiet", "agent": "pinot", "beat_at": NOW - 2 * H}
+    assert agent_state([orca(NOW - 2 * H)], NOW) == {"state": "quiet", "agent": "helper", "beat_at": NOW - 2 * H}
     # gone: the connector sends no beat and no idle flag, so the stored beat ages into quiet
     assert agent_state([orca(NOW - 90 * 60)], NOW)["state"] == "quiet"
     # working: a fresh beat, not idle
