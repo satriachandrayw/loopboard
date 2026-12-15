@@ -873,8 +873,11 @@ pick of layout.
 - [ ] **Step 5: Commit**: `feat(web): nudge box replaces Send back on the task page (#17)`.
 
 **Done when:**
-- With `NUDGE_ENABLED` unset, the page looks as in slice 1 minus Send back/Revise; Merge and Close stay on the
-  PR row.
+- With `NUDGE_ENABLED` unset, the task page and the API behave exactly as before the slice (the owner's rule for
+  this build): the actions panel keeps Send back and Ask for revision, and `/api/health` carries no
+  `nudge_enabled` key. Only a `comment` is refused (409 `nudge_off`). With it set, the nudge box replaces Send back
+  and Ask for revision; Merge, Send back and Close stay on the PR row, and Ask to validate and Cancel move into
+  Details.
 - With it set locally (`pywrangler dev ... --var NUDGE_ENABLED:true`), a nudge from the seeded task shows
   queued.
 - An ack posted with a local runner token (minted with `make_token.py --scopes runner:orca`;

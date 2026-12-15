@@ -96,9 +96,10 @@ export function QueueForm({ taskKey, kinds, onSent, onAuth, label = QUEUE.headin
 }
 
 // The queue's body: where messages go, the send form and what was sent. `part="task"` leaves the PR review line and
-// its three actions to the PR row (task page F).
+// its three actions to the PR row (task page F); `part="menu"` also leaves Send back and Ask for revision to the
+// nudge box (the Details sheet, while the nudge is on).
 export function QueueBody({ taskKey, q, part = 'all', onSent, onAuth }: {
-  taskKey: string; q: TaskMessagesResponse; part?: 'all' | 'task'; onSent: () => Promise<void>; onAuth: () => void
+  taskKey: string; q: TaskMessagesResponse; part?: 'all' | 'task' | 'menu'; onSent: () => Promise<void>; onAuth: () => void
 }) {
   const kinds = queueKinds(q, part)
   return (

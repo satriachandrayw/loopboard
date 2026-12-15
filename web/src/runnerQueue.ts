@@ -24,17 +24,21 @@ export function useQueue(taskKey: string, on = true) {
 }
 
 export const REVIEW_KINDS: SendKind[] = ['merge', 'send_back', 'close']
+// What the nudge box replaces on the task page while it is switched on (design F § The nudge).
+export const NUDGE_REPLACES: SendKind[] = ['send_back', 'revise']
 
 // What the owner may send. An open PR waiting on him: Merge, Send back and Close first; the task's own actions when
 // an agent owns it. Ask to validate goes to whoever would get the task's messages: its agent, else the review's runner.
-// `part`: `review` the PR row's three, `task` the rest (the actions panel of the task page), `all` both.
-export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'review' = 'all'): SendKind[] {
+// `part`: `review` the PR row's three, `task` the rest (the actions panel of the task page), `all` both; `menu` the
+// task's own actions left beside the nudge box (Ask to validate, Cancel), in the Details sheet.
+export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'review' | 'menu' = 'all'): SendKind[] {
   const all: SendKind[] = q.review
     ? [...REVIEW_KINDS, 'validate', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
     : q.runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
   if (part === 'all') return all
   if (part === 'review') return q.review ? REVIEW_KINDS : []
-  return q.review ? all.filter((x) => !REVIEW_KINDS.includes(x)) : all
+  const task = q.review ? all.filter((x) => !REVIEW_KINDS.includes(x)) : all
+  return part === 'menu' ? task.filter((x) => !NUDGE_REPLACES.includes(x)) : task
 }
 
 // Whether a queue has anything to show at all.
@@ -47,3 +51,7 @@ export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesRes
 export const actionsShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
   queueShown(q) && (q.messages.length > 0 || (q.can_send && queueKinds(q, 'task').length > 0)
     || (q.tracked_only && !q.review && !!q.source_url))
+
+// With the nudge on, the Details sheet's queue panel shows on the same terms, with the actions the nudge left.
+export const menuShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
+  queueShown(q) && (q.messages.length > 0 || (q.can_send && queueKinds(q, 'menu').length > 0))

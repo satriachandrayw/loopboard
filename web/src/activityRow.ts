@@ -3,6 +3,8 @@
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
 import { actorName, describeActivity, personName, runnerName } from './activity'
+import { isNudge } from './nudge'
+import { QUEUE } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink } from './types'
 
 export interface RowLine {
@@ -51,7 +53,29 @@ const DECISION_VERB: Record<string, string> = {
 
 const PROGRESS_KIND: Record<string, string> = { comment: 'Comment', report: 'Report', result: 'Result', blocked: 'Blocked' }
 
-export function rowLine(row: ActivityRow, { repos = 1 }: { repos?: number } = {}): RowLine {
+// A nudge (a runner-queue `comment`) is three one-line rows: `You` and its text, then `Delivered to <agent>`, then
+// the agent's row `Acted · <reply>`. `agent` names the agent the task's links name; without it, the runner.
+function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string | undefined): RowLine {
+  const m = row.message!
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const text = m.text?.trim() ?? ''
+  const runner = QUEUE.runner[m.runner ?? ''] ?? m.runner ?? 'the agent'
+  const who = agent || runner
+  const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  if (row.kind === 'task.message_delivered') {
+    return { line: join([`Delivered to ${who}`, said(p.evidence)]), detail: [`Nudge: ${text}`], tag: null, wrap: false }
+  }
+  if (row.kind === 'task.message_acted') {
+    const reply = said(p.reply)
+    return { line: join(['Acted', reply ?? said(p.evidence)]), detail: [reply, `Nudge: ${text}`].filter((d): d is string => !!d),
+      tag: who, wrap: false }
+  }
+  // Only a human may send one, so the queued row is always the owner's.
+  const goes = said(p.target) ? `Goes to ${runner} (${p.target})` : null
+  return { line: join(['Nudge', text]), detail: [text, goes].filter((d): d is string => !!d), tag: 'You', wrap: false }
+}
+
+export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
   if (row.type === 'progress') {
     // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
     const name = shortName(row.source, row.external_id, repos)
@@ -69,6 +93,7 @@ export function rowLine(row: ActivityRow, { repos = 1 }: { repos?: number } = {}
       detail, tag: yours ? 'You' : null, wrap: !!answer,
     }
   }
+  if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
   const p = (row.payload ?? {}) as Record<string, unknown>
   const d = describeActivity(row)
   const texts = d.texts.map((t) => (t.label ? `${t.label}: ${t.body}` : t.body))

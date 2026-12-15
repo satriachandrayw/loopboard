@@ -1,6 +1,7 @@
 // Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
 import { rowLine } from './activityRow'
+import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
@@ -99,12 +100,13 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
 }
 
 // The last thing that happened: the newest activity row, in the activity's own one-line wording.
-export function lastOf(rows: ActivityRow[], repos = 1): { at: number; text: string } | null {
+export function lastOf(rows: ActivityRow[], repos = 1, agent?: string): { at: number; text: string } | null {
   if (!rows.length) return null
   const newest = rows.reduce((a, b) => (b.at > a.at ? b : a))
-  const r = rowLine(newest, { repos })
-  // A runner's line reads `<who>: <text>` (design § Part A).
-  return { at: newest.at, text: newest.type === 'progress' ? `${r.tag}: ${r.line}` : r.line }
+  const r = rowLine(newest, { repos, agent })
+  // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
+  const who = newest.type === 'progress' || (isNudge(newest) && r.tag)
+  return { at: newest.at, text: who ? `${r.tag}: ${r.line}` : r.line }
 }
 
 const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })

@@ -81,3 +81,39 @@ it('test_an_answer_he_gave_is_never_cut', () => {
   const open = rowLine(dec({ status: 'open', answer: null, answered_by: null, answered_via: null }))
   expect(open).toMatchObject({ line: 'D-12 asked · Ship on Friday?', tag: null, wrap: false })
 })
+
+// ---- The nudge (slice 3): a `comment` message is three one-line rows ----
+
+const nudge = (kind: string, payload: Record<string, unknown>, msg: Record<string, unknown> = {}, actor = 'owner@example.com') =>
+  ev(kind, payload, { actor, via: 'api', message: { kind: 'comment', text: 'Use the short copy on the phone.', runner: 'orca',
+    delivered_at: null, acted_at: null, reply: null, ...msg } })
+
+it('test_comment_row_shows_delivered_acted_and_reply', () => {
+  const sent = nudge('task.message_queued', { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' },
+    { delivered_at: 200, acted_at: 300, reply: 'Done: the phone copy is short now.' })
+  // The nudge: a You row, its text on one line; opened, where it went and how far it got.
+  expect(rowLine(sent, { agent: 'Bot' })).toMatchObject({ line: 'Nudge · Use the short copy on the phone.', tag: 'You', wrap: false })
+  expect(rowLine(sent, { agent: 'Bot' }).detail).toEqual(['Use the short copy on the phone.', 'Goes to Orca (orca:bot#3)'])
+  // A runner token wrote the ack rows; delivered is a system row, acted is the agent's row with its reply.
+  const delivered = nudge('task.message_delivered', { message: 9, evidence: 'turn queued in its chat' }, {}, 'orca-runner')
+  expect(rowLine(delivered, { agent: 'Bot' })).toMatchObject({ line: 'Delivered to Bot · turn queued in its chat', tag: null, wrap: false })
+  expect(rowLine(delivered, { agent: 'Bot' }).detail).toEqual(['Nudge: Use the short copy on the phone.'])
+  const acted = nudge('task.message_acted', { message: 9, evidence: 'replied', reply: 'Done: the phone copy is short now.' },
+    {}, 'orca-runner')
+  expect(rowLine(acted, { agent: 'Bot' })).toMatchObject({ line: 'Acted · Done: the phone copy is short now.', tag: 'Bot', wrap: false })
+  expect(rowLine(acted, { agent: 'Bot' }).detail).toEqual(['Done: the phone copy is short now.', 'Nudge: Use the short copy on the phone.'])
+  // Without a reply it says how it acted; without an agent name the runner names it.
+  const quiet = nudge('task.message_acted', { message: 9, evidence: 'item reopened' }, {}, 'orca-runner')
+  expect(rowLine(quiet)).toMatchObject({ line: 'Acted · item reopened', tag: 'Orca' })
+  expect(rowLine(delivered).line).toBe('Delivered to Orca · turn queued in its chat')
+})
+
+it('test_other_message_rows_read_as_before', () => {
+  const back = ev('task.message_queued', { kind: 'send_back', message: 3, runner: 'orca' },
+    { actor: 'owner@example.com', message: { kind: 'send_back', text: 'Redo it' } })
+  expect(rowLine(back, { agent: 'Bot' })).toEqual(rowLine(back))
+  expect(rowLine(back).line).toBe('Sent back (Orca) · Redo it')
+  const acted = ev('task.message_acted', { message: 3, evidence: 'item reopened' },
+    { actor: 'orca-runner', message: { kind: 'send_back', text: 'Redo it' } })
+  expect(rowLine(acted, { agent: 'Bot' })).toEqual(rowLine(acted))
+})

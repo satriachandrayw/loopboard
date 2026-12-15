@@ -20,6 +20,8 @@ interface Props {
   ask?: { code: string; at: number | null } | null
   // How many repositories the task's PRs come from (a row names the repository only when it is more than one).
   repos?: number
+  // The agent the task's links name: a nudge's rows name it (`Delivered to Bot`, the `Bot` tag on its reply).
+  agent?: string
   // Sync changes (waiting_on flips, runner status changes) left out of `rows`; a line at the foot shows them.
   syncHidden?: number
   showingSync?: boolean
@@ -39,9 +41,9 @@ function Icon({ row }: { row: ActivityRow }) {
 // One row, one line: time, a name tag (a person or an agent wrote it) or an icon, then the text cut with an
 // ellipsis. A tap opens the row in full (and the link to its item); the full text is also the pointer's title.
 // An answer the owner gave wraps instead of being cut.
-function Row({ row, repos, now }: { row: ActivityRow; repos: number; now: number }) {
+function Row({ row, repos, agent, now }: { row: ActivityRow; repos: number; agent?: string; now: number }) {
   const [open, setOpen] = useState(false)
-  const r = rowLine(row, { repos })
+  const r = rowLine(row, { repos, agent })
   const cls = ['act-row', open ? 'open' : r.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
   return (
     <li className={cls} data-id={rowKey(row)}>
@@ -60,7 +62,7 @@ function Row({ row, repos, now }: { row: ActivityRow; repos: number; now: number
 }
 
 // A task's activity (design F): a timestamped log, oldest first, one line per row. Earlier pages load above.
-export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1,
+export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1, agent,
   syncHidden = 0, showingSync = false, onSyncChanges, now = nowSeconds() }: Props) {
   const [all, setAll] = useState(false)
   const folded = narrow && !all
@@ -82,7 +84,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
       )}
       {rows.length === 0 && !ask ? <p className="panel-body td-none">No activity yet.</p> : (
         <ol className="td-log act-log">
-          {[...shown].reverse().map((row) => <Row key={rowKey(row)} row={row} repos={repos} now={now} />)}
+          {[...shown].reverse().map((row) => <Row key={rowKey(row)} row={row} repos={repos} agent={agent} now={now} />)}
           {ask && (
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>

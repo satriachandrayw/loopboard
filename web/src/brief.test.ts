@@ -148,3 +148,13 @@ it('test_last_is_newest_progress_line', () => {
   // `<who>: <text>`, the runner's first sentence as written.
   expect(lastOf(rows)).toEqual({ at: 300, text: 'Helper: Reel scheduled for Thursday 20:00.' })
 })
+
+it('test_last_names_who_wrote_a_nudge_row', () => {
+  const msg = { kind: 'comment', text: 'Use the short copy.', runner: 'orca', delivered_at: 200, acted_at: 300, reply: 'Done.' }
+  const sent = { type: 'event', id: 1, at: 100, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',
+    payload: { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' }, message: msg } as ActivityRow
+  const acted = { ...sent, id: 3, at: 300, actor: 'orca-runner', kind: 'task.message_acted',
+    payload: { message: 9, evidence: 'replied', reply: 'Done.' } } as ActivityRow
+  expect(lastOf([sent])!.text).toBe('You: Nudge · Use the short copy.')
+  expect(lastOf([acted, sent], 1, 'Bot')).toEqual({ at: 300, text: 'Bot: Acted · Done.' })
+})

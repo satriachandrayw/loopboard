@@ -434,7 +434,9 @@ export type ActivityRow =
       type: 'event'
       subject_type?: string
       item?: ActivityItem
-      message?: { kind: string; text: string | null }
+      // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
+      message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
+        reply?: string | null }
     } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
   | ProgressRow
@@ -482,7 +484,7 @@ export interface TaskDetailResponse extends TaskView {
 }
 
 // The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
-export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close' | 'validate'
+export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close' | 'validate' | 'comment'
 
 export interface RunnerMessage {
   id: number

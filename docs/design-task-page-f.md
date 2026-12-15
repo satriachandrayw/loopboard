@@ -275,6 +275,8 @@ beats at least hourly and a running card with no beat for over an hour counts as
   queue's existing refusal text in place of the hint.
 - **What it replaces:** the nudge replaces the separate Send back and Ask for revision controls. Merge and
   Close stay, as actions on a PR row that waits on the owner. Validate and Cancel move into the `…` menu.
+- **Switched off:** it ships behind the Worker var `NUDGE_ENABLED`. Until that is `true`, the page keeps the actions
+  panel of slice 1 (Send back and Ask for revision included) and the API refuses a `comment` (409 `nudge_off`).
 
 ## The board card
 

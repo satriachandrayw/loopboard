@@ -3,6 +3,7 @@ import { Ellipsis, User } from 'lucide-react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
+import NudgeBox from '../components/NudgeBox'
 import Panel from '../components/Panel'
 import PrList from '../components/PrList'
 import { QueueBody, QueueForm } from '../components/RunnerQueue'
@@ -14,12 +15,14 @@ import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
 import { Sheet, SheetContent, SheetTitle } from '../components/ui/sheet'
 import { prRepos } from '../activityRow'
-import { shortTime } from '../brief'
+import { agentMarker, shortTime } from '../brief'
 import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
-import { actionsShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
+import { agentName, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
+import { useNudgeOn } from '../nudgeFlag'
+import { actionsShown, menuShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
@@ -63,6 +66,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const notes = useNoteConfig()
   const epic = useEpic(data?.epic_key ?? null)
   const queue = useQueue(taskKey, !!data && data.links.some((l) => QUEUE_SOURCES.has(l.source)))
+  // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
+  const nudgeOn = useNudgeOn(!!queue.q?.can_send)
 
   const refresh = useCallback(async () => { await load(); announceChange() }, [load])
   const act = async (path: string, body: unknown, failure: string) => {
@@ -121,6 +126,12 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
     ),
   } : null
   const sidebar = t && <TaskSidebar task={t} epic={epic} notes={notes} layout={wide ? 'side' : 'rows'} />
+  // The nudge (slice 3), only while the Worker switch is on: its box replaces the actions panel (Send back and Ask for
+  // revision), and the task's other actions (Ask to validate, Cancel) move into the Details sheet. Switched off, the
+  // page is the one before the nudge.
+  const nudge = nudgeShown(nudgeOn, q) ? q : null
+  const marker = t ? agentMarker(t.links) : null
+  const agent = nudge ? nudgeAgent(marker, nudge) : ''
 
   return (
     <Root className="screen task-detail task-page" ref={setRoot}>
@@ -160,7 +171,11 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
-            {actionsShown(q) && (
+            {nudge && (
+              <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent)} compact={!!ask}
+                onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+            )}
+            {!nudge && actionsShown(q) && (
               <Panel title={QUEUE.heading} className="td-actions">
                 <div className="panel-body runner-queue">
                   <QueueBody taskKey={taskKey} q={q} part="task" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
@@ -169,7 +184,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             )}
             <PrList links={t.links} review={review} />
             {!wide && sidebar}
-            <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} loading={loadingEarlier} onEarlier={() => void loadEarlier()}
+            <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} agent={agentName(marker)}
+              loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
               ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
@@ -187,6 +203,13 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   <EpicChip epicKey={t.epic_key} title={epic?.title ?? t.epic_key} color={badge} />
                 </a>
               )} />
+            {nudge && menuShown(nudge) && (
+              <Panel title={QUEUE.heading} className="td-actions td-menu-queue">
+                <div className="panel-body runner-queue">
+                  <QueueBody taskKey={taskKey} q={nudge} part="menu" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+                </div>
+              </Panel>
+            )}
           </SheetContent>
         </Sheet>
       )}
