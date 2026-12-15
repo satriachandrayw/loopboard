@@ -166,7 +166,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <h1 className="td-title">{t.summary}</h1>
             <TaskBrief task={t} activity={rows} narrow={!wide} />
             {ask && (
-              <AnswerBox ask={ask} action={awaiting && confirmBtn} controls={!embedded} title={
+              <AnswerBox ask={ask} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{['Waiting on you', ask.reply_code, askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />

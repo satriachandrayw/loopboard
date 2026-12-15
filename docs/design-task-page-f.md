@@ -152,7 +152,10 @@ One column, in this order:
 
 1. title;
 2. the brief;
-3. the question card and nudge box (or the larger nudge box when no question is open);
+3. the question card and nudge box (or the larger nudge box when no question is open). On the phone the question
+   card leaves out its how-to-answer hint (`Pick one, then Send answer…`) and its reply-code line, so the nudge box
+   under it fits the first screen; the code stays in the card's header (`Waiting on you · <code> · <time>`). Owner's
+   pick, 15 Dec 2026: "drop the hint and reply-code line on the phone". Wide pages keep both;
 4. pull requests;
 5. `DECISIONS · EPIC · NOTES` as three one-tap rows (icon, word, short value, chevron), each opening its full
    panel as a sheet;

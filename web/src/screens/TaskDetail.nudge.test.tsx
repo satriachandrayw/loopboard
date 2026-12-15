@@ -4,12 +4,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'
+import { resetAnswerFlag } from '../answerFlag'
 import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, posts, stubApi, taskView } from '../test/api'
 
-beforeEach(() => { clearToken(); resetNudgeFlag() })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetNudgeFlag() })
+beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetNudgeFlag(); resetAnswerFlag() })
 
 const link = (id: number, source: string, title: string, category: string, extra: Record<string, unknown> = {}) => ({
   id, ref: `${source}:${id}`, source, external_id: String(id), title, url: `https://x.test/${id}`, status_category: category,
@@ -159,4 +160,66 @@ it('test_no_box_when_this_session_may_not_send_or_no_agent_owns_the_task', async
     expect(screen.queryByRole('region', { name: /^Nudge/ })).toBeNull()
     cleanup()
   }
+})
+
+// ---- The question card on the phone (the owner, 15 Dec 2026: "drop the hint and reply-code line on the phone") ----
+// So the nudge box under it fits the first phone screen. The code stays in the card's header; wide pages keep both.
+
+const D7 = { id: 7, reply_code: 'D-7', question: 'Merge it?', status: 'open', task_key: 'DEMO-41',
+  options: ['a) Merge now', 'b) Merge after the release', 'c) Hold'], pick: 'a', target: null, answer: null, answered_by: null,
+  answered_via: null, answered_at: null, outcome_evidence: null, seq: 3 }
+const answering = (nudge: boolean | undefined, answer = true) => ({
+  ...routes(full(), nudge), 'GET /api/decisions/D-7': D7,
+  '/api/health': { ok: true, principal: 'owner', answer_enabled: answer, ...(nudge === undefined ? {} : { nudge_enabled: nudge }) },
+})
+
+it('test_phone_question_card_drops_hint_and_code_line', async () => {
+  mockWidth(390)
+  // The same with the nudge switched on and off: the card is the one visible change the switched-off push carries.
+  for (const nudge of [true, undefined]) {
+    resetNudgeFlag(); resetAnswerFlag()
+    stubApi(answering(nudge))
+    render(<TaskDetail taskKey="DEMO-41" />)
+    const card = await screen.findByRole('region', { name: 'Your answer' })
+    await within(card).findByRole('button', { name: 'Send answer' })
+    expect(card.querySelector('.answer-hint')).toBeNull()
+    expect(card.querySelector('.how')).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Copy D-7' })).toBeNull()
+    expect(card.querySelector('.panel-t')!.textContent).toContain('D-7') // the code stays in the header
+    // Still answerable: every option and Other.
+    expect(within(card).getAllByRole('radio').map((r) => r.parentElement!.textContent))
+      .toEqual(['a) Merge now Recommended', 'b) Merge after the release', 'c) Hold', 'Other (type your answer)'])
+    await userEvent.click(within(card).getByRole('radio', { name: 'Other (type your answer)' }))
+    expect(within(card).getByRole('textbox')).toBeTruthy()
+    cleanup()
+  }
+})
+
+it('test_phone_question_card_without_answer_controls_drops_the_how_line', async () => {
+  mockWidth(390)
+  const f = stubApi(answering(undefined, false))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const card = await screen.findByRole('region', { name: 'Your answer' })
+  await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]) === '/api/health')).toBe(true))
+  await new Promise((done) => setTimeout(done, 50))
+  expect(within(card).getByText('Merge it?')).toBeTruthy()
+  expect(card.querySelector('.how')).toBeNull()
+  expect(card.querySelector('.panel-t')!.textContent).toContain('D-7')
+})
+
+it('test_wide_question_card_keeps_hint_and_code_line', async () => {
+  mockWidth(1133)
+  stubApi(answering(true))
+  const r = render(<TaskDetail taskKey="DEMO-41" />)
+  const card = await screen.findByRole('region', { name: 'Your answer' })
+  await within(card).findByRole('button', { name: 'Send answer' })
+  expect(card.querySelector('.answer-hint')!.textContent).toContain('Pick one, then Send answer.')
+  expect(within(card).getByRole('button', { name: 'Copy D-7' })).toBeTruthy()
+  r.unmount()
+  resetAnswerFlag()
+  const f = stubApi(answering(undefined, false))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const plain = await screen.findByRole('region', { name: 'Your answer' })
+  await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]) === '/api/health')).toBe(true))
+  await waitFor(() => expect(plain.querySelector('.how')!.textContent).toContain('Reply to your agent:'))
 })

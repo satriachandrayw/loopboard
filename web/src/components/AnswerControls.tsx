@@ -41,8 +41,10 @@ function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: 
 // how line. Anything else (no decision, not open, stale, switched off) reports false and the plain line stays.
 // `decision`: the view the list already carries (Needs you sends it inline, null when the code has no decision).
 // When it is given, no read is made. When it is not given, the view is read by code (TaskDetail, AnswerBox).
-export default function AnswerControls({ code, decision, onAnswered, onLive }: {
-  code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void
+// `hint` false leaves out the `Pick one…` line with its reply code (the task page's card on the phone, whose header
+// already names the code).
+export default function AnswerControls({ code, decision, onAnswered, onLive, hint = true }: {
+  code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void; hint?: boolean
 }) {
   const enc = encodeURIComponent(code)
   const [enabled, setEnabled] = useState(false)
@@ -173,9 +175,11 @@ export default function AnswerControls({ code, decision, onAnswered, onLive }: {
 
   return (
     <form className="answer-form" aria-label={ANSWER.formLabel} onSubmit={(e) => { e.preventDefault(); void send() }}>
-      <p className="s answer-hint">
-        {hasOptions ? ANSWER.hint() : ANSWER.hintText()}{' '}<span className="answer-code"><CopyCode code={code} /></span>
-      </p>
+      {hint && (
+        <p className="s answer-hint">
+          {hasOptions ? ANSWER.hint() : ANSWER.hintText()}{' '}<span className="answer-code"><CopyCode code={code} /></span>
+        </p>
+      )}
       {hasOptions && (
         <fieldset className="answer-options" disabled={sending}>
           <legend>{ANSWER.pickLegend}</legend>
