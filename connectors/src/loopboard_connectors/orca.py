@@ -7,7 +7,7 @@ done-means, the wait text, the question's first prompt and its decision codes, w
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
 subject, each cut to one plain line (`plainline.plain_line`). With `send_beat` (§ The heartbeat marker), each
 working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
-beat, with the dispatch title as its note. The owner's comments, report bodies, a worker's progress note, event
+beat, with the dispatch title as its note; a settled dispatch's beat is its settle time (no read, no note). The owner's comments, report bodies, a worker's progress note, event
 data other than a comment's text, attachments and close notes are never read.
 """
 from __future__ import annotations
@@ -209,7 +209,7 @@ def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progres
         next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)),
         progress=[line] if line else None,
         beat_at=_iso(beat * 1000) if beat is not None else None,
-        beat_note=cut(d.get("title"), BEAT_NOTE_MAX) if beat is not None else None)
+        beat_note=cut(d.get("title"), BEAT_NOTE_MAX) if beat is not None and state == "working" else None)
 
 
 def git_origin(path: str) -> str | None:
@@ -341,8 +341,13 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         return shown[ref]
 
     def worker_beat(d: dict) -> int | None:
+        """A working dispatch's beat from its worker-show; a settled one's is its settle time (no read)."""
+        if not beat:
+            return None
+        if d.get("state") != "working":
+            return int(d["settledAt"]) // 1000 if d.get("settledAt") else None
         ref = d.get("latest") or d.get("ref")
-        return dispatch_beat(worker_show(ref), now) if beat and ref and d.get("state") == "working" else None
+        return dispatch_beat(worker_show(ref), now) if ref else None
 
     def worker_repo(d: dict) -> str | None:
         nonlocal records
@@ -375,7 +380,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
-            # The item beats with its newest working dispatch.
+            # The item beats with its newest dispatch (a working one's note rides along).
             beating = [w for w in ws if w.beat_at]
             if beating:
                 top = max(beating, key=lambda w: w.beat_at)

@@ -252,6 +252,27 @@ def test_orca_settled_dispatch_uses_cache(tmp_path):
     assert shows_of(calls) == []
 
 
+def test_orca_settled_dispatch_beats_at_its_settle_time():
+    """A settled worker's last sign of life is when it settled (already in the item list, no read): its task can say
+    `Not working · last beat <time>` instead of keeping the links-only marker. No note."""
+    done = dispatch("ctx_done", state="completed", settledAt=1799995000000)
+    gone = dispatch("ctx_gone", state="stopped", settledAt=None)
+    parked = raw(number=22, status="waiting", links=[{"kind": "pr", "ref": "acme/app#8"}, done, gone])
+    calls = []
+    on = by_id(ocollect(beat_cli([parked], {}, calls)))
+    w = on["helper#22/ctx_done"].to_payload()
+    assert w["beat_at"] == orca._iso(1799995000000) and "beat_note" not in w
+    assert "beat_at" not in on["helper#22/ctx_gone"].to_payload()
+    it = on["helper#22"].to_payload()
+    assert it["beat_at"] == orca._iso(1799995000000) and "beat_note" not in it
+    assert shows_of(calls) == []
+    # A working worker's beat wins over an older settled one, with its note.
+    w2 = dispatch("ctx_w", title="Second pass")
+    on = by_id(ocollect(beat_cli([working_item(done, w2)], {"ctx_w": show(last="just now")}, [])))
+    assert (on["helper#21"].to_payload()["beat_at"], on["helper#21"].to_payload()["beat_note"]) == (
+        orca._iso(NOW * 1000), "Second pass")
+
+
 def test_orca_one_read_per_working_dispatch(tmp_path):
     """A working dispatch not yet in the cache is read once per run, for its repo and its beat alike."""
     calls = []

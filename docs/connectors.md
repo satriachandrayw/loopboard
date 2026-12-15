@@ -60,8 +60,9 @@ the payloads are byte-for-byte what they were. The summary line adds `beats`, th
   `<n>m ago`, `<n>h ago`, `<n>d ago`), or at the collection time while it waits on its own background command.
   Orca reports an idle terminal as live, so liveness alone is never a beat. A worker that is not live sends no
   beat (the Worker keeps the last one, so the run turns Quiet). The note is the dispatch title, cut to 120
-  characters; the worker's own progress note is never read. The Orca item carries the beat of its newest
-  working dispatch.
+  characters; the worker's own progress note is never read. A settled dispatch beats at its `settledAt` (already
+  in the item list, so no read) with no note, so a stopped run says when it stopped. The Orca item carries the
+  newest beat of its dispatches.
 
 ## Ingest payload
 
