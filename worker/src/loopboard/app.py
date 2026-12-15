@@ -1,3 +1,4 @@
+import json
 import time
 
 from fastapi import FastAPI, Request
@@ -31,7 +32,7 @@ class ApiHeaders:
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
-              nudge_enabled=None) -> FastAPI:
+              nudge_enabled=None, bump_agents=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -46,6 +47,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.format_since = format_since
     app.state.obsidian = obsidian
     app.state.nudge_enabled = nudge_enabled
+    app.state.bump_agents = bump_agents
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -56,6 +58,8 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
                "obsidian_vault": vault, "obsidian_prefix": prefix}
         if get_nudge_enabled(request):
             out["nudge_enabled"] = True  # only while switched on, so the off response is the one before the nudge
+        if get_bump_agents(request) is not None:
+            out["bump_enabled"] = True  # the same for the bump box (issue #30)
         return out
 
     from loopboard.routes import ingest as ingest_routes
@@ -120,6 +124,37 @@ def get_nudge_enabled(request) -> bool:
         return bool(override)
     env = request.scope.get("env")
     return getattr(env, "NUDGE_ENABLED", "") == "true"
+
+
+def parse_bump_agents(value) -> dict[str, str] | None:
+    """BUMP_AGENTS as {agent name: runner}, both lower-cased; None (switched off) unless it is a non-empty JSON
+    object of strings. Wrangler passes a var written as a JSON object as an object (a JS proxy on Workers), and one
+    written as a string as text: both are read."""
+    if hasattr(value, "to_py"):
+        value = value.to_py()
+    if isinstance(value, dict):
+        raw = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            raw = json.loads(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if not isinstance(raw, dict) or not raw or not all(isinstance(k, str) and isinstance(v, str)
+                                                          for k, v in raw.items()):
+        return None
+    return {k.strip().lower(): v.strip().lower() for k, v in raw.items()}
+
+
+def get_bump_agents(request) -> dict[str, str] | None:
+    """The bump box (issue #30) is off unless BUMP_AGENTS maps agent names to runners. The map is private config, so
+    the agents' names stay out of this repo; it decides who gets a nudge on a task with no runner record."""
+    override = getattr(request.app.state, "bump_agents", None)
+    if override is not None:
+        return override
+    env = request.scope.get("env")
+    return parse_bump_agents(getattr(env, "BUMP_AGENTS", None))
 
 
 def get_obsidian(request) -> tuple[str, str]:

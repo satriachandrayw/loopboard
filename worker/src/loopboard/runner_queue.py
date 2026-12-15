@@ -37,6 +37,10 @@ RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
 TRACKED_ONLY = ("paperclip",)
 ANSWER_SOURCE = "hermes-asks"  # the decisions whose Loopboard answer goes through the Hermes queue
 ACT_STATES = ("delivered", "acted")
+# The bump box (issue #30): a task with no runner record is nudged as itself, `task:<KEY>`, through Hermes.
+TASK_TARGET = "task:"
+DESCRIPTION_MAX = 1500  # the task's description in a `task:` message's view, cut
+STATUS_SOURCES = ("paperclip", "github", "github-issues")  # whose status a task no runner reaches shows, in order
 
 
 def scope(runner: str) -> str:
@@ -110,9 +114,64 @@ def review_of(items: list[dict], task: dict) -> dict | None:
             "relay": f"paperclip:{paper['external_id']}" if paper else None}
 
 
+def waiting_agent(task: dict) -> str | None:
+    """The agent name the task waits on (`agent:<name>`), else None."""
+    w = str(task.get("waiting_on") or "")
+    if not w.startswith("agent:"):
+        return None
+    return w.removeprefix("agent:").strip() or None
+
+
+def bump_of(task: dict, agents: dict[str, str] | None) -> dict | None:
+    """Who a nudge reaches on an open task no runner record owns, from the agent it waits on and the private
+    BUMP_AGENTS map: a name mapped to a runner -> Hermes, with the task itself as target (Orca can only reach an
+    existing item, so it has no path here); one mapped to `paperclip` or missing from the map -> nobody, and why.
+    None while switched off, or for a task that waits on no agent, is closed or was merged away."""
+    name = waiting_agent(task)
+    if agents is None or name is None or task.get("merged_into") is not None or task.get("status") in CLOSED:
+        return None
+    runner = agents.get(name.lower())
+    if runner in RUNNERS:
+        return {"runner": "hermes", "target": f"{TASK_TARGET}{task['key']}", "unlinked": True, "agent": name}
+    return {"runner": None, "target": None, "no_runner": "paperclip" if runner == "paperclip" else "unknown",
+            "agent": name}
+
+
+def source_status(items: list[dict]) -> dict | None:
+    """Where a task no runner reaches stands at its source, from the record the board already holds (never a new
+    call out): its Paperclip issue, else its GitHub PR or issue (the origin first, then the newest). `synced_at` is
+    when the sync last brought a change of it."""
+    for source in STATUS_SOURCES:
+        rows = [i for i in items if i["source"] == source]
+        if rows:
+            i = max(rows, key=lambda i: (i.get("is_origin", False), i["last_activity_at"], i["id"]))
+            return {"source": i["source"], "ref": i["external_id"], "url": i.get("url"),
+                    "status": i.get("raw_status") or i["status_category"], "category": i["status_category"],
+                    "synced_at": i.get("updated_at")}
+    return None
+
+
+def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str] | None) -> tuple[dict, dict]:
+    """(owner, extra keys) of a task's messages read while the bump is on; switched off, the owner unchanged and no
+    extra keys, so the read is the one before the bump."""
+    if agents is None:
+        return owner, {}
+    marked = [{**i, "is_origin": i["id"] == task.get("origin_item_id")} for i in links]
+    if owner["tracked_only"]:
+        return owner, {"agent": waiting_agent(task), "source_status": source_status(marked)}
+    b = bump_of(task, agents) if owner["runner"] is None else None
+    if b is None:
+        return owner, {}
+    if b["runner"]:
+        return {**owner, "runner": b["runner"], "target": b["target"]}, {"unlinked": True, "agent": b["agent"]}
+    status = source_status(marked)
+    return ({**owner, "source_url": status["url"] if status else None},
+            {"no_runner": b["no_runner"], "agent": b["agent"], "source_status": status})
+
+
 async def task_links(repo, task: dict) -> list[dict]:
     return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at, "
-                            "waiting_on "
+                            "waiting_on, raw_status, updated_at "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 
@@ -125,6 +184,7 @@ def state_of(row: dict) -> str:
 
 
 VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, t.done_when as task_done_when, "
+            "t.goal as task_goal, t.description as task_text, "
             "d.reply_code as decision_code "
             "from runner_messages m left join tasks t on t.id = m.task_id "
             "left join decisions d on d.id = m.decision_id ")
@@ -132,17 +192,42 @@ VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_ke
              "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence", "reply")
 
 
-def view(row: dict) -> dict:
+def cut(text: str | None, n: int) -> str | None:
+    return text if text is None or len(text) <= n else text[:n - 1] + "…"
+
+
+def view(row: dict, *, base: str = "", notes: dict | None = None) -> dict:
     from .reads import acceptance_criteria
     out = {k: row[k] for k in VIEW_KEYS}
     out["task_criteria"] = acceptance_criteria(row["task_done_when"])  # what a validation checks
+    if str(row["target"] or "").startswith(TASK_TARGET) and row["task_key"]:
+        # A task with no runner record (the bump box): the runner gets the brief here, as it has no read token.
+        # Only these rows carry the keys, so every other message reads as before.
+        out["task_goal"] = row["task_goal"]
+        out["task_description"] = cut(row["task_text"], DESCRIPTION_MAX)
+        out["task_url"] = f"{base.rstrip('/')}/#/task/{row['task_key']}"
+        out["task_notes"] = (notes or {}).get(row["task_id"], [])  # doc-link refs only, never the notes' text
     out["state"] = state_of(row)
     return out
 
 
-async def views(repo, where: str, args=(), *, order="m.id", limit=None) -> list[dict]:
+async def task_notes(repo, task_ids: list[int]) -> dict[int, list[dict]]:
+    if not task_ids:
+        return {}
+    rows = await repo.query("select subject_id, kind, ref, title, role from doc_links where subject_type = 'task' "
+                            f"and subject_id in ({', '.join('?' * len(task_ids))}) order by id", tuple(task_ids))
+    out: dict[int, list[dict]] = {}
+    for r in rows:
+        out.setdefault(r["subject_id"], []).append({k: r[k] for k in ("kind", "ref", "title", "role")})
+    return out
+
+
+async def views(repo, where: str, args=(), *, order="m.id", limit=None, base: str = "") -> list[dict]:
     sql = f"{VIEW_SQL}where {where} order by {order}" + (f" limit {int(limit)}" if limit else "")
-    return [view(r) for r in await repo.query(sql, args)]
+    rows = await repo.query(sql, args)
+    bumps = sorted({r["task_id"] for r in rows if str(r["target"] or "").startswith(TASK_TARGET) and r["task_id"]})
+    notes = await task_notes(repo, bumps)  # no read at all unless a `task:` message is among them
+    return [view(r, base=base, notes=notes) for r in rows]
 
 
 def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: int, guard: bool = False):

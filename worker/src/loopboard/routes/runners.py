@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from loopboard import runner_queue as rq
-from loopboard.app import get_now, get_nudge_enabled, get_repo
+from loopboard.app import get_bump_agents, get_now, get_nudge_enabled, get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
@@ -80,19 +80,26 @@ def runner_token():
 
 
 async def _task(repo, key: str) -> dict:
-    t = await repo.first("select id, key, origin_item_id, merged_into, waiting_on from tasks where key = ?", (key,))
+    t = await repo.first("select id, key, origin_item_id, merged_into, waiting_on, status from tasks where key = ?",
+                         (key,))
     if t is None:
         raise HTTPException(404, f"task {key} not found")
     return t
 
 
+def _base(request: Request) -> str:
+    return str(request.base_url)
+
+
 @router.get("/api/tasks/{key}/messages")
-async def task_messages(key: str, p: Principal = require("read"), repo=Depends(get_repo)):
+async def task_messages(key: str, request: Request, p: Principal = require("read"), repo=Depends(get_repo)):
     t = await _task(repo, key)
     links = await rq.task_links(repo, t)
-    owner = rq.owner_of(links, t["origin_item_id"])
-    msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50)
-    return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs}
+    # With the bump box on (BUMP_AGENTS), a task no runner record owns names who its nudge reaches, or why nobody.
+    owner, bump = rq.bump_read(t, links, rq.owner_of(links, t["origin_item_id"]), get_bump_agents(request))
+    msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50,
+                          base=_base(request))
+    return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs, **bump}
 
 
 @router.post("/api/tasks/{key}/messages", status_code=201)
@@ -122,6 +129,11 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
             route = {**review, "tracked_only": False}
         elif route["tracked_only"]:
             raise HTTPException(409, "tracked_only")
+        if route["runner"] is None and body.kind == "comment":
+            # The bump box: a nudge on a task with no runner record goes to Hermes as the task itself.
+            bump = rq.bump_of(t, get_bump_agents(request))
+            if bump is not None and bump["runner"]:
+                route = {**route, "runner": bump["runner"], "target": bump["target"]}
         if route["runner"] is None:
             raise HTTPException(409, "no_runner")
         if "pr" not in route:
@@ -137,22 +149,22 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
         payload["pr"] = route["pr"]
     sql, args = rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now)
     await repo.execute(sql, args)
-    [out] = await rq.views(repo, "m.id = ?", (mid,))
+    [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request))
     return out
 
 
 @router.get("/api/runners/{runner}/messages")
-async def pull(runner: str, limit: int = Query(rq.PULL_MAX, ge=1, le=rq.PULL_MAX), p: Principal = runner_token(),
-               repo=Depends(get_repo)):
+async def pull(runner: str, request: Request, limit: int = Query(rq.PULL_MAX, ge=1, le=rq.PULL_MAX),
+               p: Principal = runner_token(), repo=Depends(get_repo)):
     """What the runner has not taken yet, oldest first. A delivered message leaves the pull; the runner still
     acks it acted on later."""
     return {"messages": await rq.views(repo, "m.runner = ? and m.delivered_at is null and m.acted_at is null",
-                                       (runner,), limit=limit)}
+                                       (runner,), limit=limit, base=_base(request))}
 
 
 @router.post("/api/runners/{runner}/messages/{mid}/ack")
-async def ack(runner: str, mid: int, body: AckIn, p: Principal = runner_token(), repo=Depends(get_repo),
-              now: int = Depends(get_now)):
+async def ack(runner: str, mid: int, body: AckIn, request: Request, p: Principal = runner_token(),
+              repo=Depends(get_repo), now: int = Depends(get_now)):
     m = await repo.first("select id, task_id from runner_messages where id = ? and runner = ?", (mid, runner))
     if m is None:
         raise HTTPException(404, f"message {mid} not found")
@@ -171,5 +183,5 @@ async def ack(runner: str, mid: int, body: AckIn, p: Principal = runner_token(),
         stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}", payload, actor=p.name, via="api",
                                    now=now, guard=True))
     await repo.batch(stmts)
-    [out] = await rq.views(repo, "m.id = ?", (mid,))
+    [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request))
     return out

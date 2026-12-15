@@ -184,6 +184,8 @@ as Obsidian deep links ([install](install.md#wiki-note-links-obsidian)).
 `nudge_enabled: true` is added only while the Worker var `NUDGE_ENABLED` is `true` (the nudge,
 [POST /api/tasks/{key}/messages](#post-apitaskskeymessages) kind `comment`); switched off, the key is absent and
 the response is the one before the nudge. The web shows the nudge box only when it is true.
+`bump_enabled: true` is added the same way, only while the Worker var `BUMP_AGENTS` holds an agent map (the bump
+box, [Runner queue](#runner-queue)); the web then loads the queue of every open task that waits on an agent.
 
 ### GET /api/projects
 
@@ -1068,6 +1070,17 @@ needs text and goes to the task's runner like `revise`, never to a review's runn
 with its `acted` ack. It ships switched off: until the Worker var `NUDGE_ENABLED` is `true`, a `comment` answers
 409 `nudge_off`, because a runner that does not know the kind would read it as a send-back.
 
+Bump box (GitHub issue #30): a nudge for an open task that has no runner record (no Kanban card, Hermes ask or
+Orca item). It is off unless the private Worker var `BUMP_AGENTS` holds a JSON object of agent name to runner, for
+example `{"<agent>": "hermes", "<other agent>": "paperclip"}` (names compared without case; a string holding the
+JSON or a JSON object both work; absent, blank or invalid is off). The runner comes from the task's `waiting_on`
+agent (`agent:<name>`), never from `owner`. A name mapped to `hermes` or `orca` goes to the Hermes runner with the
+task itself as target, `task:<KEY>` (Orca can only reach an existing item), and only as a `comment`; a name mapped
+to `paperclip`, or one missing from the map, gets no runner (409 `no_runner`, as before). A message whose target is
+`task:<KEY>` also carries the brief the runner needs without a read token: `task_goal`, `task_description` (cut to
+1,500 characters), `task_url` (the task's page) and `task_notes` (the task's doc links as `{"kind", "ref", "title",
+"role"}`, never the notes' text). No other message carries these keys.
+
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
 "acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
@@ -1095,6 +1108,17 @@ Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_ur
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
 link) for a Paperclip task. `can_send` says whether this caller may queue (a human: an Access session or a
 `human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
+While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
+- an open task with no runner record that waits on a mapped agent: `runner` `hermes`, `target` `task:<KEY>`, plus
+  `"unlinked": true` and `"agent"` (the name from `waiting_on`);
+- one that waits on an agent mapped to `paperclip` or not in the map: `"no_runner": "paperclip" | "unknown"`,
+  `"agent"`, and `"source_status"`; `source_url` is then the record's link;
+- a Paperclip task (`tracked_only`): `"agent"` (null when it waits on no agent) and `"source_status"`.
+
+`source_status` is where the task stands at its source, from the record the board already holds (no call out):
+its Paperclip issue, else its GitHub PR or issue (origin first, then newest), as `{"source", "ref", "url",
+"status", "category", "synced_at"}` (`status` the source's own word, `synced_at` when the sync last brought a change
+of it), or null when it has neither.
 
 ### POST /api/tasks/{key}/messages
 
