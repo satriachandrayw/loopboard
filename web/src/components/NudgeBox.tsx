@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Send } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
+import { sourceLine } from '../bump'
+import { continueWaiting, nudgeClosed } from '../nudge'
 import { NUDGE, QUEUE, TEXT_MAX } from '../runnerQueueCopy'
 import type { TaskMessagesResponse } from '../types'
 import Panel from './Panel'
@@ -9,21 +11,32 @@ import Panel from './Panel'
 // Under an open question the box is one line high (`compact`); without one it takes the question's place, three lines
 // high. A send queues one runner-queue `comment`; a refusal replaces the hint, and the text stays to try again.
 // A task tracked only shows the box disabled, with the refusal and its source link in the hint's place.
-export default function NudgeBox({ taskKey, q, agent, hint, compact, onSent, onAuth }: {
+// The bump box (issue #30): `offerContinue` (a stalled task) opens the box filled with the Continue note, its button
+// reading Continue; while one still waits to be delivered the button reads Queued and is disabled, and a typed note
+// still sends. An agent no runner reaches shows the box disabled with why, and where its work stands at its source.
+export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContinue = false, onSent, onAuth }: {
   taskKey: string
   q: TaskMessagesResponse
   agent: string
   hint: string
   compact: boolean
+  offerContinue?: boolean
   onSent: () => Promise<void>
   onAuth: () => void
 }) {
   const k = encodeURIComponent(taskKey)
-  const [text, setText] = useState('')
+  const closed = nudgeClosed(q)
+  const offer = offerContinue && !closed
+  const waiting = offer && continueWaiting(q)
+  const [text, setText] = useState(offer && !waiting ? NUDGE.continueNote : '')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const closed = q.tracked_only && !q.runner
-  const ready = !closed && !sending && text.trim().length > 0 && text.length <= TEXT_MAX
+  const typed = text.trim().length > 0 && text.trim() !== NUDGE.continueNote
+  const held = waiting && !typed // the Continue already queued: only a note of his own goes now
+  const ready = !closed && !held && !sending && text.trim().length > 0 && text.length <= TEXT_MAX
+  const runner = q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent
+  const label = held ? NUDGE.queuedFor(runner) : offer && !typed && text.trim() ? NUDGE.continue : NUDGE.send
+  const source = closed ? sourceLine(q) : null
 
   const send = async () => {
     if (!ready) return
@@ -46,6 +59,12 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, onSent, onA
   }
 
   const title = NUDGE.heading(agent)
+  // Why the box is disabled (bump box on): an agent that works in Paperclip, or one no runner takes. A tracked-only
+  // task that waits on no agent keeps the old words; switched off, the whole hint is the one before the bump.
+  const bumped = closed && source !== null
+  const why = q.no_runner === 'unknown' ? NUDGE.unknown(agent)
+    : q.no_runner === 'paperclip' || q.agent ? NUDGE.paperclip(agent) : QUEUE.refused.tracked_only
+  const link = q.no_runner === 'unknown' ? null : q.no_runner || q.agent ? NUDGE.atSource : QUEUE.answerAt
   return (
     <Panel title={title} className={`nudge${compact ? ' nudge-one' : ''}`}>
       <form className="panel-body nudge-form" aria-label={title} onSubmit={(e) => { e.preventDefault(); void send() }}>
@@ -57,9 +76,17 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, onSent, onA
               // A one-line box sends on Enter; Shift+Enter (and the large box) keeps the new line.
               if (compact && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
             }} />
-          <button type="submit" className="btn nudge-send" disabled={!ready}><Send aria-hidden="true" />{NUDGE.send}</button>
+          <button type="submit" className="btn nudge-send" disabled={!ready}><Send aria-hidden="true" />{label}</button>
         </div>
-        {closed ? (
+        {bumped ? (
+          <>
+            <p className="nudge-hint" role="alert">
+              {why}
+              {link && q.source_url && <>{' '}<a href={q.source_url} target="_blank" rel="noopener noreferrer">{link}</a></>}
+            </p>
+            <p className="nudge-hint nudge-source">{source}</p>
+          </>
+        ) : closed ? (
           <p className="nudge-hint" role="alert">
             {QUEUE.refused.tracked_only}{' '}
             {q.source_url && <a href={q.source_url} target="_blank" rel="noopener noreferrer">{QUEUE.answerAt}</a>}

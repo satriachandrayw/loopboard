@@ -27,7 +27,7 @@ export const QUEUE = {
     ? `Merge, Send back and Close go to Hermes, which relays them to ${r.relay.replace(/^paperclip:/, 'Paperclip issue ')}. Loopboard never merges.`
     : `Merge, Send back and Close go to ${QUEUE.runner[r.runner] ?? r.runner} (${r.target}). Loopboard never merges.`,
   goesTo: (runner: string, target: string) =>
-    `Goes to ${QUEUE.runner[runner] ?? runner} (${target}). The agent reopens its own record when it acts.`,
+    `Goes to ${QUEUE.runner[runner] ?? runner} (${targetName(target)}). The agent reopens its own record when it acts.`,
   tracked: 'Tracked only: Paperclip runs this work, so nothing is sent from here.',
   answerAt: 'Answer at its source ↗',
   noMessages: 'Nothing sent back yet.',
@@ -46,7 +46,25 @@ export const NUDGE = {
   placeholderOne: (agent: string) => `Nudge ${agent}\u2026`,
   send: 'Send',
   working: (agent: string) => `${agent} is working: it reads this on its next step. Shows Delivered, then Acted.`,
-  goesTo: (runner: string, target: string) => `Goes to ${runner} (${target}). Shows Delivered, then Acted.`,
+  goesTo: (runner: string, target: string) => `Goes to ${runner} (${targetName(target)}). Shows Delivered, then Acted.`,
   notWorking: (agent: string) => `No agent is working: a nudge reopens ${agent}\u2019s record.`,
   off: QUEUE.refused.nudge_off,
+  // The bump box (issue #30): a task with no agent record, a stalled one, and an agent no runner reaches.
+  noCard: (runner: string) => `No card yet: ${runner} opens one for this task when it reads this. Shows Delivered, then Acted.`,
+  continueNote: 'Carry on with this task. If something blocks you, tell me what you need.',
+  continue: 'Continue',
+  queuedFor: (runner: string) => `Queued, waiting for ${runner}`,
+  paperclip: (agent: string) => `${agent} works in Paperclip, which Loopboard only tracks.`,
+  atSource: 'Nudge it at its source ↗',
+  unknown: (agent: string) => `Loopboard can\u2019t reach ${agent} yet: no runner takes its notes.`,
+  source: { paperclip: 'Paperclip issue', github: 'GitHub PR', 'github-issues': 'GitHub issue' } as Record<string, string>,
+  sourceStatus: (where: string, status: string, ago: string | null) =>
+    `${where}: ${status}.${ago ? ` Last change synced ${ago}.` : ''}`,
+  noSource: 'No Paperclip issue, GitHub issue or PR is linked.',
+}
+
+// A runner-queue target as the page names it: a task with no agent record (`task:<KEY>`) is a card Hermes opens.
+export const NEW_CARD = 'new card'
+export function targetName(target: string): string {
+  return target.startsWith('task:') ? NEW_CARD : target
 }

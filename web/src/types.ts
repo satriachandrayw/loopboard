@@ -533,6 +533,22 @@ export interface TaskMessagesResponse {
   review: TaskReview | null
   can_send: boolean
   messages: RunnerMessage[]
+  // The bump box (issue #30), only while BUMP_AGENTS is on: a task with no runner record that goes to Hermes as
+  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why.
+  unlinked?: boolean
+  no_runner?: 'paperclip' | 'unknown'
+  agent?: string | null
+  // Where the work stands at its source (Paperclip issue, else GitHub PR or issue), from the board's own record.
+  source_status?: SourceStatus | null
+}
+
+export interface SourceStatus {
+  source: string
+  ref: string
+  url: string | null
+  status: string
+  category: string
+  synced_at: number | null
 }
 
 export interface TaskReview {

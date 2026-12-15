@@ -4,7 +4,7 @@
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
 import { actorName, describeActivity, personName, runnerName } from './activity'
 import { isNudge } from './nudge'
-import { QUEUE } from './runnerQueueCopy'
+import { QUEUE, targetName } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink } from './types'
 
 export interface RowLine {
@@ -72,7 +72,8 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   }
   // Only a human may send one, so the queued row is always the owner's. Opened, it says where it went and, until the
   // agent acted, what it waits for (the delivered and acted rows follow it in the log).
-  const goes = said(p.target) ? `Goes to ${runner} (${p.target})` : null
+  // A task with no agent record is nudged as itself (`task:<KEY>`): Hermes opens a card for it, so it reads "new card".
+  const goes = said(p.target) ? `Goes to ${runner} (${targetName(String(p.target))})` : null
   const waits = m.acted_at ? null : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }

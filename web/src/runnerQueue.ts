@@ -31,19 +31,21 @@ export const NUDGE_REPLACES: SendKind[] = ['send_back', 'revise']
 // an agent owns it. Ask to validate goes to whoever would get the task's messages: its agent, else the review's runner.
 // `part`: `review` the PR row's three, `task` the rest (the actions panel of the task page), `all` both; `menu` the
 // task's own actions left beside the nudge box (Ask to validate, Cancel), in the Details sheet.
+// A task with no agent record (the bump box's `unlinked`) takes only the nudge: the rest needs a record to act on.
 export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'review' | 'menu' = 'all'): SendKind[] {
+  const runner = !!q.runner && !q.unlinked
   const all: SendKind[] = q.review
-    ? [...REVIEW_KINDS, 'validate', ...(q.runner ? (['revise', 'cancel'] as SendKind[]) : [])]
-    : q.runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
+    ? [...REVIEW_KINDS, 'validate', ...(runner ? (['revise', 'cancel'] as SendKind[]) : [])]
+    : runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
   if (part === 'all') return all
   if (part === 'review') return q.review ? REVIEW_KINDS : []
   const task = q.review ? all.filter((x) => !REVIEW_KINDS.includes(x)) : all
   return part === 'menu' ? task.filter((x) => !NUDGE_REPLACES.includes(x)) : task
 }
 
-// Whether a queue has anything to show at all.
+// Whether a queue has anything to show at all (the bump box: an agent no runner reaches says why).
 export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
-  !!q && !!(q.runner || q.tracked_only || q.review || q.messages.length > 0)
+  !!q && !!(q.runner || q.tracked_only || q.review || q.no_runner || q.messages.length > 0)
 
 
 // The task page's actions panel shows only when it holds something: an action this session may send, what was
