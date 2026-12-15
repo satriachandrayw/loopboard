@@ -36,6 +36,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
         route = routing.router(routing.load_rules(cfg, args.config))
         send_body = body_flag(cfg.get("kanban", {}), "kanban")
         send_progress = progress_flag(cfg.get("kanban", {}), "kanban")
+        send_beat = beat_flag(cfg.get("kanban", {}), "kanban")
         if send_progress and events_db is None:
             raise ConfigError("[kanban] send_progress needs events_db")
     except ConfigError as e:
@@ -56,7 +57,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
                                events_db=events_db, route=route, send_body=send_body,
-                               send_progress=send_progress)
+                               send_progress=send_progress, send_beat=send_beat)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -71,7 +72,8 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             return 3
         posts = client.posts
     _emit({"connector": "kanban", "collected": len(items), **totals, "posts": posts,
-           "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {})})
+           "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {}),
+           **({"beats": beat_count(items)} if send_beat else {})})
     return 0
 
 
@@ -169,6 +171,16 @@ def progress_flag(section: dict, name: str) -> bool:
     """`send_progress` in `[orca]` or `[kanban]`: send the runner's progress lines (docs/design-task-page-f.md,
     Part A). Off by default; switch it on only once the Worker that accepts `progress` is live."""
     return switch(section, name, "send_progress")
+
+
+def beat_count(items) -> int:
+    return sum(1 for i in items if i.beat_at)
+
+
+def beat_flag(section: dict, name: str) -> bool:
+    """`send_beat` in `[orca]` or `[kanban]`: send each agent run's heartbeat (docs/design-task-page-f.md § The
+    heartbeat marker). Off by default; switch it on only once the Worker that accepts `beat_at` is live."""
+    return switch(section, name, "send_beat")
 
 
 def switch(section: dict, name: str, key: str) -> bool:
@@ -364,7 +376,7 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
     cache = ocfg.get("cache")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
-            "progress": progress_flag(ocfg, "orca")}
+            "progress": progress_flag(ocfg, "orca"), "beat": beat_flag(ocfg, "orca")}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -391,14 +403,15 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
         items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
-                             route=o["route"], progress=o["progress"])
+                             route=o["route"], progress=o["progress"], beat=o["beat"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1
     own = [i for i in items if i.own_task]
     extra = {"items": len(own), "workers": len(items) - len(own),
              "unfiled": [i.external_id for i in own if i.project_key is None],
-             **({"progress_lines": progress_count(items)} if o["progress"] else {})}
+             **({"progress_lines": progress_count(items)} if o["progress"] else {}),
+             **({"beats": beat_count(items)} if o["beat"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:

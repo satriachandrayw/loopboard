@@ -20,7 +20,8 @@ A connector reads one external source and pushes its items to Loopboard through
   asks file, whose question text is the point of the connector; Orca item descriptions and done-means;
   with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
   task's goal, description and done when ([design-source-text.md](design-source-text.md)); and, with
-  `send_progress = true`, the runner's progress lines (below).
+  `send_progress = true`, the runner's progress lines (below); with `send_beat = true`, the short note of an
+  agent run's heartbeat (below).
 
 ### Progress lines (`send_progress`)
 
@@ -37,6 +38,30 @@ the first sentence kept (up to `. `, `! ` or `? `); cut to 140 characters at a w
 left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
 
 Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
+
+### Heartbeats (`send_beat`)
+
+With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
+`beat_at`, the run's newest sign of life, and `beat_note`, the short note it carried (at most 120 characters)
+([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker; ingest fields in
+[api.md](api.md#post-apiingest)). The task page reads them into one marker: `Working` (a beat under an hour old),
+`Quiet <age>` (a run still active with no beat for over an hour) or `Not working`. Loopboard only reads beats the
+runners' own records already hold; it never starts or pings a run. A Worker older than the heartbeat release
+refuses the keys (422 on the whole request), so switch it on only once that Worker is live. With the switch off
+the payloads are byte-for-byte what they were. The summary line adds `beats`, the number of items that carry one.
+
+- **Kanban:** a card's newest `heartbeat` event is its beat (every card that ever beat sends it, so a stopped one
+  says when it last beat). A running card also sends the newest heartbeat note of its current run (the run
+  starts at its newest `claimed` event), through the plain-line rule and cut to 120 characters. With `events_db`
+  the same one read-only query also selects the heartbeats' payload (only their `note` is kept).
+- **Orca:** each working dispatch (its newest follow-up, `latest`) is read with `orca orchestration worker-show
+  --dispatch <ref> --json` on every sync; a settled one is never read for it, and one read per dispatch per run
+  serves both its repo and its beat. A live worker (`liveness` `live`) beats at its `lastActivity` (`just now`,
+  `<n>m ago`, `<n>h ago`, `<n>d ago`), or at the collection time while it waits on its own background command.
+  Orca reports an idle terminal as live, so liveness alone is never a beat. A worker that is not live sends no
+  beat (the Worker keeps the last one, so the run turns Quiet). The note is the dispatch title, cut to 120
+  characters; the worker's own progress note is never read. The Orca item carries the beat of its newest
+  working dispatch.
 
 ## Ingest payload
 
@@ -128,8 +153,8 @@ With `send_progress = true` (it needs `events_db`; without it the run stops with
 events and the `reason` of `blocked` events. Each card sends its newest 5 of: comments (`ref`
 `comment:<id>`, `by` the author, the `default` profile as `hermes`, `kind` `comment`), summaries (`ref`
 `event:<id>`, `by` the assignee, `kind` `result`) and block reasons (`ref` `event:<id>`, `kind` `blocked`; a
-reason that is a bare code such as `initial_status` is skipped). The `result` column, heartbeat notes and
-every other payload are never read.
+reason that is a bare code such as `initial_status` is skipped). The `result` column and every other payload
+are never read; heartbeat notes only with `send_beat` ([Heartbeats](#heartbeats-send_beat)).
 
 Known limitation (parked): items are keyed by `(kanban, task id)`, so syncing two Kanban boards
 whose task ids overlap makes them collide and overwrite each other. Sync one board per Loopboard
@@ -341,7 +366,8 @@ Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all -
 [--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
 worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
-comments, events and close notes are never read, except with `send_progress` (below).
+comments, events and close notes are never read, except with `send_progress` (below). With `send_beat`, the
+`worker-show` of each working dispatch is read on every sync ([Heartbeats](#heartbeats-send_beat)).
 
 With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
 <event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
@@ -540,6 +566,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[kanban] send_progress`, `[orca] send_progress`: `true` sends the runner's progress lines (see
   [Progress lines](#progress-lines-send_progress); default `false`). The Kanban one needs `events_db`. A
   Worker older than the progress release refuses `progress` (422): switch it on only once that Worker is live.
+- `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
+  [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
+  `beat_at` and `beat_note` (422): switch it on only once that Worker is live.
 - `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
   16000 characters) as the item's `body` (default `false`). A Worker older than the source-text
   release refuses `body` (422): switch it on only once that Worker is live

@@ -5,8 +5,10 @@ Runs four Orca CLI reads only: `bot item list`, `repo list`, `orchestration work
 dispatches becomes one more item that the Orca item claims, as are its PRs. Free text read: title, description,
 done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
-subject, each cut to one plain line (`plainline.plain_line`). The owner's comments, report bodies, event data
-other than a comment's text, attachments and close notes are never read.
+subject, each cut to one plain line (`plainline.plain_line`). With `send_beat` (§ The heartbeat marker), each
+working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
+beat, with the dispatch title as its note. The owner's comments, report bodies, a worker's progress note, event
+data other than a comment's text, attachments and close notes are never read.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import Item, SourceError, newest_lines, progress_line, split_key_prefix
+from .contract import BEAT_NOTE_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
 from .plainline import plain_line
 
 # Orca status -> (status_category, who it waits on)
@@ -167,7 +169,34 @@ def report_line(d: dict, *, prefix: str) -> dict | None:
                          plain_line(report["subject"]))
 
 
-def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progress: bool = False) -> Item:
+# `worker-show`'s `lastActivity`: `just now`, `<n>m ago`, `<n>h ago`, `<n>d ago` (the Orca CLI's relative time).
+_AGO = re.compile(r"([0-9]{1,6})([mhd]) ago")
+_UNIT = {"m": 60, "h": 3600, "d": 86400}
+_BACKGROUND = "waiting on its background task"
+
+
+def dispatch_beat(res, now: int) -> int | None:
+    """A working dispatch's beat (epoch seconds) from its concise `worker-show`: only a live worker beats. A worker
+    waiting on its own background command is busy, so it beats now; otherwise its last activity (`just now`,
+    `38m ago`) is the beat. Orca reports an idle terminal as live, so liveness alone is never a beat. None when the
+    worker is not live or its last activity is missing or unreadable."""
+    if not isinstance(res, dict):
+        return None
+    live = res.get("liveness")
+    if not isinstance(live, str) or not (live == "live" or live.startswith("live (")):
+        return None
+    activity = res.get("activity")
+    if isinstance(activity, str) and activity.startswith(_BACKGROUND):
+        return now
+    last = res.get("lastActivity")
+    if last == "just now":
+        return now
+    m = _AGO.fullmatch(last) if isinstance(last, str) else None
+    return now - int(m.group(1)) * _UNIT[m.group(2)] if m else None
+
+
+def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progress: bool = False,
+               beat: int | None = None) -> Item:
     state = d.get("state") or "completed"
     category = WORKER.get(state, "done")
     agent = f"agent:{slug(d.get('agent') or '') or prefix}"
@@ -178,7 +207,9 @@ def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progres
         title=(_text(d.get("title"), 300) or d["ref"]), url=None, status_category=category, raw_status=state,
         owner=agent, waiting_on=agent if category == "in_progress" else None, blocked_reason=None,
         next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)),
-        progress=[line] if line else None)
+        progress=[line] if line else None,
+        beat_at=_iso(beat * 1000) if beat is not None else None,
+        beat_note=cut(d.get("title"), BEAT_NOTE_MAX) if beat is not None else None)
 
 
 def git_origin(path: str) -> str | None:
@@ -271,13 +302,17 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None) ->
 
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
-            route: routing.Route = routing.identity, progress: bool = False) -> list[Item]:
+            route: routing.Route = routing.identity, progress: bool = False, beat: bool = False) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
     moved since the last read (kept in the cache file's `progress` map): an open item, or a closed one already
     read while open (its closing comment). Each item sends its newest 5 lines on every sync; ingest stores a
-    line once."""
+    line once.
+
+    With `beat`, each working dispatch (its newest follow-up) is read with `worker-show` on every sync, since its
+    liveness is live state; a settled one is never read for it. One read per dispatch per run serves both its repo
+    and its beat."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -298,6 +333,16 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     prog_loaded = json.dumps(prog, sort_keys=True)
     kept: dict = {}
     records = None
+    shown: dict = {}  # this run's worker-show answers, by dispatch
+
+    def worker_show(ref: str):
+        if ref not in shown:
+            shown[ref] = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
+        return shown[ref]
+
+    def worker_beat(d: dict) -> int | None:
+        ref = d.get("latest") or d.get("ref")
+        return dispatch_beat(worker_show(ref), now) if beat and ref and d.get("state") == "working" else None
 
     def worker_repo(d: dict) -> str | None:
         nonlocal records
@@ -305,7 +350,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         if not ref:
             return None
         if ref not in seen:
-            res = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
+            res = worker_show(ref)
             ws = (res or {}).get("workspace") or "" if isinstance(res, dict) else ""
             seen[ref] = ws.split("::", 1)[0] or None
         if seen[ref] is None:
@@ -325,11 +370,16 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             # Routing rules read the item's own words and its workers' titles; its workers go with it.
             project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
                                             *(d.get("title") for d in _dispatches(r))])
-            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress)
+            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d))
                   for d in _dispatches(r)] if project else []
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
+            # The item beats with its newest working dispatch.
+            beating = [w for w in ws if w.beat_at]
+            if beating:
+                top = max(beating, key=lambda w: w.beat_at)
+                it.beat_at, it.beat_note = top.beat_at, top.beat_note
             num = str(r["number"])
             if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
                 st = prog.get(num)

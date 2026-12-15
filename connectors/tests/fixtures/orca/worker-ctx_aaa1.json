@@ -1,0 +1,1 @@
+{"id": "r9", "ok": true, "result": {"dispatchId": "ctx_aaa1", "state": "ready", "stage": "input_accepted", "liveness": "live", "activity": "working", "lastActivity": "just now", "workspace": "repo-1::/nonexistent/app-wt"}}

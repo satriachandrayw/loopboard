@@ -42,6 +42,18 @@ def newest_lines(lines) -> list[dict]:
     return list(out.values())[:PROGRESS_MAX]
 
 
+BEAT_NOTE_MAX = 120  # the Worker's limit on an item's `beat_note`
+
+
+def cut(text, n: int) -> str | None:
+    """Stripped text cut to n characters at a word boundary, ending in `…` when cut; None when empty."""
+    s = text.strip() if isinstance(text, str) else ""
+    if len(s) > n:
+        head = s[:n - 1]
+        s = (head.rsplit(" ", 1)[0] if " " in head else head).rstrip(" ,;:-") + "…"
+    return s or None
+
+
 def clean_body(text) -> str:
     """A source body as the Worker takes it: a string (empty when the source has none), cut to BODY_MAX."""
     return (text if isinstance(text, str) else "")[:BODY_MAX]
@@ -120,13 +132,17 @@ class Item:
     # The runner's newest progress lines (Orca and Kanban, with `send_progress = true`), newest first, at most 5:
     # `{ref, at, by, kind, text}` (docs/design-task-page-f.md, Part A).
     progress: list[dict] | None = None
+    # The agent run's newest heartbeat and its short note (Orca, Kanban, with `send_beat = true`;
+    # docs/design-task-page-f.md § The heartbeat marker).
+    beat_at: str | None = None
+    beat_note: str | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "task_refs", "branch",
-                  "closes", "labels", "body", "progress"):
+                  "closes", "labels", "body", "progress", "beat_at", "beat_note"):
             if d[k] is None:
                 del d[k]
         return d
