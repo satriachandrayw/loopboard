@@ -5,7 +5,7 @@ from . import evidence as ev
 from . import filing_format as ff
 from . import status as st
 from .ask_tasks import MIRROR as MIRROR_TASK
-from .worktype import class_of
+from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -503,6 +503,10 @@ SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "bloc
 # and the task text that follows it (`from_source`, or the one-off script that put the source's text back).
 SOURCE_TEXT_ITEM_KEYS = frozenset(("text_changed", "last_activity_at"))
 TASK_TEXT_KEYS = frozenset(("goal", "description", "done_when"))
+# Filing clean-up (issue #25): the work-type pass setting or re-setting a task's change type, and a task change whose
+# every value is the same before and after (next to plain notes of who set it or why, which change nothing alone).
+WORK_TYPE_KEYS = frozenset(("change_type", "change_type_source", "change_type_confidence"))
+NO_CHANGE_NOTES = frozenset(("change_type_source", "change_type_confidence", "why", "via_script"))
 CHANGES = ("default", "all")
 
 
@@ -515,16 +519,37 @@ def _source_task_text(p: dict) -> bool:
         and set(p) - {"text_from_source", "via_script"} <= TASK_TEXT_KEYS
 
 
+def _from_to(v) -> bool:
+    return isinstance(v, dict) and "from" in v and "to" in v
+
+
+def _same(a, b) -> bool:
+    """Equal as the web compares them (JSON text), so `1` and `true` stay different."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def _filing_clean_up(r: dict, p: dict) -> bool:
+    """A `task.updated` the work-type pass wrote that only sets or re-sets the change type, or one that changes no
+    value, whoever wrote it. A person's change type comes from the API with its own actor, so it still shows."""
+    if r.get("actor") == WORK_TYPE_ACTOR and r.get("via") == WORK_TYPE_VIA and "change_type" in p \
+            and set(p) <= WORK_TYPE_KEYS:
+        return True
+    pairs = [v for v in p.values() if _from_to(v)]
+    return bool(pairs) and all(_same(v["from"], v["to"]) for v in pairs) \
+        and all(k in NO_CHANGE_NOTES for k, v in p.items() if not _from_to(v))
+
+
 def _sync_change(r: dict, sources: dict) -> bool:
-    """A `task.updated` that changes only `waiting_on` or only takes the source's text, an `item.updated` of an Orca
-    or Kanban item whose every change is in SYNC_ITEM_KEYS, or one of any item whose only change is its text at the
-    source. Every other row shows, including any other GitHub item change and a person's edit of the task's text."""
+    """A `task.updated` that changes only `waiting_on`, only takes the source's text or is filing clean-up (the
+    work-type pass, or no value changed); an `item.updated` of an Orca or Kanban item whose every change is in
+    SYNC_ITEM_KEYS, or one of any item whose only change is its text at the source. Every other row shows, including
+    any other GitHub item change, a person's edit of the task's text and a change type a person sets."""
     if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
         return False
     p = r["payload"]
     keys = set(p)
     if r["kind"] == "task.updated" and r["subject_type"] == "task":
-        return keys == {"waiting_on"} or _source_task_text(p)
+        return keys == {"waiting_on"} or _source_task_text(p) or _filing_clean_up(r, p)
     if r["kind"] == "item.updated" and r["subject_type"] == "item":
         if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
             return True

@@ -54,8 +54,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const k = encodeURIComponent(taskKey)
   const [root, setRoot] = useState<HTMLElement | null>(null)
   const wide = useWideRoot(root) && !embedded
-  // Sync changes (waiting_on flips, runner status changes, text changes at the source) fold by default; the activity's
-  // foot line shows them.
+  // Sync changes (waiting_on flips, runner status changes, text changes at the source, filing clean-up) fold by
+  // default; the activity's foot line shows them.
   const [sync, setSync] = useState(false)
   const changes = sync ? '&changes=all' : ''
   const { data, needsAuth, setNeedsAuth, error, setError, load } =

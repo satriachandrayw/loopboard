@@ -460,3 +460,95 @@ async def test_text_rows_cost_the_task_page_no_d1_call():
         return len(db.log)
 
     assert await calls(True) == await calls(False) == 2 * TASK_PAGE_CALLS
+
+
+# --- filing clean-up is a sync change (issue #25): the work-type pass, and a task change that changes no value -----
+
+async def ev_by(repo, at, actor, via, stype, sid, kind, payload):
+    await repo.execute("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+                       "values (?, ?, ?, ?, ?, ?, ?)", (at, actor, via, stype, sid, kind, json.dumps(payload)))
+
+
+def work_type(old, new, source="label", confidence=None):
+    return {"change_type": gt(old, new), "change_type_source": source, "change_type_confidence": confidence}
+
+
+async def test_the_work_type_pass_setting_the_change_type_is_a_sync_change(repo):
+    """Set, changed and re-set to the same type (its source moved from the AI to a label): all filing clean-up."""
+    t, _ = await text_world(repo)
+    await ev_by(repo, NOW - 9, "work-type", "cron", "task", t, "task.updated", work_type(None, "enhancement", "ai", 0.4))
+    await ev_by(repo, NOW - 8, "work-type", "cron", "task", t, "task.updated", work_type("enhancement", "bug"))
+    await ev_by(repo, NOW - 7, "work-type", "cron", "task", t, "task.updated", work_type("bug", "bug"))
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 3 and out["activity_total"] == 1
+    assert newest(out) == ("progress", "result", "Post drafted and ready for review.")
+
+
+async def test_a_task_change_that_changes_no_value_is_a_sync_change(repo):
+    """Whoever wrote it: every field the row names is the same before and after."""
+    t, _ = await text_world(repo)
+    await ev_by(repo, NOW - 9, "agent-a", "api", "task", t, "task.updated", {"priority": gt("low", "low")})
+    await ev_by(repo, NOW - 8, "sync", "ingest", "task", t, "task.updated",
+                {"labels": gt(["ui"], ["ui"]), "epic_key": gt("DEMO-E1", "DEMO-E1"), "why": "re-filed"})
+    await ev_by(repo, NOW - 7, "filer", "cron", "task", t, "task.updated",
+                {"change_type": gt("enhancement", "enhancement"), "change_type_source": "label"})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 3 and out["activity_total"] == 1
+    assert newest(out)[0] == "progress"
+
+
+async def test_a_change_type_a_person_sets_still_shows(make_app, client_for):
+    app, repo, h, hh = await world(make_app, client_for)
+    await api_task(client_for, app, h)
+    r = await req(client_for, app, hh, "PATCH", "/api/tasks/DEMO-1", {"change_type": "bug"})
+    assert r.status_code == 200, r.text
+    # a person confirming the AI's type writes no new type, only who set it: that still shows too
+    await repo.execute("update tasks set change_type_source = 'ai', change_type_confidence = 0.4 where key = 'DEMO-1'")
+    r = await req(client_for, app, hh, "PATCH", "/api/tasks/DEMO-1", {"change_type": "bug"})
+    assert r.status_code == 200, r.text
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW + 60, activity_limit=50)
+    assert out["sync_hidden"] == 0
+    rows = [sorted(r["payload"]) for r in out["activity"] if r["type"] == "event" and r["kind"] == "task.updated"]
+    assert rows == [["change_type_confidence", "change_type_source"],
+                    ["change_type", "change_type_source"]]
+
+
+async def test_waiting_on_stalled_label_and_mixed_rows_still_show(repo):
+    t, i = await text_world(repo)
+    await ev(repo, NOW - 12, "item", i["issue"], "item.updated", {"waiting_on": gt("agent:a", "human:owner")})
+    await ev_by(repo, NOW - 11, "cron", "cron", "task", t, "stall.started", {"stalled_since": NOW - 11})
+    await ev_by(repo, NOW - 10, "owner", "api", "task", t, "task.updated", {"labels": gt(["ui"], ["ui", "web"])})
+    # one same value next to a real change shows; so does a work-type row that changes more than the type
+    await ev_by(repo, NOW - 9, "agent-a", "api", "task", t, "task.updated",
+                {"priority": gt("low", "low"), "summary": gt("a", "b")})
+    await ev_by(repo, NOW - 8, "work-type", "cron", "task", t, "task.updated",
+                {**work_type(None, "bug"), "priority": gt("low", "high")})
+    # a move written without from and to is a change
+    await ev_by(repo, NOW - 7, "agent-a", "api", "task", t, "task.updated", {"epic_key": "DEMO-E2"})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 0 and out["activity_total"] == 7
+
+
+async def test_changes_all_marks_the_clean_up_rows(repo):
+    t, _ = await text_world(repo)
+    await ev_by(repo, NOW - 9, "work-type", "cron", "task", t, "task.updated", work_type("bug", "bug"))
+    await ev_by(repo, NOW - 8, "agent-a", "api", "task", t, "task.updated", {"priority": gt("low", "low")})
+    a = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50, changes="all")
+    assert a["sync_hidden"] == 2 and [r.get("sync") for r in a["activity"]] == [True, True, None]
+
+
+async def test_clean_up_rows_cost_the_task_page_no_d1_call():
+    from tests.test_reads_cost import counting_repo
+
+    async def calls(with_rows):
+        db, repo = await counting_repo()
+        t, _ = await text_world(repo)
+        if with_rows:
+            await ev_by(repo, NOW - 9, "work-type", "cron", "task", t, "task.updated", work_type(None, "bug"))
+            await ev_by(repo, NOW - 8, "agent-a", "api", "task", t, "task.updated", {"priority": gt("low", "low")})
+        db.log.clear()
+        await reads.task_detail(repo, key="DEMO-1", now=NOW)
+        await reads.task_detail(repo, key="DEMO-1", now=NOW, changes="all")
+        return len(db.log)
+
+    assert await calls(True) == await calls(False) == 2 * TASK_PAGE_CALLS

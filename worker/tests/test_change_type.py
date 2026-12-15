@@ -186,3 +186,21 @@ async def test_ai_max_per_run(make_app, client_for):
 
     out = await worktype.run(repo, now=NOW, ai=ai, max_ai=2)
     assert (out["ai"], out["ai_waiting"]) == (2, 3)  # one task and the two epics still wait
+
+
+async def test_a_rule_that_keeps_the_type_writes_no_activity_row(make_app, client_for):
+    """Issue #25: a rule taking over an AI type with the same value moves only who set it; that row would say
+    nothing on the task page, so the pass updates the task without one. A new type still gets its row."""
+    app, repo, h, _, gh, _ = await env(make_app, client_for)
+    await mk_task(client_for, app, h)  # DEMO-1
+    await mk_task(client_for, app, h)  # DEMO-2
+    await ingest(client_for, app, gh, "github", [pr(task_key="DEMO-1"), pr("acme/app#2", task_key="DEMO-2")])
+    await repo.execute("update tasks set change_type = 'bug', change_type_source = 'ai', change_type_confidence = 0.4")
+    await repo.execute("update tasks set change_type = 'chore' where key = 'DEMO-2'")
+    out = await worktype.run(repo, now=NOW)
+    assert out["rules"] == 2
+    v = await view(client_for, app, h, "DEMO-1")
+    assert ct(v) == ("bug", "operational", "commit_prefix") and v["change_type_confidence"] is None
+    rows = await repo.query("select subject_id, payload from events where actor = 'work-type'")
+    assert [json.loads(r["payload"])["change_type"] for r in rows] == [{"from": "chore", "to": "bug"}]
+    assert (await worktype.run(repo, now=NOW + 900))["rules"] == 0

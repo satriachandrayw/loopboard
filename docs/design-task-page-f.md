@@ -352,6 +352,9 @@ went through three rounds on 14 Dec 2026:
 - a text change at the source (an issue's or card's text, and the goal, description or done-when change it
   makes on the task) folds there too, and `Last` skips sync changes even while they show (the owner, 15 Dec 2026,
   issue #24). A person's own edit of the task's text still shows.
+- filing clean-up folds too: a change type the work-type pass sets or re-sets, and a task change whose values are
+  the same before and after (the owner, 15 Dec 2026, issue #25). A change type a person sets, waiting-on changes,
+  "Marked stalled" and label rows still show.
 
 **Part B, the status page.** A project link opens the project's `Status` page:
 - a headline: `6 moving, 1 waits on you, 16 forgotten · 8 in Catalog`;

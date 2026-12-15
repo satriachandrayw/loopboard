@@ -102,8 +102,8 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
 const isSync = (r: ActivityRow) => r.type === 'event' && r.sync === true
 
 // The last thing that happened: the newest activity row, in the activity's own one-line wording. A sync change (a
-// waiter flip, a runner status change, a text change at the source; marked `sync` while the page shows them) is
-// skipped while any other row shows (issue #24).
+// waiter flip, a runner status change, a text change at the source, filing clean-up; marked `sync` while the page
+// shows them) is skipped while any other row shows (issues #24, #25).
 export function lastOf(rows: ActivityRow[], repos = 1, agent?: string): { at: number; text: string } | null {
   const shown = rows.some((r) => !isSync(r)) ? rows.filter((r) => !isSync(r)) : rows
   if (!shown.length) return null

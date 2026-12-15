@@ -476,7 +476,8 @@ export interface TaskDetailResponse extends TaskView {
   events: EpicEvent[]
   activity?: ActivityRow[]
   activity_total?: number
-  // Sync changes (waiting_on flips, runner status changes, text changes at the source) the default activity leaves out.
+  // Sync changes (waiting_on flips, runner status changes, text changes at the source, filing clean-up) the default
+  // activity leaves out.
   sync_hidden?: number
   question?: string | null
   answer_how?: string | null

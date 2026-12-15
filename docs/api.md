@@ -431,8 +431,11 @@ an `item.updated` of an `orca` or `kanban` item whose every change is in `status
 waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
 sync change too: an `item.updated` of any item whose only changes are `text_changed` (and `last_activity_at`), and
 a `task.updated` that only records the task's `goal`, `description` or `done_when` taking its source's text
-(`from_source`, or `text_from_source` set to 1 by a script). A person's edit of the task's text, and every other
-change of a GitHub item, shows. `changes=all` keeps them, each with `sync: true` (the default read never carries
+(`from_source`, or `text_from_source` set to 1 by a script). Filing clean-up is a sync change as well: a
+`task.updated` the work-type pass (actor `work-type`, via `cron`) wrote that only sets the change type, and any
+`task.updated` whose every `{from, to}` value is the same before and after (next to only `change_type_source`,
+`change_type_confidence`, `why` or `via_script`), whoever wrote it. A person's edit of the task's text or its change
+type, and every other change of a GitHub item, shows. `changes=all` keeps them, each with `sync: true` (the default read never carries
 the key); `sync_hidden` counts them in either mode. Secret and token text in an activity row
 (known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
 `[redacted]`.

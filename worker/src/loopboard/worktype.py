@@ -193,16 +193,20 @@ EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payl
 
 
 def set_stmts(table: str, stype: str, sid: int, old: dict, new: tuple, *, now: int) -> list:
-    """Set one task's or epic's change type unless a person set it meanwhile, with its event."""
+    """Set one task's or epic's change type unless a person set it meanwhile, with its event. A rule that keeps the
+    type and only takes over who set it (an AI value a label confirms) writes no event: the row would change nothing
+    a person reads (issue #25)."""
     typ, src, conf = new
     payload = {"change_type": {"from": old.get("change_type"), "to": typ}, "change_type_source": src,
                "change_type_confidence": conf}
-    return [
+    stmts = [
         (f"update {table} set change_type = ?, change_type_source = ?, change_type_confidence = ?, updated_at = ? "
          "where id = ? and coalesce(change_type_source, '') != 'manual'", (typ, src, conf, now, sid)),
-        (EVENT + f"select ?, ?, ?, '{stype}', id, '{stype}.updated', ? from {table} where id = ? and changes() > 0",
-         (now, ACTOR, VIA, json.dumps(payload), sid)),
     ]
+    if old.get("change_type") != typ:
+        stmts.append((EVENT + f"select ?, ?, ?, '{stype}', id, '{stype}.updated', ? from {table} "
+                      "where id = ? and changes() > 0", (now, ACTOR, VIA, json.dumps(payload), sid)))
+    return stmts
 
 
 async def _write(repo, stmts):

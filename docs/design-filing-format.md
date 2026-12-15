@@ -80,7 +80,9 @@ Who sets it, strongest first:
 The cron (every 15 minutes) applies 2 and 3 on every run: a rule value replaces an AI value or an older
 rule value when it differs, and a task whose rules stop applying keeps its type. It then runs the AI pass
 on at most 25 subjects, only while the Worker variable `WORK_TYPE_AI` is `on` and the Workers AI binding
-`AI` is configured (both off by default). Every change writes a `task.updated` or `epic.updated` event.
+`AI` is configured (both off by default). Every change of the type writes a `task.updated` or `epic.updated`
+event; a rule that keeps the type and only takes over who set it (an AI value a label confirms) updates the
+source quietly, and the task page folds the pass's rows with the sync changes (issue #25).
 Decision tasks (a question for the owner) get no type.
 
 **Cost.** Clef-flash costs $0.038 per million input tokens and a task's text is capped at 2,000
