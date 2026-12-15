@@ -76,7 +76,9 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContin
               // A one-line box sends on Enter; Shift+Enter (and the large box) keeps the new line.
               if (compact && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
             }} />
-          <button type="submit" className="btn nudge-send" disabled={!ready}><Send aria-hidden="true" />{label}</button>
+          <button type="submit" className={`btn nudge-send${held ? ' nudge-wait' : ''}`} disabled={!ready}>
+            <Send aria-hidden="true" />{label}
+          </button>
         </div>
         {bumped ? (
           <>

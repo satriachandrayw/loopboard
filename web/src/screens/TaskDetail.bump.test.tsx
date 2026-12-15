@@ -9,6 +9,7 @@ import { resetAnswerFlag } from '../answerFlag'
 import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, posts, stubApi, taskView, urls } from '../test/api'
+import css from './taskDetail.css?raw'
 
 const NOW = 1_800_000_000
 beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag(); mockWidth(1133) })
@@ -81,6 +82,9 @@ it('test_continue_is_disabled_while_one_waits_but_a_typed_note_still_sends', asy
   expect(textbox(box).value).toBe('')
   const wait = within(box).getByRole('button', { name: 'Queued, waiting for Hermes' }) as HTMLButtonElement
   expect(wait.disabled).toBe(true)
+  // its long label may wrap rather than squeeze the text box on a phone (taskDetail.css `.nudge-send.nudge-wait`)
+  expect(wait.classList.contains('nudge-wait')).toBe(true)
+  expect(css).toMatch(/\.nudge-send\.nudge-wait\s*\{[^}]*flex:\s*0 1 auto;[^}]*max-width:\s*45%/)
   await userEvent.type(textbox(box), 'Use the short copy.')
   expect((within(box).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
 })

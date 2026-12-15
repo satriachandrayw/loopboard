@@ -245,6 +245,9 @@ section.panel-you { border-color: var(--you); }
 .nudge-text:disabled { opacity: .6; }
 .nudge-send.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
 .nudge-send svg { width: 14px; height: 14px; }
+/* The bump box's "Queued, waiting for Hermes" (issue #30): its label wraps instead of squeezing the text box on a phone. */
+.nudge-send.nudge-wait { flex: 0 1 auto; max-width: 45%; text-align: left; line-height: 1.3; }
+.nudge-send.nudge-wait svg { flex: none; }
 .nudge-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
 .nudge-hint a { color: var(--td-blue); font-weight: 600; }
 .nudge-refused { color: var(--red); }
