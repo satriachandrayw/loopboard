@@ -167,6 +167,9 @@ signed-in Access session while `DECISIONS_ANSWER_ENABLED` is `true`; a token alw
 scopes. The web shows the answer controls only when it is true. `obsidian_vault` and `obsidian_prefix` are the
 Worker vars `OBSIDIAN_VAULT` and `OBSIDIAN_PREFIX` (`""` when unset); with a vault, the web opens wiki note links
 as Obsidian deep links ([install](install.md#wiki-note-links-obsidian)).
+`nudge_enabled: true` is added only while the Worker var `NUDGE_ENABLED` is `true` (the nudge,
+[POST /api/tasks/{key}/messages](#post-apitaskskeymessages) kind `comment`); switched off, the key is absent and
+the response is the one before the nudge. The web shows the nudge box only when it is true.
 
 ### GET /api/projects
 
@@ -1016,10 +1019,16 @@ evidence) and reply. It goes to the task's runner; a task no runner owns but wit
 goes (validating only reads). The runner sends the agent's reply with its `acted` ack, and the message view carries
 it as `reply`.
 
+Nudge: `comment` is a short note from the owner to the agent that owns the task (the task page's nudge box). It
+needs text and goes to the task's runner like `revise`, never to a review's runner, also when no agent is working
+(the runner reopens its own record). The runner delivers it as one turn to that agent and sends the agent's reply
+with its `acted` ack. It ships switched off: until the Worker var `NUDGE_ENABLED` is `true`, a `comment` answers
+409 `nudge_off`, because a runner that does not know the kind would read it as a send-back.
+
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
-"acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close` or
-`validate`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
+"acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
+`validate` or `comment`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
 sends one); `task_criteria` lists the task's acceptance criteria (what a validation checks; empty when none); `state` is `queued`, `delivered` or `acted`.
 
 Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
@@ -1047,14 +1056,16 @@ link) for a Paperclip task. `can_send` says whether this caller may queue (a hum
 ### POST /api/tasks/{key}/messages
 
 Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
-`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close" | "validate", "text"?}`. `text` is trimmed (inner spaces
-folded), at most 500 characters; `send_back` and `revise` need it (422 without), the others may go without. On a
+`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close" | "validate" | "comment", "text"?}`. `text` is trimmed
+(inner spaces folded), at most 500 characters; `send_back`, `revise` and `comment` need it (422 without), the others
+may go without. On a
 task with a review, `send_back`, `merge` and `close` are about its PR and go where the review goes (a Paperclip
 task included); every other message goes to the task's runner (a `validate` on a task with no runner but a review
 goes where the review goes). Queues one message and records one
 `task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
 message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review), `no_runner` (no runner link),
-`no_review` (`merge` or `close` with no open PR waiting on a human) or `merged` (a merged-away task); 422 bad body.
+`no_review` (`merge` or `close` with no open PR waiting on a human), `merged` (a merged-away task) or `nudge_off` (a
+`comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
 
 ### GET /api/runners/{runner}/messages
 

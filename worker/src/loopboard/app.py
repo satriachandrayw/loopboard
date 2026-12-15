@@ -30,7 +30,8 @@ class ApiHeaders:
 
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
-              answer_enabled=None, evidence_since=None, format_since=None, obsidian=None) -> FastAPI:
+              answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
+              nudge_enabled=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -44,14 +45,18 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.evidence_since = evidence_since
     app.state.format_since = format_since
     app.state.obsidian = obsidian
+    app.state.nudge_enabled = nudge_enabled
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
         # Answering is owner-only: a token is never the owner, so it never sees the answer controls.
         enabled = get_answer_enabled(request) and p.kind == "access"
         vault, prefix = get_obsidian(request)
-        return {"ok": True, "principal": p.name, "answer_enabled": enabled,
-                "obsidian_vault": vault, "obsidian_prefix": prefix}
+        out = {"ok": True, "principal": p.name, "answer_enabled": enabled,
+               "obsidian_vault": vault, "obsidian_prefix": prefix}
+        if get_nudge_enabled(request):
+            out["nudge_enabled"] = True  # only while switched on, so the off response is the one before the nudge
+        return out
 
     from loopboard.routes import ingest as ingest_routes
 
@@ -105,6 +110,16 @@ def get_answer_enabled(request: Request) -> bool:
         return bool(override)
     env = request.scope.get("env")
     return getattr(env, "DECISIONS_ANSWER_ENABLED", "") == "true"
+
+
+def get_nudge_enabled(request) -> bool:
+    """The nudge (a runner-queue `comment` from the task page) is off unless NUDGE_ENABLED is exactly 'true': the
+    runner must know the kind first, or it would read a comment as a send-back (docs/design-task-page-f.md)."""
+    override = getattr(request.app.state, "nudge_enabled", None)
+    if override is not None:
+        return bool(override)
+    env = request.scope.get("env")
+    return getattr(env, "NUDGE_ENABLED", "") == "true"
 
 
 def get_obsidian(request) -> tuple[str, str]:

@@ -37,6 +37,19 @@ Linked tasks hide Move (their status follows their links), so the owner closes a
 **Confirm done**: a human confirmation makes a linked task `done` whatever its links say from then on
 (`tasks.done_over_links_at`, migration 0012).
 
+## Nudge
+
+The owner can send a short note to the agent that owns a task from the task page's nudge box (`comment`, text
+required, docs/design-task-page-f.md § The nudge). It replaces the separate Send back and Ask for revision controls
+on the task page; Merge, Send back and Close stay on the PR row that waits on the owner. It goes to the task's
+runner like `revise` (never to a review's runner), and is sent also when no agent is working: the runner reopens
+its own record. The runner delivers it as one turn to that agent and acks `delivered` when the turn is queued, then
+`acted` with the agent's reply. The task's activity shows the nudge, `delivered` and `acted` with the reply, one line
+each.
+
+It ships switched off behind the Worker var `NUDGE_ENABLED` (409 `nudge_off` until it is `true`), because a runner
+that does not know the kind reads it as a send-back. The runner change ships first, then the switch.
+
 ## Who owns a task
 
 The task's origin item decides first; else its newest open link that a runner owns; else nobody.
@@ -51,8 +64,8 @@ The task's origin item decides first; else its newest open link that a runner ow
 
 ## Data
 
-`runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`): runner, kind
-(`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`), task,
+`runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`; 0016 adds the `comment`
+kind): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
 decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
 `acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
 `task.message_acted` record each step in the task's activity.
@@ -64,6 +77,12 @@ target: the Kanban card's notify thread, the Orca item's chat, the session that 
 turn there carrying the owner's words and what to do with the record, and falls back to the runner's home
 thread when that agent cannot take a turn. Then it acks `delivered`. It watches its own record (the card's
 status and events, the item's status) and acks `acted` once the record moved after delivery.
+
+A `comment` (the nudge) is one turn to the agent that owns the target: the owner's words, the task key and summary,
+and "answer or act on it, then reply with the reply command". The runner acks `delivered` when the turn is queued
+and `acted` when the agent replies (the reply goes with the ack as `reply`), or when the agent's record moves after
+delivery. A closed card or item is reopened by the runner, as for a send-back. A runner must know this kind before
+`NUDGE_ENABLED` is switched on: one that does not would treat it as a send-back.
 
 ## Access
 

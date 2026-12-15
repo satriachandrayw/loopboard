@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from loopboard import runner_queue as rq
-from loopboard.app import get_now, get_repo
+from loopboard.app import get_now, get_nudge_enabled, get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
@@ -20,7 +20,7 @@ def _clean(v):
 class MessageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["send_back", "revise", "cancel", "merge", "close", "validate"]
+    kind: Literal["send_back", "revise", "cancel", "merge", "close", "validate", "comment"]
     text: str | None = Field(default=None, max_length=rq.TEXT_MAX)
 
     @field_validator("text", mode="before")
@@ -96,11 +96,14 @@ async def task_messages(key: str, p: Principal = require("read"), repo=Depends(g
 
 
 @router.post("/api/tasks/{key}/messages", status_code=201)
-async def queue_message(key: str, body: MessageIn, p: Principal = require("write"), repo=Depends(get_repo),
-                        now: int = Depends(get_now)):
+async def queue_message(key: str, body: MessageIn, request: Request, p: Principal = require("write"),
+                        repo=Depends(get_repo), now: int = Depends(get_now)):
     # Sending work back is the owner's call: a signed-in session (or a human token), never an agent's token.
     if not p.is_human:
         raise HTTPException(403, "sending work back needs a signed-in session")
+    if body.kind in rq.SWITCHED and not get_nudge_enabled(request):
+        # The nudge ships switched off: a runner that does not know the kind would read it as a send-back.
+        raise HTTPException(409, "nudge_off")
     t = await _task(repo, key)
     if t["merged_into"] is not None:
         raise HTTPException(409, "merged")

@@ -515,13 +515,15 @@ ITEM_CONTEXT = ("source", "title", "url", "external_id")
 
 async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[dict]:
     """What a task's activity rows need to say what happened: an item's event gets the item (source, title, url,
-    external id), a runner message's event gets the message (kind, text). The task's linked items are already
-    loaded; the messages cost one query, only when the page has a message event."""
+    external id), a runner message's event gets the message (kind, text). A nudge (`comment`) also carries its runner,
+    when it was delivered and acted on, and the agent's reply, so its rows can name the agent. The task's linked items
+    are already loaded; the messages cost one query, only when the page has a message event."""
     by_id = {i["id"]: i for i in items}
     mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
             and isinstance(r.get("payload"), dict)} - {None}
     msgs = {m["id"]: m for m in await repo.query(
-        "select id, kind, text from runner_messages where id in (select value from json_each(?))",
+        "select id, kind, text, runner, delivered_at, acted_at, reply from runner_messages "
+        "where id in (select value from json_each(?))",
         (json.dumps(sorted(mids)),))} if mids else {}
     out = []
     for r in rows:
@@ -533,6 +535,8 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
+            if m["kind"] == "comment":  # every other kind reads exactly as before the nudge
+                r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
         out.append(r)
     return out
 
