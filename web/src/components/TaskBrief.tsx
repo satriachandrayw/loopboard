@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Bot, Package, User } from 'lucide-react'
 import { prRepos } from '../activityRow'
-import { agentMarker, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
+import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
 import { nowSeconds } from '../format'
 import { agentName } from '../nudge'
 import type { ActivityRow, TaskDetailResponse } from '../types'
@@ -41,10 +41,12 @@ export default function TaskBrief({ task: t, activity, narrow = false, now = now
   const links = t.links ?? []
   const marker = agentMarker(links, t.agent_state, now)
   const bar = prBar(links)
-  const nowText = nowOf(t, links)
   const next = nextOf(t, links)
+  // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
+  const beat = beatWords(marker, next, now)
+  const nowText = beat?.now ?? nowOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
-  const nextText = next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text
+  const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)
   const last = lastOf(activity, prRepos(links), agentName(marker))
   const note = markerNote(marker, now)
   return (

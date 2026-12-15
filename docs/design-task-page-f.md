@@ -235,6 +235,19 @@ right:
 newest open link from `orca` or `kanban`, when one has text; else the task's derived `reason` (for example
 `In progress: a linked item is running`).
 
+**Now and Next follow the marker** (GitHub issue #28, owner's pick 15 Dec 2026): while Next names the agent (the
+task waits on an `agent:`), an idle or quiet heartbeat words both lines instead, so the page never says the agent
+is working while the marker says it is not:
+
+| Marker | Now | Next (after the agent's name) |
+| --- | --- | --- |
+| `Not working`, idle at its prompt | `<agent> is idle, waiting for its next instruction` | `is idle until its next instruction` |
+| `Quiet <age>` | `<agent> has been silent for <age>` | `may be stuck: no beat for <age>` |
+| `Quiet no beat` | `<agent> has sent no beat yet` | `may be stuck: no beat yet` |
+
+`Working`, a stopped run, and a task with no beat read as above. A question for the owner, the release and a
+source wait keep their own words: the marker never overrides "waits on you".
+
 **Last** is `<time> · <text>`, from the newest activity row and the same wording the activity uses.
 
 **Colours:** amber only for waiting on you; green for live and `Working`; red for `Quiet`; grey for

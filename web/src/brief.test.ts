@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { BEAT_FRESH_SECONDS, agentMarker, beatAge, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
+import { BEAT_FRESH_SECONDS, agentMarker, beatAge, beatWords, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
 const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
@@ -160,6 +160,36 @@ it('test_working_turns_quiet_on_a_page_left_open', () => {
   const s = { state: 'working' as const, agent: 'bot', beat_at: 1000, note: 'x' }
   expect(agentMarker([], s, 1000 + BEAT_FRESH_SECONDS)!.state).toBe('working')
   expect(agentMarker([], s, 1001 + BEAT_FRESH_SECONDS)).toEqual({ state: 'quiet', agent: 'bot', at: 1000, note: null })
+})
+
+it('test_now_and_next_follow_the_marker_when_idle_or_quiet', () => {
+  // #28: on a task that waits on its agent, an idle or quiet marker words Now and Next; anything else keeps today's.
+  const now = 20_000
+  const agentNext = { who: 'agent' as const, name: 'coder', text: 'is working on it' }
+  const idle = { state: 'not_working' as const, agent: 'coder', at: now - 7200, note: null, idle: true }
+  expect(beatWords(idle, agentNext, now))
+    .toEqual({ now: 'coder is idle, waiting for its next instruction', next: 'is idle until its next instruction' })
+  expect(beatWords({ ...idle, agent: null }, agentNext, now)!.now).toBe('The agent is idle, waiting for its next instruction')
+  const quiet = { state: 'quiet' as const, agent: 'coder', at: now - 7200, note: null }
+  expect(beatWords(quiet, agentNext, now))
+    .toEqual({ now: 'coder has been silent for 2 h', next: 'may be stuck: no beat for 2 h' })
+  expect(beatWords({ ...quiet, at: now - 6000 }, agentNext, now)!.now).toBe('coder has been silent for 1 h 40 m')
+  expect(beatWords({ ...quiet, agent: null }, agentNext, now)!.now).toBe('The agent has been silent for 2 h')
+  // a run that never beat: silent with no beat yet
+  expect(beatWords({ ...quiet, at: null }, agentNext, now))
+    .toEqual({ now: 'coder has sent no beat yet', next: 'may be stuck: no beat yet' })
+  // working, stopped, the links-only markers and no marker at all: today's words
+  expect(beatWords({ state: 'working', agent: 'coder', at: now - 60, note: 'x' }, agentNext, now)).toBeNull()
+  expect(beatWords({ ...idle, idle: undefined }, agentNext, now)).toBeNull()
+  expect(beatWords({ state: 'running', agent: 'coder', at: now - 60 }, agentNext, now)).toBeNull()
+  expect(beatWords(null, agentNext, now)).toBeNull()
+  // the marker never overrides a question for the owner, the release or a source wait
+  for (const next of [{ who: 'you' as const, name: 'You', text: 'answer D-12 below' },
+    { who: 'release' as const, name: 'Waits for the release', text: '' },
+    { who: 'source' as const, name: 'orca', text: 'Waiting on orca' }, { who: 'owner' as const, name: 'You', text: 'nothing to answer' }]) {
+    expect(beatWords(idle, next, now)).toBeNull()
+    expect(beatWords(quiet, next, now)).toBeNull()
+  }
 })
 
 it('test_beat_age_words', () => {

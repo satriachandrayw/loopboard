@@ -186,6 +186,21 @@ export function markerWord(marker: Marker, now = nowSeconds()): string {
   }
 }
 
+// Now and Next when the heartbeat says the agent is idle or quiet (GitHub issue #28, the owner's pick: "Now and Next
+// follow the marker"), else null and the brief keeps its usual words. Only while the task waits on its agent (Next
+// names it): a question for the owner, the release or a source wait keep their own words.
+export function beatWords(marker: Marker | null, next: Next, now = nowSeconds()): { now: string; next: string } | null {
+  if (!marker || next.who !== 'agent') return null
+  const agent = marker.agent ?? 'The agent'
+  if (marker.state === 'not_working' && marker.idle) {
+    return { now: `${agent} is idle, waiting for its next instruction`, next: 'is idle until its next instruction' }
+  }
+  if (marker.state !== 'quiet') return null
+  if (marker.at === null) return { now: `${agent} has sent no beat yet`, next: 'may be stuck: no beat yet' }
+  const age = beatAge(now - marker.at)
+  return { now: `${agent} has been silent for ${age}`, next: `may be stuck: no beat for ${age}` }
+}
+
 const who = (agent: string | null, text: string) => (agent ? `${agent} · ${text}` : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
 
 // The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`;

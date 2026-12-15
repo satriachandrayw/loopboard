@@ -79,6 +79,47 @@ it('test_brief_marker_follows_the_heartbeat', () => {
   expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot idle · last beat /)
 })
 
+it('test_brief_now_and_next_follow_the_marker', () => {
+  // #28: an idle or quiet agent's Now and Next say so; working and no beat read exactly as before; a question for the
+  // owner keeps its words.
+  const links = [link(1, 'orca', { category: 'in_progress', waiting_on: 'agent:bot', last_activity_at: 100,
+    next_step: 'Worker bot running: Build the card form' })]
+  const now = 20_000
+  const brief = () => screen.getByRole('region', { name: 'Brief' })
+  const line = (name: string) => [...brief().querySelectorAll('.brief-row')]
+    .find((r) => r.querySelector('dt')!.textContent === name)!.querySelector('dd')!
+  const nowLine = () => line('Now').querySelector('.brief-now')!.textContent
+  const nextLine = () => [line('Next').querySelector('.npill')!.textContent, line('Next').querySelector('.next-text')?.textContent]
+  // no beat: today's words
+  const { rerender } = render(<TaskBrief task={task({ links })} activity={rows} now={now} />)
+  expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'bot', 'is working on it'])
+  // working: today's words
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'working', agent: 'bot', beat_at: now - 120, note: null } })}
+    activity={rows} now={now} />)
+  expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'bot', 'is working on it'])
+  // idle
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })}
+    activity={rows} now={now} />)
+  expect([nowLine(), ...nextLine()])
+    .toEqual(['bot is idle, waiting for its next instruction', 'bot', 'is idle until its next instruction'])
+  // quiet
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })}
+    activity={rows} now={now} />)
+  expect([nowLine(), ...nextLine()]).toEqual(['bot has been silent for 2 h', 'bot', 'may be stuck: no beat for 2 h'])
+  // no own words on the link: the derived reason gives way the same
+  rerender(<TaskBrief task={task({ links: [{ ...links[0], next_step: null }],
+    agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })} activity={rows} now={now} />)
+  expect(nowLine()).toBe('bot has been silent for 2 h')
+  // a question for the owner keeps its words, idle or quiet
+  const ask = { ask_kind: 'decide' as const, question: 'Merge it?', answer_how: null, reply_code: 'D-7', auto: false,
+    missing_question: false }
+  for (const agent_state of [{ state: 'not_working' as const, agent: 'bot', beat_at: now - 7200, idle: true },
+    { state: 'quiet' as const, agent: 'bot', beat_at: now - 7200 }]) {
+    rerender(<TaskBrief task={task({ links, waiting_on: 'human:owner', ask, agent_state })} activity={rows} now={now} />)
+    expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'You', 'answer D-7 below'])
+  }
+})
+
 it('test_brief_empty_states_say_so_without_inventing', () => {
   render(<TaskBrief task={task({ goal: null, description: 'Created from a Kanban card.', waiting_on: null, status: 'todo',
     reason: 'Moved by hand' })} activity={[]} now={200} />)
