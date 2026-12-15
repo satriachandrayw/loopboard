@@ -235,13 +235,14 @@ async def progress_world(repo):
                                                           "title": {"from": "a", "to": "b"},
                                                           "raw_status": {"from": "ready", "to": "running"},
                                                           "blocked_reason": {"from": None, "to": "other"}})
-    # shown: a PR change, a task change beyond waiting_on, a runner item's owner change, an item's text change
+    # hidden too: the card's text changed at its source (issue #24)
+    await ev(repo, NOW - 10, "item", card, "item.updated", {"text_changed": True})
+    # shown: a PR change, a task change beyond waiting_on, a runner item's owner change
     await ev(repo, NOW - 35, "item", pr, "item.updated", {"status_category": {"from": "in_progress", "to": "review"},
                                                         "waiting_on": {"from": "agent:a", "to": "human:owner"}})
     await ev(repo, NOW - 25, "task", t, "task.updated", {"waiting_on": {"from": "human:owner", "to": "agent:a"},
                                                        "priority": {"from": "low", "to": "high"}})
     await ev(repo, NOW - 15, "item", orca, "item.updated", {"owner": {"from": "a", "to": "b"}})
-    await ev(repo, NOW - 10, "item", card, "item.updated", {"text_changed": True})
     return t
 
 
@@ -267,13 +268,12 @@ async def test_activity_hides_sync_changes_keeps_pr_changes(repo):
     out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
     events = [(r["kind"], sorted(r["payload"])) for r in out["activity"] if r["type"] == "event"]
     assert events == [
-        ("item.updated", ["text_changed"]),
         ("item.updated", ["owner"]),
         ("task.updated", ["priority", "waiting_on"]),
-        ("item.updated", ["status_category", "waiting_on"]),  # the PR: a GitHub change always shows
+        ("item.updated", ["status_category", "waiting_on"]),  # the PR: a GitHub change beyond its text shows
     ]
-    assert out["sync_hidden"] == 3
-    assert out["activity_total"] == 6
+    assert out["sync_hidden"] == 4
+    assert out["activity_total"] == 5
     # the raw events list is unchanged
     assert len(out["events"]) == 7
 
@@ -281,7 +281,7 @@ async def test_activity_hides_sync_changes_keeps_pr_changes(repo):
 async def test_changes_all_shows_everything_and_counts_hidden(repo):
     await progress_world(repo)
     out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50, changes="all")
-    assert out["sync_hidden"] == 3
+    assert out["sync_hidden"] == 4
     assert out["activity_total"] == 9
     assert sum(r["type"] == "event" for r in out["activity"]) == 7
 
@@ -318,5 +318,145 @@ async def test_task_page_route_takes_changes(make_app, client_for):
         d = (await c.get("/api/tasks/DEMO-1?activity_limit=50", headers=h)).json()
         a = (await c.get("/api/tasks/DEMO-1?activity_limit=50&changes=all", headers=h)).json()
         bad = await c.get("/api/tasks/DEMO-1?changes=some", headers=h)
-    assert (d["activity_total"], a["activity_total"], d["sync_hidden"]) == (6, 9, 3)
+    assert (d["activity_total"], a["activity_total"], d["sync_hidden"]) == (5, 9, 4)
     assert bad.status_code == 422
+
+
+# --- a text change from the source is a sync change (issue #24): it folds, so Last keeps the agent's line ---------
+
+def gt(old, new):
+    return {"from": old, "to": new}
+
+
+async def text_world(repo):
+    """A task made from a GitHub issue, with a Kanban card, an Orca item and a PR, and one agent line 20 s old."""
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e)
+    issue = await mk_item(repo, "o/r#8", epic_id=e, source="github-issues", task_id=t, title="Cards get text")
+    card = await mk_item(repo, "t_1", epic_id=e, source="kanban", task_id=t, title="Write the post")
+    orca = await mk_item(repo, "12", epic_id=e, source="orca", task_id=t, title="Content plan")
+    pr = await mk_item(repo, "o/r#5", epic_id=e, source="github", task_id=t, title="feat: post")
+    await mk_line(repo, card, "event:7", NOW - 20, "Post drafted and ready for review.", kind="result", by="coder")
+    return t, {"issue": issue, "card": card, "orca": orca, "pr": pr}
+
+
+def newest(out):
+    r = out["activity"][0]
+    return (r["type"], r.get("kind"), r.get("text") or r.get("payload"))
+
+
+async def test_item_text_changed_at_its_source_is_a_sync_change(repo):
+    t, i = await text_world(repo)
+    await ev(repo, NOW - 9, "item", i["issue"], "item.updated", {"text_changed": True})
+    await ev(repo, NOW - 8, "item", i["card"], "item.updated", {"text_changed": True, "last_activity_at": gt(1, 2)})
+    await ev(repo, NOW - 7, "item", i["orca"], "item.updated", {"text_changed": True, "waiting_on": gt("a", "b"),
+                                                              "next_step": gt(None, "Draft")})
+    await ev(repo, NOW - 6, "item", i["pr"], "item.updated", {"text_changed": True})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 4 and out["activity_total"] == 1
+    assert newest(out) == ("progress", "result", "Post drafted and ready for review.")
+
+
+async def test_task_text_changed_from_its_source_is_a_sync_change(repo):
+    t, _ = await text_world(repo)
+    await ev(repo, NOW - 5, "task", t, "task.updated", {
+        "from_source": "github-issues:o/r#8", "goal": gt("Old goal", "New goal"),
+        "description": gt("Old", "New"), "done_when": gt("x", "x")})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 1 and out["activity_total"] == 1
+    assert newest(out)[0] == "progress"
+
+
+async def test_task_text_put_back_to_the_source_by_a_script_is_a_sync_change(repo):
+    """The one-off backfill that gave tasks their source's text wrote `text_from_source` 0 -> 1 with its script."""
+    t, _ = await text_world(repo)
+    await ev(repo, NOW - 5, "task", t, "task.updated", {
+        "goal": gt(None, "New goal"), "description": gt("Created from o/r#8", "New"),
+        "text_from_source": gt(0, 1), "via_script": "backfill_task_text"})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 1 and newest(out)[0] == "progress"
+
+
+async def test_item_and_task_text_from_one_sync_both_fold(make_app, client_for):
+    """The real ingest path: an issue's new body writes the item's `text_changed` and the task's goal change in one
+    request; both fold, and the agent's older line stays the newest shown row."""
+    from tests.test_ingest import mk_epic as ingest_epic
+    from tests.test_ingest_source_text import BODY, T3, issue, post
+
+    clock = [NOW - 7200]  # the issue came in two hours ago, the agent wrote an hour ago, the text changed now
+    app, repo = make_app(clock=lambda: clock[0])
+    tok = await add_token(repo, name="bot", scopes="ingest", source="github-issues")
+    await ingest_epic(repo)
+    await post(client_for, app, tok, [issue()], source="github-issues")
+    clock[0] = NOW
+    task = await repo.first("select t.id from tasks t join items i on i.id = t.origin_item_id")
+    card = await mk_item(repo, "t_1", source="kanban", task_id=task["id"], title="Write the post")
+    await mk_line(repo, card, "event:7", NOW - 3600, "Post drafted and ready for review.", kind="result")
+    before = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    body = BODY.replace("Cards get the source text.", "Cards show their text.")
+    r = await post(client_for, app, tok, [issue(body=body, last_activity_at=T3)], source="github-issues")
+    assert r.status_code == 200, r.text
+    kinds = [(e["kind"], sorted(json.loads(e["payload"]))) for e in await repo.query(
+        "select kind, payload from events where kind in ('item.updated', 'task.updated') order by id")]
+    assert kinds == [("item.updated", ["last_activity_at", "text_changed"]),
+                     ("task.updated", ["description", "done_when", "from_source", "goal"])]
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == before["sync_hidden"] + 2
+    assert out["activity_total"] == before["activity_total"]
+    assert newest(out) == ("progress", "result", "Post drafted and ready for review.")
+
+
+async def test_text_a_person_edits_on_the_task_still_shows(make_app, client_for):
+    app, repo, h, hh = await world(make_app, client_for)
+    await api_task(client_for, app, h)
+    r = await req(client_for, app, hh, "PATCH", "/api/tasks/DEMO-1", {"goal": "Ship the short copy", "done_when": "x"})
+    assert r.status_code == 200, r.text
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW + 60, activity_limit=50)
+    assert out["sync_hidden"] == 0
+    r0 = out["activity"][0]
+    assert (r0["kind"], sorted(r0["payload"])) == ("task.updated", ["done_when", "goal"])
+
+
+async def test_a_text_change_with_another_change_still_shows(repo):
+    t, i = await text_world(repo)
+    await ev(repo, NOW - 9, "item", i["issue"], "item.updated", {"text_changed": True, "title": gt("a", "b")})
+    await ev(repo, NOW - 8, "item", i["pr"], "item.updated", {"text_changed": True, "status_category": gt("a", "b")})
+    await ev(repo, NOW - 7, "task", t, "task.updated", {"from_source": "kanban:t_1", "goal": gt("a", "b"),
+                                                       "priority": gt("low", "high")})
+    await ev(repo, NOW - 6, "task", t, "task.updated", {"goal": gt("a", "b"), "text_from_source": gt(1, 0)})
+    out = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert out["sync_hidden"] == 0 and out["activity_total"] == 5
+
+
+async def test_changes_all_marks_the_sync_rows(repo):
+    """So the brief's Last can skip them while they show; the default read carries no mark."""
+    await progress_world(repo)
+    a = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50, changes="all")
+    marked = [(r["kind"], sorted(r["payload"])) for r in a["activity"] if r.get("sync")]
+    assert len(marked) == a["sync_hidden"] == 4
+    assert ("item.updated", ["text_changed"]) in marked
+    assert all(r["sync"] is True for r in a["activity"] if "sync" in r)
+    d = await reads.task_detail(repo, key="DEMO-1", now=NOW, activity_limit=50)
+    assert not [r for r in d["activity"] if "sync" in r]
+
+
+# D1 calls of one task page read of text_world, counted on the code before issue #24.
+TASK_PAGE_CALLS = 13
+
+
+async def test_text_rows_cost_the_task_page_no_d1_call():
+    from tests.test_reads_cost import counting_repo
+
+    async def calls(with_text):
+        db, repo = await counting_repo()
+        t, i = await text_world(repo)
+        if with_text:
+            await ev(repo, NOW - 9, "item", i["issue"], "item.updated", {"text_changed": True})
+            await ev(repo, NOW - 8, "task", t, "task.updated", {"from_source": "github-issues:o/r#8",
+                                                               "goal": gt("a", "b")})
+        db.log.clear()
+        await reads.task_detail(repo, key="DEMO-1", now=NOW)
+        await reads.task_detail(repo, key="DEMO-1", now=NOW, changes="all")
+        return len(db.log)
+
+    assert await calls(True) == await calls(False) == 2 * TASK_PAGE_CALLS

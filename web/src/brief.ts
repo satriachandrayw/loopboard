@@ -99,10 +99,15 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   return { who: 'nobody', name: 'Nobody', text: '' }
 }
 
-// The last thing that happened: the newest activity row, in the activity's own one-line wording.
+const isSync = (r: ActivityRow) => r.type === 'event' && r.sync === true
+
+// The last thing that happened: the newest activity row, in the activity's own one-line wording. A sync change (a
+// waiter flip, a runner status change, a text change at the source; marked `sync` while the page shows them) is
+// skipped while any other row shows (issue #24).
 export function lastOf(rows: ActivityRow[], repos = 1, agent?: string): { at: number; text: string } | null {
-  if (!rows.length) return null
-  const newest = rows.reduce((a, b) => (b.at > a.at ? b : a))
+  const shown = rows.some((r) => !isSync(r)) ? rows.filter((r) => !isSync(r)) : rows
+  if (!shown.length) return null
+  const newest = shown.reduce((a, b) => (b.at > a.at ? b : a))
   const r = rowLine(newest, { repos, agent })
   // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
   const who = newest.type === 'progress' || (isNudge(newest) && r.tag)

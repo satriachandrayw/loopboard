@@ -345,6 +345,9 @@ went through three rounds on 14 Dec 2026:
 - the activity shows each progress line as its own row, tagged with the runner's name;
 - `waiting_on` flips and other runner status changes fold behind one `Show sync changes (<n> hidden)` line at
   the foot of the activity panel. Pull request and issue changes (opened, merged, live) stay in the log.
+- a text change at the source (an issue's or card's text, and the goal, description or done-when change it
+  makes on the task) folds there too, and `Last` skips sync changes even while they show (the owner, 15 Dec 2026,
+  issue #24). A person's own edit of the task's text still shows.
 
 **Part B, the status page.** A project link opens the project's `Status` page:
 - a headline: `6 moving, 1 waits on you, 16 forgotten · 8 in Catalog`;
@@ -457,6 +460,8 @@ Orca.
   `item.updated` of an `orca` or `kanban` item whose only changes are its status, waiter, block reason, next
   step, title or activity time. `?changes=all` shows them, and the response counts them (`sync_hidden`);
 - `Last` keeps its rule (the newest activity row), which now is the newest progress line when there is one.
+- Issue #24 added text changes at the source to the sync changes (`docs/api.md` § the task read), and
+  `changes=all` marks each sync row `sync: true` so `Last` skips them while another row shows.
 
 ### Part B: the status page
 

@@ -180,6 +180,20 @@ it('test_last_is_newest_progress_line', () => {
   expect(lastOf(rows)).toEqual({ at: 300, text: 'Helper: Reel scheduled for Thursday 20:00.' })
 })
 
+// Issue #24: a sync change (a source text change, a waiter flip) never becomes Last while another row shows.
+it('test_last_skips_sync_rows_while_another_row_shows', () => {
+  const line = { type: 'progress', id: 2, at: 200, item_id: 3, ref: 'e2', by: 'helper', kind: 'comment',
+    text: 'Reel scheduled for Thursday 20:00.', source: 'orca', external_id: '188', item: null } as ActivityRow
+  const text = { type: 'event', id: 7, at: 300, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
+    payload: { text_changed: true }, sync: true,
+    item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'acme/app#8' } } as ActivityRow
+  const goal = { type: 'event', id: 8, at: 300, actor: 'github-sync-1', via: 'ingest', kind: 'task.updated', sync: true,
+    payload: { from_source: 'github-issues:acme/app#8', goal: { from: 'a', to: 'b' } } } as ActivityRow
+  expect(lastOf([text, goal, line])).toEqual({ at: 200, text: 'Helper: Reel scheduled for Thursday 20:00.' })
+  // With nothing else shown, the newest sync row is still the last thing that happened.
+  expect(lastOf([text])!.text).toBe('Issue #8 · Text: changed · Cards get text')
+})
+
 it('test_last_names_who_wrote_a_nudge_row', () => {
   const msg = { kind: 'comment', text: 'Use the short copy.', runner: 'orca', delivered_at: 200, acted_at: 300, reply: 'Done.' }
   const sent = { type: 'event', id: 1, at: 100, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',

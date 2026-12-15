@@ -422,8 +422,12 @@ linked item (see `progress` in [POST /api/ingest](#post-apiingest); the task's n
 at, by, kind, text, source, external_id` and `item` as above.
 By default the activity leaves out **sync changes**: a `task.updated` whose only change is `waiting_on`, and
 an `item.updated` of an `orca` or `kanban` item whose every change is in `status_category, raw_status,
-waiting_on, blocked_reason, next_step, title, last_activity_at`. Every other row shows, including every change
-of a GitHub item. `changes=all` keeps them; `sync_hidden` counts them in either mode. Secret and token text in an activity row
+waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
+sync change too: an `item.updated` of any item whose only changes are `text_changed` (and `last_activity_at`), and
+a `task.updated` that only records the task's `goal`, `description` or `done_when` taking its source's text
+(`from_source`, or `text_from_source` set to 1 by a script). A person's edit of the task's text, and every other
+change of a GitHub item, shows. `changes=all` keeps them, each with `sync: true` (the default read never carries
+the key); `sync_hidden` counts them in either mode. Secret and token text in an activity row
 (known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
 `[redacted]`.
 `activity_total` is the count of the whole merged list (after the fold), so a client pages until

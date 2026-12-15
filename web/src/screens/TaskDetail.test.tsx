@@ -474,6 +474,30 @@ it('test_sync_changes_fold_and_load_all', async () => {
   expect(within(act).getByRole('button', { name: 'Hide sync changes' })).toBeTruthy()
 })
 
+// Issue #24: showing the sync changes (here a source text change, newer than the line) leaves Last on the agent's line.
+it('test_last_keeps_the_agent_line_while_sync_changes_show', async () => {
+  mockWidth(1133)
+  const line = { type: 'progress', id: 1, at: 70, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment',
+    text: 'Reel scheduled for Thursday.', source: 'orca', external_id: '3', item: null }
+  const text = { ...ev(9, 90, 'item.updated', { text_changed: true }), subject_type: 'item', sync: true,
+    item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } }
+  const f = stubApi(pageRoutes(null))
+  f.mockImplementation(async (u: string) => {
+    const all = String(u).includes('changes=all')
+    const body = String(u).split('?')[0] === '/api/tasks/DEMO-41'
+      ? full({ activity: all ? [text, line, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1 })
+      : String(u).includes('/messages') ? queue() : { epic: { key: 'DEMO-E1', title: 'Risk check', goal: 'g' } }
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const act = await screen.findByRole('region', { name: 'Activity' })
+  await waitFor(() => expect(brief().querySelector('.brief-last')!.textContent).toContain('Bot: Reel scheduled for Thursday.'))
+  await userEvent.click(within(act).getByRole('button', { name: 'Show sync changes (1 hidden)' }))
+  await waitFor(() => expect(act.querySelector('[data-id="e9"]')).toBeTruthy())
+  expect(brief().querySelector('.brief-last')!.textContent).toContain('Bot: Reel scheduled for Thursday.')
+  expect(brief().querySelector('.brief-last')!.textContent).not.toContain('Text: changed')
+})
+
 it('test_last_two_lines_on_the_phone_one_line_wide', async () => {
   for (const [w, cls] of [[390, 'brief-last two'], [1133, 'brief-last']] as const) {
     mockWidth(w)

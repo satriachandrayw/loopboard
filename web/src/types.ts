@@ -445,6 +445,8 @@ export type ActivityRow =
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
         reply?: string | null }
+      // Set on a sync change only while the read shows them (`changes=all`), so the brief's Last can skip it.
+      sync?: boolean
     } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
   | ProgressRow
@@ -474,7 +476,7 @@ export interface TaskDetailResponse extends TaskView {
   events: EpicEvent[]
   activity?: ActivityRow[]
   activity_total?: number
-  // Sync changes (waiting_on flips, runner status changes) the default activity leaves out.
+  // Sync changes (waiting_on flips, runner status changes, text changes at the source) the default activity leaves out.
   sync_hidden?: number
   question?: string | null
   answer_how?: string | null

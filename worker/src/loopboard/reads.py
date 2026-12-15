@@ -495,23 +495,40 @@ def _activity(events: list[dict], decisions: list[dict], lines: list[dict] = ())
 
 
 # A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
-# waiter, block reason, next step, title or activity time. The task page folds these by default.
+# waiter, block reason, next step, title, activity time or text. The task page folds these by default.
 RUNNER_SOURCES = ("orca", "kanban")
 SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
-                            "last_activity_at"))
+                            "last_activity_at", "text_changed"))
+# A text change at the source (issue #24): an item of any source whose only changes are its text and activity time,
+# and the task text that follows it (`from_source`, or the one-off script that put the source's text back).
+SOURCE_TEXT_ITEM_KEYS = frozenset(("text_changed", "last_activity_at"))
+TASK_TEXT_KEYS = frozenset(("goal", "description", "done_when"))
 CHANGES = ("default", "all")
 
 
+def _source_task_text(p: dict) -> bool:
+    """A `task.updated` payload that only records the task's text taking its source's text."""
+    if isinstance(p.get("from_source"), str):
+        return set(p) - {"from_source"} <= TASK_TEXT_KEYS
+    fs = p.get("text_from_source")
+    return isinstance(fs, dict) and fs.get("to") == 1 \
+        and set(p) - {"text_from_source", "via_script"} <= TASK_TEXT_KEYS
+
+
 def _sync_change(r: dict, sources: dict) -> bool:
-    """A `task.updated` that changes only `waiting_on`, or an `item.updated` of an Orca or Kanban item whose
-    every change is in SYNC_ITEM_KEYS. Every other row shows, including any GitHub item change."""
+    """A `task.updated` that changes only `waiting_on` or only takes the source's text, an `item.updated` of an Orca
+    or Kanban item whose every change is in SYNC_ITEM_KEYS, or one of any item whose only change is its text at the
+    source. Every other row shows, including any other GitHub item change and a person's edit of the task's text."""
     if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
         return False
-    keys = r["payload"].keys()
+    p = r["payload"]
+    keys = set(p)
     if r["kind"] == "task.updated" and r["subject_type"] == "task":
-        return set(keys) == {"waiting_on"}
+        return keys == {"waiting_on"} or _source_task_text(p)
     if r["kind"] == "item.updated" and r["subject_type"] == "item":
-        return sources.get(r["subject_id"]) in RUNNER_SOURCES and set(keys) <= SYNC_ITEM_KEYS
+        if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
+            return True
+        return sources.get(r["subject_id"]) in RUNNER_SOURCES and keys <= SYNC_ITEM_KEYS
     return False
 
 
@@ -1003,11 +1020,14 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         "join items i on i.id = p.item_id where i.task_id = ? order by p.at desc, p.id desc limit ?",
         (t["id"], PROGRESS_LIMIT))
     activity = _activity(events, out["decisions"], lines)
-    # Sync changes fold by default; `changes=all` shows them. Either way the response counts them.
+    # Sync changes fold by default; `changes=all` shows them, each marked `sync`, so the brief's Last can skip them.
+    # Either way the response counts them.
     sources = {i["id"]: i["source"] for i in row["items"]}
     sync = [_sync_change(r, sources) for r in activity]
     out["sync_hidden"] = sum(sync)
-    if changes != "all":
+    if changes == "all":
+        activity = [{**r, "sync": True} if hide else r for r, hide in zip(activity, sync)]
+    else:
         activity = [r for r, hide in zip(activity, sync) if not hide]
     out["activity_total"] = len(activity)
     page = activity[activity_offset:activity_offset + activity_limit]
