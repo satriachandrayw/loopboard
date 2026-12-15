@@ -42,11 +42,34 @@ Plain rules, no model:
 - **Done when**: Orca's done-means; else a `Done when` / `Done means` / `Acceptance criteria` /
   `Definition of done` heading (the lines under it) or label (`Done when: ...`, the rest of its line and the
   lines up to a blank one, so a list under it counts); else the body's checklist (`- [ ] x` becomes `- x`).
-- **Goal**: the first sentence of a `Goal` / `Summary` heading or label; else of the first prose paragraph
-  that is not an attribution line (`Name, 14 Dec 2026: "..."`), a `Part of ...` line, a list, a block of
-  `Key: value` lines, a code block or a section about reviews, rulings, background or notes.
+- **Goal**: the first usable prose sentence of, in this order:
+  1. a `Goal` / `Summary` / `Objective` heading or label, anywhere in the body;
+  2. the intro (prose before the first heading, or under a leading `# Title`);
+  3. a section that says what the work is (`What`, `What happens`, `What to build`, `Problem`, `Proposal`,
+     `Bug`, `Task`, `User story`);
+  4. a `Why` section;
+  5. any other top-level section that is not about reviews, rulings, background, scope, files, tests,
+     checks, constraints or the agent's run (sub-sections under `###` are details, not the goal).
+
+  Run notes (below) never give the goal. Prose means: not a `Part of ...` line, a list, a block of
+  `Key: value` lines or a code block. In an attribution line (`The owner approved on 14 Nov 2026 (thread 12):
+  move the plan into the app.`) only the words after the colon count, and only when they are not a quote
+  (`Owner, 14 Dec 2026: "cards are empty".` is skipped). A paragraph that opens with a
+  note to the agent about its run (`Your earlier run already finished this card ...`, `Same file scope.`,
+  `Do not run ...`, `Work in your worktree ...`, `Then add ...`) or with a path alone is skipped whole, and a
+  sentence that only cites a ruling (`The owner's ruling R2 b (2 Jan 2026).`) or only places the card
+  (`Part 2 of 3 of ...`, `Card 1 of 3 for ...`, `Follow-up to PR #12.`) gives way to the next one. A
+  body with nothing else has no goal: an empty goal is better than an instruction.
 - **Description**: the body, trimmed, without the done-when block it gave (the page shows that block as the
-  acceptance criteria).
+  acceptance criteria). Run notes, the sections a runner or reviewer puts on top of a card after it was
+  written (`Review round N`, `Round N`, `SEND-BACK`, `Fix round`, `Resume note`, `Re-run note`,
+  `Check fix`, `Owner rulings`, `Hermes rulings`; each runs to the next heading of the same or a higher
+  level), move after the card's own text, so the 2000-character cut drops old notes rather than the brief.
+  A body without run notes is unchanged.
+- **Kanban card bodies over 16,000 characters** (the Worker's `body` limit): the Kanban connector moves the
+  same run notes after the card's own text before it cuts (`contract.card_body`), so a card whose brief sits
+  under many review rounds still sends its brief. A test keeps the connector's `RUN_NOTE` equal to the
+  Worker's.
 - Cuts match what a person's edit allows: goal 100 characters, description 2000, done when 300 (whole lines,
   then `- …`).
 

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import BEAT_NOTE_MAX, Item, SourceError, clean_body, cut, newest_lines, progress_line, split_key_prefix
+from .contract import BEAT_NOTE_MAX, Item, SourceError, card_body, cut, newest_lines, progress_line, split_key_prefix
 from .plainline import plain_line
 
 CATEGORY = {
@@ -141,7 +141,7 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
         owner=agent, waiting_on=waiting, blocked_reason=reason, next_step=None,
         project_key=project, epic_key=epic_key, task_key=task_key,
         last_activity_at=_iso(max(stamps)),
-        body=clean_body(task.get("body")) if send_body else None,
+        body=card_body(task.get("body")) if send_body else None,
         progress=progress_lines(task, show) if send_progress else None,
         beat_at=beat_at, beat_note=beat_note,
     )

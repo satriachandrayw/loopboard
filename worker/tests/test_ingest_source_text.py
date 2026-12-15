@@ -88,6 +88,24 @@ async def test_a_body_edit_with_the_same_activity_time_still_follows(make_app, c
     assert (await task_of(repo, "o/r#8"))["description"] == "Edited text."
 
 
+async def test_a_rule_change_refills_on_the_next_unchanged_sync(make_app, client_for):
+    """A task filled by an older rule (here: its goal is a resume note) takes the current rule's text when the
+    card comes again unchanged, as the Kanban sync sends every card each run: no backfill needed."""
+    app, repo, t = await app_for(make_app, client_for, source="kanban")
+    body = ("# Card\n\n## Resume note\n\nYour earlier run already finished this card: the commits are in this "
+            "worktree.\n\n## Why\n\nUsers leave when the score drifts.")
+    await post(client_for, app, t, [item(external_id="t_9", epic_key="DEMO-E1", body=body)])
+    key = (await task_of(repo, "t_9"))["key"]
+    old = "Your earlier run already finished this card: the commits are in this worktree."
+    await repo.execute("update tasks set goal = ?, description = ? where key = ?", (old, body, key))
+    await post(client_for, app, t, [item(external_id="t_9", epic_key="DEMO-E1", body=body)])
+    task = await task_of(repo, "t_9")
+    assert task["goal"] == "Users leave when the score drifts."
+    assert task["description"].startswith("# Card\n\n## Why\n\nUsers leave")
+    ev = await repo.query("select payload from events where kind = 'task.updated'")
+    assert len(ev) == 1 and json.loads(ev[0]["payload"])["goal"] == {"from": old, "to": task["goal"]}
+
+
 async def test_a_person_edit_wins_over_the_source(make_app, client_for):
     app, repo, t = await app_for(make_app, client_for)
     await post(client_for, app, t, [issue()], source="github-issues")

@@ -571,7 +571,8 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live.
 - `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
-  16000 characters) as the item's `body` (default `false`). A Worker older than the source-text
+  16000 characters; a longer Kanban card first moves its review rounds and other run notes after its own
+  text, so the cut keeps the brief) as the item's `body` (default `false`). A Worker older than the source-text
   release refuses `body` (422): switch it on only once that Worker is live
   ([design-source-text.md](design-source-text.md)).
 - `[github.issues] token_env`: name of the variable holding the `github-issues` ingest token

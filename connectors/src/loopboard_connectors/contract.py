@@ -59,6 +59,38 @@ def clean_body(text) -> str:
     return (text if isinstance(text, str) else "")[:BODY_MAX]
 
 
+# A note a runner or reviewer adds to a card after it was written (review rounds, resume and re-run notes,
+# check fixes, rulings). Its section runs to the next heading of the same or a higher level. The same rule
+# as RUN_NOTE in the Worker's source_text.py (a test keeps the two equal).
+RUN_NOTE = (r"^(review round|review \d|round \d|send[- ]?back|fix round|resume|re-?run|check fix|"
+            r"((owner|hermes|final|hermes final) )?rulings?\b)")
+_RUN_NOTE = re.compile(RUN_NOTE, re.I)
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+
+
+def card_body(text) -> str:
+    """A card body as the Worker takes it. One longer than BODY_MAX first moves its run-note sections after
+    the card's own text, so the cut drops old notes rather than the brief that sits under them."""
+    text = text if isinstance(text, str) else ""
+    if len(text) <= BODY_MAX:
+        return text
+    lines = text.split("\n")
+    own: list[str] = []
+    notes: list[str] = []
+    note_level, fenced = None, False
+    for line in lines:
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        h = None if fenced else _HEADING.match(line)
+        if h and (note_level is None or len(h.group(1)) <= note_level):
+            name = re.sub(r"^[\W\d_]+", "", h.group(2))
+            note_level = len(h.group(1)) if _RUN_NOTE.match(name) else None
+        (notes if note_level is not None else own).append(line)
+    if not notes:
+        return text[:BODY_MAX]
+    return ("\n".join(own).rstrip("\n") + "\n\n" + "\n".join(notes))[:BODY_MAX]
+
+
 def clean_labels(names) -> list[str]:
     """Label names as the Worker takes them: stripped, non-empty, at most 50 characters, no repeats, at most 20."""
     out: list[str] = []

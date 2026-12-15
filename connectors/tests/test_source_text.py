@@ -1,11 +1,13 @@
 """Source text (docs/design-source-text.md): the GitHub issues leg and the Kanban connector send the issue or
 card body only with `send_body = true`, so a connector merged before the Worker that accepts `body` keeps
 syncing."""
+import ast
 import json
+import pathlib
 
 import pytest
 
-from loopboard_connectors import cli, github_issues, kanban
+from loopboard_connectors import cli, contract, github_issues, kanban
 from loopboard_connectors.contract import BODY_MAX, ConfigError
 
 ISSUE = {"number": 8, "title": "Cards get text", "url": "https://github.com/acme/app/issues/8", "state": "OPEN",
@@ -61,6 +63,40 @@ def test_card_body_only_when_enabled():
 def test_long_text_is_cut_to_the_worker_limit():
     assert len(card("x" * (BODY_MAX + 50), send_body=True).body) == BODY_MAX
     assert len(issue({**ISSUE, "body": "y" * (BODY_MAX + 1)}, send_body=True).body) == BODY_MAX
+
+
+def long_card_body():
+    rounds = "".join(f"## Review round {n} (agent, 2 Jan 2026): DONE\n\n{'Fix the return path. ' * 400}\n\n"
+                     f"### A. Host run r{n}\n\nOne test fails.\n\n" for n in (3, 2, 1))
+    return rounds + "# Bilingual public pages\n\n## Goal\n\nServe English at / and Indonesian at /id/.\n"
+
+
+def test_a_long_card_keeps_its_own_text_before_the_cut():
+    body = long_card_body()
+    assert len(body) > BODY_MAX
+    sent = card(body, send_body=True).body
+    assert len(sent) <= BODY_MAX
+    # The brief that sat under three review rounds leads; the rounds follow, in order, until the cut.
+    assert sent.startswith("# Bilingual public pages\n\n## Goal\n\nServe English at / and Indonesian at /id/.\n")
+    assert sent.index("## Review round 3") < sent.index("## Review round 2") and "### A. Host run r3" in sent
+
+
+def test_a_card_within_the_limit_is_sent_as_written():
+    body = "## Review round 1\n\nSame scope.\n\n## Goal\n\nShip it."
+    assert card(body, send_body=True).body == body
+
+
+def test_an_issue_over_the_limit_is_cut_as_before():
+    body = "## Review round 1\n\n" + "z" * BODY_MAX
+    assert issue({**ISSUE, "body": body}, send_body=True).body == body[:BODY_MAX]
+
+
+def test_the_run_note_rule_matches_the_worker():
+    """The connector reads the same run-note headings as the Worker's goal rule (worker/.../source_text.py)."""
+    worker = pathlib.Path(__file__).resolve().parents[2] / "worker/src/loopboard/source_text.py"
+    values = [ast.literal_eval(n.value) for n in ast.parse(worker.read_text()).body
+              if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "RUN_NOTE" for t in n.targets)]
+    assert values == [contract.RUN_NOTE]
 
 
 def test_kanban_collect_passes_the_flag():
