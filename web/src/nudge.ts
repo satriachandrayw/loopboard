@@ -3,7 +3,7 @@
 import { personName } from './activity'
 import type { Marker } from './brief'
 import { NUDGE, QUEUE } from './runnerQueueCopy'
-import type { ActivityRow, TaskMessagesResponse } from './types'
+import type { ActivityRow, TaskLink, TaskMessagesResponse } from './types'
 
 // The agent the task's links name (`agent:bot` -> Bot), else undefined.
 export const agentName = (marker: Marker | null): string | undefined =>
@@ -14,10 +14,16 @@ export function nudgeAgent(marker: Marker | null, q: Pick<TaskMessagesResponse, 
   return agentName(marker) ?? ((q?.runner && (QUEUE.runner[q.runner] ?? q.runner)) || 'the agent')
 }
 
-// The line under the box: the agent is working, no agent is working (the runner reopens its record), or where it goes.
-export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target'>, agent: string): string {
+const AGENT_SOURCES = new Set(['orca', 'kanban'])
+const CLOSED = new Set(['done', 'canceled'])
+
+// The line under the box: the agent is working; every agent record is closed, so the runner reopens one (state c);
+// else where it goes (an agent stopped to wait for the owner keeps its record open: state a).
+export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target'>, agent: string,
+  links: Pick<TaskLink, 'source' | 'category'>[]): string {
   if (marker?.state === 'running') return NUDGE.working(agent)
-  if (marker?.state === 'not_running') return NUDGE.notWorking(agent)
+  const open = links.some((l) => AGENT_SOURCES.has(l.source) && !CLOSED.has(l.category))
+  if (marker?.state === 'not_running' && !open) return NUDGE.notWorking(agent)
   return NUDGE.goesTo(q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent, q.target ?? '')
 }
 

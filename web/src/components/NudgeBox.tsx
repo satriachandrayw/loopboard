@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Send } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import { NUDGE, QUEUE, TEXT_MAX } from '../runnerQueueCopy'
 import type { TaskMessagesResponse } from '../types'
@@ -56,7 +57,7 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, onSent, onA
               // A one-line box sends on Enter; Shift+Enter (and the large box) keeps the new line.
               if (compact && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
             }} />
-          <button type="submit" className="btn nudge-send" disabled={!ready}>{NUDGE.send}</button>
+          <button type="submit" className="btn nudge-send" disabled={!ready}><Send aria-hidden="true" />{NUDGE.send}</button>
         </div>
         {closed ? (
           <p className="nudge-hint" role="alert">

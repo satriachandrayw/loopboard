@@ -172,7 +172,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               } />
             )}
             {nudge && (
-              <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent)} compact={!!ask}
+              <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent, t.links)} compact={!!ask}
                 onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
             {!nudge && actionsShown(q) && (

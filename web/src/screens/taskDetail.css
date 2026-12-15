@@ -238,7 +238,8 @@ section.panel-you { border-color: var(--you); }
 .nudge-one .nudge-text { resize: none; }
 .nudge-text:focus { outline: 2px solid color-mix(in oklab, var(--td-blue) 45%, transparent); outline-offset: 0; border-color: var(--td-blue); }
 .nudge-text:disabled { opacity: .6; }
-.nudge-send.btn { flex: none; padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
+.nudge-send.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
+.nudge-send svg { width: 14px; height: 14px; }
 .nudge-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
 .nudge-hint a { color: var(--td-blue); font-weight: 600; }
 .nudge-refused { color: var(--red); }

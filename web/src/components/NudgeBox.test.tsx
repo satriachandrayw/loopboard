@@ -76,10 +76,21 @@ it('test_tracked_only_task_shows_a_disabled_box_with_the_refusal', () => {
 
 it('test_hint_copy_follows_the_agent_state', () => {
   const qq = q()
-  expect(nudgeHint({ state: 'running', agent: 'bot', at: 1 }, qq, 'Bot'))
+  const orca = (category: string) => [{ source: 'orca', category }] as Parameters<typeof nudgeHint>[3]
+  expect(nudgeHint({ state: 'running', agent: 'bot', at: 1 }, qq, 'Bot', orca('in_progress')))
     .toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
-  expect(nudgeHint({ state: 'not_running', agent: 'bot', at: 1 }, qq, 'Bot'))
+  // Stopped to wait for the owner (its record still open): where the nudge goes, as in the mockup's state a.
+  expect(nudgeHint({ state: 'not_running', agent: 'bot', at: 1 }, qq, 'Bot', orca('blocked')))
+    .toBe('Goes to Orca (orca:bot#3). Shows Delivered, then Acted.')
+  // Every agent record closed (state c): the runner reopens it.
+  expect(nudgeHint({ state: 'not_running', agent: 'bot', at: 1 }, qq, 'Bot', orca('done')))
     .toBe('No agent is working: a nudge reopens Bot\u2019s record.')
-  expect(nudgeHint(null, q({ runner: 'hermes', target: 'hermes-ask:D-4' }), 'Hermes'))
+  expect(nudgeHint(null, q({ runner: 'hermes', target: 'hermes-ask:D-4' }), 'Hermes', []))
     .toBe('Goes to Hermes (hermes-ask:D-4). Shows Delivered, then Acted.')
+})
+
+it('test_send_button_carries_the_send_icon', () => {
+  stubApi({})
+  const { panel } = box()
+  expect(within(panel).getByRole('button', { name: NUDGE.send }).querySelector('svg')).toBeTruthy()
 })
