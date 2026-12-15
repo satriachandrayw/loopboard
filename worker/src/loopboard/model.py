@@ -100,6 +100,7 @@ class DecisionIn(BaseModel):
 
 PROGRESS_KINDS = ("comment", "report", "result", "blocked")
 PROGRESS_MAX = 5
+BEAT_NOTE_MAX = 120
 PROGRESS_TEXT_MAX = 300
 
 
@@ -170,15 +171,24 @@ class ItemIn(BaseModel):
     body: str | None = Field(default=None, max_length=BODY_MAX)
     # The runner's newest progress lines on this record (Orca, Kanban; docs/design-task-page-f.md, Part A).
     progress: list[ProgressIn] | None = Field(default=None, max_length=PROGRESS_MAX)
+    # The agent run's newest heartbeat and its short note (Orca, Kanban, with `send_beat = true`;
+    # docs/design-task-page-f.md § The heartbeat marker). A payload without a beat keeps the stored one.
+    beat_at: str | None = None
+    beat_note: str | None = Field(default=None, max_length=BEAT_NOTE_MAX)
 
     _url = field_validator("url")(_http_url)
 
-    @field_validator("last_activity_at", "merged_at", "live_at")
+    @field_validator("last_activity_at", "merged_at", "live_at", "beat_at")
     @classmethod
     def _ts(cls, v):
         if v is not None:
             parse_ts(v)
         return v
+
+    @field_validator("beat_note", mode="before")
+    @classmethod
+    def _note(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
     @property
     def closed_ask_without_project(self) -> bool:
@@ -194,6 +204,8 @@ class ItemIn(BaseModel):
             raise ValidationError("an item with a question needs a project_key")
         if self.decision is not None and (self.question is None or not (self.reply_code or "").strip()):
             raise ValidationError("a decision needs an item with a question and a reply_code")
+        if self.beat_note is not None and self.beat_at is None:
+            raise ValidationError("beat_note needs beat_at")
         return self
 
 

@@ -36,9 +36,12 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 # same status) leaves a waiter set on Loopboard alone.
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
-                  "closes", "labels", "named_key", "body", "done_means")
+                  "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
+# The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
+# so a beat that moves every sync adds nothing to the activity.
+BEAT_KEYS = ("beat_at", "beat_note")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -147,7 +150,7 @@ async def ingest_items(repo, *, source: str, items: list[ItemIn], actor: str, vi
 async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int) -> dict:
     # Reject far-future timestamps up front: nothing is written for the request.
     for it in items:
-        for name in ("last_activity_at", "merged_at", "live_at"):
+        for name in ("last_activity_at", "merged_at", "live_at", "beat_at"):
             v = getattr(it, name)
             if v is not None and parse_ts(v) > now + MAX_FUTURE_SECONDS:
                 raise ValidationError(f"{name} is more than 1 hour in the future (item {it.external_id})")
@@ -236,6 +239,12 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new["body"] = body
         if it.task_done_when is not None:
             new["done_means"] = it.task_done_when
+        # A newer beat replaces the stored one with its note; no beat, or an older one, keeps it (the run's last
+        # beat stays after it ends, for the marker's `Not working` note).
+        if it.beat_at is not None:
+            beat = parse_ts(it.beat_at)
+            if stored is None or stored["beat_at"] is None or beat > stored["beat_at"]:
+                new.update(beat_at=beat, beat_note=it.beat_note)
         text = {"source": source, "external_id": it.external_id, "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
         if any(k in new for k in TEXT_KEYS):
@@ -306,7 +315,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new.setdefault("filing", "unfiled")
             new["epic_id"] = new.get("epic_id")
             payload = {"source": source, "external_id": it.external_id,
-                       **{k: v for k, v in new.items() if k not in TEXT_KEYS},
+                       **{k: v for k, v in new.items() if k not in TEXT_KEYS and k not in BEAT_KEYS},
                        **({"task_key": task_key} if task_key else {})}
             cols = ["source", "external_id", "created_at", "updated_at", *new]
             vals = [source, it.external_id, now, now, *new.values()]
@@ -334,7 +343,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             filed["task_key"] = task_key
         stmts += pre
         # Each plain change as {"from": old, "to": new}, so a task's activity can say what changed.
-        plain: dict = {k: {"from": stored[k], "to": v} for k, v in changed.items() if k not in filed and k not in TEXT_KEYS}
+        plain: dict = {k: {"from": stored[k], "to": v} for k, v in changed.items()
+                       if k not in filed and k not in TEXT_KEYS and k not in BEAT_KEYS}
         if changed.keys() & set(TEXT_KEYS):
             plain["text_changed"] = True
         events = [(kind, payload) for kind, payload in (("item.updated", plain), ("item.filed", filed))

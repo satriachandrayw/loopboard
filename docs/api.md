@@ -142,6 +142,14 @@ per item and `ref` (`insert or ignore`: a re-sent line keeps its first text), on
 whatever `skipped_older` says; no event row is written for it. A payload without `progress` is unchanged.
 Deploy the Worker before a connector sends `progress`: an older one refuses the key (422).
 
+**Heartbeat** (optional, [design-task-page-f.md](design-task-page-f.md) § The heartbeat marker; the Orca
+and Kanban connectors send it with `send_beat = true`): `beat_at` (ISO 8601 with an offset, at most 1 hour
+ahead, else 422 for the request) is the agent run's newest sign of life, and `beat_note` (at most 120 chars
+after stripping; blank is null; only with `beat_at`, else 422) the short note it carried. A newer `beat_at`
+replaces the stored beat and its note; an older one, or a payload without it, keeps the stored beat, so a
+run's last beat stays after it ends. No event row is written for a beat. The task views read it into
+`agent_state` (below). Deploy the Worker before a connector sends either key: an older one refuses them (422).
+
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
 
