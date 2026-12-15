@@ -70,9 +70,11 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
     return { line: join(['Acted', reply ?? said(p.evidence)]), detail: [reply, `Nudge: ${text}`].filter((d): d is string => !!d),
       tag: who, wrap: false }
   }
-  // Only a human may send one, so the queued row is always the owner's.
+  // Only a human may send one, so the queued row is always the owner's. Opened, it says where it went and, until the
+  // agent acted, what it waits for (the delivered and acted rows follow it in the log).
   const goes = said(p.target) ? `Goes to ${runner} (${p.target})` : null
-  return { line: join(['Nudge', text]), detail: [text, goes].filter((d): d is string => !!d), tag: 'You', wrap: false }
+  const waits = m.acted_at ? null : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
+  return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
 export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
