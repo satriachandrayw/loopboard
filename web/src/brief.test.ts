@@ -148,6 +148,9 @@ it('test_agent_marker_reads_agent_state', () => {
     .toEqual({ state: 'quiet', agent: 'bot', at: null, note: null })
   expect(agentMarker(links, { state: 'not_working', agent: 'bot', beat_at: 40 }, now))
     .toEqual({ state: 'not_working', agent: 'bot', at: 40, note: null })
+  // #27: an idle run says so; a stopped one carries no idle key
+  expect(agentMarker(links, { state: 'not_working', agent: 'bot', beat_at: 40, idle: true }, now))
+    .toEqual({ state: 'not_working', agent: 'bot', at: 40, note: null, idle: true })
   // absent (no beat stored, send_beat off): exactly the slice-1 rule
   expect(agentMarker(links, undefined, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })
   expect(agentMarker(links, null, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })

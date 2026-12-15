@@ -283,7 +283,8 @@ export interface TaskView {
 export type AgentState =
   | { state: 'working'; agent: string | null; beat_at: number; note: string | null }
   | { state: 'quiet'; agent: string | null; beat_at: number | null }
-  | { state: 'not_working'; agent: string | null; beat_at: number }
+  // `idle` (#27): the newest run waits at its prompt, so the note says idle, not stopped; absent when it ended.
+  | { state: 'not_working'; agent: string | null; beat_at: number; idle?: boolean }
 
 // One row of GET /api/format.
 export interface FormatRow {

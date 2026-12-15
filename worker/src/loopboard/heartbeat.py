@@ -30,6 +30,11 @@ def _is_run(item: dict) -> bool:
             and not item.get("beat_idle"))
 
 
+def _is_idle(item: dict) -> bool:
+    """A run idle at its prompt (`beat_idle`): still open, so a done or canceled record with a stale flag is not."""
+    return item["status_category"] == "in_progress" and bool(item.get("beat_idle"))
+
+
 def agent_state(items: list[dict], now: int) -> dict | None:
     """`{"state": "working", "agent", "beat_at", "note"}`, `{"state": "quiet" | "not_working", "agent", "beat_at"}`,
     or None. None when the task has no live Kanban or Orca link, and also when none of them carries a beat: with
@@ -38,7 +43,8 @@ def agent_state(items: list[dict], now: int) -> dict | None:
     - working: an active run beat within BEAT_FRESH_SECONDS (the newest beat wins across runs);
     - quiet: an active run, but its newest beat is older (`beat_at` null when no run has beaten);
     - not_working: no active run (a run idle at its prompt is not active); `beat_at` is the newest beat of any
-      agent link."""
+      agent link. It adds `"idle": true` when that newest beat is a run idle at its prompt (GitHub issue #27), so
+      the note says idle rather than stopped; the key is absent otherwise."""
     links = [i for i in live_links(items) if i["source"] in AGENT_SOURCES]
     beats = [i for i in links if i.get("beat_at") is not None]
     if not beats:
@@ -52,4 +58,5 @@ def agent_state(items: list[dict], now: int) -> dict | None:
     if runs:
         who = top or max(runs, key=lambda i: i["last_activity_at"])
         return {"state": "quiet", "agent": _agent(who), "beat_at": top["beat_at"] if top else None}
-    return {"state": "not_working", "agent": _agent(newest), "beat_at": newest["beat_at"]}
+    out = {"state": "not_working", "agent": _agent(newest), "beat_at": newest["beat_at"]}
+    return {**out, "idle": True} if _is_idle(newest) else out

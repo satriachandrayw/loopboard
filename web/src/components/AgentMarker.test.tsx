@@ -1,6 +1,6 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { markerNote } from '../brief'
+import { markerNote, markerWord } from '../brief'
 import css from '../screens/taskDetail.css?raw'
 import AgentMarker from './AgentMarker'
 
@@ -57,6 +57,21 @@ it('test_heartbeat_notes', () => {
   expect(markerNote({ state: 'quiet', agent: 'bot', at: null, note: null }, now)).toBe('bot · no beat yet')
   expect(markerNote({ state: 'not_working', agent: 'bot', at: now - 600, note: null }, now)).toBe('bot stopped · last beat 17:36')
   expect(markerNote({ state: 'not_working', agent: null, at: now - 600, note: null }, now)).toBe('Stopped · last beat 17:36')
+})
+
+it('test_idle_note_says_idle_stopped_note_says_stopped', () => {
+  // #27: a worker waiting at its prompt is idle, not stopped; the marker word stays Not working for both.
+  const now = Date.UTC(2026, 11, 14, 10, 46) / 1000  // 17:46 WIB
+  const idle = { state: 'not_working' as const, agent: 'bot', at: now - 600, note: null, idle: true }
+  expect(markerNote(idle, now)).toBe('bot idle · last beat 17:36')
+  expect(markerNote({ ...idle, agent: null }, now)).toBe('Idle · last beat 17:36')
+  expect(markerWord(idle, now)).toBe('Not working')
+  const stopped = { state: 'not_working' as const, agent: 'bot', at: now - 600, note: null }
+  expect(markerNote(stopped, now)).toBe('bot stopped · last beat 17:36')
+  expect(markerNote({ ...stopped, idle: false }, now)).toBe('bot stopped · last beat 17:36')
+  expect(markerWord(stopped, now)).toBe('Not working')
+  // no beat: no idle or stopped claim
+  expect(markerNote({ ...idle, at: null }, now)).toBe('bot · no beat yet')
 })
 
 it('test_quiet_is_red_not_amber', () => {

@@ -758,7 +758,8 @@ assert after["activity_total"] == before["activity_total"], (before["activity_to
 PY
 
 # 24: an Orca worker idle at its prompt (#26). The same beat sent with beat_idle reads Not working with that last
-# beat (migration 0018 on a real D1); the next payload without it reads Working again. No activity row either way.
+# beat and `idle: true` (#27, the note says idle), on migration 0018 in a real D1; the next payload without it reads
+# Working again. No activity row either way.
 LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" T12="$T12" python3 - <<'PY' \
   && ok "24 idle worker: beat_idle -> not working with its last beat; without it -> working, no event" \
   || fail "24 idle worker"
@@ -786,7 +787,8 @@ st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"],
              {"source": "orca", "items": [dict(item, beat_at=beat, beat_idle=True)]})
 assert st == 200, (st, r)
 idle = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
-assert idle["agent_state"] == {"state": "not_working", "agent": "helper", "beat_at": working["beat_at"]}, idle
+assert idle["agent_state"] == {"state": "not_working", "agent": "helper", "beat_at": working["beat_at"],
+                               "idle": True}, idle  # #27: the note says idle, not stopped
 st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item]})
 assert st == 200, (st, r)
 again = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]

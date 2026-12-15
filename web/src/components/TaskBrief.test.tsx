@@ -72,6 +72,11 @@ it('test_brief_marker_follows_the_heartbeat', () => {
     activity={rows} now={now} />)
   expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Not working')
   expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot stopped · last beat /)
+  // #27: a worker idle at its prompt reads Not working with an idle note, not stopped
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })}
+    activity={rows} now={now} />)
+  expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Not working')
+  expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot idle · last beat /)
 })
 
 it('test_brief_empty_states_say_so_without_inventing', () => {

@@ -254,11 +254,13 @@ beats at least hourly and a running card with no beat for over an hour counts as
 | none | | no agent was ever linked (issue-only or human-only tasks) |
 
 - **Under the PR bar,** a small note says when the agent last beat: `<agent> · beat 2 min ago · "<note>"`, or
-  `<agent> stopped · last beat <time>`.
+  `<agent> stopped · last beat <time>`. A worker idle at its prompt says `<agent> idle · last beat <time>` instead
+  (GitHub issue #27, owner's pick 15 Dec 2026: "stopped" read as if the run had ended).
 - **What counts:** an agent link is a linked item from `kanban` or `orca`. An active run is such a link in
   category `in_progress`.
 - **Idle at its prompt (GitHub issue #26, owner's pick 15 Dec 2026):** an Orca worker that ended its turn and
-  waits for its coordinator or the owner (`activity: idle`) reads `Not working · last beat <time>`. Red `Quiet`
+  waits for its coordinator or the owner (`activity: idle`) reads `Not working`, noted `<agent> idle · last beat
+  <time>` (#27). Red `Quiet`
   is only for a worker that is gone, or mid-step and silent for over an hour. The connector sends `beat_idle`
   with the beat; Kanban never sends it, so Kanban cards read as before.
 - **Paperclip:** its links have no beat source yet, so they never make a task `Working` or `Quiet`.

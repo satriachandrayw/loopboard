@@ -131,7 +131,7 @@ export type Marker =
   | { state: 'not_running'; agent: string | null; at: number }
   | { state: 'working'; agent: string | null; at: number | null; note: string | null }
   | { state: 'quiet'; agent: string | null; at: number | null; note: string | null }
-  | { state: 'not_working'; agent: string | null; at: number | null; note: string | null }
+  | { state: 'not_working'; agent: string | null; at: number | null; note: string | null; idle?: boolean }
 
 // A run whose newest beat is at most this old is working. Mirrors BEAT_FRESH_SECONDS in
 // worker/src/loopboard/heartbeat.py (worker/tests/test_heartbeat.py::test_web_and_worker_share_the_threshold).
@@ -149,6 +149,9 @@ export function agentMarker(links: TaskLink[], state?: AgentState | null, now = 
   if (state) {
     if (state.state === 'working' && now - state.beat_at > BEAT_FRESH_SECONDS) {
       return { state: 'quiet', agent: state.agent, at: state.beat_at, note: null }
+    }
+    if (state.state === 'not_working' && state.idle) {
+      return { state: 'not_working', agent: state.agent, at: state.beat_at, note: null, idle: true }
     }
     return { state: state.state, agent: state.agent, at: state.beat_at, note: state.state === 'working' ? state.note : null }
   }
@@ -187,14 +190,15 @@ const who = (agent: string | null, text: string) => (agent ? `${agent} · ${text
 
 // The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`;
 // with the heartbeat, `<agent> · beat 2 min ago · "<note>"`, `<agent> · last beat 2 h ago`, or
-// `<agent> stopped · last beat <time>`.
+// `<agent> stopped · last beat <time>`, or `<agent> idle · last beat <time>` for a run waiting at its prompt (#27).
 export function markerNote(marker: Marker | null, now = nowSeconds()): string | null {
   if (!marker) return null
   if (marker.state === 'working' || marker.state === 'quiet' || marker.state === 'not_working') {
     if (marker.at === null) return who(marker.agent, 'no beat yet')
     if (marker.state === 'not_working') {
       const when = `last beat ${shortTime(marker.at, now)}`
-      return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
+      const word = marker.idle ? 'idle' : 'stopped'
+      return marker.agent ? `${marker.agent} ${word} · ${when}` : `${word.charAt(0).toUpperCase()}${word.slice(1)} · ${when}`
     }
     const age = beatAge(now - marker.at)
     const ago = age === 'now' ? 'just now' : `${age} ago`

@@ -76,9 +76,9 @@ def test_an_idle_orca_worker_reads_not_working_not_quiet():
     worker that is gone (no fresh beat, not idle) or mid-step and silent for over an hour."""
     def orca(beat_at, idle=None, waiting_on="agent:helper"):
         return {**link(source="orca", waiting_on=waiting_on, beat_at=beat_at, note="Build #26"), "beat_idle": idle}
-    # idle at the prompt for two hours: not working, last beat two hours ago
+    # idle at the prompt for two hours: not working, last beat two hours ago (idle, #27)
     assert agent_state([orca(NOW - 2 * H, idle=1)], NOW) == {
-        "state": "not_working", "agent": "helper", "beat_at": NOW - 2 * H}
+        "state": "not_working", "agent": "helper", "beat_at": NOW - 2 * H, "idle": True}
     # idle a minute ago: still not working (it waits for input), never Working
     assert agent_state([orca(NOW - 60, idle=1)], NOW)["state"] == "not_working"
     # mid-step and silent for over an hour: quiet
@@ -93,6 +93,32 @@ def test_an_idle_orca_worker_reads_not_working_not_quiet():
     assert agent_state([item, orca(NOW - 2 * H, idle=1, waiting_on="agent:coder")], NOW)["state"] == "not_working"
     assert agent_state([item, orca(NOW - 3 * H, waiting_on="agent:coder")], NOW) == {
         "state": "quiet", "agent": "coder", "beat_at": NOW - 3 * H}
+
+
+def test_not_working_says_idle_only_when_the_newest_run_waits_at_its_prompt():
+    """GitHub issue #27: the task read tells the web whether the newest run is idle (one optional key, `idle: true`),
+    so the note reads `<agent> idle · last beat <time>`; a run that ended keeps `<agent> stopped`, with no key."""
+    def orca(beat_at, idle=None, cat="in_progress", waiting_on="agent:helper"):
+        return {**link(source="orca", cat=cat, waiting_on=waiting_on, beat_at=beat_at), "beat_idle": idle}
+    # idle: the newest beat is an Orca worker waiting at its prompt
+    assert agent_state([orca(NOW - 2 * H, idle=1)], NOW) == {
+        "state": "not_working", "agent": "helper", "beat_at": NOW - 2 * H, "idle": True}
+    # the Orca item and its worker both idle: still idle, the newest beat named
+    both = [orca(NOW - 3 * H, idle=1), orca(NOW - 2 * H, idle=1, waiting_on="agent:coder")]
+    assert agent_state(both, NOW) == {"state": "not_working", "agent": "coder", "beat_at": NOW - 2 * H, "idle": True}
+    # stopped: the run ended (done), no idle key, exactly as before
+    done = link(cat="done", beat_at=NOW - 5 * H)
+    assert agent_state([done], NOW) == {"state": "not_working", "agent": "bot", "beat_at": NOW - 5 * H}
+    # a done record with a stale idle flag is stopped too: only an open run can wait at its prompt
+    assert "idle" not in agent_state([orca(NOW - H, idle=1, cat="done")], NOW)
+    # a newer beat from a run that ended wins over an older idle one: the note names it, and says stopped
+    assert agent_state([orca(NOW - 3 * H, idle=1), done | {"beat_at": NOW - 2 * H}], NOW) == {
+        "state": "not_working", "agent": "bot", "beat_at": NOW - 2 * H}
+    # working and quiet never carry the key
+    assert "idle" not in agent_state([orca(NOW - 60)], NOW)
+    assert "idle" not in agent_state([orca(NOW - 2 * H)], NOW)
+    # no beat at all: no agent state
+    assert agent_state([orca(None)], NOW) is None
 
 
 def test_kanban_runs_read_as_before():
@@ -136,7 +162,7 @@ async def test_task_page_reads_an_idle_worker_as_not_working(repo):
     await repo.execute("update items set beat_at = ?, beat_note = 'Build #26', beat_idle = 1 where id = ?",
                        (NOW - 2 * H, iid))
     detail = await reads.task_detail(repo, key="DEMO-1", now=NOW)
-    assert detail["agent_state"] == {"state": "not_working", "agent": "bot", "beat_at": NOW - 2 * H}
+    assert detail["agent_state"] == {"state": "not_working", "agent": "bot", "beat_at": NOW - 2 * H, "idle": True}
     assert all("beat_idle" not in lk for lk in detail["links"])
     await repo.execute("update items set beat_idle = null where id = ?", (iid,))
     assert (await reads.task_detail(repo, key="DEMO-1", now=NOW))["agent_state"]["state"] == "quiet"
