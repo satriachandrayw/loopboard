@@ -694,6 +694,35 @@ assert ("Reel scheduled for Thursday.", "helper") in [(u["text"], u["by"]) for u
 assert s["headline"]["moving"] >= 1, s["headline"]
 assert get("/api/projects/NOPE/status")[0] == 404
 PY
+
+# 22: the nudge ships switched off (docs/design-task-page-f.md § The nudge). This Worker runs without
+# NUDGE_ENABLED: the owner's `comment` is refused with 409 nudge_off and nothing is queued (step 16 shows the other
+# kinds still queue), and /api/health carries no nudge_enabled key.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY' \
+  && ok "22 nudge switched off: comment -> 409 nudge_off, health without nudge_enabled" || fail "22 nudge switched off"
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca = key["Acceptance Orca item"]
+before = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])[1]["messages"]
+st, r = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "comment", "text": "Use the short copy."})
+assert (st, r["detail"]) == (409, "nudge_off"), (st, r)
+assert call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])[1]["messages"] == before
+assert [m for m in call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])[1]["messages"]
+        if m["kind"] == "comment"] == []
+st, h = call("GET", "/api/health", os.environ["LB_HUMAN"])
+assert st == 200 and "nudge_enabled" not in h, h
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
