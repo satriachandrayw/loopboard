@@ -101,3 +101,57 @@ async def test_ingest_budget_with_beats(client_for):
     assert counter.calls <= 10, counter.calls
     assert (await repo.first("select count(*) as n from items where beat_at = ?", (parse_ts(B2),)))["n"] == 100
     assert len(await events(repo)) == 100  # the created events only: a beat writes no event
+
+    counter.calls = 0  # every item going idle (#26) stays inside the cap and writes no event
+    r = await post(client_for, app, t, [dict(x, beat_at=B2, beat_idle=True) for x in items])
+    assert r.json()["updated"] == 100
+    assert counter.calls <= 10, counter.calls
+    assert (await repo.first("select count(*) as n from items where beat_idle = 1"))["n"] == 100
+    assert len(await events(repo)) == 100
+
+
+# --- #26: an idle run (`beat_idle`) ---
+
+async def test_idle_flag_stored_without_an_event(make_app, client_for):
+    """`beat_idle` (the run ended its turn and waits at its prompt) is stored with the beat and, like the beat, never
+    written to an event."""
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [running(beat_at=B1, beat_note="Build #26", beat_idle=True)])
+    assert r.status_code == 200, r.text
+    got = await row(repo)
+    assert (got["beat_at"], got["beat_note"], got["beat_idle"]) == (parse_ts(B1), "Build #26", 1)
+    (e,) = await events(repo)
+    assert "beat_idle" not in e["payload"]
+
+
+async def test_idle_flag_is_each_payloads_word(make_app, client_for):
+    """Idle is live state: every payload says it afresh, even when its beat is not newer than the stored one (an idle
+    worker's last activity stands still). A payload without it (working again, or gone with no beat) clears it."""
+    app, repo, t = await setup(make_app, client_for)
+    await post(client_for, app, t, [running(beat_at=B2, beat_note="mid-step")])
+    # idle now, with a last activity a minute older than the stored beat: the beat stays, the flag is set
+    r = await post(client_for, app, t, [running(beat_at=B1, beat_idle=True)])
+    assert r.status_code == 200 and r.json()["updated"] == 1
+    got = await row(repo)
+    assert (got["beat_at"], got["beat_note"], got["beat_idle"]) == (parse_ts(B2), "mid-step", 1)
+    # gone: no beat at all; the flag clears so the stored beat can age into Quiet
+    await post(client_for, app, t, [running()])
+    got = await row(repo)
+    assert (got["beat_at"], got["beat_idle"]) == (parse_ts(B2), None)
+    # idle again, then working again with a beat
+    await post(client_for, app, t, [running(beat_at=B2, beat_idle=True)])
+    assert (await row(repo))["beat_idle"] == 1
+    await post(client_for, app, t, [running(beat_at=B2)])
+    assert (await row(repo))["beat_idle"] is None
+    assert [e["kind"] for e in await events(repo)] == ["item.created"]
+
+
+async def test_idle_flag_needs_beat_at_and_a_boolean(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [running(beat_idle=True)])
+    assert r.status_code == 422 and "beat_idle" in r.text
+    assert (await post(client_for, app, t, [running(beat_at=B1, beat_idle="yes")])).status_code == 422
+    assert await row(repo) is None
+    # false is the same as leaving it out
+    assert (await post(client_for, app, t, [running(beat_at=B1, beat_idle=False)])).status_code == 200
+    assert (await row(repo))["beat_idle"] is None

@@ -36,12 +36,12 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 # same status) leaves a waiter set on Loopboard alone.
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
-                  "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note")
+                  "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
 # so a beat that moves every sync adds nothing to the activity.
-BEAT_KEYS = ("beat_at", "beat_note")
+BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -245,6 +245,11 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             beat = parse_ts(it.beat_at)
             if stored is None or stored["beat_at"] is None or beat > stored["beat_at"]:
                 new.update(beat_at=beat, beat_note=it.beat_note)
+        # Idle at its prompt (#26) is live state, not a beat: each payload says it afresh, even with a beat no newer
+        # than the stored one (an idle worker's last activity stands still), and one without it (working again, or
+        # gone with no beat) clears it. Written only when set or stored, so other payloads never touch the column.
+        if it.beat_idle or (stored is not None and stored.get("beat_idle")):
+            new["beat_idle"] = 1 if it.beat_idle else None
         text = {"source": source, "external_id": it.external_id, "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
         if any(k in new for k in TEXT_KEYS):

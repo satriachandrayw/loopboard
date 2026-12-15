@@ -63,6 +63,14 @@ the payloads are byte-for-byte what they were. The summary line adds `beats`, th
   characters; the worker's own progress note is never read. A settled dispatch beats at its `settledAt` (already
   in the item list, so no read) with no note, so a stopped run says when it stopped. The Orca item carries the
   newest beat of its dispatches.
+- **Orca idle at its prompt** (GitHub issue #26): a live worker whose `activity` is `idle` has ended its turn and
+  waits for input from its coordinator or the owner. It still beats at its `lastActivity`, so `last beat <time>`
+  stays true, and also sends `beat_idle = true`, so the task reads `Not working · last beat <time>` instead of
+  turning `Quiet` after an hour. Mid-step (`working`, or `working, but ...`), waiting on its own background
+  command, or not live: no `beat_idle`, so a gone or silent mid-step worker still turns `Quiet`. The Orca item is
+  idle only when every working dispatch of it is. Same `worker-show` read, no extra call. A Worker older than the
+  idle release refuses `beat_idle` (422 on the whole request), so switch `[orca] send_beat` on only once that
+  Worker is live.
 
 ## Ingest payload
 
@@ -569,7 +577,8 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   Worker older than the progress release refuses `progress` (422): switch it on only once that Worker is live.
 - `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
-  `beat_at` and `beat_note` (422): switch it on only once that Worker is live.
+  `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends
+  `beat_idle`, which only the idle release (migration 0018) accepts.
 - `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
   16000 characters; a longer Kanban card first moves its review rounds and other run notes after its own
   text, so the cut keeps the brief) as the item's `body` (default `false`). A Worker older than the source-text

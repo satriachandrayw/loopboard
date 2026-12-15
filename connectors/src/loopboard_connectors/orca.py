@@ -7,7 +7,8 @@ done-means, the wait text, the question's first prompt and its decision codes, w
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
 subject, each cut to one plain line (`plainline.plain_line`). With `send_beat` (§ The heartbeat marker), each
 working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
-beat, with the dispatch title as its note; a settled dispatch's beat is its settle time (no read, no note). The owner's comments, report bodies, a worker's progress note, event
+beat, with the dispatch title as its note, and `beat_idle` when the worker sits idle at its prompt; a settled
+dispatch's beat is its settle time (no read, no note). The owner's comments, report bodies, a worker's progress note, event
 data other than a comment's text, attachments and close notes are never read.
 """
 from __future__ import annotations
@@ -195,8 +196,18 @@ def dispatch_beat(res, now: int) -> int | None:
     return now - int(m.group(1)) * _UNIT[m.group(2)] if m else None
 
 
+def dispatch_idle(res) -> bool:
+    """A live worker idle at its prompt (`activity: idle`, the Orca CLI's word for a finished turn): it waits for
+    input from its coordinator or the owner, so the Worker reads it Not working, not Quiet (GitHub issue #26). Mid-step
+    (`working`, `working, but ...`), waiting on its own background command, or not live: not idle."""
+    if not isinstance(res, dict):
+        return False
+    live = res.get("liveness")
+    return isinstance(live, str) and (live == "live" or live.startswith("live (")) and res.get("activity") == "idle"
+
+
 def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progress: bool = False,
-               beat: int | None = None) -> Item:
+               beat: int | None = None, idle: bool = False) -> Item:
     state = d.get("state") or "completed"
     category = WORKER.get(state, "done")
     agent = f"agent:{slug(d.get('agent') or '') or prefix}"
@@ -209,7 +220,8 @@ def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progres
         next_step=None, project_key=project, epic_key=None, last_activity_at=_iso(max(stamps)),
         progress=[line] if line else None,
         beat_at=_iso(beat * 1000) if beat is not None else None,
-        beat_note=cut(d.get("title"), BEAT_NOTE_MAX) if beat is not None and state == "working" else None)
+        beat_note=cut(d.get("title"), BEAT_NOTE_MAX) if beat is not None and state == "working" else None,
+        beat_idle=True if idle and beat is not None and state == "working" else None)
 
 
 def git_origin(path: str) -> str | None:
@@ -349,6 +361,11 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         ref = d.get("latest") or d.get("ref")
         return dispatch_beat(worker_show(ref), now) if ref else None
 
+    def worker_idle(d: dict) -> bool:
+        """A working dispatch idle at its prompt, from the same worker-show (#26)."""
+        ref = d.get("latest") or d.get("ref")
+        return bool(beat and d.get("state") == "working" and ref and dispatch_idle(worker_show(ref)))
+
     def worker_repo(d: dict) -> str | None:
         nonlocal records
         ref = d.get("latest") or d.get("ref")
@@ -375,16 +392,20 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             # Routing rules read the item's own words and its workers' titles; its workers go with it.
             project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
                                             *(d.get("title") for d in _dispatches(r))])
-            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d))
+            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d),
+                             idle=worker_idle(d))
                   for d in _dispatches(r)] if project else []
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
-            # The item beats with its newest dispatch (a working one's note rides along).
+            # The item beats with its newest dispatch (a working one's note rides along). It is idle at its prompt
+            # only when every working dispatch is (#26).
             beating = [w for w in ws if w.beat_at]
             if beating:
                 top = max(beating, key=lambda w: w.beat_at)
                 it.beat_at, it.beat_note = top.beat_at, top.beat_note
+                running = [w for w in ws if w.raw_status == "working"]
+                it.beat_idle = True if running and all(w.beat_idle for w in running) else None
             num = str(r["number"])
             if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
                 st = prog.get(num)

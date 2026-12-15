@@ -149,6 +149,12 @@ after stripping; blank is null; only with `beat_at`, else 422) the short note it
 replaces the stored beat and its note; an older one, or a payload without it, keeps the stored beat, so a
 run's last beat stays after it ends. No event row is written for a beat. The task views read it into
 `agent_state` (below). Deploy the Worker before a connector sends either key: an older one refuses them (422).
+`beat_idle` (optional, strict boolean, only with `beat_at`, else 422; GitHub issue #26) is `true` when the run
+has ended its turn and sits idle at its prompt, waiting for input (an Orca worker with `activity: idle`); such a
+run reads Not working, never Quiet. Idle is live state, not a beat: every payload says it afresh, even when its
+`beat_at` is not newer than the stored one, and a payload without it (or with `false`) stores not idle. No event
+row is written for it. Deploy the Worker that accepts it before a connector sends it: an older one refuses it
+(422).
 
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
@@ -340,8 +346,8 @@ project.
 Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
 task page, tasks board) carries `agent_state` once a live `kanban` or `orca` link of the task carries a beat
 (`beat_at`, see [ingest](#post-apiingest)); with no beat stored the key is absent and the task reads as before.
-An active run is such a link `in_progress` and waiting on an `agent:` (an Orca item parked on `source:orca`, or a
-card blocked on the owner, is not one). `{"state": "working", "agent", "beat_at", "note"}` when an active run's
+An active run is such a link `in_progress` and waiting on an `agent:`, and not idle at its prompt (an Orca item
+parked on `source:orca`, a card blocked on the owner, or a link stored with `beat_idle`, is not one). `{"state": "working", "agent", "beat_at", "note"}` when an active run's
 newest beat is at most `BEAT_FRESH_SECONDS` (3600) old; `{"state": "quiet", "agent", "beat_at"}` when a run is
 active but its newest beat is older (`beat_at` null when no run has beaten); `{"state": "not_working", "agent",
 "beat_at"}` when no run is active (`beat_at` the newest beat of any agent link). `agent` is the link's `agent:`

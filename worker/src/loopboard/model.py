@@ -175,6 +175,10 @@ class ItemIn(BaseModel):
     # docs/design-task-page-f.md § The heartbeat marker). A payload without a beat keeps the stored one.
     beat_at: str | None = None
     beat_note: str | None = Field(default=None, max_length=BEAT_NOTE_MAX)
+    # True when the run has ended its turn and sits idle at its prompt, waiting for input (an Orca worker with
+    # `activity: idle`; GitHub issue #26): it reads Not working, never Quiet. Only with `beat_at`; each payload
+    # says it afresh, so one without it stores not idle.
+    beat_idle: StrictBool | None = None
 
     _url = field_validator("url")(_http_url)
 
@@ -206,6 +210,8 @@ class ItemIn(BaseModel):
             raise ValidationError("a decision needs an item with a question and a reply_code")
         if self.beat_note is not None and self.beat_at is None:
             raise ValidationError("beat_note needs beat_at")
+        if self.beat_idle and self.beat_at is None:
+            raise ValidationError("beat_idle needs beat_at")
         return self
 
 

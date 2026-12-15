@@ -250,13 +250,17 @@ beats at least hourly and a running card with no beat for over an hour counts as
 | --- | --- | --- |
 | green filled dot with a soft ring | `Working` | an agent run on the task is active, and its newest beat is under 1 hour old |
 | red ringed dot | `Quiet <age>` | an agent run is active, but its newest beat is over 1 hour old (or it has none) |
-| grey ring | `Not working` | an agent is linked to the task, but no run of it is active |
+| grey ring | `Not working` | an agent is linked to the task, but no run of it is active (an Orca worker idle at its prompt, waiting for input, is not active) |
 | none | | no agent was ever linked (issue-only or human-only tasks) |
 
 - **Under the PR bar,** a small note says when the agent last beat: `<agent> · beat 2 min ago · "<note>"`, or
   `<agent> stopped · last beat <time>`.
 - **What counts:** an agent link is a linked item from `kanban` or `orca`. An active run is such a link in
   category `in_progress`.
+- **Idle at its prompt (GitHub issue #26, owner's pick 15 Dec 2026):** an Orca worker that ended its turn and
+  waits for its coordinator or the owner (`activity: idle`) reads `Not working · last beat <time>`. Red `Quiet`
+  is only for a worker that is gone, or mid-step and silent for over an hour. The connector sends `beat_idle`
+  with the beat; Kanban never sends it, so Kanban cards read as before.
 - **Paperclip:** its links have no beat source yet, so they never make a task `Working` or `Quiet`.
 - **Data:** per item `beat_at` and `beat_note`, sent by the connectors (plan slice 4):
   - The Kanban beat is the card's newest `heartbeat` event; its note only with an opt-in.

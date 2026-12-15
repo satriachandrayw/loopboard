@@ -22,9 +22,12 @@ def _agent(item: dict) -> str | None:
 
 
 def _is_run(item: dict) -> bool:
-    """An active run: in progress and waiting on its agent. An Orca item parked on a timer or another source
-    (`waiting`: in progress, waiting on `source:orca`) is not a run, and neither is a card blocked on the owner."""
-    return item["status_category"] == "in_progress" and (item.get("waiting_on") or "").startswith("agent:")
+    """An active run: in progress, waiting on its agent, and not idle at its prompt. An Orca item parked on a timer or
+    another source (`waiting`: in progress, waiting on `source:orca`) is not a run, and neither is a card blocked on
+    the owner. Nor is an Orca worker that ended its turn and waits for input (`beat_idle`, GitHub issue #26): it reads
+    Not working with its last beat, so Quiet stays for a worker that is gone or silent mid-step."""
+    return (item["status_category"] == "in_progress" and (item.get("waiting_on") or "").startswith("agent:")
+            and not item.get("beat_idle"))
 
 
 def agent_state(items: list[dict], now: int) -> dict | None:
@@ -34,7 +37,8 @@ def agent_state(items: list[dict], now: int) -> dict | None:
 
     - working: an active run beat within BEAT_FRESH_SECONDS (the newest beat wins across runs);
     - quiet: an active run, but its newest beat is older (`beat_at` null when no run has beaten);
-    - not_working: no active run; `beat_at` is the newest beat of any agent link."""
+    - not_working: no active run (a run idle at its prompt is not active); `beat_at` is the newest beat of any
+      agent link."""
     links = [i for i in live_links(items) if i["source"] in AGENT_SOURCES]
     beats = [i for i in links if i.get("beat_at") is not None]
     if not beats:

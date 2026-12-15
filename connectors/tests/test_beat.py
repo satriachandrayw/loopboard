@@ -189,7 +189,7 @@ def test_orca_beat_only_with_send_beat(tmp_path):
     calls = []
     run = beat_cli([item], {"ctx_w": show(last="38m ago")}, calls)
     off = ocollect(run, beat=False)
-    assert all("beat_at" not in i.to_payload() and "beat_note" not in i.to_payload() for i in off)
+    assert all(not {"beat_at", "beat_note", "beat_idle"} & i.to_payload().keys() for i in off)
     # Off: byte-for-byte the payloads of the code before the beat (no beat argument at all; replay fixtures too).
     assert [json.dumps(i.to_payload()) for i in off] == [json.dumps(i.to_payload()) for i in orca.collect(
         beat_cli([item], {"ctx_w": show()}, []), cli="orca", bot="Helper", prefix="helper", human="owner", repos=REPOS,
@@ -298,3 +298,63 @@ def test_cli_orca_send_beat_switch(tmp_path, capsys):
     assert code == 2 and summary(out)["error"] == "[orca] send_beat must be true or false"
     code, out, _ = run_orca(tmp_path, capsys, "--dry-run", "--closed-days", "0", cfg_extra="send_beat = true\n")
     assert code == 0 and "beats" in summary(out)
+
+
+# --- #26: an idle Orca worker ---
+
+def test_orca_idle_worker_says_so():
+    """A live worker idle at its prompt (`activity: idle`) has ended its turn and waits for input: it beats at its
+    last activity, which stays true, and says `beat_idle` so the Worker reads Not working instead of Quiet. Its Orca
+    item says it too."""
+    d = dispatch("ctx_w", title="Build #26")
+    on = by_id(ocollect(beat_cli([working_item(d)], {"ctx_w": show(last="2h ago", activity="idle")}, [])))
+    w, it = on["helper#21/ctx_w"].to_payload(), on["helper#21"].to_payload()
+    assert (w["beat_at"], w["beat_note"], w["beat_idle"]) == (orca._iso((NOW - 7200) * 1000), "Build #26", True)
+    assert (it["beat_at"], it["beat_idle"]) == (w["beat_at"], True)
+
+
+def test_orca_mid_step_background_and_gone_are_not_idle():
+    """Mid-step (`working`, also silent for hours, or stuck on its model), waiting on its own background command, or
+    gone (not live, so no beat at all): none of them sends `beat_idle`, so a silent one still reads Quiet."""
+    for res in (show(last="2h ago", activity="working"), show(last="just now", activity="working"),
+                show(last="3h ago", activity="working, but no model output (likely stuck waiting on the model)"),
+                show(last="50m ago", activity="waiting on its background task `bash scripts/test.sh`"),
+                show(last="2h ago", activity=None),
+                show(liveness="exited", activity="idle"), show(liveness="unverifiable", last=None, activity=None)):
+        on = by_id(ocollect(beat_cli([working_item(dispatch("ctx_w"))], {"ctx_w": res}, [])))
+        for p in (on["helper#21/ctx_w"].to_payload(), on["helper#21"].to_payload()):
+            assert "beat_idle" not in p, res
+
+
+def test_orca_idle_needs_a_readable_beat():
+    """No beat, no idle flag: the Worker refuses `beat_idle` without `beat_at`."""
+    on = by_id(ocollect(beat_cli([working_item(dispatch("ctx_w"))], {"ctx_w": show(last=None, activity="idle")}, [])))
+    assert not {"beat_at", "beat_idle"} & on["helper#21/ctx_w"].to_payload().keys()
+
+
+def test_orca_item_is_idle_only_when_every_working_worker_is():
+    """An Orca item with two working workers is idle only when both are; a settled worker never makes it idle."""
+    a, b = dispatch("ctx_a", title="First"), dispatch("ctx_b", title="Second")
+    idle, busy = show(last="5m ago", activity="idle"), show(last="2h ago", activity="working")
+    on = by_id(ocollect(beat_cli([working_item(a, b)], {"ctx_a": idle, "ctx_b": busy}, [])))
+    assert on["helper#21/ctx_a"].to_payload()["beat_idle"] is True
+    assert "beat_idle" not in on["helper#21/ctx_b"].to_payload()
+    assert "beat_idle" not in on["helper#21"].to_payload()
+    on = by_id(ocollect(beat_cli([working_item(a, b)], {"ctx_a": idle, "ctx_b": idle}, [])))
+    assert on["helper#21"].to_payload()["beat_idle"] is True
+    # a worker settled after the idle one went quiet: its settle time is the item's newest beat, the item stays idle
+    done = dispatch("ctx_done", state="completed", settledAt=(NOW - 60) * 1000)
+    on = by_id(ocollect(beat_cli([working_item(done, a)], {"ctx_a": show(last="2h ago", activity="idle")}, [])))
+    it = on["helper#21"].to_payload()
+    assert (it["beat_at"], it["beat_idle"]) == (orca._iso((NOW - 60) * 1000), True)
+    assert "beat_idle" not in on["helper#21/ctx_done"].to_payload()
+
+
+def test_payload_omits_beat_idle_unless_true():
+    it = Item(source="orca", external_id="1", title="T", url=None, status_category="in_progress",
+              raw_status="working", owner=None, waiting_on="agent:x", blocked_reason=None, next_step=None,
+              project_key=None, epic_key=None, last_activity_at="2026-01-01T00:00:00Z",
+              beat_at="2026-01-01T00:00:00Z")
+    assert "beat_idle" not in it.to_payload()
+    it.beat_idle = True
+    assert it.to_payload()["beat_idle"] is True

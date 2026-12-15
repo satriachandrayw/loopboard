@@ -168,13 +168,16 @@ class Item:
     # docs/design-task-page-f.md § The heartbeat marker).
     beat_at: str | None = None
     beat_note: str | None = None
+    # True when the run has ended its turn and sits idle at its prompt (Orca `activity: idle`, with `send_beat`;
+    # GitHub issue #26): the Worker reads it Not working, never Quiet. Sent only when true, and only with `beat_at`.
+    beat_idle: bool | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "task_refs", "branch",
-                  "closes", "labels", "body", "progress", "beat_at", "beat_note"):
+                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle"):
             if d[k] is None:
                 del d[k]
         return d

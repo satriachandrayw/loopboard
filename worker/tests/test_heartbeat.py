@@ -70,6 +70,38 @@ def test_ignored_and_canceled_links_do_not_count():
     assert agent_state([ignored], NOW) is None
 
 
+def test_an_idle_orca_worker_reads_not_working_not_quiet():
+    """GitHub issue #26: an Orca worker that ended its turn and sits idle at its prompt (`beat_idle`, sent by the
+    connector) is waiting for input, not silent: Not working with its last beat, never Quiet. Red Quiet stays for a
+    worker that is gone (no fresh beat, not idle) or mid-step and silent for over an hour."""
+    def orca(beat_at, idle=None, waiting_on="agent:pinot"):
+        return {**link(source="orca", waiting_on=waiting_on, beat_at=beat_at, note="Build #26"), "beat_idle": idle}
+    # idle at the prompt for two hours: not working, last beat two hours ago
+    assert agent_state([orca(NOW - 2 * H, idle=1)], NOW) == {
+        "state": "not_working", "agent": "pinot", "beat_at": NOW - 2 * H}
+    # idle a minute ago: still not working (it waits for input), never Working
+    assert agent_state([orca(NOW - 60, idle=1)], NOW)["state"] == "not_working"
+    # mid-step and silent for over an hour: quiet
+    assert agent_state([orca(NOW - 2 * H)], NOW) == {"state": "quiet", "agent": "pinot", "beat_at": NOW - 2 * H}
+    # gone: the connector sends no beat and no idle flag, so the stored beat ages into quiet
+    assert agent_state([orca(NOW - 90 * 60)], NOW)["state"] == "quiet"
+    # working: a fresh beat, not idle
+    assert agent_state([orca(NOW - 60)], NOW)["state"] == "working"
+    # the Orca item and its worker dispatch are both links: both idle reads not working; one mid-step worker
+    # still silent for over an hour reads quiet
+    item = orca(NOW - 2 * H, idle=1)
+    assert agent_state([item, orca(NOW - 2 * H, idle=1, waiting_on="agent:coder")], NOW)["state"] == "not_working"
+    assert agent_state([item, orca(NOW - 3 * H, waiting_on="agent:coder")], NOW) == {
+        "state": "quiet", "agent": "coder", "beat_at": NOW - 3 * H}
+
+
+def test_kanban_runs_read_as_before():
+    """Kanban never sends `beat_idle`: a stored row without it (null) reads exactly as before #26."""
+    for beat_at, want in ((NOW - 120, "working"), (NOW - 2 * H, "quiet")):
+        assert agent_state([{**link(beat_at=beat_at), "beat_idle": None}], NOW)["state"] == want
+        assert agent_state([link(beat_at=beat_at)], NOW)["state"] == want
+
+
 def test_web_and_worker_share_the_threshold():
     """web/src/brief.ts BEAT_FRESH_SECONDS mirrors heartbeat.BEAT_FRESH_SECONDS; the two must not drift."""
     ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "brief.ts").read_text()
@@ -94,3 +126,17 @@ async def test_task_views_carry_agent_state_only_with_a_beat(repo):
     board = await reads.tasks_board(repo, project_key="DEMO", now=NOW)
     cards = [c for lane in board["lanes"] for col in lane["tasks"].values() for c in col]
     assert [c["agent_state"]["state"] for c in cards if c["key"] == "DEMO-1"] == ["working"]
+
+
+async def test_task_page_reads_an_idle_worker_as_not_working(repo):
+    """A stored `beat_idle` (#26) turns the task page's marker to Not working with the last beat; the links carry
+    no beat columns."""
+    tid = await mk_task(repo, summary="waiting at its prompt", waiting_on="agent:bot")
+    iid = await mk_item(repo, "t_1", task_id=tid, filing="standalone", waiting_on="agent:bot")
+    await repo.execute("update items set beat_at = ?, beat_note = 'Build #26', beat_idle = 1 where id = ?",
+                       (NOW - 2 * H, iid))
+    detail = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert detail["agent_state"] == {"state": "not_working", "agent": "bot", "beat_at": NOW - 2 * H}
+    assert all("beat_idle" not in lk for lk in detail["links"])
+    await repo.execute("update items set beat_idle = null where id = ?", (iid,))
+    assert (await reads.task_detail(repo, key="DEMO-1", now=NOW))["agent_state"]["state"] == "quiet"
