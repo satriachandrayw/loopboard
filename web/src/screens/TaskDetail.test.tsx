@@ -458,7 +458,7 @@ it('test_sync_changes_fold_and_load_all', async () => {
   f.mockImplementation(async (u: string) => {
     const all = String(u).includes('changes=all')
     const body = String(u).split('?')[0] === '/api/tasks/DEMO-41'
-      ? full({ activity: all ? [line, flip, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1 })
+      ? full({ activity: all ? [line, flip, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1, last: line })
       : String(u).includes('/messages') ? queue() : { epic: { key: 'DEMO-E1', title: 'Risk check', goal: 'g' } }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
@@ -485,7 +485,7 @@ it('test_last_keeps_the_agent_line_while_sync_changes_show', async () => {
   f.mockImplementation(async (u: string) => {
     const all = String(u).includes('changes=all')
     const body = String(u).split('?')[0] === '/api/tasks/DEMO-41'
-      ? full({ activity: all ? [text, line, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1 })
+      ? full({ activity: all ? [text, line, ev(6, 60)] : [line, ev(6, 60)], activity_total: all ? 3 : 2, sync_hidden: 1, last: line })
       : String(u).includes('/messages') ? queue() : { epic: { key: 'DEMO-E1', title: 'Risk check', goal: 'g' } }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
@@ -498,10 +498,26 @@ it('test_last_keeps_the_agent_line_while_sync_changes_show', async () => {
   expect(brief().querySelector('.brief-last')!.textContent).not.toContain('Text: changed')
 })
 
+// Issue #29: Last is the row the Worker picked from the whole history, even when the first page holds none of it.
+it('test_last_is_the_servers_row_when_the_first_page_has_none', async () => {
+  mockWidth(1133)
+  const line = { type: 'progress', id: 1, at: 70, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment',
+    text: 'Reel scheduled for Thursday.', source: 'orca', external_id: '3', item: null }
+  const labels = (id: number, at: number) => ({ ...ev(id, at, 'item.updated', { labels: { from: [], to: [`l${id}`] } }),
+    subject_type: 'item', item: { source: 'github', title: 'Reel PR', url: null, external_id: 'o/r#5' } })
+  stubApi(pageRoutes(full({ activity: [labels(21, 95), labels(22, 90)], activity_total: 12, last: line })))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByRole('region', { name: 'Activity' })
+  await waitFor(() => expect(brief().querySelector('.brief-last')!.textContent).toContain('Bot: Reel scheduled for Thursday.'))
+  expect(brief().querySelector('.brief-last')!.textContent).not.toContain('Labels')
+})
+
 it('test_last_two_lines_on_the_phone_one_line_wide', async () => {
+  const line = { type: 'progress', id: 1, at: 70, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment',
+    text: 'Reel scheduled for Thursday.', source: 'orca', external_id: '3', item: null }
   for (const [w, cls] of [[390, 'brief-last two'], [1133, 'brief-last']] as const) {
     mockWidth(w)
-    stubApi(pageRoutes(full()))
+    stubApi(pageRoutes(full({ last: line })))
     const { unmount } = render(<TaskDetail taskKey="DEMO-41" />)
     await screen.findByRole('region', { name: 'Back to the agent' })
     await waitFor(() => expect(brief().querySelector('.brief-last')).toBeTruthy())

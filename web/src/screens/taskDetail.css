@@ -125,6 +125,8 @@ section.panel-you { border-color: var(--you); }
   text-align: left; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   line-clamp: 2; cursor: pointer; }
 .brief-last.two[aria-expanded="true"] { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+/* Nothing moved (issue #29): the plain words read muted at every width, the phone's button too. */
+.brief-last.td-muted, .brief-last.two.td-muted { color: var(--mute); }
 .brief-now { display: block; }
 .brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
 .prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }

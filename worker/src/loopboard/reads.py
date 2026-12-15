@@ -551,10 +551,54 @@ def _sync_change(r: dict, sources: dict) -> bool:
     if r["kind"] == "task.updated" and r["subject_type"] == "task":
         return keys == {"waiting_on"} or _source_task_text(p) or _filing_clean_up(r, p)
     if r["kind"] == "item.updated" and r["subject_type"] == "item":
+        if keys == {"last_activity_at"}:  # an item's activity time moved, nothing else (issue #29)
+            return True
         if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
             return True
         return sources.get(r["subject_id"]) in RUNNER_SOURCES and keys <= SYNC_ITEM_KEYS
     return False
+
+
+# The brief's Last (issue #29): only rows that say where the work stands count. Every other row (filing, labels,
+# change type, text changes, backfills, waiter flips, owner and title edits, other task edits, a decision closed as
+# moot, a runner's next step on its own, a delivered nudge, task created) stays in the activity but is never Last;
+# so is any sync change the page folds, which covers a runner's own status rows. web/src/brief.ts words it.
+LAST_DECISIONS = frozenset(("open", "answered", "picked_up", "done"))
+LAST_EVENTS = frozenset(("task.message_queued", "task.message_acted", "task.status_changed", "task.done_confirmed",
+                         "stall.started", "stall.cleared", "item.created", "item.deployed"))
+
+
+def _set(v) -> bool:
+    """A field the row moved to a value: a {from, to} pair that differs and ends set, or an older plain value."""
+    if _from_to(v):
+        return v["to"] is not None and not _same(v["from"], v["to"])
+    return v is not None
+
+
+def _says_where_it_stands(r: dict, sync: bool) -> bool:
+    if r["type"] == "progress":
+        return True
+    if r["type"] == "decision":
+        return r["status"] in LAST_DECISIONS
+    if sync or r["type"] != "event":
+        return False
+    p = r["payload"] if isinstance(r.get("payload"), dict) else {}
+    if r["kind"] in LAST_EVENTS:
+        return True
+    if r["kind"] == "item.updated":
+        cat: dict | str | None = p.get("status_category")
+        moved = (not _same(cat.get("from"), cat.get("to"))) if isinstance(cat, dict) and _from_to(cat) \
+            else cat is not None
+        return moved or _set(p.get("merged_at")) or _set(p.get("live_at"))
+    if r["kind"] == "task.updated":
+        q = p.get("question")
+        return bool(q.get("to") if isinstance(q, dict) else q)
+    return False
+
+
+def _last(activity: list[dict], sync: list[bool]) -> dict | None:
+    """The newest row that says where the work stands, in the activity's own order (newest first), or None."""
+    return next((r for r, s in zip(activity, sync) if _says_where_it_stands(r, s)), None)
 
 
 PROGRESS_LIMIT = 200
@@ -567,7 +611,7 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
     """What a task's activity rows need to say what happened: an item's event gets the item (source, title, url,
     external id), a runner message's event gets the message (kind, text). A nudge (`comment`) also carries its runner,
     when it was delivered and acted on, and the agent's reply, so its rows can name the agent. The task's linked items
-    are already loaded; the messages cost one query, only when the page has a message event."""
+    are already loaded; the messages cost one query, only when the page (or Last) has a message event."""
     by_id = {i["id"]: i for i in items}
     mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
             and isinstance(r.get("payload"), dict)} - {None}
@@ -1049,6 +1093,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     # Either way the response counts them.
     sources = {i["id"]: i["source"] for i in row["items"]}
     sync = [_sync_change(r, sources) for r in activity]
+    full = activity
     out["sync_hidden"] = sum(sync)
     if changes == "all":
         activity = [{**r, "sync": True} if hide else r for r, hide in zip(activity, sync)]
@@ -1056,7 +1101,12 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         activity = [r for r, hide in zip(activity, sync) if not hide]
     out["activity_total"] = len(activity)
     page = activity[activity_offset:activity_offset + activity_limit]
-    out["activity"] = redact(await _activity_context(repo, page, row["items"]))
+    # Last comes from the whole history, so it is right when the first page holds none of the rows that count; it
+    # shares the page's context call, so it costs no D1 call of its own.
+    last = [r for r in [_last(full, sync)] if r is not None]
+    shown = await _activity_context(repo, page + last, row["items"])
+    out["activity"] = redact(shown[:len(page)])
+    out["last"] = redact(shown[len(page)]) if last else None
     if redirected:
         out["redirected_from"] = redirected
     return out

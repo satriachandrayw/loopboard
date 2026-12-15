@@ -248,7 +248,13 @@ is working while the marker says it is not:
 `Working`, a stopped run, and a task with no beat read as above. A question for the owner, the release and a
 source wait keep their own words: the marker never overrides "waits on you".
 
-**Last** is `<time> · <text>`, from the newest activity row and the same wording the activity uses.
+**Last** is `<time> · <text>`, from the newest row that says where the work stands (the task read's `last`, see
+`docs/api.md`) and the same wording the activity uses. When that row only says the work opened or stalled, or there
+is none, Last says so plainly, muted and with no time in front (the owner, 15 Dec 2026, issue #29: "Progress only:
+say plainly when nothing moved"):
+- `No progress since it opened, 3 days ago` (the newest such row is an item opened);
+- `Stalled since 20 Nov` (`Stalled since 16:00` the same day; the newest such row is marked stalled);
+- `No progress since it was created, 2 days ago` (no such row at all; `No progress yet` without a creation time).
 
 **Colours:** amber only for waiting on you; green for live and `Working`; red for `Quiet`; grey for
 `Not working`; purple for merged, not live; blue for checks and agent work.
@@ -370,6 +376,9 @@ went through three rounds on 14 Dec 2026:
 - filing clean-up folds too: a change type the work-type pass sets or re-sets, and a task change whose values are
   the same before and after (the owner, 15 Dec 2026, issue #25). A change type a person sets, waiting-on changes,
   "Marked stalled" and label rows still show.
+- `Last` shows only rows that say where the work stands (issue #29): progress lines, nudges and replies, questions
+  and answers, items opened, closed, merged or released, status changes, stalled and no longer stalled. Every other
+  row stays in the activity. A row that only moves a linked item's activity time folds with the sync changes.
 
 **Part B, the status page.** A project link opens the project's `Status` page:
 - a headline: `6 moving, 1 waits on you, 16 forgotten · 8 in Catalog`;
@@ -482,6 +491,7 @@ Orca.
   `item.updated` of an `orca` or `kanban` item whose only changes are its status, waiter, block reason, next
   step, title or activity time. `?changes=all` shows them, and the response counts them (`sync_hidden`);
 - `Last` keeps its rule (the newest activity row), which now is the newest progress line when there is one.
+  Issue #29 later narrowed it to rows that say where the work stands (§ The brief, Last).
 - Issue #24 added text changes at the source to the sync changes (`docs/api.md` § the task read), and
   `changes=all` marks each sync row `sync: true` so `Last` skips them while another row shows.
 

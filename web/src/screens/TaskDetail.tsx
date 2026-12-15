@@ -165,7 +165,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
         <div className={`tp-cols${wide ? ' wide' : ''}`}>
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
-            <TaskBrief task={t} activity={rows} narrow={!wide} />
+            <TaskBrief task={t} narrow={!wide} />
             {ask && (
               <AnswerBox ask={ask} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{['Waiting on you', ask.reply_code, askedAt ? shortTime(askedAt) : null]

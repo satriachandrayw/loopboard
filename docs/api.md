@@ -436,11 +436,21 @@ a `task.updated` that only records the task's `goal`, `description` or `done_whe
 (`from_source`, or `text_from_source` set to 1 by a script). Filing clean-up is a sync change as well: a
 `task.updated` the work-type pass (actor `work-type`, via `cron`) wrote that only sets the change type, and any
 `task.updated` whose every `{from, to}` value is the same before and after (next to only `change_type_source`,
-`change_type_confidence`, `why` or `via_script`), whoever wrote it. A person's edit of the task's text or its change
+`change_type_confidence`, `why` or `via_script`), whoever wrote it. So is an `item.updated` of any item whose only
+change is `last_activity_at` (its activity time moved, nothing else). A person's edit of the task's text or its change
 type, and every other change of a GitHub item, shows. `changes=all` keeps them, each with `sync: true` (the default read never carries
 the key); `sync_hidden` counts them in either mode. Secret and token text in an activity row
 (known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
 `[redacted]`.
+`last` is the brief's Last: the newest row of the task's whole history (not only this page, either mode) that says
+where the work stands, shaped like an `activity` row, or null when no row does. It counts a progress line, a
+decision asked or answered (`open, answered, picked_up, done`), a nudge (`task.message_queued`) and the agent acting
+on it (`task.message_acted`), a `task.updated` that sets a `question`, `task.status_changed`, `task.done_confirmed`,
+`stall.started`, `stall.cleared`, `item.created`, `item.deployed`, and an `item.updated` that changes
+`status_category` or sets `merged_at` or `live_at`. It never counts a sync change (above) or any other row: labels,
+change type, backfills, owner, title and other task edits, filing (`item.linked`, `item.filed`, `task.moved`, an epic
+move, a merge), doc links, `task.created`, a decision closed as moot, canceled, expired or failed, a delivered
+message, a runner's next step on its own (issue #29).
 `activity_total` is the count of the whole merged list (after the fold), so a client pages until
 `activity_offset + activity_limit >= activity_total`. 200, 404 unknown task, 422 for a bad
 `activity_limit`, `activity_offset` or `changes`.

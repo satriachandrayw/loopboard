@@ -18,7 +18,8 @@ const task = (extra: Partial<TaskDetailResponse> = {}) => ({
   reason: 'In progress: a linked item is running', waiting_on: 'agent:bot', flags: [], ask: null, links: [], ...extra,
 }) as unknown as TaskDetailResponse
 
-const rows: ActivityRow[] = [{ type: 'event', id: 1, at: 100, actor: 'owner', via: 'api', kind: 'task.created', payload: {} }]
+const status = { type: 'event', id: 1, at: 100, actor: 'owner', via: 'api', kind: 'task.status_changed',
+  payload: { from: 'todo', to: 'in_progress' } } as ActivityRow
 const rowsOf = (el: HTMLElement) => [...el.querySelectorAll('.brief-row > dt')].map((d) => d.textContent)
 
 it('test_panel_heading_inside_and_same_class', () => {
@@ -37,7 +38,7 @@ it('test_brief_shows_four_rows_and_stage', () => {
     link(1, 'orca', { category: 'in_progress', owner: 'agent:bot', next_step: 'Night walk running at 20 per job.' }),
     link(2, 'github', { merged_at: 5, live_at: 6 }), link(3, 'github', { waiting_on: 'source:CI' }),
   ]
-  render(<TaskBrief task={task({ links })} activity={rows} now={200} />)
+  render(<TaskBrief task={task({ links, last: status })} now={200} />)
   const brief = screen.getByRole('region', { name: 'Brief' })
   expect(brief.querySelector('.panel-h h2')!.textContent).toBe('In progress')
   expect(rowsOf(brief)).toEqual(['What', 'Now', 'Next', 'Last'])
@@ -50,7 +51,7 @@ it('test_brief_shows_four_rows_and_stage', () => {
   expect(dd('Now').querySelector('.marker-note')!.textContent).toBe('bot · last activity 1m ago')
   expect(dd('Next').textContent).toBe('bot is working on it')
   expect(dd('Next').querySelector('.npill')!.textContent).toBe('bot')
-  expect(dd('Last').textContent).toMatch(/ · Task created$/)
+  expect(dd('Last').textContent).toMatch(/ · Status: todo → in progress$/)
   expect(brief.querySelector('.panel-h .marker')!.textContent).toBe('Running')
 })
 
@@ -59,22 +60,19 @@ it('test_brief_marker_follows_the_heartbeat', () => {
   const links = [link(1, 'kanban', { category: 'in_progress', waiting_on: 'agent:bot', last_activity_at: 100 })]
   const now = 20_000
   const { rerender } = render(<TaskBrief task={task({ links, agent_state: { state: 'working', agent: 'bot', beat_at: now - 120,
-    note: 'walk 12 of 20 cases' } })} activity={rows} now={now} />)
+    note: 'walk 12 of 20 cases' } })} now={now} />)
   const brief = () => screen.getByRole('region', { name: 'Brief' })
   expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Working')
   expect(brief().querySelector('.marker-note')!.textContent).toBe('bot · beat 2 min ago · \u201cwalk 12 of 20 cases\u201d')
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })} now={now} />)
   expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Quiet 2 h')
   expect(brief().querySelector('.panel-h .marker')!.className).toBe('marker quiet')
   expect(brief().querySelector('.marker-note')!.textContent).toBe('bot · last beat 2 h ago')
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200 } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200 } })} now={now} />)
   expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Not working')
   expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot stopped · last beat /)
   // #27: a worker idle at its prompt reads Not working with an idle note, not stopped
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })} now={now} />)
   expect(brief().querySelector('.panel-h .marker')!.textContent).toBe('Not working')
   expect(brief().querySelector('.marker-note')!.textContent).toMatch(/^bot idle · last beat /)
 })
@@ -91,51 +89,48 @@ it('test_brief_now_and_next_follow_the_marker', () => {
   const nowLine = () => line('Now').querySelector('.brief-now')!.textContent
   const nextLine = () => [line('Next').querySelector('.npill')!.textContent, line('Next').querySelector('.next-text')?.textContent]
   // no beat: today's words
-  const { rerender } = render(<TaskBrief task={task({ links })} activity={rows} now={now} />)
+  const { rerender } = render(<TaskBrief task={task({ links })} now={now} />)
   expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'bot', 'is working on it'])
   // working: today's words
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'working', agent: 'bot', beat_at: now - 120, note: null } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'working', agent: 'bot', beat_at: now - 120, note: null } })} now={now} />)
   expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'bot', 'is working on it'])
   // idle
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'not_working', agent: 'bot', beat_at: now - 7200, idle: true } })} now={now} />)
   expect([nowLine(), ...nextLine()])
     .toEqual(['bot is idle, waiting for its next instruction', 'bot', 'is idle until its next instruction'])
   // quiet
-  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })}
-    activity={rows} now={now} />)
+  rerender(<TaskBrief task={task({ links, agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })} now={now} />)
   expect([nowLine(), ...nextLine()]).toEqual(['bot has been silent for 2 h', 'bot', 'may be stuck: no beat for 2 h'])
   // no own words on the link: the derived reason gives way the same
   rerender(<TaskBrief task={task({ links: [{ ...links[0], next_step: null }],
-    agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })} activity={rows} now={now} />)
+    agent_state: { state: 'quiet', agent: 'bot', beat_at: now - 7200 } })} now={now} />)
   expect(nowLine()).toBe('bot has been silent for 2 h')
   // a question for the owner keeps its words, idle or quiet
   const ask = { ask_kind: 'decide' as const, question: 'Merge it?', answer_how: null, reply_code: 'D-7', auto: false,
     missing_question: false }
   for (const agent_state of [{ state: 'not_working' as const, agent: 'bot', beat_at: now - 7200, idle: true },
     { state: 'quiet' as const, agent: 'bot', beat_at: now - 7200 }]) {
-    rerender(<TaskBrief task={task({ links, waiting_on: 'human:owner', ask, agent_state })} activity={rows} now={now} />)
+    rerender(<TaskBrief task={task({ links, waiting_on: 'human:owner', ask, agent_state })} now={now} />)
     expect([nowLine(), ...nextLine()]).toEqual(['Worker bot running: Build the card form', 'You', 'answer D-7 below'])
   }
 })
 
 it('test_brief_empty_states_say_so_without_inventing', () => {
   render(<TaskBrief task={task({ goal: null, description: 'Created from a Kanban card.', waiting_on: null, status: 'todo',
-    reason: 'Moved by hand' })} activity={[]} now={200} />)
+    reason: 'Moved by hand' })} now={200} />)
   const brief = screen.getByRole('region', { name: 'Brief' })
   expect(brief.querySelector('.panel-h h2')!.textContent).toBe('Todo')
   expect(within(brief).getByText('No goal yet')).toBeTruthy()
   expect(within(brief).getByText('Moved by hand')).toBeTruthy()
   expect(within(brief).getByText('Nobody')).toBeTruthy()
-  expect(within(brief).getByText('No activity yet')).toBeTruthy()
+  expect(within(brief).getByText('No progress yet')).toBeTruthy()
   expect(brief.querySelector('.prbar')).toBeNull()
   expect(brief.querySelector('.marker')).toBeNull()
 })
 
 it('test_long_what_is_cut_then_shows_all', async () => {
   const goal = 'word '.repeat(80).trim()
-  render(<TaskBrief task={task({ goal })} activity={rows} now={200} />)
+  render(<TaskBrief task={task({ goal })} now={200} />)
   const what = document.querySelector('.brief-what')!
   expect(what.textContent!.startsWith(`${goal.slice(0, 280).trimEnd()}…`)).toBe(true)
   expect(what.textContent).not.toContain(goal)
@@ -146,8 +141,7 @@ it('test_long_what_is_cut_then_shows_all', async () => {
 it('test_release_next_is_grey_with_note', () => {
   const links = [link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }), link(3, 'github', { merged_at: 5, live_at: 6 })]
   const { container } = render(<TaskBrief task={task({ status: 'review', flags: ['merged_not_live'], waiting_on: 'human:owner',
-    links, ask: { ask_kind: 'release', question: 'Release?', answer_how: null, reply_code: 'D-9', auto: true, missing_question: false } })}
-    activity={rows} now={200} />)
+    links, ask: { ask_kind: 'release', question: 'Release?', answer_how: null, reply_code: 'D-9', auto: true, missing_question: false } })} now={200} />)
   const brief = screen.getByRole('region', { name: 'Brief' })
   expect(brief.querySelector('.panel-h h2')!.textContent).toBe('Review · waits for release')
   const next = [...brief.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === 'Next')!
@@ -161,7 +155,7 @@ it('test_release_next_is_grey_with_note', () => {
 
 it('test_question_next_is_amber_you', () => {
   render(<TaskBrief task={task({ waiting_on: 'human:owner', ask: { ask_kind: 'decide', question: 'Merge it?', answer_how: null,
-    reply_code: 'D-7', auto: false, missing_question: false } })} activity={rows} now={200} />)
+    reply_code: 'D-7', auto: false, missing_question: false } })} now={200} />)
   const pill = document.querySelector('.brief .npill')!
   expect(pill.textContent).toBe('You')
   expect(pill.className).toContain('tone-you')
@@ -172,7 +166,7 @@ it('test_last_is_one_line_with_the_full_text_as_title', async () => {
   const text = 'Keep the night walk at 20 cases per job, but skip any court whose list page has not changed since the last walk.'
   const sent = [{ type: 'event', id: 9, at: 150, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',
     payload: { kind: 'revise', runner: 'orca', message: 2 }, message: { kind: 'revise', text } }] as ActivityRow[]
-  render(<TaskBrief task={task()} activity={sent} now={200} />)
+  render(<TaskBrief task={task({ last: sent[0] })} now={200} />)
   const last = document.querySelector('.brief-last')!
   expect(last.textContent).toMatch(new RegExp(` · ${text}$`))
   expect(last.getAttribute('title')).toBe(last.textContent)
@@ -186,7 +180,7 @@ it('test_last_takes_two_lines_when_narrow_with_the_full_text_on_tap', async () =
   const text = 'The 4 carousels for 23–28 Dec are queued, and the 3 Reels are with the video maker; Tue 22 comes to you by Sun 20 evening.'
   const line = [{ type: 'progress', id: 1, at: 150, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment', text,
     source: 'orca', external_id: '7', item: null }] as ActivityRow[]
-  render(<TaskBrief task={task()} activity={line} now={200} narrow />)
+  render(<TaskBrief task={task({ last: line[0] })} now={200} narrow />)
   const last = document.querySelector('.brief-last')!
   // Narrow: up to two lines, the whole line still the title; a tap shows all of it, a second tap folds it again.
   expect(last.className).toBe('brief-last two')
@@ -211,9 +205,33 @@ it('test_last_takes_two_lines_when_narrow_with_the_full_text_on_tap', async () =
 })
 
 it('test_last_stays_one_line_when_wide', () => {
-  render(<TaskBrief task={task()} activity={rows} now={200} />)
+  render(<TaskBrief task={task({ last: status })} now={200} />)
   const last = document.querySelector('.brief-last')!
   expect(last.className).toBe('brief-last')
   expect(last.tagName).toBe('SPAN')
   expect(last.hasAttribute('aria-expanded')).toBe(false)
+})
+
+// Issue #29: when nothing moved, Last says so in plain words, muted, with no time in front.
+it('test_last_says_plainly_when_nothing_moved', async () => {
+  const now = Date.UTC(2026, 11, 15, 10, 0) / 1000
+  const opened = { type: 'event', id: 5, at: now - 3 * 86400, actor: 'github-issues-sync-1', via: 'ingest', kind: 'item.created',
+    payload: {}, item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } } as ActivityRow
+  const { rerender } = render(<TaskBrief task={task({ last: opened })} now={now} />)
+  const last = () => document.querySelector('.brief-last')!
+  expect(last().textContent).toBe('No progress since it opened, 3 days ago')
+  expect(last().className).toBe('brief-last td-muted')
+  expect(last().getAttribute('title')).toBe('No progress since it opened, 3 days ago')
+  const stalled = { type: 'event', id: 6, at: Date.UTC(2026, 10, 20, 4, 0) / 1000, actor: 'cron', via: 'cron',
+    kind: 'stall.started', payload: {} } as ActivityRow
+  rerender(<TaskBrief task={task({ last: stalled })} now={now} />)
+  expect(last().textContent).toBe('Stalled since 20 Nov')
+  rerender(<TaskBrief task={task({ last: null, created_at: now - 2 * 86400 })} now={now} />)
+  expect(last().textContent).toBe('No progress since it was created, 2 days ago')
+  // Narrow, it keeps the two-line button like any Last.
+  rerender(<TaskBrief task={task({ last: null, created_at: now - 2 * 86400 })} now={now} narrow />)
+  expect(last().className).toBe('brief-last two td-muted')
+  // The phone's button sets `color: inherit`; the muted colour must win over it there too.
+  const css = (await import('../screens/taskDetail.css?raw')).default.replace(/\s+/g, ' ')
+  expect(/\.brief-last\.two\.td-muted \{([^}]*)\}/.exec(css)?.[1] ?? '').toMatch(/color: var\(--mute\)/)
 })

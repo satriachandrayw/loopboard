@@ -104,19 +104,42 @@ it('test_next_order', () => {
   expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
 })
 
+// Issue #29: Last is the row the Worker picked (the newest that says where the work stands), in the activity's own
+// one-line wording; when that row only says the work opened or stalled, or there is none, Last says so plainly.
 it('test_last_uses_activity_wording', () => {
-  expect(lastOf([])).toBeNull()
-  const rows = [
-    { type: 'event', id: 1, at: 100, actor: 'owner', via: 'api', kind: 'task.created', payload: {} },
-    { type: 'event', id: 2, at: 300, actor: 'owner', via: 'api', kind: 'task.status_changed', payload: { from: 'todo', to: 'review' } },
-    { type: 'event', id: 3, at: 200, actor: 'owner', via: 'api', kind: 'stall.started', payload: {} },
-  ] as ActivityRow[]
-  expect(lastOf(rows)).toEqual({ at: 300, text: 'Status: todo → review' })
-  const item = [{ type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
-    payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } }] as ActivityRow[]
+  const status = { type: 'event', id: 2, at: 300, actor: 'owner', via: 'api', kind: 'task.status_changed',
+    payload: { from: 'todo', to: 'review' } } as ActivityRow
+  expect(lastOf(status, 1, 1)).toEqual({ at: 300, text: 'Status: todo → review', plain: false })
+  const item = { type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
+    payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } } as ActivityRow
   // The same one-line wording as the activity rows.
-  expect(lastOf(item)!.text).toBe('PR #5 merged · Reader v2')
-  expect(lastOf(item, 2)!.text).toBe('PR acme/app#5 merged · Reader v2')
+  expect(lastOf(item, 1)!.text).toBe('PR #5 merged · Reader v2')
+  expect(lastOf(item, 1, 2)!.text).toBe('PR acme/app#5 merged · Reader v2')
+  const line = { type: 'progress', id: 1, at: 150, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment', text: 'Tests pass.',
+    source: 'orca', external_id: '7', item: null } as ActivityRow
+  expect(lastOf(line, 1)).toEqual({ at: 150, text: 'Bot: Tests pass.', plain: false })
+})
+
+it('test_last_says_plainly_when_nothing_moved', () => {
+  const now = Date.UTC(2026, 11, 15, 10, 0) / 1000  // 15 Dec, 17:00 WIB
+  const day = 86400
+  const opened = (at: number) => ({ type: 'event', id: 5, at, actor: 'github-issues-sync-1', via: 'ingest', kind: 'item.created',
+    payload: {}, item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } }) as ActivityRow
+  expect(lastOf(opened(now - 3 * day - 600), 1, 1, undefined, now)).toEqual(
+    { at: now - 3 * day - 600, text: 'No progress since it opened, 3 days ago', plain: true })
+  expect(lastOf(opened(now - day), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 1 day ago')
+  expect(lastOf(opened(now - 5 * 3600), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 5 hours ago')
+  expect(lastOf(opened(now - 60), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 1 minute ago')
+  expect(lastOf(opened(now - 20), 1, 1, undefined, now)!.text).toBe('No progress since it opened, just now')
+  const stalled = (at: number) => ({ type: 'event', id: 6, at, actor: 'cron', via: 'cron', kind: 'stall.started',
+    payload: { stalled_since: at } }) as ActivityRow
+  expect(lastOf(stalled(Date.UTC(2026, 10, 20, 4, 0) / 1000), 1, 1, undefined, now)).toEqual(
+    { at: Date.UTC(2026, 10, 20, 4, 0) / 1000, text: 'Stalled since 20 Nov', plain: true })
+  expect(lastOf(stalled(now - 3600), 1, 1, undefined, now)!.text).toBe('Stalled since 16:00')
+  // No row that says where the work stands: the task's own age, or no age when the task has none.
+  expect(lastOf(null, now - 2 * day, 1, undefined, now)).toEqual(
+    { at: null, text: 'No progress since it was created, 2 days ago', plain: true })
+  expect(lastOf(undefined, null, 1, undefined, now)).toEqual({ at: null, text: 'No progress yet', plain: true })
 })
 
 it('test_short_time_today_and_older', () => {
@@ -201,30 +224,11 @@ it('test_beat_age_words', () => {
 })
 
 it('test_last_is_newest_progress_line', () => {
-  const rows = [
-    { type: 'event', id: 1, at: 100, actor: 'orca-sync-1', via: 'ingest', kind: 'item.updated',
-      payload: { status_category: { from: 'todo', to: 'in_progress' } } },
-    { type: 'progress', id: 2, at: 300, item_id: 3, ref: 'e2', by: 'helper', kind: 'comment',
-      text: 'Reel scheduled for Thursday 20:00.', source: 'orca', external_id: '188', item: null },
-    { type: 'progress', id: 1, at: 200, item_id: 3, ref: 'e1', by: 'helper', kind: 'comment',
-      text: 'Older line.', source: 'orca', external_id: '188', item: null },
-  ] as ActivityRow[]
-  // `<who>: <text>`, the runner's first sentence as written.
-  expect(lastOf(rows)).toEqual({ at: 300, text: 'Helper: Reel scheduled for Thursday 20:00.' })
-})
-
-// Issue #24: a sync change (a source text change, a waiter flip) never becomes Last while another row shows.
-it('test_last_skips_sync_rows_while_another_row_shows', () => {
-  const line = { type: 'progress', id: 2, at: 200, item_id: 3, ref: 'e2', by: 'helper', kind: 'comment',
+  const line = { type: 'progress', id: 2, at: 300, item_id: 3, ref: 'e2', by: 'helper', kind: 'comment',
     text: 'Reel scheduled for Thursday 20:00.', source: 'orca', external_id: '188', item: null } as ActivityRow
-  const text = { type: 'event', id: 7, at: 300, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
-    payload: { text_changed: true }, sync: true,
-    item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'acme/app#8' } } as ActivityRow
-  const goal = { type: 'event', id: 8, at: 300, actor: 'github-sync-1', via: 'ingest', kind: 'task.updated', sync: true,
-    payload: { from_source: 'github-issues:acme/app#8', goal: { from: 'a', to: 'b' } } } as ActivityRow
-  expect(lastOf([text, goal, line])).toEqual({ at: 200, text: 'Helper: Reel scheduled for Thursday 20:00.' })
-  // With nothing else shown, the newest sync row is still the last thing that happened.
-  expect(lastOf([text])!.text).toBe('Issue #8 · Text: changed · Cards get text')
+  // `<who>: <text>`, the runner's first sentence as written. Sync and clean-up rows never get here: the Worker only
+  // picks a row that says where the work stands (worker/tests/test_last.py).
+  expect(lastOf(line, null)).toEqual({ at: 300, text: 'Helper: Reel scheduled for Thursday 20:00.', plain: false })
 })
 
 it('test_last_names_who_wrote_a_nudge_row', () => {
@@ -233,6 +237,6 @@ it('test_last_names_who_wrote_a_nudge_row', () => {
     payload: { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' }, message: msg } as ActivityRow
   const acted = { ...sent, id: 3, at: 300, actor: 'orca-runner', kind: 'task.message_acted',
     payload: { message: 9, evidence: 'replied', reply: 'Done.' } } as ActivityRow
-  expect(lastOf([sent])!.text).toBe('You: Nudge · Use the short copy.')
-  expect(lastOf([acted, sent], 1, 'Bot')).toEqual({ at: 300, text: 'Bot: Acted · Done.' })
+  expect(lastOf(sent, null).text).toBe('You: Nudge · Use the short copy.')
+  expect(lastOf(acted, null, 1, 'Bot')).toEqual({ at: 300, text: 'Bot: Acted · Done.', plain: false })
 })

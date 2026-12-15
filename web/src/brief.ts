@@ -99,19 +99,37 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   return { who: 'nobody', name: 'Nobody', text: '' }
 }
 
-const isSync = (r: ActivityRow) => r.type === 'event' && r.sync === true
+// How long ago, in words a person reads: `just now`, `1 minute ago`, `5 hours ago`, `3 days ago`.
+export function agoWords(seconds: number): string {
+  const s = Math.max(0, seconds)
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'} ago`
+  if (s < 60) return 'just now'
+  if (s < 3600) return n(Math.floor(s / 60), 'minute')
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour')
+  return n(Math.floor(s / 86400), 'day')
+}
 
-// The last thing that happened: the newest activity row, in the activity's own one-line wording. A sync change (a
-// waiter flip, a runner status change, a text change at the source, filing clean-up; marked `sync` while the page
-// shows them) is skipped while any other row shows (issues #24, #25).
-export function lastOf(rows: ActivityRow[], repos = 1, agent?: string): { at: number; text: string } | null {
-  const shown = rows.some((r) => !isSync(r)) ? rows.filter((r) => !isSync(r)) : rows
-  if (!shown.length) return null
-  const newest = shown.reduce((a, b) => (b.at > a.at ? b : a))
-  const r = rowLine(newest, { repos, agent })
+export interface LastLine { at: number | null; text: string; plain: boolean }
+
+// The brief's Last (issue #29): the row the Worker picked as the newest that says where the work stands (`last` in
+// the task read; worker/src/loopboard/reads.py `_says_where_it_stands`), in the activity's own one-line wording.
+// When that row only says the work opened or stalled, or there is none, Last says so plainly (`plain`), with its age.
+export function lastOf(last: ActivityRow | null | undefined, createdAt: number | null | undefined, repos = 1,
+  agent?: string, now = nowSeconds()): LastLine {
+  if (!last) {
+    return { at: null, text: createdAt ? `No progress since it was created, ${agoWords(now - createdAt)}` : 'No progress yet',
+      plain: true }
+  }
+  if (last.type === 'event' && last.kind === 'item.created') {
+    return { at: last.at, text: `No progress since it opened, ${agoWords(now - last.at)}`, plain: true }
+  }
+  if (last.type === 'event' && last.kind === 'stall.started') {
+    return { at: last.at, text: `Stalled since ${shortTime(last.at, now)}`, plain: true }
+  }
+  const r = rowLine(last, { repos, agent })
   // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
-  const who = newest.type === 'progress' || (isNudge(newest) && r.tag)
-  return { at: newest.at, text: who ? `${r.tag}: ${r.line}` : r.line }
+  const who = last.type === 'progress' || (isNudge(last) && r.tag)
+  return { at: last.at, text: who ? `${r.tag}: ${r.line}` : r.line, plain: false }
 }
 
 const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })

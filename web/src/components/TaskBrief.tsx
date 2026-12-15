@@ -4,7 +4,7 @@ import { prRepos } from '../activityRow'
 import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
 import { nowSeconds } from '../format'
 import { agentName } from '../nudge'
-import type { ActivityRow, TaskDetailResponse } from '../types'
+import type { TaskDetailResponse } from '../types'
 import AgentMarker from './AgentMarker'
 import Panel from './Panel'
 import PrBar from './PrBar'
@@ -34,8 +34,8 @@ function What({ text }: { text: string | null }) {
 
 // The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
 // PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
-export default function TaskBrief({ task: t, activity, narrow = false, now = nowSeconds() }: {
-  task: TaskDetailResponse; activity: ActivityRow[]; narrow?: boolean; now?: number
+export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() }: {
+  task: TaskDetailResponse; narrow?: boolean; now?: number
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
@@ -47,7 +47,7 @@ export default function TaskBrief({ task: t, activity, narrow = false, now = now
   const nowText = beat?.now ?? nowOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)
-  const last = lastOf(activity, prRepos(links), agentName(marker))
+  const last = lastOf(t.last, t.created_at, prRepos(links), agentName(marker), now)
   const note = markerNote(marker, now)
   return (
     <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} now={now} />} label="Brief" className="td-brief">
@@ -73,16 +73,17 @@ export default function TaskBrief({ task: t, activity, narrow = false, now = now
           )}
         </Row>
         <Row name="Last">
-          {last ? (() => {
+          {(() => {
             // Wide: one line, like the activity rows; the whole line is the pointer's title and is in the activity.
             // Narrow (the phone): up to two lines, the owner's pick, since this row says where the task stands; a
-            // tap shows the whole line.
-            const text = `${shortTime(last.at, now)} · ${last.text}`
+            // tap shows the whole line. When nothing moved, the plain words carry their own age and read muted.
+            const text = last.plain || last.at === null ? last.text : `${shortTime(last.at, now)} · ${last.text}`
+            const cls = `brief-last${narrow ? ' two' : ''}${last.plain ? ' td-muted' : ''}`
             return narrow
-              ? <button type="button" className="brief-last two" title={text} aria-expanded={lastOpen}
+              ? <button type="button" className={cls} title={text} aria-expanded={lastOpen}
                   onClick={() => setLastOpen((o) => !o)}>{text}</button>
-              : <span className="brief-last" title={text}>{text}</span>
-          })() : <span className="td-none">No activity yet</span>}
+              : <span className={cls} title={text}>{text}</span>
+          })()}
         </Row>
       </dl>
     </Panel>
