@@ -723,6 +723,39 @@ assert [m for m in call("GET", "/api/runners/orca/messages", os.environ["LB_RUNN
 st, h = call("GET", "/api/health", os.environ["LB_HUMAN"])
 assert st == 200 and "nudge_enabled" not in h, h
 PY
+
+# 23: the heartbeat. With no beat stored the Orca item's task carries no agent_state (the page keeps its links-only
+# marker); a beat from the Orca connector makes it Working with its note, and adds no activity row.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" T12="$T12" python3 - <<'PY' \
+  && ok "23 heartbeat: no beat -> no agent_state; a beat -> working with its note, no event" || fail "23 heartbeat"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+cards = {t["summary"]: t for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+card = cards["Acceptance Orca item"]
+assert "agent_state" not in card and all("agent_state" not in t for t in cards.values()), card
+before = call("GET", f"/api/tasks/{card['key']}?changes=all", os.environ["LB_RW"])[1]
+assert "agent_state" not in before
+beat = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 120))
+item = {"external_id": "helper#12", "title": "Acceptance Orca item", "status_category": "in_progress",
+        "waiting_on": "agent:helper", "project_key": "DEMO", "last_activity_at": os.environ["T12"],
+        "beat_at": beat, "beat_note": "Rendering run A"}
+st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item]})
+assert st == 200 and r["updated"] == 1, (st, r)
+after = call("GET", f"/api/tasks/{card['key']}?changes=all", os.environ["LB_RW"])[1]
+assert after["agent_state"]["state"] == "working" and after["agent_state"]["note"] == "Rendering run A", after
+assert after["agent_state"]["agent"] == "helper", after["agent_state"]
+assert after["activity_total"] == before["activity_total"], (before["activity_total"], after["activity_total"])
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
