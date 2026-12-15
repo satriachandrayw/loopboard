@@ -50,12 +50,12 @@ def test_kanban_beat_only_with_send_beat(tmp_path):
 
 
 def test_kanban_beat_note_cut_to_120(tmp_path):
-    long = ("Shop pipeline working (own shop copy, clipper, no-blush rigs) as 46bc1c13; scene module with all 34 "
-            "scenes written and the key stills tuned for scenes one to six. Next: the rest.")
+    long = ("Report pipeline working (own copy, parser, two rule sets) as 46bc1c13; page module with all 34 "
+            "sections written and the key tables tuned for sections one to six. Next: the rest.")
     db = beat_db(tmp_path / "k.db", [(3, "heartbeat", {"note": long}, T0)])
     note = kby(kcollect(db))["3"].to_payload()["beat_note"]
     assert len(note) <= 120 and note.endswith("…")
-    assert "46bc1c13" not in note and note.startswith("Shop pipeline working (own shop copy, clipper, no-blush rigs);")
+    assert "46bc1c13" not in note and note.startswith("Report pipeline working (own copy, parser, two rule sets);")
     # A note the plain-line rule empties (a bare link) is no note; the beat stays.
     db2 = beat_db(tmp_path / "k2.db", [(3, "heartbeat", {"note": "https://x.test/only"}, T0)])
     p = kby(kcollect(db2))["3"].to_payload()
@@ -229,7 +229,7 @@ def test_orca_beat_from_last_activity():
 
 
 def test_orca_beat_reads_the_latest_dispatch_of_a_follow_up():
-    d = dispatch("ctx_old", latest="ctx_new", title="Week plan: queue carousels")
+    d = dispatch("ctx_old", latest="ctx_new", title="Week plan: queue the posts")
     calls = []
     on = by_id(ocollect(beat_cli([working_item(d)], {"ctx_new": show(last="just now")}, calls)))
     assert on["helper#21/ctx_old"].to_payload()["beat_at"] == orca._iso(NOW * 1000)

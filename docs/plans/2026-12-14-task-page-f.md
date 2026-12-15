@@ -1012,6 +1012,19 @@ old), `Quiet <age>` (red, active but silent for over an hour) or `Not working` (
 - With `send_beat` off, the connector payloads are byte-for-byte what they were.
 - The gate is green.
 
+**As built (differences from this slice's text and the design, pending the owner's OK):**
+- **An active run also waits on its agent** (`in_progress` and `waiting_on` `agent:*`). A live dry run showed
+  the text's rule (any `in_progress` agent link) reading 24 open tasks red `Quiet`, every one an Orca item
+  parked on a timer, an outage or the owner (`waiting`, stored waiting on `source:orca`).
+- **The Orca beat is the worker's last activity** (`worker-show` `lastActivity`, or now while it waits on its
+  own background command), not the collection time: Orca reports an idle terminal as `live`.
+- **A settled Orca dispatch beats at its `settledAt`** (no read, no note), so a stopped run says when it
+  stopped. **The Kanban note** is the newest note of the card's current run (since its newest `claimed`),
+  sent only while the card runs; a stopped card keeps its last beat without a note.
+- **No stored beat, no state:** a task whose agent links never beat has no `agent_state`, and the page keeps
+  the links-only `Running` / `Not running` marker, so with `send_beat` off every read is as before.
+- **A `working` state goes `Quiet` in the browser** when a page left open passes the threshold.
+
 ---
 
 ## Slice 5: board cards and Needs you rows in F
