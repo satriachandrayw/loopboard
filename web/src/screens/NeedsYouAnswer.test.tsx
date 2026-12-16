@@ -153,3 +153,20 @@ it('test_option_click_keeps_selection', async () => {
   fireEvent.click(option)
   expect(window.location.hash).toBe(before)
 })
+
+it('test_card_says_where_the_decision_was_asked', async () => {
+  mockWidth(390)
+  stubApi({ '/api/needs-you': [{ ...decisionRow, decision: { ...OPEN,
+    asked_in: { kind: 'orca_chat', name: 'Demo board' } } }], ...decisionRoute(OPEN) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  expect(within(li).getAllByText('Asked in the Orca chat “Demo board”')).toHaveLength(1)
+})
+
+it('test_card_with_no_known_place_shows_no_source_line', async () => {
+  mockWidth(390)
+  stubApi({ '/api/needs-you': [{ ...decisionRow, decision: OPEN }], ...decisionRoute(OPEN) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  expect(within(li).queryByText(/^Asked (in|by)/)).toBeNull()
+})

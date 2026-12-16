@@ -35,7 +35,8 @@ async def test_task_shows_its_decision(repo):
     assert (dv["task_key"], dv["epic_key"], dv["project_key"]) == ("DEMO-1", "DEMO-E1", "DEMO")
     assert dv["events"] == [{"at": 11, "kind": "decision.created", "actor": "bot", "via": "ingest",
                              "payload": {"x": 1}}]
-    assert set(dv) == {*reads.DECISION_FIELDS, "context_drafted", "asked_at", "delivered_at", "too_late_at", "answer_at",
+    assert set(dv) == {*reads.DECISION_FIELDS, "context_drafted", "asked_at", "asked_in", "delivered_at", "too_late_at",
+                       "answer_at",
                        "answer_posted_to", "events"}
     assert out["decisions_open"] == 1
 

@@ -9,6 +9,7 @@ import type { Decision, DocLink, EpicDetailResponse, TaskDetailResponse } from '
 import Panel from './Panel'
 import { shortEpicKey } from './TaskChips'
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet'
+import AskedIn from './AskedIn'
 
 type Epic = EpicDetailResponse['epic'] | null
 type Which = 'decisions' | 'epic' | 'notes'
@@ -64,6 +65,7 @@ function DecisionsPanel({ decisions }: { decisions: Decision[] }) {
                 <div className="side-dec-text">
                   <p className="side-dec-q"><b className="side-dec-code">{d.reply_code}</b>{` ${d.question}`}</p>
                   <p className={`side-dec-line${line.you ? ' tone-you' : ''}`}>{line.text}</p>
+                  <AskedIn decision={d} className="side-dec-src" />
                 </div>
               </li>
             )

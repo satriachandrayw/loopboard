@@ -416,7 +416,7 @@ async def decision_counts(repo) -> dict:
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at`, `too_late_at`, `answer_at`,
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `delivered_at`, `too_late_at`, `answer_at`,
     `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
@@ -448,11 +448,18 @@ async def decision_views(
             events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
-             "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
+             "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
              "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
              "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
              "events": events.get(r["id"], [])}
             for r in rows]
+
+
+def asked_in(r) -> dict | None:
+    """Where the decision was asked, as reads show it: `{kind, name}` (an Orca chat or worker, a Telegram topic,
+    a job; the name may be null), or None when not known. The reference stays inside the Worker."""
+    kind = r.get("asked_kind")
+    return {"kind": kind, "name": r.get("asked_name")} if kind else None
 
 
 # The connector sources that are each target system itself: only a decision one of them sent is owned by its target.

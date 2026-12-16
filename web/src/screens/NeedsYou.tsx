@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
+import AskedIn from '../components/AskedIn'
 import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
@@ -95,6 +96,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <ControlsHere.Provider value={live}>
           <Question ask={r}>
             {r.context && <p className="ctx">{r.context}</p>}
+            {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
             <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
               onAnswered={() => onAnswered(r)} onLive={setLive} />
           </Question>

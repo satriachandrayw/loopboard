@@ -73,6 +73,24 @@ def _http_url(v):
     return v
 
 
+class AskedInIn(BaseModel):
+    """Where a decision was asked (asks connector, GitHub issue #33): the kind of place, its name and its
+    reference. Lenient like the rest of the decision: decisions.clean drops an unknown kind and cuts the text."""
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1, max_length=40)
+    name: str | None = Field(default=None, max_length=400)
+    ref: str | None = Field(default=None, max_length=200)
+
+
+class AskedCodeIn(BaseModel):
+    """A decision code an Orca item's bot asked earlier, with the Orca chat that posted it."""
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=40)
+    chat: str | None = Field(default=None, max_length=100)
+
+
 class DecisionIn(BaseModel):
     """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
     answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
@@ -96,6 +114,8 @@ class DecisionIn(BaseModel):
     context: str | None = None
     context_source: str | None = None
     context_drafted: StrictBool | None = None
+    # Where it was asked (an Orca chat or worker, a Telegram topic, a job); a payload without it keeps the stored one.
+    asked_in: AskedInIn | None = None
 
 
 PROGRESS_KINDS = ("comment", "report", "result", "blocked")
@@ -156,6 +176,9 @@ class ItemIn(BaseModel):
     # Reply codes of decisions to link to this item's task.
     decision_codes: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(
         default=None, max_length=20)
+    # Codes this item's bot asked earlier (Orca, newest first), each with the chat that posted it: linked only to
+    # a decision asked in that same chat (GitHub issue #33).
+    asked_codes: list[AskedCodeIn] | None = Field(default=None, max_length=20)
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)

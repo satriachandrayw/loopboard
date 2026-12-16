@@ -2,6 +2,7 @@ import {
   ANSWER_DELIVERY, DECISION_EVIDENCE_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
 } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
+import AskedIn from './AskedIn'
 import DecisionContext from './DecisionContext'
 import DecisionOptions from './DecisionOptions'
 import { fmtWib, formatAge, nowSeconds } from '../format'
@@ -34,7 +35,8 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
       </div>
       <p className="goal">{d.question}</p>
       {/* An open decision always says what context it has (or that it has none); a closed one only when it has some. */}
-      {!compact && (d.status === 'open' || d.context?.trim()) && <DecisionContext decision={d} />}
+      {!compact && (d.status === 'open' || d.context?.trim()) ? <DecisionContext decision={d} />
+        : <AskedIn decision={d} className="s src-line" />}
       <DecisionOptions decision={d} />
       {!compact && d.status === 'open' && <AnswerControls code={d.reply_code} />}
       {d.answer && <p className="s answer">{d.answer}</p>}

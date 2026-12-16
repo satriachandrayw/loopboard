@@ -121,6 +121,15 @@ project. A decision filed to another project in any other way is left and counte
 `decision_link_refused`; unknown codes are ignored. An `own_task` item never needs a `question`: its
 task waits on the human with no Needs you row of its own, and the named decision keeps its row.
 
+`asked_codes` (at most 20 objects `{code, chat}`, no other keys) names decisions the item's bot asked earlier,
+each with the Orca chat that posted it. Each links like `decision_codes`, but only a decision whose `asked_in`
+is an `orca_chat` with that same chat as its reference (an ask born in that chat), so a code an agent wrote on
+an item without registering it there links nothing (`why` `asked on <source>:<external_id>`). And on the Orca
+source, a worker item (`<bot>#<n>/<dispatch id>`) links each decision whose `asked_in` is an `orca_worker`
+with its dispatch id as the reference, to the task of the worker's own item (`why` `asked by
+<source>:<external_id>`). In each case the first link wins (`decision_codes`, then `asked_codes`, then
+workers), and the project rule above applies; a decision with a task or an epic is never moved.
+
 **Filing hints** (the [GitHub connector](connectors.md) sends them with `filing_hints = true`; optional):
 `branch` (the PR's head branch, 1–200 chars) and `closes` (at most 20 issue numbers ≥ 1 that the PR
 body closes; stored sorted, without repeats). Both are stored on the item and read only by the
@@ -578,7 +587,8 @@ Ingest: an item with `question` and `reply_code` may carry `decision`, an object
 (`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
 expired, dropped`; default `open`), `answer`, `answered_by`, `answered_via` (`loopboard` or
 `telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused),
-`outcome_evidence`, `context`, `context_source` and `context_drafted` (a boolean; other types are 422). Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
+`outcome_evidence`, `context`, `context_source`, `context_drafted` (a boolean; other types are 422) and
+`asked_in`. Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
 Content is lenient and never an error: `options` are stripped, blanks dropped, each cut to 80
 characters, the first 6 kept; `pick` is kept when it is one of the options or an option letter
 (`^[a-z]{1,2}$`), else dropped; `answer` and `outcome_evidence` are cut to 300 characters;
@@ -596,6 +606,14 @@ blank or missing `context` stores none of them (`context_drafted` false), and a 
 is shown as having none, never a guess. An open decision takes a later `context` with its source and
 mark (an identical one writes nothing, so a drafted context gives way to the asker's own), and a payload
 without `context` keeps the stored one. A decision that is no longer open keeps its context.
+
+Where it was asked: `asked_in` is an object `{kind, name, ref}` (no other keys; `kind` required, `name` and
+`ref` optional strings). `kind` is `orca_chat`, `orca_worker`, `telegram` or `job`; another kind is dropped
+and counted. `name` is the name its owner knows the place by (the Orca chat's title, the Telegram topic, the
+job), one line cut to 120 characters; `ref` is its reference (the Orca chat id, the Orca dispatch id, the
+Telegram thread id, the job id), cut to 100. A sent `asked_in` that differs from the stored one replaces it at
+any status, with no event and without touching the decision's card; a payload without it keeps the stored
+one. Reads show `kind` and `name` only.
 
 Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
 yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs
@@ -652,10 +670,10 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, context, context_source, context_drafted, asked_at, delivered_at, too_late_at, answer_at, answer_posted_to,
-events` (`context`
+epic_key, context, context_source, context_drafted, asked_at, asked_in, delivered_at, too_late_at, answer_at,
+answer_posted_to, events` (`context`
 and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
-real created time; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
+real created time; `asked_in` is `{kind, name}` (where it was asked, `name` possibly null) or null when not known; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
 that the answer reached the agent that asked (see
 [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`

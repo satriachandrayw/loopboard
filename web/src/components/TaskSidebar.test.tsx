@@ -111,3 +111,11 @@ it('test_an_answer_given_in_loopboard_or_telegram_is_yours', () => {
   render(<TaskSidebar task={t} epic={epic} notes={null} layout="side" />)
   expect([...document.querySelectorAll('.side-dec-line')].map((l) => l.textContent)).toEqual(['You: Answer 1', 'Answer: Answer 2'])
 })
+
+it('test_each_decision_says_where_it_was_asked_and_nothing_when_unknown', () => {
+  const t = task({ decisions: [dec(1, 'open', { asked_in: { kind: 'orca_worker', name: 'Build the demo fix' } }), dec(2, 'answered')] })
+  render(<TaskSidebar task={t} epic={epic} notes={null} layout="side" />)
+  const items = [...screen.getByRole('region', { name: 'Decisions' }).querySelectorAll('.side-dec')]
+  expect(within(items[0] as HTMLElement).getByText('Asked by the Orca worker “Build the demo fix”').className).toBe('side-dec-src')
+  expect(items[1].querySelector('.side-dec-src')).toBeNull()
+})

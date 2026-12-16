@@ -13,6 +13,10 @@ BY_MAX = 100
 # Markdown, so line breaks are kept; the source line is one line.
 CONTEXT_MAX = 1000
 CONTEXT_SOURCE_MAX = 200
+# Where a decision was asked (`asked_in`): the kinds of place, and how long its name and reference may be.
+ASKED_KINDS = ("orca_chat", "orca_worker", "telegram", "job")
+ASKED_NAME_MAX = 120
+ASKED_REF_MAX = 100
 
 DECISION_STATUSES = ("open", "answered", "picked_up", "done", "failed", "moot", "expired", "dropped")
 INGEST_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
@@ -78,8 +82,8 @@ def _cut(text, limit):
 
 def clean(raw: dict) -> tuple[dict, int]:
     """Lenient wire values: cut or drop, never an error. Returns the cleaned fields (options, pick,
-    target, answer, answered_by, outcome_evidence, context, context_source, context_drafted; a dropped
-    one is None, options an empty list) and how many values were dropped or cut."""
+    target, answer, answered_by, outcome_evidence, context, context_source, context_drafted, and `asked`, where
+    it was asked; a dropped one is None, options an empty list) and how many values were dropped or cut."""
     dropped = 0
     options = []
     for o in raw.get("options") or []:
@@ -114,7 +118,21 @@ def clean(raw: dict) -> tuple[dict, int]:
     out["context"] = context
     out["context_source"] = source if context is not None else None
     out["context_drafted"] = bool(raw.get("context_drafted")) if context is not None else False
-    return out, dropped
+    out["asked"], n = clean_asked_in(raw.get("asked_in"))
+    return out, dropped + n
+
+
+def clean_asked_in(raw) -> tuple[dict | None, int]:
+    """`{"kind", "name", "ref"}` from a wire `asked_in`, or None (with one drop) for an unknown kind; the name
+    and the reference cut to their limits (a cut counts as a drop). None, 0 when none was sent."""
+    if not raw:
+        return None, 0
+    if raw.get("kind") not in ASKED_KINDS:
+        return None, 1
+    name, cut_name = _cut(" ".join(raw["name"].split()) if isinstance(raw.get("name"), str) else None,
+                          ASKED_NAME_MAX)
+    ref, cut_ref = _cut(raw.get("ref"), ASKED_REF_MAX)
+    return {"kind": raw["kind"], "name": name, "ref": ref}, cut_name + cut_ref
 
 
 def option_index(option, options):

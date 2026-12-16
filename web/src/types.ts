@@ -359,6 +359,11 @@ export interface DecisionTrailEntry {
 }
 
 // A decision as the API shows it (read-only here).
+export interface AskedInPlace {
+  kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job'
+  name: string | null
+}
+
 export interface Decision {
   id: number
   reply_code: string
@@ -394,6 +399,9 @@ export interface Decision {
   context_source?: string | null
   // True when the context was drafted afterwards from the chat message that asked.
   context_drafted?: boolean
+  // Where it was asked (an Orca chat or worker, a Telegram topic, a job), null when not known. Absent from older
+  // servers.
+  asked_in?: AskedInPlace | null
   link_note?: string | null
   trail?: DecisionTrailEntry[]
   updated_at?: number

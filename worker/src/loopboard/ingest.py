@@ -564,52 +564,78 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
 
 
 DECISIONS_NAMED_SQL = (
-    "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, p.key as project_key "
-    "from decisions d left join projects p on p.id = d.project_id "
-    "where d.reply_code in (select value from json_each(?))")
+    "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, d.asked_kind, d.asked_ref, "
+    "p.key as project_key from decisions d left join projects p on p.id = d.project_id "
+    "where d.reply_code in (select value from json_each(?)) "
+    "or (d.asked_kind = 'orca_worker' and d.asked_ref in (select value from json_each(?)))")
+
+
+def _dispatch_of(ext: str) -> str | None:
+    """The Orca dispatch id of a worker item (`<bot>#<n>/<dispatch id>`), or None for any other item."""
+    _, slash, rest = ext.partition("/")
+    return rest if slash and rest.startswith("ctx_") else None
 
 
 async def _link_named_decisions(repo, items, *, source, state, made, projects, stmts, out, actor, via, now):
-    """Link each decision an item names (`decision_codes`) to the item's task when the decision has no
-    task or epic and no project, the same project, or a project that only the asks default gave it
-    (`link_how` `project`). One select, only when some item names codes."""
-    last = {it.external_id: it for it in items if it.decision_codes}
-    if not last:
+    """Link decisions to an item's task when the decision has no task or epic and no project, the same project,
+    or a project that only the asks default gave it (`link_how` `project`), in this order:
+    - each code the item names now (`decision_codes`: its open question and description);
+    - each code its bot asked earlier (`asked_codes`), only for a decision asked in the chat that posted it;
+    - for an Orca worker item, each decision that worker asked (`asked_in` orca_worker with its dispatch id).
+    The first link wins. One select, only when some item names codes or is an Orca worker."""
+    named_now = {it.external_id: it for it in items if it.decision_codes}
+    asked = {it.external_id: it for it in items if it.asked_codes}
+    workers = {it.external_id: d for it in items if source == "orca" and (d := _dispatch_of(it.external_id))}
+    if not (named_now or asked or workers):
         return
-    named = {r["reply_code"]: r for r in await repo.query(
-        DECISIONS_NAMED_SQL, (_json_list({c.strip() for it in last.values() for c in it.decision_codes}),))}
+    codes = {c.strip() for it in named_now.values() for c in it.decision_codes} | {
+        a.code.strip() for it in asked.values() for a in it.asked_codes}
+    rows = await repo.query(DECISIONS_NAMED_SQL, (_json_list(codes), _json_list(set(workers.values()))))
+    named = {r["reply_code"]: r for r in rows}
+    by_dispatch: dict[str, list] = {}
+    for r in rows:
+        if r["asked_kind"] == "orca_worker" and r["asked_ref"] in workers.values():
+            by_dispatch.setdefault(r["asked_ref"], []).append(r["reply_code"])
+    wanted = [(ext, c.strip(), f"named by {source}:{ext}") for ext, it in named_now.items()
+              for c in dict.fromkeys(it.decision_codes)]
+    for ext, it in asked.items():
+        for a in it.asked_codes:
+            d = named.get(a.code.strip())
+            if d is not None and d["asked_kind"] == "orca_chat" and a.chat and d["asked_ref"] == a.chat:
+                wanted.append((ext, a.code.strip(), f"asked on {source}:{ext}"))
+    wanted += [(ext, code, f"asked by {source}:{ext}") for ext, d in workers.items()
+               for code in sorted(by_dispatch.get(d, ()))]
     keys = {p["id"]: k for k, p in projects.items()}
-    for ext, it in last.items():
-        mine = _task_of(ext, state=state, made=made)
-        if mine is None:
+    for ext, code, why in wanted:
+        # A worker item's task is its own item's: the claim that files it may land in this same request.
+        mine = _task_of(ext, state=state, made=made) or (
+            _task_of(ext.partition("/")[0], state=state, made=made) if ext in workers else None)
+        d = named.get(code)
+        if mine is None or d is None or d["task_id"] is not None or d["epic_id"] is not None:
             continue
         task_sql, arg, _, project_id, _ = mine
-        for code in dict.fromkeys(c.strip() for c in it.decision_codes):
-            d = named.get(code)
-            if d is None or d["task_id"] is not None or d["epic_id"] is not None:
-                continue
-            if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
-                out["decision_link_refused"] += 1
-                continue
-            frm = {"project": d["project_key"], "task": None, "link_how": d["link_how"]}
-            stmts += [
-                (DECISION_EVENT + "select id, ?, ?, ?, 'decision.linked', json_object("
-                 "'from', json(?), 'to', json_object('project', ?, 'task', (select key from tasks where id = "
-                 f"{task_sql}), 'link_how', 'task'), 'who', ?, 'why', ?) from decisions where reply_code = ? "
-                 "and task_id is null and epic_id is null",
-                 (now, actor, via, json.dumps(frm), keys.get(project_id), arg, actor, f"named by {source}:{ext}",
-                  code)),
-                (f"update decisions set task_id = {task_sql}, project_id = ?, link_how = 'task', updated_at = ?, "
-                 f"seq = {SEQ} where reply_code = ? and task_id is null and epic_id is null",
-                 (arg, project_id, now, code)),
-            ]
-            named[code] = {**d, "task_id": -1}  # linked: a second naming item leaves it
-            out["decisions_linked"] += 1
+        if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
+            out["decision_link_refused"] += 1
+            continue
+        frm = {"project": d["project_key"], "task": None, "link_how": d["link_how"]}
+        stmts += [
+            (DECISION_EVENT + "select id, ?, ?, ?, 'decision.linked', json_object("
+             "'from', json(?), 'to', json_object('project', ?, 'task', (select key from tasks where id = "
+             f"{task_sql}), 'link_how', 'task'), 'who', ?, 'why', ?) from decisions where reply_code = ? "
+             "and task_id is null and epic_id is null",
+             (now, actor, via, json.dumps(frm), keys.get(project_id), arg, actor, why, code)),
+            (f"update decisions set task_id = {task_sql}, project_id = ?, link_how = 'task', updated_at = ?, "
+             f"seq = {SEQ} where reply_code = ? and task_id is null and epic_id is null",
+             (arg, project_id, now, code)),
+        ]
+        named[code] = {**d, "task_id": -1}  # linked: a later item leaves it
+        out["decisions_linked"] += 1
+
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
 DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "options", "pick", "status",
                  "answer", "answered_by", "answered_via", "answered_at", "target", "outcome_evidence",
-                 "link_how", "context", "context_source", "context_drafted")
+                 "link_how", "context", "context_source", "context_drafted", "asked_kind", "asked_name", "asked_ref")
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 CANDIDATES_SQL = (
     "select i.source, i.external_id, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
@@ -775,7 +801,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
                "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],
                "answered_via": raw["answered_via"], "answered_at": raw["answered_at"], "target": target,
                "outcome_evidence": f["outcome_evidence"], "link_how": how, "context": f["context"],
-               "context_source": f["context_source"], "context_drafted": int(f["context_drafted"])}
+               "context_source": f["context_source"], "context_drafted": int(f["context_drafted"]),
+               **_asked_cols(f["asked"])}
         cols = [*DECISION_COLS, "source", "external_id", "created_at", "updated_at", "status_at"]
         stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
                       f"(?, {', '.join('?' * len(cols))}, {SEQ})",
@@ -786,6 +813,12 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
             stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))
         state[code] = {**row, "reply_code": code, "source": source, "external_id": it.external_id}
         out["decisions_created"] += 1
+
+
+def _asked_cols(asked: dict | None) -> dict:
+    """The asked_kind, asked_name and asked_ref columns of a cleaned `asked_in` (all None without one)."""
+    asked = asked or {}
+    return {f"asked_{k}": asked.get(k) for k in ("kind", "name", "ref")}
 
 
 def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now) -> bool:
@@ -802,6 +835,13 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now) ->
 
     if cur["source"] != source:
         return refuse("reply_code belongs to another source")
+    # Where it was asked is the ask's own record, not a decision value: a sent one that differs replaces the stored
+    # one at any status (it may arrive after the decision closed); a payload without it keeps what is stored.
+    asked = _asked_cols(f["asked"])
+    if f["asked"] is not None and any(cur.get(k) != v for k, v in asked.items()):
+        stmts.append(("update decisions set asked_kind = ?, asked_name = ?, asked_ref = ?, updated_at = ? "
+                      "where reply_code = ?", [*asked.values(), now, code]))
+        cur.update(asked)
     old, new = cur["status"], raw["status"]
     if old == "picked_up" and new == "answered":
         new = old  # the wire cannot say picked_up: its writer still reports the row as answered

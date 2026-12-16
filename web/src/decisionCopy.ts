@@ -1,3 +1,5 @@
+import type { AskedInPlace } from './types'
+
 // Every string the decision UI shows (read-only phase).
 export const DECISIONS_HEADING = 'Decisions'
 export const DECISION_OPEN_ONE = '1 decision open'
@@ -18,6 +20,19 @@ export const CONTEXT_HEADING = 'Context'
 export const CONTEXT_NONE = 'No context recorded'
 export const CONTEXT_DRAFTED = 'drafted from chat'
 export const CONTEXT_SOURCE_LABEL = 'Source'
+
+// Where a decision was asked, by the name the owner knows the place by.
+const ASKED_IN: Record<AskedInPlace['kind'], { named: string; unnamed: string }> = {
+  orca_chat: { named: 'Asked in the Orca chat', unnamed: 'Asked in an Orca chat' },
+  orca_worker: { named: 'Asked by the Orca worker', unnamed: 'Asked by an Orca worker' },
+  telegram: { named: 'Asked in the Telegram topic', unnamed: 'Asked in Telegram' },
+  job: { named: 'Asked by the job', unnamed: 'Asked by a scheduled job' },
+}
+export function askedInText(place: AskedInPlace): string | null {
+  const copy = ASKED_IN[place.kind]
+  if (!copy) return null
+  return place.name ? `${copy.named} “${place.name}”` : copy.unnamed
+}
 
 export const DECISION_STATUS_TEXT: Record<string, string> = {
   open: 'open', answered: 'answered', done: 'done', failed: 'failed', moot: 'moot',

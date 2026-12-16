@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
 import AnswerControls from './AnswerControls'
+import AskedIn from './AskedIn'
 import CopyCode from './CopyCode'
 import DecisionContext from './DecisionContext'
 import Panel from './Panel'
@@ -53,7 +54,8 @@ export default function AnswerBox({ ask, action, controls = true, title, compact
       <Question ask={ask} how={!compact}>
         {/* The task page's card sits under the brief, which already says what is going on: it shows a decision's
             context only when there is one. */}
-        {ask.decision && (!title || ask.decision.context?.trim()) && <DecisionContext decision={ask.decision} />}
+        {ask.decision && ((!title || ask.decision.context?.trim()) ? <DecisionContext decision={ask.decision} />
+          : <AskedIn decision={ask.decision} className="s src-line" />)}
         {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} hint={!compact} />}
       </Question>
       {action && <div className="btns">{action}</div>}
