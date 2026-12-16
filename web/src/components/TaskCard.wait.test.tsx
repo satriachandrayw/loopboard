@@ -23,6 +23,16 @@ it('test_booked_wake_shows_the_label_not_the_waiter', () => {
   expect(container.querySelector('.flag-stalled')).toBeNull()
 })
 
+// The what is the part that gets cut (one line, ellipsis); the when has its own element, outside the cut.
+it('test_the_when_is_apart_from_the_what_so_only_the_what_is_cut', () => {
+  const long = 'Your restart of the gateway, and the read-out of new decisions on Thu 17 Dec 19:30'
+  const { container } = show({ wait: { what: long, until: NOW + 45 * 60, event: null, state: 'booked' } })
+  expect(container.querySelector('.wait-what')!.textContent).toBe(`Waiting: ${long}`)
+  expect(container.querySelector('.wait-when')!.textContent).toBe('next check 23:20 today')
+  expect(container.querySelector('.wait-what')!.contains(container.querySelector('.wait-when'))).toBe(false)
+  expect(container.querySelector('.wait-when')!.classList.contains('stl')).toBe(false)
+})
+
 it('test_event_wait_and_nothing_scheduled', () => {
   const ev = show({ wait: { what: 'CI on #459', until: NOW + 36 * H, event: 'checks of #459', state: 'booked' } })
   expect(ev.container.querySelector('.wait-sched')!.textContent).toBe('Waiting: CI on #459 · wakes on checks of #459, latest Fri 10:35')
@@ -36,7 +46,7 @@ it('test_overdue_check_is_stalled_and_says_when_it_was_due', () => {
     wait: { what: 'The weekly readout', until: NOW - 3 * H, event: null, state: 'overdue' } })
   const line = container.querySelector('.wait-sched')!
   expect(line.textContent).toBe('Waiting: The weekly readout · check was due 19:35 today')
-  expect(line.querySelector('.stl')!.textContent).toBe('check was due 19:35 today')
+  expect(line.querySelector('.wait-when.stl')!.textContent).toBe('check was due 19:35 today')
   expect(container.querySelector('.flag-stalled')!.textContent).toBe('Stalled')
   expect(container.querySelector('article')!.classList.contains('stalled')).toBe(true)
 })

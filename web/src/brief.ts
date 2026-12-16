@@ -251,12 +251,18 @@ export function markerNote(marker: Marker | null, now = nowSeconds()): string | 
   return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
 }
 
-// The marker while a check is booked or just due (#7): Waiting stands in for Not working (or the links-only Not
-// running), since the task waits on its source rather than having stopped. A working or quiet run keeps its own.
+// The marker while a check is booked or just due (#7): Waiting stands in for Not working or the links-only Running /
+// Not running, since the task waits on its source rather than having stopped. A working or quiet run keeps its own.
+// A task with a wait has no active run (the Worker drops the wait while one runs), so the links-only Running there
+// is the waiting item itself: with no check booked it reads Not running.
 export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | null, now = nowSeconds()): Marker | null {
-  if (!waitBooked(wait, now)) return marker
-  if (marker && marker.state !== 'not_working' && marker.state !== 'not_running') return marker
-  return { state: 'waiting', agent: marker?.agent ?? null, at: wait?.until ?? null }
+  if (!wait) return marker
+  const linksOnly = marker?.state === 'running' || marker?.state === 'not_running'
+  if (!waitBooked(wait, now)) {
+    return marker?.state === 'running' ? { state: 'not_running', agent: marker.agent, at: marker.at } : marker
+  }
+  if (marker && !linksOnly && marker.state !== 'not_working') return marker
+  return { state: 'waiting', agent: marker?.agent ?? null, at: wait.until ?? null }
 }
 
 // Next for a source wait (#7): when the next check is, with what it waits on unless Now already says it.

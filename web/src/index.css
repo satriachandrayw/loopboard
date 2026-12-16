@@ -234,9 +234,12 @@ html, body, .app { touch-action: manipulation; }
 .wait-agent { color: var(--agent); }
 .wait-source, .wait-parked, .wait-done, .wait-quiet { color: var(--mute); }
 .stl { color: var(--red); }
-/* A scheduled wait (#7): "Waiting: <what> · next check <when>" in place of the waiter, two lines at most. */
-.wait-sched { flex: 1; min-width: 0; color: var(--mute); text-align: left; display: -webkit-box; -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* A scheduled wait (#7): "Waiting: <what>" cut to one line, then the when on its own line, never cut. */
+.wait-sched { flex: 1; min-width: 0; color: var(--mute); text-align: left; display: flex; flex-direction: column; }
+.wait-what { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wait-sep { display: none; }
+.wait-when { overflow-wrap: anywhere; }
+.wait-when.stl { color: var(--red); }
 .foot { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .flag { font-size: 10px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--you-line); color: var(--you); margin-top: 5px; display: inline-block; }
 .flag.flag-red { border-color: var(--red-line); color: var(--red); }

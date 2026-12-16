@@ -52,9 +52,11 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
   if (task.wait) {
     const tail = waitTail(task.wait, nowSeconds)
     return (
+      // The what is cut to one line; the when sits on its own line and is never cut.
       <span className="wait-sched" title={waitLabel(task.wait, nowSeconds)}>
-        {`Waiting: ${task.wait.what} · `}
-        {task.stalled ? <span className="stl">{tail}</span> : tail}
+        <span className="wait-what">{`Waiting: ${task.wait.what}`}</span>
+        <span className="wait-sep">{' · '}</span>
+        <span className={task.stalled ? 'wait-when stl' : 'wait-when'}>{tail}</span>
       </span>
     )
   }

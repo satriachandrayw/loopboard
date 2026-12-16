@@ -63,3 +63,17 @@ it('test_without_a_wait_next_reads_as_before', () => {
   expect(dd('Next').querySelector('.npill')!.textContent).toBe('Waiting on orca')
   expect(dd('Next').querySelector('.next-text')).toBeNull()
 })
+
+// With no beat stored, the links-only marker read the Waiting Orca item itself as Running. A task with a wait has
+// no active run (the Worker drops the wait while one runs), so: Waiting while a check is booked, else Not running.
+it('test_links_only_running_gives_way_to_the_wait', () => {
+  const noBeat = { agent_state: undefined }
+  render(<TaskBrief task={task({ what: 'VPS unreachable since 09:30 14 Dec', until: NOW + 45 * 60, event: null, state: 'booked' }, noBeat)} now={NOW} />)
+  expect(aside()!.textContent).toBe('Waiting')
+  cleanup()
+  render(<TaskBrief task={task({ what: 'VPS unreachable since 09:30 14 Dec', until: NOW - 3 * H, event: null, state: 'overdue' }, noBeat)} now={NOW} />)
+  expect(aside()!.textContent).toBe('Not running')
+  cleanup()
+  render(<TaskBrief task={task(undefined, noBeat)} now={NOW} />)
+  expect(aside()!.textContent).toBe('Running')
+})
