@@ -619,7 +619,11 @@ CANDIDATES_SQL = (
     "(i2.source = 'kanban' and i2.external_id in (select value from json_each(?))) "
     "or (i2.source = 'github' and exists (select 1 from json_each(?) j where i2.external_id like '%#' || j.value)) "
     "or exists (select 1 from json_each(?) j where i2.title like '%' || j.value || '%')) "
-    "union select value from json_each(?))")
+    "union select value from json_each(?) "
+    # Targets, `<source>:<external_id>`: driven from the list, so each is one lookup on the items key.
+    "union select i3.task_id from json_each(?) j join items i3 on i3.source = substr(j.value, 1, "
+    "instr(j.value, ':') - 1) and i3.external_id = substr(j.value, instr(j.value, ':') + 1) "
+    "where i3.task_id is not null)")
 
 
 def _decision_event(kind, payload, code, *, actor, via, now, once=False) -> tuple:
@@ -639,8 +643,9 @@ def _json_list(values) -> str:
 
 
 def _by_items(n: dict, items: list[dict]):
-    """Steps 3 to 5 of the link rule against the loaded items of the decision's project; the first
-    step with exactly one matching item wins. Returns (item, link_how) or None."""
+    """The project-scoped steps of the link rule (card id, PR, tracker key) against the loaded items of
+    the decision's project; the first step with exactly one matching item wins. Returns (item, link_how)
+    or None."""
     mine = [i for i in items if i["task_project_id"] == n["project_id"] and i["task_status"] != "canceled"]
     cards = [i for i in mine if i["source"] == "kanban" and i["external_id"] in n["card_ids"]]
     if len(cards) == 1:
@@ -653,6 +658,16 @@ def _by_items(n: dict, items: list[dict]):
         if len(hits) == 1:
             return hits[0], "tracker_key"
     return None
+
+
+def _by_target(n: dict, items: list[dict]):
+    """The target step: the stored item the answer goes to (a Kanban card, a pull request or issue, a
+    Paperclip issue), in any project, when it has one live task. Returns (item, link_how) or None."""
+    hits = [i for i in items
+            if f"{i['source']}:{i['external_id']}" in n["targets"] and i["task_status"] != "canceled"]
+    if len({i["task_id"] for i in hits}) != 1:
+        return None
+    return hits[0], dec.TARGET_LINK_HOW[hits[0]["source"]]
 
 
 async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, source, actor, via, now):
@@ -670,7 +685,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
 
     prep: dict[int, dict] = {}  # id(item) -> cleaned fields
     news: dict[str, dict] = {}  # code -> link candidates of the first item that creates it
-    links: dict[str, tuple] = {}  # code -> (task or epic row | item, link_how)
+    # code -> (kind "task" | "epic" | None, its id, link_how, the linked card's project id or None)
+    links: dict[str, tuple] = {}
     for it in todo:
         code, raw = it.reply_code.strip(), it.decision.model_dump()
         fields, dropped = dec.clean(raw)
@@ -678,21 +694,19 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
         prep[id(it)] = {"f": fields, "raw": raw}
         if code in state or code in news or code in links:
             continue
-        if it.project_key is None:  # a closed ask with no project is Unsorted: nothing to link to
-            if raw["task"] is not None:
-                out["unknown_decision_task"] += 1
-            links[code] = (None, None, "none")
-            continue
         task_arg = raw["task"]
         if task_arg is not None and not dec.TASK_ARG_RE.fullmatch(task_arg):
             out["unknown_decision_task"] += 1  # outside the key pattern: an unknown task
             task_arg = None
         text = " ".join([it.question, *fields["options"]])
-        news[code] = {"it": it, "project_id": projects[it.project_key]["id"], "text": text, "task_arg": task_arg,
-                      "tracker_keys": dec.keys_in(text), "card_ids": dec.card_ids_in(text),
-                      "prs": dec.pr_numbers_in(text), "needs_target": fields["target"] is None}
+        # A closed ask with no project (it.project_key None) still runs the rule: a card it names in any
+        # project gives it that project; with no card it stays Unsorted.
+        news[code] = {"it": it, "project_id": projects[it.project_key]["id"] if it.project_key else None,
+                      "text": text, "task_arg": task_arg, "tracker_keys": dec.keys_in(text),
+                      "card_ids": dec.card_ids_in(text), "prs": dec.pr_numbers_in(text),
+                      "targets": dec.target_refs(fields["target"]), "needs_target": fields["target"] is None}
 
-    known: dict[int, dict] = {}  # project id -> key -> task or epic row
+    known: dict[str, dict] = {}  # key -> live task or epic row, any project
     keys = {k for n in news.values() for k in (*dec.keys_in(n["text"]), *([n["task_arg"]] if n["task_arg"] else []))}
     if keys:
         for r in await repo.query(
@@ -701,33 +715,38 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
                 "union all select 'epic', key, id, project_id from epics "
                 "where key in (select value from json_each(?)) and manual_column != 'canceled'",
                 (_json_list(keys), _json_list(keys))):
-            known.setdefault(r["project_id"], {})[r["key"]] = r
+            known[r["key"]] = r
     unresolved = []
     for code, n in news.items():
-        proj_keys = known.get(n["project_id"], {})
-        key, how = dec.link_for(n["task_arg"], n["text"], proj_keys)
+        own = [k for k, r in known.items() if r["project_id"] == n["project_id"]]
+        key, how = dec.link_for(n["task_arg"], n["text"], known, own)
         if n["task_arg"] is not None and key != n["task_arg"]:
             out["unknown_decision_task"] += 1
         if key is not None:
-            links[code] = (proj_keys[key]["kind"], proj_keys[key]["id"], how)
-        else:
+            links[code] = (known[key]["kind"], known[key]["id"], how, known[key]["project_id"])
+        elif n["targets"] or n["project_id"] is not None:
             unresolved.append(n)
-    task_ids = {i for k, i, _ in links.values() if k == "task"}
+        else:
+            links[code] = (None, None, "none", None)  # no project and nothing to look up: Unsorted
+    task_ids = {i for k, i, _, _ in links.values() if k == "task"}
     loaded: list[dict] = []
     if unresolved or any(n["needs_target"] for c, n in news.items() if c in links):
+        mine = [n for n in unresolved if n["project_id"] is not None]
         loaded = await repo.query(CANDIDATES_SQL, (
-            _json_list({n["project_id"] for n in unresolved}),
-            _json_list({c for n in unresolved for c in n["card_ids"]}),
-            _json_list({x for n in unresolved for x in n["prs"]}),
-            _json_list({n["tracker_keys"][0] for n in unresolved if len(n["tracker_keys"]) == 1}),
-            _json_list(task_ids)))
+            _json_list({n["project_id"] for n in mine}),
+            _json_list({c for n in mine for c in n["card_ids"]}),
+            _json_list({x for n in mine for x in n["prs"]}),
+            _json_list({n["tracker_keys"][0] for n in mine if len(n["tracker_keys"]) == 1}),
+            _json_list(task_ids),
+            _json_list({r for n in unresolved for r in n["targets"]})))
     by_task: dict[int, list[dict]] = {}
     for i in loaded:
         by_task.setdefault(i["task_id"], []).append(i)
     for code, n in news.items():
         if code not in links:
-            hit = _by_items(n, loaded)
-            links[code] = ("task", hit[0]["task_id"], hit[1]) if hit else (None, None, "project")
+            hit = _by_target(n, loaded) or (_by_items(n, loaded) if n["project_id"] is not None else None)
+            links[code] = (("task", hit[0]["task_id"], hit[1], hit[0]["task_project_id"]) if hit else
+                           (None, None, "project" if n["project_id"] is not None else "none", None))
 
     for it in todo:
         code, p = it.reply_code.strip(), prep[id(it)]
@@ -739,7 +758,7 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
                 if cur.get("mirror_epic_id"):
                     touched.add(cur["mirror_epic_id"])
             continue
-        kind, linked_id, how = links[code]
+        kind, linked_id, how, linked_project = links[code]
         task_id, epic_id = (linked_id if kind == "task" else None), (linked_id if kind == "epic" else None)
         open_links = [i for i in live_links(by_task.get(task_id, [])) if effective_category(i) not in ("done", "canceled")]
         target = f["target"] or dec.default_target(open_links)
@@ -749,7 +768,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
         # The ask's own times: asked (created_at), and for a closed row answered or closed. Never the import time.
         asked = raw["created_at"] if raw["created_at"] is not None else at
         status_at = (raw["answered_at"] or raw["closed_at"] or now) if status != "open" else now
-        project_id = projects[it.project_key]["id"] if it.project_key else None
+        # A linked decision is in its card's project, which may not be the one the asker guessed.
+        project_id = linked_project or (projects[it.project_key]["id"] if it.project_key else None)
         row = {"project_id": project_id, "task_id": task_id, "epic_id": epic_id,
                "question": it.question, "answer_how": it.answer_how, "options": json.dumps(f["options"]),
                "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],

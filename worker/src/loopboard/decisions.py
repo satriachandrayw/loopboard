@@ -179,19 +179,42 @@ def pr_numbers_in(text: str) -> list[str]:
     return list(dict.fromkeys(PR_RE.findall(text or "")))
 
 
-def link_for(task_arg, text, known_keys) -> tuple[str | None, str]:
-    """Steps 1 and 2 of the link rule. `known_keys` holds the task and epic keys of the decision's
-    project. Step 1: the task argument when it names one of them. Step 2: exactly one known key in
-    the text. Returns (key, "task" | "text"), or (None, "none") for no match; the caller goes on
-    with the card id, PR and tracker key steps, and falls back to "project" when a project is known.
-    Two or more matches, and keys that are not known, count as no match."""
+def link_for(task_arg, text, known_keys, own_keys=None) -> tuple[str | None, str]:
+    """Steps 1 and 2 of the link rule. `known_keys` holds the live task and epic keys of any project
+    (the key's prefix says whose it is); `own_keys` those of the decision's own project, when it has one.
+    Step 1: the task argument when it names a known key. Step 2: exactly one known key in the text, or,
+    when the text names several, exactly one of the decision's own project. Returns (key, "task" |
+    "text"), or (None, "none") for no match; the caller goes on with the target, card id, PR and
+    tracker key steps, and falls back to "project" when a project is known. Keys that are not known
+    count as no match."""
     known = set(known_keys)
     if task_arg is not None and task_arg in known:
         return task_arg, "task"
     hits = [k for k in keys_in(text) if k in known]
+    if len(hits) > 1:
+        own = set(own_keys or ())
+        hits = [k for k in hits if k in own]
     if len(hits) == 1:
         return hits[0], "text"
     return None, "none"
+
+
+# A target names the item the answer goes to; the link rule links the decision to that item's task.
+# The stored link_how is the one of the matching text step for that kind of item (no new value).
+TARGET_LINK_HOW = {"kanban": "card_id", "github": "pr", "github-issues": "pr", "paperclip": "tracker_key"}
+
+
+def target_refs(target) -> list[str]:
+    """The stored items (`<source>:<external_id>`) a target may name: a Kanban card, a GitHub pull
+    request or issue, a Paperclip issue. [] for `thread` or no target."""
+    if not isinstance(target, str) or ":" not in target:
+        return []
+    kind, ref = target.split(":", 1)
+    if kind == "github":
+        return [f"github:{ref}", f"github-issues:{ref}"]
+    if kind in ("kanban", "paperclip"):
+        return [f"{kind}:{ref}"]
+    return []
 
 
 def default_target(open_task_links) -> str:

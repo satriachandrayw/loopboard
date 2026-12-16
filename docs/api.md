@@ -619,17 +619,24 @@ event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and i
 `hermes-asks` source whose decision had already closed, the same way (actor `migration`).
 
 Link rule, on creation, stopping at the first step that gives exactly one task: the `task` key when it
-names a task or epic of the item's project; one known Loopboard key in the question or options
-(`text`); one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
+names a live task or epic of any project (`task`); one known Loopboard key of any project in the question
+or options, or, when they name several, exactly one of the item's project (`text`); the item the `target`
+names, when it is stored with a live task in any project: a `kanban` card (`card_id`), a `github` pull
+request or `github-issues` issue (`pr`), a `paperclip` issue (`tracker_key`); then, within the item's
+project only, one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
 matching a `github` item of the project (`pr`); one tracker key such as `ABC-123` in the title of one item
-of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match.
+of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match. A
+decision linked to a task or epic of another project takes that project (the asker's project is often a
+guess). The rule runs once, when the decision is created, so a decision that has a task, an epic or a
+project set by filing keeps it.
 `link_how` is one of `task, text, card_id, pr, tracker_key, project, manual, none`; `manual` is set by
 filing. The default `target` is the linked task's single open kanban or GitHub link, else `thread`.
 
-A closed ask with no `project_key` is Unsorted. Closed means the item is in a closed category (`done` or
-`canceled`) and its `decision` status is not `open`. Ingest stores the decision with `project_id`, `task_id`
-and `epic_id` all null and `link_how` `none`: the link rule is skipped (a `task` key is counted as unknown),
-and no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
+A closed ask with no `project_key` is Unsorted unless the link rule finds its card. Closed means the item is
+in a closed category (`done` or `canceled`) and its `decision` status is not `open`. Ingest runs the link
+rule's `task`, `text` and `target` steps (any project); a match stores the decision on that task or epic in
+its project. With no match the decision is stored with `project_id`, `task_id` and `epic_id` all null and
+`link_how` `none` (a `task` key is counted as unknown). Either way no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
 open ask with no `project_key` is still 422. The ask's own ingest never moves a decision that already has a
 project; filing (below) is how an Unsorted decision gets one, and so is an ingest item that names its code in
 `decision_codes` (see [POST /api/ingest](#post-apiingest): only an Unsorted, same-project or default-project
