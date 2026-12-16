@@ -36,12 +36,16 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 # same status) leaves a waiter set on Loopboard alone.
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
-                  "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle")
+                  "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle",
+                  "wait_known", "wait_until", "wait_event")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
 # so a beat that moves every sync adds nothing to the activity.
 BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
+# The scheduled wait (GitHub issue #7): live state on the item, never an event, like the beat.
+WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -250,6 +254,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         # gone with no beat) clears it. Written only when set or stored, so other payloads never touch the column.
         if it.beat_idle or (stored is not None and stored.get("beat_idle")):
             new["beat_idle"] = 1 if it.beat_idle else None
+        # The scheduled wait (#7) is live state too: a payload with `wait` says it afresh (nothing booked is known
+        # and empty), and one without it clears a stored one. Items that never carried one are never touched.
+        if it.wait is not None:
+            new.update(wait_known=1, wait_until=parse_ts(it.wait.until) if it.wait.until else None,
+                       wait_event=it.wait.event)
+        elif stored is not None and stored.get("wait_known"):
+            new.update(wait_known=None, wait_until=None, wait_event=None)
         text = {"source": source, "external_id": it.external_id, "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
         if any(k in new for k in TEXT_KEYS):
@@ -320,7 +331,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new.setdefault("filing", "unfiled")
             new["epic_id"] = new.get("epic_id")
             payload = {"source": source, "external_id": it.external_id,
-                       **{k: v for k, v in new.items() if k not in TEXT_KEYS and k not in BEAT_KEYS},
+                       **{k: v for k, v in new.items() if k not in TEXT_KEYS and k not in QUIET_KEYS},
                        **({"task_key": task_key} if task_key else {})}
             cols = ["source", "external_id", "created_at", "updated_at", *new]
             vals = [source, it.external_id, now, now, *new.values()]
@@ -349,7 +360,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         stmts += pre
         # Each plain change as {"from": old, "to": new}, so a task's activity can say what changed.
         plain: dict = {k: {"from": stored[k], "to": v} for k, v in changed.items()
-                       if k not in filed and k not in TEXT_KEYS and k not in BEAT_KEYS}
+                       if k not in filed and k not in TEXT_KEYS and k not in QUIET_KEYS}
         if changed.keys() & set(TEXT_KEYS):
             plain["text_changed"] = True
         events = [(kind, payload) for kind, payload in (("item.updated", plain), ("item.filed", filed))

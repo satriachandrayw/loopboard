@@ -164,6 +164,13 @@ run reads Not working, never Quiet. Idle is live state, not a beat: every payloa
 `beat_at` is not newer than the stored one, and a payload without it (or with `false`) stores not idle. No event
 row is written for it. Deploy the Worker that accepts it before a connector sends it: an older one refuses it
 (422).
+`wait` (optional object; GitHub issue #7, [design-waiting-label.md](design-waiting-label.md)) is the scheduled
+wait of an item that waits on its source: `{"until", "event"}`, `until` the next wake (an ISO 8601 time with an
+offset, else 422) and `event` what can wake it sooner (at most 80 characters after stripping; blank is null), both
+optional and null when nothing is booked. Unknown keys are refused (422). The Orca and Kanban connectors send it
+with `send_wait = true`. Like `beat_idle` it is live state: each payload says it afresh, and one without it clears
+a stored wait; an item that never sent one is never touched. No event row is written for it. The task views read
+it into `wait` and the stalled rules (below). Deploy the Worker that accepts it before a connector sends it.
 
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
@@ -291,6 +298,10 @@ but open tasks (status todo, in progress or review), it uses the `planned` thres
 set with `PUT /api/sources/planned`) over the newest of the epic's and those tasks' activity; done
 and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An epic row's
 `waiting_since` (and `stalled_for_hours`) is measured from the same point. 200.
+A scheduled wait decides first, for tasks, epics (over their open items) and items alike (GitHub issue #7; see
+`wait` under the Tasks board): a check booked in the future never stalls; one more than 2 hours past
+(`WAKE_GRACE_SECONDS`) with no activity on its item since stalls, and the task row carries `check_due_at` (when the
+check was due; absent on every other row); with nothing booked the thresholds above apply.
 A task that waits on a human with nothing to answer (no open question, no blocked-on-input link waiting
 on a human, no open PR waiting on one, not awaiting confirmation and with no merged-not-live link) lists at
 once, whatever its threshold, with `no_question: true` ("waiting on you, no question"); the field is absent
@@ -372,6 +383,15 @@ active but its newest beat is older (`beat_at` null when no run has beaten); `{"
 beat is an `in_progress` link stored with `beat_idle` (a worker waiting at its prompt, so the page says idle, not
 stopped; absent otherwise). `agent` is the link's `agent:`
 waiter or owner without the prefix, or null. Paperclip links never count.
+
+Scheduled wait ([design-waiting-label.md](design-waiting-label.md), GitHub issue #7): every task view (epic page,
+task page, tasks board) carries `wait` once an open live link of the task waits on its source (`source:*`) and its
+connector reported the wait (`wait` on [ingest](#post-apiingest)); absent otherwise, and absent while one of the
+task's agent runs is active (an Orca item set to Waiting while its own worker runs). `{"what", "until", "event",
+"state"}`: `what` is the link's `next_step` (the source's wait note), else `scheduled` for a Kanban card, else `a
+scheduled check`; `state` is `booked` (the nearest future wake; `event` what can wake it sooner, or null), `due`
+(the newest wake passed at most 2 hours ago with no activity on its item since), `overdue` (longer ago, nothing
+since: the task is stalled) or `none` (nothing booked, or the item moved after its last wake; `until` null).
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is

@@ -795,6 +795,49 @@ again = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
 assert again["agent_state"]["state"] == "working", again["agent_state"]
 assert again["activity_total"] == before["activity_total"], (before["activity_total"], again["activity_total"])
 PY
+
+# 25: a scheduled wait (#7). An Orca item set to Waiting with a check booked later reads `wait` booked and is not
+# stalled (migration 0020 on a real D1); the same check 3 h past with nothing moved since is overdue and stalled,
+# with `check_due_at` on its Stalled row; a new booking clears it. No activity row for any of it.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" python3 - <<'PY' \
+  && ok "25 scheduled wait: booked -> not stalled; 3 h overdue -> stalled with check_due_at; rebooked -> clear" \
+  || fail "25 scheduled wait"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+now = int(time.time())
+item = {"external_id": "waiter#13", "title": "Acceptance waiting item", "status_category": "in_progress",
+        "waiting_on": "source:orca", "owner": "agent:helper", "project_key": "DEMO", "own_task": True,
+        "next_step": "The weekly readout", "last_activity_at": iso(now - 4 * 3600)}
+def wait(until):
+    st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [dict(item, wait={"until": iso(until)})]})
+    assert st == 200, (st, r)
+wait(now + 2 * 3600)
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+task = key["Acceptance waiting item"]
+booked = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert booked["wait"] == {"what": "The weekly readout", "until": now + 2 * 3600, "event": None, "state": "booked"}, booked["wait"]
+assert booked["stalled"] is False, booked["stalled"]
+wait(now - 3 * 3600)
+overdue = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert overdue["wait"]["state"] == "overdue" and overdue["stalled"] is True, (overdue["wait"], overdue["stalled"])
+_, rows = call("GET", "/api/stalled", os.environ["LB_RW"])
+assert [r.get("check_due_at") for r in rows if r["ref"] == task] == [now - 3 * 3600], rows
+wait(now + 3600)
+again = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert again["wait"]["state"] == "booked" and again["stalled"] is False, (again["wait"], again["stalled"])
+assert again["activity_total"] == booked["activity_total"], (booked["activity_total"], again["activity_total"])
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"

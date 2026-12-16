@@ -9,6 +9,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
+from .waits import task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .next_step import epic_next
 from .recompute import _qs, chunks
@@ -334,6 +335,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "last_activity_at": task_activity(task, items),
         **_needs_input(derived.asks),
         **_agent(items, now),
+        **_wait(items, now),
     }, decisions_open)
 
 
@@ -341,6 +343,20 @@ def _agent(items, now) -> dict:
     """The heartbeat's agent state (heartbeat.agent_state); absent with no beat stored, so a task reads as before."""
     s = agent_state(items, now)
     return {"agent_state": s} if s else {}
+
+
+def _wait(items, now) -> dict:
+    """The task's scheduled wait (waits.task_wait, GitHub issue #7); absent when no link reports one, so a task
+    reads as before."""
+    w = task_wait(items, now)
+    return {"wait": w} if w else {}
+
+
+def _check_due(items, now) -> dict:
+    """`check_due_at` on a Stalled row whose booked check is overdue (waits.task_wait): the list says when it was
+    due. Absent otherwise."""
+    w = task_wait(items, now)
+    return {"check_due_at": w["until"]} if w and w["state"] == "overdue" else {}
 
 
 def row_format(row, fsince=None) -> list[str]:
@@ -968,7 +984,7 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
         if not stale and not task_stalled(t, row["items"], row["derived"], now, th):
             continue
         add("task", t["id"], t["key"], t["summary"], t["waiting_on"], task_activity(t, row["items"]),
-            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {})})
+            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {}), **_check_due(row["items"], now)})
     return sorted(rows, key=lambda r: (r["waiting_since"], r["kind"], r["id"]))
 
 

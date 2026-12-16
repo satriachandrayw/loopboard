@@ -142,6 +142,30 @@ class ProgressIn(BaseModel):
         return v
 
 
+WAIT_EVENT_MAX = 80
+
+
+class WaitIn(BaseModel):
+    """An item's scheduled wait (GitHub issue #7): its next wake and what can wake it sooner. Both may be null: a
+    wait the source reports with nothing booked."""
+    model_config = ConfigDict(extra="forbid")
+
+    until: str | None = None
+    event: str | None = Field(default=None, max_length=WAIT_EVENT_MAX)
+
+    @field_validator("until")
+    @classmethod
+    def _ts(cls, v):
+        if v is not None:
+            parse_ts(v)
+        return v
+
+    @field_validator("event", mode="before")
+    @classmethod
+    def _event(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+
 class ItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -202,6 +226,9 @@ class ItemIn(BaseModel):
     # `activity: idle`; GitHub issue #26): it reads Not working, never Quiet. Only with `beat_at`; each payload
     # says it afresh, so one without it stores not idle.
     beat_idle: StrictBool | None = None
+    # The item's scheduled wait (Orca, Kanban, with `send_wait = true`; GitHub issue #7): live state like
+    # `beat_idle`, so each payload says it afresh and one without it clears a stored one.
+    wait: WaitIn | None = None
 
     _url = field_validator("url")(_http_url)
 
