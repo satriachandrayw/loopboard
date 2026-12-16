@@ -771,3 +771,13 @@ def test_a_drafter_option_set_to_null_leaves_that_field_out(monkeypatch):
     rw.ModelClient("https://ai.example.com/v1", "k", "m")([{"role": "user", "content": "x"}])
     assert "temperature" not in bodies[0] and bodies[0]["reasoning_effort"] == "low"
     assert bodies[1]["temperature"] == 0.2
+
+
+def test_judge_options_go_into_the_second_reads_request_body(monkeypatch):
+    # a cheaper second read: the same model with its thinking switched off
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    args = rw.argparse.Namespace(model="m", judge_model="j", base_url=None,
+                                 judge_options='{"chat_template_kwargs": {"thinking": false}}')
+    c = rw._client(args, model=args.judge_model, max_tokens=rw.JUDGE_MAX_TOKENS, **rw.judge_extra(args))
+    assert c.model == "j" and c.extra == {"chat_template_kwargs": {"thinking": False}}
+    assert rw.judge_extra(rw.argparse.Namespace(judge_options=None)) == {}

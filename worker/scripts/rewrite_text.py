@@ -1134,6 +1134,11 @@ def drafter_extra(args) -> dict:
     return json.loads(args.drafter_options) if getattr(args, "drafter_options", None) else {}
 
 
+def judge_extra(args) -> dict:
+    """More request body fields for the second read (`--judge-options` JSON), such as a switch for its thinking."""
+    return json.loads(args.judge_options) if getattr(args, "judge_options", None) else {}
+
+
 async def run(args) -> int:
     repo = SqliteRepo(args.sqlite) if args.sqlite else RestRepo()
     now = int(time.time())
@@ -1151,7 +1156,8 @@ async def run(args) -> int:
         print(json.dumps(counts(rows, usage=usage, price=price, workers=args.workers,
                                 judge_price=PRICES.get(args.judge_model, (0, 0))), indent=1))
         return 0
-    judge = None if args.no_judge else _client(args, model=args.judge_model, max_tokens=JUDGE_MAX_TOKENS)
+    judge = None if args.no_judge else _client(args, model=args.judge_model, max_tokens=JUDGE_MAX_TOKENS,
+                                               **judge_extra(args))
     p = await plan(repo, rows=rows, ask=_client(args, **drafter_extra(args)), judge=judge, workers=args.workers)
     p = {"created_at": now, "model": args.model, "judge_model": None if args.no_judge else args.judge_model, **p,
          "usage": usage_of(p)}
@@ -1187,6 +1193,8 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=1, help="rows at a time")
     ap.add_argument("--no-judge", action="store_true", help="skip the second read for unsupported statements")
     ap.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL, help="the model for the second read")
+    ap.add_argument("--judge-options", metavar="JSON", help="more request body fields for the second read, as "
+                    "--drafter-options")
     ap.add_argument("--usage-from", metavar="PLAN.json", help="--counts: estimate from this dry run's usage")
     ap.add_argument("--price-in", type=float, help="US$ per million input tokens (default: the model's catalog price)")
     ap.add_argument("--price-out", type=float, help="US$ per million output tokens")
