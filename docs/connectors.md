@@ -330,6 +330,7 @@ when `decision_status` is present; the key is omitted otherwise. Other decision 
 | `context` | `context` | why it is asked, what the options mean, where it came from; plain text or light Markdown, trimmed at the ends (line breaks kept), cut to 1000 characters |
 | `context_source` | `context_source` | one line, whitespace collapsed, cut to 200 characters; sent only with a `context` |
 | `context_drafted` | `context_drafted` | a boolean (true: drafted afterwards from the chat, not by the asker); otherwise dropped; sent only with a `context` |
+| `asked_in` | `asked_in` | where it was asked, `{kind, name, ref}`: `kind` one of `orca_chat`, `orca_worker`, `telegram`, `job` (otherwise the whole value is dropped); `name` one line cut to 120 characters, `ref` cut to 100; sent with or without a `context` |
 
 Content is lenient so one old row never stalls a sync: every dropped or cut value is counted, and the
 connector prints `decision_fields_dropped: <n>` on stderr. History files from the asks writer
@@ -381,7 +382,7 @@ comments, events and close notes are never read, except with `send_progress` (be
 With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
 <event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
 open, or closed but read before (its closing comment), and only when its `lastActivityAt` moved since the
-last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`), so a
+last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`, `asked`), so a
 quiet sync reads nothing new and each item re-sends its newest 5 lines. Lines are the bot's own `commented`
 events (`ref` the event id, `by` the item owner's bot name, `kind` `comment`); each settled worker item
 sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the worker's agent, `kind`
@@ -405,7 +406,16 @@ task (`own_task`), with the description and done-means as the task text, and cla
 Any other status fails the run (exit 1). A worker that is `working` is In progress, `completed` is
 Done, `failed` or `stopped` is Canceled, any other state is Done with its raw state kept. The item
 never sends `question`: Orca questions arrive as decision asks with their own Needs you row; the
-item sends the `D-<n>` codes in its question and description as `decision_codes` instead.
+item sends the `D-<n>` codes in its question and description as `decision_codes` instead. With
+`send_progress`, it also sends the codes in the bot's own comments over the item's whole history as
+`asked_codes`, each with the Orca chat that posted it (`{code, chat}`, newest first, at most 20; kept in the
+`progress` map as `asked`, so a quiet sync reads nothing). An answered ask leaves the open question, often
+before its decision reaches Loopboard, so the item keeps naming it, and the next sync after the decision
+arrives links it, but only to a decision the asks export says was asked in that same chat (`asked_in`, see
+the asks table): a code an agent copied from elsewhere links nothing. A code that an item with a project
+names in its open question or description now is never sent from any item's history. A `progress` entry
+written before `asked` existed is read again from its first event once. Worker items need nothing new: the
+Worker links an Orca worker's own asks to its item's task by the dispatch id in the worker's external id.
 
 Project, first match: the repos of its PR links, then GitHub URL links, then the repo most of its
 workers ran in (a tie goes to the newest worker), each through the repo map. Otherwise the item has

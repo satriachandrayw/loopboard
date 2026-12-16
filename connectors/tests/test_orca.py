@@ -338,8 +338,9 @@ def test_envelope_not_ok_is_source_error():
 
 # --- runner progress (send_progress; docs/design-task-page-f.md, Part A) ---
 
-def event(n, kind="commented", actor="bot", text="", at=1799990000000, **data):
-    return {"id": f"e{n}", "kind": kind, "actor": {"kind": actor}, "data": {"text": text, **data}, "at": at + n}
+def event(n, kind="commented", actor="bot", text="", at=1799990000000, chat=None, **data):
+    who = {"kind": actor, **({"chatId": chat} if chat else {})}
+    return {"id": f"e{n}", "kind": kind, "actor": who, "data": {"text": text, **data}, "at": at + n}
 
 
 def progress_cli(items, shows, calls=None):
@@ -499,3 +500,81 @@ def test_orca_show_replay_fixture():
     lines = items["helper#2"].to_payload()["progress"]
     assert [ln["text"] for ln in lines] == ["The landing page draft is ready for your review.",
                                             "Started the landing page draft."]
+
+
+# --- decision codes from the item's history of asks (GitHub issue #33) ---
+
+C1, C2 = "chat-1", "chat-2"
+
+
+def asked(*pairs):
+    return [{"code": c, "chat": chat} for c, chat in pairs]
+
+
+def test_orca_item_sends_the_codes_its_bot_asked_with_their_chat(tmp_path):
+    """An answered ask leaves the open question; the item still sends its code, with the chat that posted it, on
+    every later sync, as `asked_codes` (the Worker links it only to an ask born in that chat)."""
+    shows = {21: [event(1, text="Which layout? (D-11)\n   - a) cards\n   - b) table", chat=C1),
+                  event(2, actor="owner", text="a) cards (D-99 is mine, never read)"),
+                  event(3, text="Done. Next: push it? (D-12)", chat=C2),
+                  event(4, text="Push now? (D-13)", chat=C1)]}
+    run = progress_cli([open_item(question={"text": "Push now? (D-13)"})], shows)
+    first = by_id(pcollect(run, tmp_path))["helper#21"]
+    assert first.decision_codes == ["D-13"]
+    assert first.asked_codes == asked(("D-12", C2), ("D-11", C1))
+    # Nothing moved: no read, the kept codes are sent again; the open question has gone.
+    calls = []
+    again = by_id(pcollect(progress_cli([open_item()], shows, calls), tmp_path))["helper#21"]
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+    assert again.decision_codes is None
+    assert again.asked_codes == asked(("D-13", C1), ("D-12", C2), ("D-11", C1))
+    assert json.loads((tmp_path / "cache.json").read_text())["progress"]["21"]["asked"] == [
+        ["D-13", C1], ["D-12", C2], ["D-11", C1]]
+    assert again.to_payload()["asked_codes"] == asked(("D-13", C1), ("D-12", C2), ("D-11", C1))
+
+
+def test_orca_asked_codes_newest_first_at_most_twenty():
+    shows = {21: [event(n, text=f"Pick one (D-{n})", chat=C1) for n in range(1, 31)]}
+    item = by_id(pcollect(progress_cli([open_item(description="Started by D-50.")], shows)))["helper#21"]
+    assert item.decision_codes == ["D-50"]
+    assert item.asked_codes == asked(*((f"D-{n}", C1) for n in range(30, 10, -1)))
+
+
+def test_orca_a_code_posted_from_two_chats_keeps_the_newest():
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Reminder: D-7", chat=C2)]}
+    item = by_id(pcollect(progress_cli([open_item()], shows)))["helper#21"]
+    assert item.asked_codes == asked(("D-7", C2))
+
+
+def test_orca_state_from_before_asked_codes_is_read_again_once(tmp_path):
+    """A cache written before asked codes were kept reads the item's whole history once, keeping its lines."""
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Queued.", chat=C1)]}
+    (tmp_path / "cache.json").write_text(json.dumps({"progress": {"21": {
+        "last_activity": 1799990000000, "last_event": "e2",
+        "lines": [{"ref": "e2", "at": orca._iso(1799990000002), "by": "Helper", "kind": "comment", "text": "Queued."}]}}}))
+    calls = []
+    item = by_id(pcollect(progress_cli([open_item()], shows, calls), tmp_path))["helper#21"]
+    assert [c for c in calls if c[:3] == ["bot", "item", "show"]][0] == ["bot", "item", "show", "21", "--json"]
+    assert item.asked_codes == asked(("D-7", C1))
+    assert [ln["ref"] for ln in item.to_payload()["progress"]] == ["e2", "e1"]
+    calls.clear()
+    pcollect(progress_cli([open_item()], shows, calls), tmp_path)
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+
+
+def test_orca_asked_codes_need_send_progress():
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1)]}
+    item = by_id(pcollect(progress_cli([open_item()], shows), progress=False))["helper#21"]
+    assert item.asked_codes is None and "asked_codes" not in item.to_payload()
+
+
+def test_orca_open_question_wins_over_another_items_history():
+    """A code an item's open question or description names now is sent by that item only, never from another
+    item's history, so the item the owner is answering on gets the decision."""
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Also (D-8)", chat=C1)],
+             22: [event(3, text="Next? (D-9)", chat=C1)]}
+    items = [open_item(), open_item(number=22, links=[{"kind": "pr", "ref": "acme/app#8"}],
+                                    question={"text": "Still open: D-7"})]
+    got = by_id(pcollect(progress_cli(items, shows)))
+    assert got["helper#21"].asked_codes == asked(("D-8", C1))
+    assert (got["helper#22"].decision_codes, got["helper#22"].asked_codes) == (["D-7"], asked(("D-9", C1)))

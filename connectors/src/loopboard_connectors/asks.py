@@ -24,7 +24,7 @@ DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "d
 DECISION_VIAS = ("loopboard", "telegram")
 DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer", "answered_by",
                  "answered_via", "answered_at", "outcome_evidence", "context", "context_source",
-                 "context_drafted")
+                 "context_drafted", "asked_in")
 TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
 TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
 PICK_LETTER = re.compile(r"^[a-z]{1,2}$")
@@ -36,6 +36,10 @@ ANSWER_HOW = "Reply to your agent in chat with the code and your answer."
 TEXT_MAX = 300
 CONTEXT_MAX = 1000
 CONTEXT_SOURCE_MAX = 200
+# Where it was asked (`asked_in`): the kinds of place the Worker stores, and how long its name and reference may be.
+ASKED_KINDS = ("orca_chat", "orca_worker", "telegram", "job")
+ASKED_NAME_MAX = 120
+ASKED_REF_MAX = 100
 CODE_MAX = 40
 URL_MAX = 500
 _STRIP = re.compile(r"[\s_-]+")
@@ -168,11 +172,38 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
             d["context_source"] = " ".join(source.split())
         if drafted is not None:
             d["context_drafted"] = drafted
+    asked = _asked_in(ask.get("asked_in"), drop)
+    if asked is not None:
+        d["asked_in"] = asked
     for k in ("created_at", "closed_at"):  # the ask's own times; not decision keys (no decision for an open ask)
         v = ask.get(k)
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
             d[k] = v
     return d
+
+
+def _asked_in(raw, drop) -> dict | None:
+    """`{kind, name?, ref?}`: an object with a known kind, its name one line cut to ASKED_NAME_MAX and its
+    reference cut to ASKED_REF_MAX (each cut, a value that is not a string or an unknown kind is one drop)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in ASKED_KINDS:
+        drop()
+        return None
+    out = {"kind": raw["kind"]}
+    for key, limit in (("name", ASKED_NAME_MAX), ("ref", ASKED_REF_MAX)):
+        v = raw.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, str) or not v.strip():
+            drop()
+            continue
+        v = " ".join(v.split())
+        if len(v) > limit:
+            drop()
+            v = v[:limit]
+        out[key] = v
+    return out
 
 
 def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str,

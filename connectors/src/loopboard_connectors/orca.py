@@ -5,7 +5,9 @@ Runs four Orca CLI reads only: `bot item list`, `repo list`, `orchestration work
 dispatches becomes one more item that the Orca item claims, as are its PRs. Free text read: title, description,
 done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
-subject, each cut to one plain line (`plainline.plain_line`). With `send_beat` (§ The heartbeat marker), each
+subject, each cut to one plain line (`plainline.plain_line`), and the decision codes in the bot's comments with
+the chat that posted each, kept in the cache and sent as `asked_codes`, so the item names every decision its bot
+asked on it, not only the open one (the Worker links such a code only to an ask born in that chat). With `send_beat` (§ The heartbeat marker), each
 working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
 beat, with the dispatch title as its note, and `beat_idle` when the worker sits idle at its prompt; a settled
 dispatch's beat is its settle time (no read, no note). The owner's comments, report bodies, a worker's progress note, event
@@ -301,15 +303,34 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None) ->
     else:
         raise SourceError("too many item event pages")
     by = ((raw.get("owner") or {}).get("name") if isinstance(raw.get("owner"), dict) else None) or bot
-    new = []
+    new, codes = [], []
     for e in events:
         actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         if e.get("kind") == "commented" and actor.get("kind") == "bot" and e.get("id") and e.get("at"):
             new.append(progress_line(str(e["id"]), _iso(e["at"]), by, "comment", plain_line(data.get("text"))))
+            if isinstance(data.get("text"), str):
+                codes.append([[c, actor.get("chatId")] for c in DCODE.findall(data["text"])])
     last = events[-1]["id"] if events else state.get("last_event")
+    # The decision codes the bot asked on this item, newest first, each with the chat that posted it: an ask leaves
+    # the open question once it is answered, often before the decision reaches Loopboard, so the item keeps naming
+    # it. A code posted again keeps its newest chat.
+    pairs = [p for found in reversed(codes) for p in reversed(found)] + [list(p) for p in state.get("asked") or []]
+    seen, asked = set(), []
+    for code, chat in pairs:
+        if code not in seen:
+            seen.add(code)
+            asked.append([code, chat])
     return {"last_activity": raw.get("lastActivityAt"), "last_event": last,
-            "lines": newest_lines([*reversed(new), *(state.get("lines") or [])])}
+            "lines": newest_lines([*reversed(new), *(state.get("lines") or [])]),
+            "asked": asked[:MAX_CODES]}
+
+
+def asked_codes(asked, *, skip) -> list[dict] | None:
+    """The `asked_codes` payload: the bot's earlier codes `[{code, chat}]`, newest first, at most MAX_CODES, without
+    the codes in `skip` (named now by this item or by another item's open question or description)."""
+    out = [{"code": c, "chat": chat} for c, chat in asked or () if c not in skip][:MAX_CODES]
+    return out or None
 
 
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
@@ -384,6 +405,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         return repo_name(rec, git_remote=git_remote) if rec else None
 
     workers, items = [], []
+    asked: dict[str, list] = {}  # item external id -> [code, chat] its bot asked (history, newest first)
     try:
         for r in raws:
             if r.get("status") not in STATUS:
@@ -409,11 +431,22 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             num = str(r["number"])
             if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
                 st = prog.get(num)
+                if st is not None and "asked" not in st:
+                    # Read before asked codes were kept: read the whole history again once (lines dedupe).
+                    st = {k: v for k, v in st.items() if k != "last_event"}
+                    st["last_activity"] = None
                 if st is None or st.get("last_activity") != r.get("lastActivityAt"):
                     st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st)
                 kept[num] = st
                 it.progress = st["lines"] or None
+                asked[it.external_id] = st.get("asked") or []
             items.append(it)
+        # A code an item's open question or description names now goes with that item only, never from another
+        # item's history: the item being answered on gets the decision.
+        open_now = {c for it in items if it.project_key for c in it.decision_codes or ()}
+        for it in items:
+            if it.external_id in asked:
+                it.asked_codes = asked_codes(asked[it.external_id], skip=open_now)
     except SourceError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError):
