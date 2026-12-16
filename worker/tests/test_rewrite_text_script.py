@@ -183,6 +183,19 @@ def test_an_epic_is_one_field_goal_first():
                                 "\n\nDetails:\n- Runbook: https://example.com/runbook\n- Related: DEMO-12")
 
 
+def test_an_epic_goal_over_95_characters_is_kept_and_the_prompt_says_95():
+    long = "Shoppers see their delivery date on the cart page before they pay, so far fewer orders get cancelled."
+    row = {"kind": "epic", "id": 2, "key": "DEMO-E1", "project_key": "DEMO", "title": "Export clean-up",
+           "goal": EPIC_TEXT}
+    model = FakeModel(*times({**GOOD, "goal": long}))
+    p = rw.propose(row, model)
+    assert p["status"] == "kept" and "goal over 95 characters" in p["error"]
+    assert "at most 15 words and 95 characters" in model.calls[0][0]["content"]
+    task_model = FakeModel(GOOD)
+    rw.propose(task_row(), task_model)
+    assert "at most 15 words and 100 characters" in task_model.calls[0][0]["content"]
+
+
 def test_the_prompt_carries_the_standard_and_the_old_text():
     model = FakeModel(GOOD)
     rw.propose(task_row(), model)

@@ -193,6 +193,14 @@ def test_epic_goal_is_one_short_sentence():
     assert ff.epic_gaps(epic(goal=DESCRIPTION), DOCS) == ["goal_plain"]
 
 
+def test_a_long_epic_goal_is_flagged_only_on_epics_filed_since_the_standard_started():
+    long = "Shoppers see their delivery date on the cart page before they pay, so far fewer orders get cancelled."
+    assert ff.epic_gaps(epic(goal=long + "\n\n" + DESCRIPTION, created_at=ws.STANDARD_SINCE), DOCS) == ["goal_plain"]
+    assert ff.epic_gaps(epic(goal=long + "\n\n" + DESCRIPTION, created_at=ws.STANDARD_SINCE - 1), DOCS) == []
+    # a task goal is held by its 100-character field limit, not by this flag
+    assert "goal_plain" not in ff.task_gaps(task(goal=long[:100]))
+
+
 def test_style_labels_say_what_the_standard_wants():
     assert ff.label("goal_plain") == "Goal is not one short sentence"
     assert ff.label("description_plain") == "Description is not 2-5 short plain sentences"

@@ -8,7 +8,8 @@ upkeep links to one standing task per routine: a new per-revision task (`... rev
 summary repeats an older task's is flagged as a likely duplicate (`find_duplicates`, kept by the cron in
 tasks.likely_duplicate_of). A task also needs a goal, and its goal, description and done when (with its one check at the end) are checked
 against the writing standard (writing_standard.py, docs/design-writing-standard.md); an epic's goal too. A
-missing check at the end is flagged only on tasks filed since the standard started (ws.STANDARD_SINCE).
+missing check at the end is flagged only on tasks filed since the standard started (ws.STANDARD_SINCE), and so
+is an epic goal over ws.EPIC_GOAL_CHARS characters.
 """
 import json
 import re
@@ -116,7 +117,9 @@ def epic_gaps(epic: dict, docs, *, since=None) -> list[str]:
         out.append("type")
     elif _unsure(epic):
         out.append("type_unsure")
-    if ws.goal_problems(ws.epic_goal(epic.get("goal"))):
+    # The goal's character cap (it fits the board card) applies only to epics filed since the standard started.
+    cap = ws.EPIC_GOAL_CHARS if (epic.get("created_at") or 0) >= ws.STANDARD_SINCE else None
+    if ws.goal_problems(ws.epic_goal(epic.get("goal")), max_chars=cap):
         out.append("goal_plain")
     return out
 

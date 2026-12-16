@@ -20,7 +20,7 @@ Every epic and task carries four parts, written in plain English for the person 
 
 | Part | Field | Written as |
 |---|---|---|
-| Goal | `goal` | one short sentence (at most 20 words; a task goal fits in 100 characters) on the outcome for the user or the business. Not a task list, not a note to the agent. |
+| Goal | `goal` | one short sentence (at most 20 words; a task goal fits in 100 characters, an epic goal in 95) on the outcome for the user or the business. Not a task list, not a note to the agent. |
 | Description | `description` | the problem, who it is for and what changes, in 2 to 5 short sentences (each at most 25 words). Plain prose: no headings, lists, tables or code. |
 | Done when | `done_when` | 1 to 5 short outcomes that must be true (`- ...`), each at most 25 words. |
 | One check at the end | `done_when`, last line | the single check that proves it is done (a test run, a read-back, a page to open), as the last line of done when: `Check: ...`. At most 25 words. |
@@ -44,6 +44,13 @@ it is for, what done looks like, how to check it), leave it out rather than gues
 **Epics** have one text field (`goal`, shown as the epic's text). The owner picked paragraphs in that one
 field, with no database change: the goal sentence, the description, `Done when:` with its outcomes and the
 `Check:` line, then `Details:`. The check reads its first paragraph as the goal: one short sentence.
+
+**An epic goal fits its board card.** The board shows an epic's goal in up to 3 lines. Measured on the card
+(17 Dec 2026): the goal box is 218 px wide on every tablet and desktop width (cards get narrower as more columns
+share the screen) and 348 px on a phone, and every real goal cut to 96 characters fit 3 lines while the first broke
+at 97. So an epic goal sentence fits in 95 characters (`EPIC_GOAL_CHARS`). A longer one is flagged as "Goal is not
+one short sentence" on epics filed since the standard started (16 Dec 2026), never refused; the rewrite tool asks
+for 95 and keeps the old text when the model's goal is longer.
 
 ### Before and after
 
@@ -135,7 +142,7 @@ on every open task and epic it already checks, at read time, with no extra D1 ca
 | Kind | Rule | Flagged when | Label |
 |---|---|---|---|
 | task | `goal` | the goal is blank | No goal |
-| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off (`…`), a list or heading, or a note to the agent | Goal is not one short sentence |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off (`…`), a list or heading, or a note to the agent; an epic goal over 95 characters, on epics filed since the standard started | Goal is not one short sentence |
 | task | `description_plain` | the description before `Details:` has fewer than 2 or more than 5 sentences, a sentence over 25 words, headings, lists, tables or code, or is cut off | Description is not 2-5 short plain sentences |
 | task | `done_plain` | the done when (before its `Check:` line) has a line that is not a bullet, no outcome or more than 5, an outcome over 25 words, or a check over 25 words | Done when is not 1-5 short outcomes |
 | task | `check` | the done when has no `Check:` last line, on a task filed since the standard started | No one check at the end |

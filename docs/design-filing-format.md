@@ -112,7 +112,7 @@ the board for the epic cards):
 | task, epic | `type` / `type_unsure` | no change type / an AI type below 0.5 |
 | task | `duplicate` | flagged as a likely duplicate (below) |
 | epic | `goal`, `design`, `plan` | blank goal, no design / plan doc link (or `spec_url` / `plan_url`) |
-| task, epic | `goal_plain` | the goal (an epic's first paragraph) is not one short sentence (writing standard) |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is not one short sentence (writing standard; an epic goal fits in 95 characters) |
 | task | `description_plain`, `done_plain`, `check` | the description is not 2-5 short plain sentences; the done when is not 1-5 short outcomes; it has no `Check:` last line, on tasks filed since 16 Dec 2026 (writing standard) |
 | pr | `key` | an open pull request names no key and closes no issue |
 

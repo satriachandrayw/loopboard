@@ -303,7 +303,7 @@ How to write (plain language):
 - Numbers as digits with their unit; dates as in the old text.
 
 Return only a JSON object with these keys:
-- "goal": one short sentence (at most 15 words and 100 characters) on the outcome for the user or the business. Not a task list and not a note to the agent.
+- "goal": one short sentence (at most 15 words and {goal_chars} characters) on the outcome for the user or the business. Not a task list and not a note to the agent.
 - "description": 2 to 5 short sentences (each at most 25 words): the problem, who it is for, and what changes. Plain prose: no headings, lists, tables or code blocks.
 - "done_when": 1 to 5 short outcomes that must be true when the work is done, each one line (together at most 220 characters).
 - "check": the one check at the end that proves it is done: a test run, a read-back, a page to open. One sentence of at most 25 words, or null.
@@ -373,7 +373,8 @@ def prompt(row: dict, examples: list[dict] | None = None) -> list[dict]:
                "done_when": None if _auto_criteria(dw) else dw}
     if examples is None:
         examples = EXAMPLES if EXAMPLES is not None else load_examples(EXAMPLES_FILE)
-    system = SYSTEM.format(kind=row["kind"], examples=examples_block(examples))
+    goal_chars = ws.EPIC_GOAL_CHARS if row["kind"] == "epic" else GOAL_MAX
+    system = SYSTEM.format(kind=row["kind"], goal_chars=goal_chars, examples=examples_block(examples))
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(old, ensure_ascii=False)}]
 
 
@@ -522,7 +523,7 @@ def standard_problems(kind: str, fields: dict) -> list[str]:
     out = []
     if kind == "epic":
         p = epic_parts(fields.get("goal"))
-        out += [f"goal: {x}" for x in ws.goal_problems(p["goal"])]
+        out += [f"goal: {x}" for x in ws.goal_problems(p["goal"], max_chars=ws.EPIC_GOAL_CHARS)]
         if p["description"]:
             out += [f"description: {x}" for x in ws.description_problems(p["description"])]
         if p["criteria"]:
@@ -756,7 +757,10 @@ def shape_problems(kind: str, old: dict, new: dict) -> list[str]:
 
 def limits(kind: str, fields: dict) -> list[str]:
     if kind == "epic":
-        return ["text over 2000 characters"] if len(fields.get("goal") or "") > EPIC_MAX else []
+        out = ["text over 2000 characters"] if len(fields.get("goal") or "") > EPIC_MAX else []
+        if len(ws.epic_goal(fields.get("goal"))) > ws.EPIC_GOAL_CHARS:  # the goal sentence fits its board card
+            out.append(f"goal over {ws.EPIC_GOAL_CHARS} characters")
+        return out
     out = []
     for k, cap, name in (("goal", GOAL_MAX, "goal"), ("description", DESCRIPTION_MAX, "description"),
                          ("done_when", DONE_WHEN_MAX, "done when")):

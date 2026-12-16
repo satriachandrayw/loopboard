@@ -1,7 +1,9 @@
 """The writing standard for epic and task text (docs/design-writing-standard.md), as checks.
 
 Plain PRD style, written for a person who reads the board, not for the agent doing the run:
-- Goal: one short sentence (at most GOAL_WORDS words) on the outcome for the user or the business.
+- Goal: one short sentence (at most GOAL_WORDS words) on the outcome for the user or the business. An epic's
+  goal sentence fits in EPIC_GOAL_CHARS characters, so it shows whole in its board card's 3 lines; a task goal
+  keeps its field limit of 100 (source_text.GOAL_MAX).
 - Description: the problem, who it is for and what changes, in 2 to 5 short sentences (each at most
   SENTENCE_WORDS words). A `Details:` line may follow the sentences; what sits under it (paths, commands,
   links, numbers the agent needs) is kept as written and not read by the check.
@@ -22,6 +24,9 @@ from .model import AUTO_DONE_WHEN
 from .source_text import _HEADING, _LIST, _TO_AGENT, _sentences
 
 GOAL_WORDS = 20
+# Measured on the board card (17 Dec 2026): its goal box is 218 px wide from 1024 to 1440 and 348 px on a phone;
+# every real goal cut to 96 characters fit 3 lines there and the first broke at 97. One character of margin.
+EPIC_GOAL_CHARS = 95
 SENTENCE_WORDS = 25
 DESCRIPTION_SENTENCES = (2, 5)
 DONE_OUTCOMES = (1, 5)
@@ -66,7 +71,8 @@ def _structured(text: str) -> bool:
     return False
 
 
-def goal_problems(goal: str | None) -> list[str]:
+def goal_problems(goal: str | None, max_chars: int | None = None) -> list[str]:
+    """`max_chars`: the goal's character cap (EPIC_GOAL_CHARS for an epic; a task goal is held by its field limit)."""
     g = (goal or "").strip()
     if not g:
         return []
@@ -81,6 +87,8 @@ def goal_problems(goal: str | None) -> list[str]:
         out.append("more than one sentence")
     if words(g) > GOAL_WORDS:
         out.append(f"over {GOAL_WORDS} words")
+    if max_chars is not None and len(g) > max_chars:
+        out.append(f"over {max_chars} characters")
     return out
 
 

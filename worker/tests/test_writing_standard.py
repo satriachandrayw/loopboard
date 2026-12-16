@@ -111,3 +111,15 @@ def test_epic_text_checks_only_its_first_paragraph_as_the_goal():
     assert ws.epic_goal(GOAL + "\n\n" + DESCRIPTION) == GOAL
     assert ws.goal_problems(ws.epic_goal(GOAL + "\n\n" + DESCRIPTION)) == []
     assert "more than one sentence" in ws.goal_problems(ws.epic_goal(DESCRIPTION))
+
+
+def test_an_epic_goal_is_capped_at_the_characters_that_fit_a_board_card():
+    """Measured on the board card (218 px goal box at 1024 to 1440, 348 px on a phone): every real goal cut to
+    96 characters fits its 3 lines and the first breaks at 97, so an epic goal is flagged over 95."""
+    assert ws.EPIC_GOAL_CHARS == 95
+    fits = "Shoppers see their delivery date on the cart page before they pay, so fewer orders get cancelled."[:95]
+    assert len(fits) == 95 and ws.goal_problems(fits, max_chars=ws.EPIC_GOAL_CHARS) == []
+    long = "Shoppers see their delivery date on the cart page before they pay, so far fewer orders get cancelled."
+    assert len(long) > 95
+    assert ws.goal_problems(long, max_chars=ws.EPIC_GOAL_CHARS) == ["over 95 characters"]
+    assert ws.goal_problems(long) == []  # a task goal keeps its own 100-character field limit

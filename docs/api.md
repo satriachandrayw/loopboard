@@ -553,7 +553,7 @@ epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missi
 | task, epic | `type_unsure` | set by the AI below 0.5 confidence | Type unsure: AI says chore (42%) |
 | task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
 | epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link and no `spec_url` / `plan_url` | No goal / No design link / No plan link |
-| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off, a list or heading, or a note to the agent | Goal is not one short sentence |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off, a list or heading, or a note to the agent; an epic's goal is also flagged over 95 characters (it no longer fits the board card's 3 lines) when the epic was created since the writing standard started (16 Dec 2026) | Goal is not one short sentence |
 | task | `description_plain` | the description before a `Details:` line has fewer than 2 or more than 5 sentences, a sentence over 25 words, headings, lists, tables or code, or is cut off | Description is not 2-5 short plain sentences |
 | task | `done_plain` | the done when (before its `Check:` line) has a line that is not a bullet, no outcome or more than 5, an outcome over 25 words, or a check over 25 words | Done when is not 1-5 short outcomes |
 | task | `check` | the done when has no `Check:` (or `One check at the end:`) last line, on a task created since the writing standard started (16 Dec 2026) | No one check at the end |
@@ -861,7 +861,8 @@ Ask fields are stripped and blank counts as missing. An epic whose `waiting_on` 
 `question` and `answer_how`: 422 `An epic waiting on a human needs a question and how to answer.`
 `goal` is the epic's description (shown as "Description" in the UI): required, at most 2000
 characters, stored stripped; missing, null, empty or whitespace-only is 422. Its first paragraph is the
-epic's goal, one short sentence on the outcome (docs/design-writing-standard.md; flagged, never refused).
+epic's goal, one short sentence on the outcome in at most 95 characters, so it shows whole on the board card
+(docs/design-writing-standard.md; flagged, never refused).
 `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`) is required unless
 `manual_column` is `canceled` (422 otherwise). Epic keys are `<PROJECT>-E<n>`, numbered per
 project from 1. 201, 404 unknown project.
