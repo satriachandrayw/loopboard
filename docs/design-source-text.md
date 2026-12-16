@@ -14,7 +14,8 @@ rewrite pass of docs/design-writing-standard.md stores a plain rewrite).
 | Hermes Kanban | the card body | `body`, with `[kanban] send_body = true` (already in `kanban list --json`, no extra read) |
 | Orca items | the item's description and done-means | `task_description` and `task_done_when`, as before (no change) |
 
-GitHub pull requests and Paperclip issues send no text. Kanban results, summaries and comments, and Orca
+GitHub pull requests and Paperclip issues send no text. A task made from a pull request takes the text of a
+linked issue instead ([below](#a-task-made-from-a-pull-request)). Kanban results, summaries and comments, and Orca
 comments and worker reports, stay unread.
 
 Changed by issue #20 (planned 14 Dec 2026, `docs/design-task-page-f.md` § Nothing orphaned): with
@@ -61,6 +62,10 @@ Plain rules, no model:
   sentence that only cites a ruling (`The owner's ruling R2 b (2 Jan 2026).`) or only places the card
   (`Part 2 of 3 of ...`, `Card 1 of 3 for ...`, `Follow-up to PR #12.`) gives way to the next one. A
   body with nothing else has no goal: an empty goal is better than an instruction.
+
+  A source with no body at all but its own done-when (an Orca item with a done-means and no description)
+  takes the goal from the done-means: its first usable sentence, by the same rules. The done-means is the
+  only text its owner wrote about the outcome; the item's title is already the task's title.
 - **Description**: the body, trimmed, without the done-when block it gave (the page shows that block under
   "Done when"). Run notes, the sections a runner or reviewer puts on top of a card after it was
   written (`Review round N`, `Round N`, `SEND-BACK`, `Fix round`, `Resume note`, `Re-run note`,
@@ -80,6 +85,9 @@ that is only an older connector's `Created from <url>` counts as no text.
 ## Following the source until a person edits
 
 - A task made from an item with text gets `text_from_source = 1`.
+- A task still at its defaults (no goal, the "Created from" description, the automatic done when) holds nothing a
+  person wrote, so the first ingest that sends its source's text fills it and sets `text_from_source = 1`, even
+  when the task was made before the source had text.
 - Each ingest of an item that sends text (and is not older than the stored row) recomputes its task's three
   fields; when one differs, one `task.updated` event (`from_source: "<source>:<external_id>"` and the new
   values) and the update are written. Same text, no write.
@@ -89,11 +97,21 @@ that is only an older connector's `Created from <url>` counts as no text.
   the rewrite tool's does, so the task read can say since when (`stopped_following_source`) and the page says
   under the description that the text no longer follows its source, with the source's link.
 
+## A task made from a pull request
+
+A pull request sends no text, but it is often linked to the issue it works on, whose text the board stores. A
+task made from a pull request (its origin item is a `github` item with no stored text) takes the text of its
+oldest linked `github-issues` item that holds text, by the same rules as a task made from that issue, and
+follows it on each ingest of that issue, until a person edits the task. Only the oldest linked issue counts, so
+two linked issues never take turns. The page's "no longer follows its source" note names that issue.
+
 ## Backfill of older tasks
 
 `worker/scripts/backfill_task_text.py` (one-off): tasks whose description still starts with "Created from"
-get, from their origin item's stored text, only the fields still at their default; a task with all three at
-their default also gets `text_from_source = 1`. Dry run by default (counts per source and 5 samples);
+get, from their origin item's stored text (for a task made from a pull request: its oldest linked issue with
+text), only the fields still at their default; a task whose fields are then each its default or its source's
+also gets `text_from_source = 1`. `--all` lists every task filled with its goal, and every task that keeps only
+its "Created from" line with the reason (its source holds no text). Dry run by default (counts per source and 5 samples);
 `--apply --out DIR` writes the undo file first and guards each update on the description it read; `--undo`
 restores. `--texts FILE.json` gives text for items with none stored yet (a dry run before the first sync).
 

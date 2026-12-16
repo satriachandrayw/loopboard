@@ -92,6 +92,78 @@ def test_text_that_adds_nothing_is_counted_apart(tmp_path, capsys):
     assert "orca  candidates 1  fill 0  nothing new 1  no text 0" in capsys.readouterr().out
 
 
+def test_an_orca_item_with_only_a_done_means_fills_the_goal_and_follows(tmp_path, capsys):
+    """The 8 live Orca tasks: done when already the item's done-means, no goal. The goal comes from the
+    done-means, and since every field is now the source's, the task follows it."""
+    db = copy(tmp_path)
+    conn = sqlite3.connect(db)
+    conn.execute("update items set body = null where external_id = 'pino#4'")
+    conn.execute("update tasks set goal = null, done_when = 'Uploads retry' where key = 'DEMO-3'")
+    conn.commit()
+    conn.close()
+    assert bf.main(["--sqlite", str(db), "--apply", "--out", str(tmp_path)]) == 0
+    assert "orca  candidates 1  fill 1  nothing new 0  no text 0" in capsys.readouterr().out
+    assert tasks(db)["DEMO-3"] == {"key": "DEMO-3", "goal": "Uploads retry", "description": "Created from orca:pino#4",
+                                   "done_when": "Uploads retry", "text_from_source": 1}
+
+
+PR_URL = "https://github.com/acme/app/pull/7"
+
+
+def pr_copy(tmp_path, *, issue_body="Fix the signup. It drops users.\n\nDone when: a user signs up.") -> Path:
+    """The copy plus DEMO-6, made from a pull request, linked to issue acme/app#8 (and DEMO-7, a PR task with no
+    linked issue)."""
+    db = copy(tmp_path)
+    conn = sqlite3.connect(db)
+    rows = [(6, "github", "acme/app#7", PR_URL, None, 6), (7, "github-issues", "acme/app#8", ISSUE_URL[:-1] + "8",
+                                                            issue_body, 6),
+            (8, "github", "acme/app#9", PR_URL[:-1] + "9", None, 7)]
+    for iid, src, ext, url, body, tid in rows:
+        conn.execute("insert into items(id, source, external_id, url, title, status_category, filing, project_id, "
+                     "body, last_activity_at, created_at, updated_at) "
+                     "values (?, ?, ?, ?, 't', 'todo', 'standalone', 1, ?, 1, 1, 1)", (iid, src, ext, url, body))
+    for tid, key, origin, url in ((6, "DEMO-6", 6, PR_URL), (7, "DEMO-7", 8, PR_URL[:-1] + "9")):
+        conn.execute("insert into tasks(id, project_id, seq, key, summary, description, done_when, owner, waiting_on, "
+                     "reporter, refs, origin_item_id, last_activity_at, created_at, updated_at) values "
+                     "(?, 1, ?, ?, 's', ?, ?, 'o', 'agent:o', 'r', '[]', ?, 1, 1, 1)",
+                     (tid, tid, key, f"Created from {url}", AUTO_DONE_WHEN, origin))
+    for iid, tid in ((6, 6), (7, 6), (8, 7)):
+        conn.execute("update items set task_id = ? where id = ?", (tid, iid))
+    conn.commit()
+    conn.close()
+    return db
+
+
+def test_a_task_made_from_a_pr_takes_its_linked_issues_text(tmp_path, capsys):
+    db = pr_copy(tmp_path)
+    assert bf.main(["--sqlite", str(db), "--samples", "20", "--apply", "--out", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "github  candidates 2  fill 1  nothing new 0  no text 1" in out
+    assert "DEMO-6  [todo]  github-issues:acme/app#8 (linked to github:acme/app#7)" in out
+    assert tasks(db)["DEMO-6"] == {"key": "DEMO-6", "goal": "Fix the signup.", "description":
+                                   "Fix the signup. It drops users.", "done_when": "a user signs up.",
+                                   "text_from_source": 1}
+    assert tasks(db)["DEMO-7"]["goal"] is None
+
+
+def test_the_listing_names_every_task_that_stays_empty_and_why(tmp_path, capsys):
+    db = pr_copy(tmp_path)
+    assert bf.main(["--sqlite", str(db), "--all"]) == 0
+    out = capsys.readouterr().out
+    assert "Stays \"Created from\" only (" in out
+    assert "  DEMO-7  [todo]  github:acme/app#9  a pull request, with no linked issue that holds text" in out
+    assert "  DEMO-2  [todo]  kanban:t_1  its source holds no text" in out
+    assert "  DEMO-6  [todo]  -> goal: 'Fix the signup.'" in out
+    assert "DEMO-6  [todo]  github" not in out.split("Stays")[1]
+
+
+def test_a_task_whose_issue_gives_a_description_but_no_goal_is_not_left_empty(tmp_path, capsys):
+    db = pr_copy(tmp_path, issue_body="- a list\n- only")
+    assert bf.main(["--sqlite", str(db), "--all"]) == 0
+    stays = capsys.readouterr().out.split("Stays")[1]
+    assert "DEMO-6" not in stays and "DEMO-7" in stays
+
+
 def test_apply_fills_only_default_fields_and_undo_restores(tmp_path, capsys):
     db = copy(tmp_path)
     before = tasks(db)

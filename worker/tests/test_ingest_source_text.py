@@ -210,3 +210,121 @@ async def test_body_limit(make_app, client_for):
     assert r.status_code == 422
     r = await post(client_for, app, t, [item(body="x" * 16000)])
     assert r.status_code == 200, r.text
+
+
+async def test_orca_item_with_only_a_done_means_gets_a_goal_from_it(make_app, client_for):
+    app, repo, t = await app_for(make_app, client_for, source="orca")
+    await post(client_for, app, t, [item(external_id="bot#7", project_key="DEMO", own_task=True,
+                                         task_done_when="A verdict on v5, sent to the owner")], source="orca")
+    task = await task_of(repo, "bot#7")
+    assert text(task) == ("A verdict on v5, sent to the owner", "Created from orca:bot#7",
+                          "A verdict on v5, sent to the owner")
+    assert task["text_from_source"] == 1
+
+
+async def test_a_task_made_before_its_source_had_text_takes_it_on_the_next_sync(make_app, client_for):
+    """A task still at its defaults ("Created from", no goal, the auto done when) has nothing a person wrote:
+    the first sync that sends its source's text fills it and it follows from then on."""
+    app, repo, t = await app_for(make_app, client_for)
+    bare = issue()
+    del bare["body"]
+    await post(client_for, app, t, [bare], source="github-issues")
+    task = await task_of(repo, "o/r#8")
+    assert text(task) == (None, f"Created from {URL}", AUTO_DONE_WHEN) and task["text_from_source"] == 0
+    await post(client_for, app, t, [issue(last_activity_at=T2)], source="github-issues")
+    task = await task_of(repo, "o/r#8")
+    assert task["goal"] == "Cards get the source text." and task["text_from_source"] == 1
+    assert task["done_when"] == "a card shows it; tests pass."
+
+
+async def test_a_task_a_person_wrote_on_is_not_taken_over_by_late_text(make_app, client_for):
+    app, repo, t = await app_for(make_app, client_for)
+    bare = issue()
+    del bare["body"]
+    await post(client_for, app, t, [bare], source="github-issues")
+    key = (await task_of(repo, "o/r#8"))["key"]
+    person = bearer(await add_token(repo, name="person", scopes="read,write,human"))
+    async with client_for(app) as c:
+        r = await c.patch(f"/api/tasks/{key}", json={"goal": "My goal."}, headers=person)
+    assert r.status_code == 200, r.text
+    await post(client_for, app, t, [issue(last_activity_at=T2)], source="github-issues")
+    task = await task_of(repo, "o/r#8")
+    assert text(task) == ("My goal.", f"Created from {URL}", AUTO_DONE_WHEN) and task["text_from_source"] == 0
+
+
+PR_URL = "https://github.com/o/r/pull/12"
+
+
+async def pr_task(make_app, client_for):
+    """A task made from a pull request (no text), then an issue linked to that task."""
+    app, repo, gh = await app_for(make_app, client_for, source="github")
+    issues = await add_token(repo, name="issues-bot", scopes="ingest", source="github-issues")
+    await post(client_for, app, gh, [item(external_id="o/r#12", title="feat: cards", url=PR_URL,
+                                          epic_key="DEMO-E1")], source="github")
+    task = await repo.first("select t.* from tasks t join items i on i.id = t.origin_item_id "
+                            "where i.external_id = 'o/r#12'")
+    assert text(task) == (None, f"Created from {PR_URL}", AUTO_DONE_WHEN)
+    return app, repo, gh, issues, task["key"]
+
+
+async def pr_made(repo):
+    return await repo.first("select t.* from tasks t join items i on i.id = t.origin_item_id "
+                            "where i.external_id = 'o/r#12'")
+
+
+async def test_a_task_made_from_a_pr_takes_its_linked_issues_text(make_app, client_for):
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    r = await post(client_for, app, issues, [issue(task_key=key, own_task=False)], source="github-issues")
+    assert r.status_code == 200 and r.json()["linked_task"] == 1, r.text
+    task = await pr_made(repo)
+    assert text(task) == ("Cards get the source text.",
+                          "Owner, 14 Dec 2026: \"cards are empty\".\n\nCards get the source text. Then more.",
+                          "a card shows it; tests pass.")
+    assert task["text_from_source"] == 1
+    ev = await repo.query("select payload from events where subject_type = 'task' and kind = 'task.updated'")
+    assert [json.loads(e["payload"])["from_source"] for e in ev] == ["github-issues:o/r#8"]
+    # It follows the issue as a task made from the issue does.
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False, body="New words.", last_activity_at=T2)],
+               source="github-issues")
+    assert (await pr_made(repo))["description"] == "New words."
+    # The PR's own syncs carry no text and leave it.
+    await post(client_for, app, gh, [item(external_id="o/r#12", title="feat: cards", url=PR_URL, epic_key="DEMO-E1",
+                                          last_activity_at=T3)], source="github")
+    assert (await pr_made(repo))["description"] == "New words."
+
+
+async def test_a_pr_task_with_two_linked_issues_follows_the_oldest_link(make_app, client_for):
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False)], source="github-issues")
+    await post(client_for, app, issues, [issue(external_id="o/r#9", url=URL[:-1] + "9", task_key=key, own_task=False,
+                                               body="Other issue.\n\nDone when: other.")], source="github-issues")
+    assert (await pr_made(repo))["goal"] == "Cards get the source text."
+
+
+async def test_a_person_edit_stops_a_pr_task_following_its_issue(make_app, client_for):
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False)], source="github-issues")
+    person = bearer(await add_token(repo, name="person", scopes="read,write,human"))
+    async with client_for(app) as c:
+        r = await c.patch(f"/api/tasks/{key}", json={"done_when": "My criteria."}, headers=person)
+        assert r.status_code == 200, r.text
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False, body="Rewritten.", last_activity_at=T2)],
+               source="github-issues")
+    task = await pr_made(repo)
+    assert (task["done_when"], task["description"], task["text_from_source"]) == (
+        "My criteria.", "Owner, 14 Dec 2026: \"cards are empty\".\n\nCards get the source text. Then more.", 0)
+    # The page says the text no longer follows its issue (the item it followed), not the pull request.
+    async with client_for(app) as c:
+        out = (await c.get(f"/api/tasks/{key}", headers=person)).json()
+    assert out["stopped_following_source"]["item"]["external_id"] == "o/r#8"
+
+
+async def test_an_issue_linked_to_a_task_made_from_another_issue_changes_nothing(make_app, client_for):
+    """Only a task whose origin holds no text (a pull request) takes a linked issue's text."""
+    app, repo, t = await app_for(make_app, client_for)
+    await post(client_for, app, t, [issue()], source="github-issues")
+    key = (await task_of(repo, "o/r#8"))["key"]
+    await post(client_for, app, t, [issue(external_id="o/r#9", url=URL[:-1] + "9", task_key=key, own_task=False,
+                                          body="Other issue.\n\nDone when: other.")], source="github-issues")
+    task = await repo.first("select * from tasks where key = ?", (key,))
+    assert task["goal"] == "Cards get the source text."

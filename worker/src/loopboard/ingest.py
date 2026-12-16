@@ -24,7 +24,7 @@ import re
 from . import ask_tasks
 from . import decisions as dec
 from .derive import effective_category, live_links
-from .model import MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
+from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
 from .writes import auto_task_stmts, source_task_text
@@ -541,26 +541,46 @@ def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
         ]
 
 
+# A task still at its defaults: no goal, the "Created from" description, the auto done when. Nothing a person or the
+# rewrite tool wrote, so a source's text may fill it even with `text_from_source = 0` (made before the text came).
+AT_DEFAULTS = ("(coalesce(trim(goal), '') = '' and description like 'Created from %' "
+               "and coalesce(trim(done_when), '') in ('', ?))")
+# The task made from a pull request (an item with no text) that this issue is linked to, when this issue is its
+# oldest linked issue with text: one issue, so two linked issues never take turns.
+PR_TASK_OF_ISSUE = (
+    f"id = (select task_id from items where id = {ITEM_ID}) "
+    "and origin_item_id in (select id from items where source = 'github' and body is null and done_means is null) "
+    "and (select min(l.id) from items l where l.task_id = tasks.id and l.source = 'github-issues' "
+    f"and coalesce(trim(l.body), '') != '') = {ITEM_ID}")
+
+
 def _follow_source_text(texts, *, source, stmts, actor, via, now):
     """The task made from an item that sent its text takes the goal, description and done when that text
-    gives, while no person has edited them (`text_from_source = 1`; docs/design-source-text.md). Idempotent
-    SQL: the event and the update only fire when a value differs."""
+    gives, while no person has edited them (`text_from_source = 1`, or every field still at its default);
+    a GitHub issue's text also goes to the task made from a pull request it is linked to (PR_TASK_OF_ISSUE),
+    as a pull request has none (docs/design-source-text.md). Idempotent SQL: the event and the update only fire
+    when a value differs."""
     for ext, item in texts.items():
         t = source_task_text(item)
         if not t["text_from_source"]:
             continue
         vals = (t["goal"], t["description"], t["done_when"])
-        where = (f"origin_item_id = {ITEM_ID} and text_from_source = 1 and merged_into is null "
-                 "and (goal is not ? or description is not ? or done_when is not ?)")
-        # The event reads the task before the update below: each field as {"from": old, "to": new}.
-        payload = ("json_object('from_source', ?, " + ", ".join(
-            f"'{k}', json_object('from', {k}, 'to', ?)" for k in ("goal", "description", "done_when")) + ")")
-        stmts += [
-            (EVENT + f"select ?, ?, ?, 'task', id, 'task.updated', {payload} from tasks where " + where,
-             (now, actor, via, f"{source}:{ext}", *vals, source, ext, *vals)),
-            ("update tasks set goal = ?, description = ?, done_when = ?, updated_at = ? where " + where,
-             (*vals, now, source, ext, *vals)),
-        ]
+        whom = [(f"origin_item_id = {ITEM_ID}", (source, ext))]
+        if source == "github-issues":
+            whom.append((PR_TASK_OF_ISSUE, (source, ext, source, ext)))
+        for which, args in whom:
+            where = (f"{which} and merged_into is null and (text_from_source = 1 or {AT_DEFAULTS}) "
+                     "and (goal is not ? or description is not ? or done_when is not ?)")
+            wargs = (*args, AUTO_DONE_WHEN, *vals)
+            # The event reads the task before the update below: each field as {"from": old, "to": new}.
+            payload = ("json_object('from_source', ?, " + ", ".join(
+                f"'{k}', json_object('from', {k}, 'to', ?)" for k in ("goal", "description", "done_when")) + ")")
+            stmts += [
+                (EVENT + f"select ?, ?, ?, 'task', id, 'task.updated', {payload} from tasks where " + where,
+                 (now, actor, via, f"{source}:{ext}", *vals, *wargs)),
+                ("update tasks set goal = ?, description = ?, done_when = ?, text_from_source = 1, updated_at = ? "
+                 "where " + where, (*vals, now, *wargs)),
+            ]
 
 
 DECISIONS_NAMED_SQL = (

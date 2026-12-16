@@ -86,7 +86,7 @@ def test_orca_done_means_wins_and_description_stays_whole():
 
 
 def test_done_means_alone():
-    assert task_text(None, done_means="  It ships ") == {"goal": None, "description": None, "done_when": "It ships"}
+    assert task_text(None, done_means="  It ships ") == {"goal": "It ships", "description": None, "done_when": "It ships"}
 
 
 def test_nothing_usable():
@@ -272,3 +272,29 @@ def test_card_without_notes_keeps_its_description_byte_for_byte():
 def test_crlf_and_blank_runs():
     t = task_text("First line.\r\n\r\n\r\n\r\nSecond.\r\n")
     assert t["description"] == "First line.\n\nSecond."
+
+
+def test_an_item_with_only_a_done_means_takes_its_goal_from_it():
+    """An Orca item with no description: the done-means is the only text its owner wrote about the outcome, so
+    its first usable sentence is the goal as well as the done when."""
+    t = task_text(None, "Readout of the live test with a verdict, sent to the owner. Then the fixes.")
+    assert t == {"goal": "Readout of the live test with a verdict, sent to the owner.", "description": None,
+                 "done_when": "Readout of the live test with a verdict, sent to the owner. Then the fixes."}
+    assert task_text("", "Uploads retry")["goal"] == "Uploads retry"
+    long = "Both projects ready for a dry triage run: old agents paused, budgets, labels, review check, mapping"
+    assert task_text(None, long + "; no runs yet")["goal"] == _cut(long + "; no runs yet")
+
+
+def _cut(s):
+    from loopboard.source_text import _cut_words
+    return _cut_words(s, GOAL_MAX)
+
+
+def test_a_done_means_never_gives_the_goal_when_the_body_has_text():
+    """A description that gives no goal keeps none (an empty goal is better than an instruction)."""
+    body = "Your earlier run already finished this card: the commits are in this worktree."
+    assert task_text(body, "Uploads retry")["goal"] is None
+
+
+def test_a_done_means_that_is_a_note_to_the_agent_gives_no_goal():
+    assert task_text(None, "Do not run the tests; report back.")["goal"] is None

@@ -1,7 +1,9 @@
 """One-off backfill for the source-text release (docs/design-source-text.md): tasks made from an item before it
 still say "Created from <origin>" and have no goal or criteria. For each such task this fills, from its origin
 item's source text, only the fields that still hold their default (an empty goal, the "Created from" description,
-the auto done when); a task with every field at its default then follows its source like a new one.
+the auto done when); a task whose every field is then its default or its source's follows its source like a new one.
+A task made from a pull request (no text) takes the text of its oldest linked issue that holds text, as the ingest
+does (ingest.PR_TASK_OF_ISSUE). `--all` lists every task it fills and every one that stays "Created from" only.
 
   uv run python scripts/backfill_task_text.py --sqlite COPY.db [--snapshot ROWS.json]   # dry run on a copy
   uv run python scripts/backfill_task_text.py --d1                                     # dry run on live D1
@@ -35,7 +37,16 @@ CANDIDATES = (
     "select t.id, t.key, t.status, t.goal, t.description, t.done_when, t.text_from_source, "
     "i.source, i.external_id, i.url, i.body, i.done_means from tasks t join items i on i.id = t.origin_item_id "
     "where t.description like 'Created from %' and t.merged_into is null order by t.id")
+# Issues with text linked to a candidate task, oldest link first: the text of a task made from a pull request.
+LINKED_ISSUES = (
+    "select i.task_id, i.source, i.external_id, i.url, i.body, i.done_means from items i "
+    "where i.source = 'github-issues' and coalesce(trim(i.body), '') != '' and i.task_id in "
+    "(select id from tasks where description like 'Created from %' and merged_into is null) order by i.id")
 FIELDS = ("goal", "description", "done_when", "text_from_source")
+# Why a task keeps only its "Created from" line, by the source of the item it was made from.
+NO_TEXT = {"github": "a pull request, with no linked issue that holds text",
+           "paperclip": "a Paperclip issue: the connector sends no text",
+           "hermes-asks": "an ask: the connector sends no text (its question is on the task)"}
 
 
 def _blank(v) -> bool:
@@ -45,13 +56,20 @@ def _blank(v) -> bool:
 async def plan(repo, *, texts: dict) -> dict:
     """Every candidate task, what it gets, and counts per source. Writes nothing."""
     rows = await repo.query(CANDIDATES)
-    changes, counts = [], {}
+    issues: dict = {}
+    for i in await repo.query(LINKED_ISSUES):
+        issues.setdefault(i["task_id"], i)
+    changes, counts, empty = [], {}, []
     for r in rows:
         ref = f"{r['source']}:{r['external_id']}"
         given = texts.get(ref) or {}
         item = {"source": r["source"], "external_id": r["external_id"], "url": r["url"],
                 "body": r["body"] if r["body"] is not None else given.get("body"),
                 "done_means": r["done_means"] if r["done_means"] is not None else given.get("done_means")}
+        if r["source"] == "github" and item["body"] is None and item["done_means"] is None and r["id"] in issues:
+            i = issues[r["id"]]
+            item = {k: i[k] for k in ("source", "external_id", "url", "body", "done_means")}
+            ref = f"github-issues:{i['external_id']} (linked to {ref})"
         c = counts.setdefault(r["source"], Counter())
         c["candidates"] += 1
         new = source_task_text(item)
@@ -65,15 +83,21 @@ async def plan(repo, *, texts: dict) -> dict:
             if (_blank(old["done_when"]) or old["done_when"].strip() == AUTO_DONE_WHEN) and \
                     new["done_when"] != AUTO_DONE_WHEN:
                 to["done_when"] = new["done_when"]
-            defaults = _blank(old["goal"]) and (_blank(old["done_when"]) or old["done_when"].strip() == AUTO_DONE_WHEN)
+            # Every field its default or already the source's: nothing a person wrote, so it follows the source.
+            defaults = (_blank(old["goal"]) or old["goal"] == new["goal"]) and \
+                (_blank(old["done_when"]) or old["done_when"].strip() in (AUTO_DONE_WHEN, new["done_when"]))
             to["text_from_source"] = 1 if defaults else old["text_from_source"]
+        if _blank(to["goal"]) and (_blank(to["done_when"]) or to["done_when"].strip() == AUTO_DONE_WHEN) \
+                and to["description"].startswith("Created from "):
+            empty.append({"key": r["key"], "status": r["status"], "ref": ref,
+                          "why": "its source holds no text" if r["source"] not in NO_TEXT else NO_TEXT[r["source"]]})
         if to == old:
             c["nothing new" if new["text_from_source"] else "no text"] += 1
             continue
         c["fill"] += 1
         changes.append({"id": r["id"], "key": r["key"], "status": r["status"], "source": r["source"],
                         "ref": ref, "old": old, "new": to})
-    return {"counts": {s: dict(c) for s, c in sorted(counts.items())}, "changes": changes}
+    return {"counts": {s: dict(c) for s, c in sorted(counts.items())}, "changes": changes, "empty": empty}
 
 
 def _stmts(ch, *, frm, to, now, note) -> list:
@@ -114,6 +138,16 @@ async def undo(repo, p, *, now) -> dict:
 def _short(v, n=160) -> str:
     v = (v or "").replace("\n", " / ")
     return v if len(v) <= n else v[:n - 1] + "…"
+
+
+def full_listing(p: dict) -> str:
+    """Every task the plan fills, with the goal it gets, then every one that stays "Created from" only and why."""
+    out = [f"Fills ({len(p['changes'])}):"]
+    for ch in p["changes"]:
+        out.append(f"  {ch['key']}  [{ch['status']}]  -> goal: {_short(ch['new']['goal'], 110)!r}  ({ch['ref']})")
+    out += ["", f"Stays \"Created from\" only ({len(p['empty'])}):"]
+    out += [f"  {e['key']}  [{e['status']}]  {e['ref']}  {e['why']}" for e in p["empty"]]
+    return "\n".join(out)
 
 
 def listing(p: dict, samples: int = 5) -> str:
@@ -159,6 +193,8 @@ async def run(args) -> int:
     texts = json.loads(Path(args.texts).read_text()) if args.texts else {}
     p = await plan(repo, texts=texts)
     print(listing(p, args.samples))
+    if args.all:
+        print("\n" + full_listing(p))
     if args.json:
         Path(args.json).write_text(json.dumps(p, indent=1))
     if not args.apply:
@@ -184,6 +220,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", metavar="DIR", help="where --apply writes its undo file")
     ap.add_argument("--json", metavar="FILE", help="also write the plan as JSON")
     ap.add_argument("--samples", type=int, default=5)
+    ap.add_argument("--all", action="store_true", help="list every task filled and every one left empty")
     args = ap.parse_args(argv)
     if args.snapshot and not args.sqlite:
         ap.error("--snapshot needs --sqlite")

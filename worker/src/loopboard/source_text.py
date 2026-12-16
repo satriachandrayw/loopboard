@@ -13,7 +13,8 @@ done-when where the source has one (Orca's done-means). Plain rules, no model:
   "Same file scope.", "Do not run ...") or with a path alone is not prose, a sentence that only cites a
   ruling ("Approved on 3 Jan 2026 (D-12).") or only places the card ("Part 2 of 3 of ...") gives way to
   the next, and a text with nothing else has no goal. "Part of ..." lines, lists and code are skipped;
-  of an attribution line ("Name, 14 Dec 2026: ...") only unquoted words after the colon count.
+  of an attribution line ("Name, 14 Dec 2026: ...") only unquoted words after the colon count. With no body at
+  all, the explicit done-when's first usable sentence is the goal (an Orca item with only a done-means).
 - description: the body, trimmed, without the done-when block it gave, with the run notes a runner or
   reviewer put on top of a card (review rounds, resume and re-run notes, check fixes, send-backs,
   rulings: RUN_NOTE) moved after the card's own text, so the length cut drops notes, not the brief.
@@ -328,7 +329,9 @@ def task_text(body: str | None, done_means: str | None = None) -> dict | None:
     explicit = _clean(done_means) or None
     lines = body.split("\n") if body else []
     done, taken = (explicit, None) if explicit else _done_when(lines)
-    goal = _goal(lines, taken) if lines else None
+    # An item with no body but its own done-means (an Orca item with no description): the done-means is the only
+    # text its owner wrote about the outcome, so its first usable sentence is the goal too.
+    goal = _goal(lines, taken) if lines else (_first_sentence(explicit) if explicit else None)
     rest = lines[:taken[0]] + lines[taken[1]:] if taken else lines
     description = _clean("\n".join(_brief_first(rest))) or None
     out = {"goal": goal or None,

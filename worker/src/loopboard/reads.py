@@ -1069,11 +1069,23 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
             **({"redirected_from": redirected} if redirected else {})}
 
 
+def text_source_item(t: dict, items: list[dict]) -> dict | None:
+    """The item whose text a task follows: the item it was made from, or, for a task made from a pull request (no
+    text), its oldest linked issue with text (ingest.PR_TASK_OF_ISSUE)."""
+    origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
+    if origin is None or origin["source"] != "github" or origin.get("body") is not None \
+            or origin.get("done_means") is not None:
+        return origin
+    issues = sorted((i for i in items if i["source"] == "github-issues" and (i.get("body") or "").strip()),
+                    key=lambda i: i["id"])
+    return issues[0] if issues else origin
+
+
 def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> dict | None:
     """A task whose text followed its source and no longer does (a person's edit or the rewrite tool): who stopped it
     (`edit` or `rewrite`), when, and the source item, so the page can say so next to its link. None while it follows,
     when it never did, or when it has no source item. Reads the task's events the page loads anyway."""
-    origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
+    origin = text_source_item(t, items)
     if t.get("text_from_source") or origin is None:
         return None
     flip = next((e for e in events if e["subject_type"] == "task" and e["kind"] == "task.updated"
