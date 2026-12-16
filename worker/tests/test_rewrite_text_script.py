@@ -745,3 +745,29 @@ def test_one_number_for_two_facts_is_not_said_twice():
             "about 62% of revenue.")
     assert rw.repeated_facts(text) == []
     assert rw.repeated_facts("Rate (16%).\nDetails:\n- The repeat-buyer rate (16%).") == ["16"]
+
+
+def test_a_drafter_option_set_to_null_leaves_that_field_out(monkeypatch):
+    # Claude Sonnet 5.5 through the AI Gateway refuses `temperature` (HTTP 400): --drafter-options '{"temperature": null}'
+    bodies = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode()
+
+    def fake_urlopen(req, timeout):
+        bodies.append(json.loads(req.data))
+        return Resp()
+
+    monkeypatch.setattr(rw.urllib.request, "urlopen", fake_urlopen)
+    rw.ModelClient("https://ai.example.com/v1", "k", "m", extra={"temperature": None, "reasoning_effort": "low"})(
+        [{"role": "user", "content": "x"}])
+    rw.ModelClient("https://ai.example.com/v1", "k", "m")([{"role": "user", "content": "x"}])
+    assert "temperature" not in bodies[0] and bodies[0]["reasoning_effort"] == "low"
+    assert bodies[1]["temperature"] == 0.2

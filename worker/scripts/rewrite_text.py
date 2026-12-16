@@ -384,8 +384,10 @@ class ModelClient:
         self.extra = extra or {}  # more body fields, such as reasoning_effort
 
     def __call__(self, messages: list[dict]) -> tuple[str, dict]:
-        body = json.dumps({"model": self.model, "messages": messages, "temperature": 0.2,
-                           "max_tokens": self.max_tokens, **self.extra}).encode()
+        fields = {"model": self.model, "messages": messages, "temperature": 0.2, "max_tokens": self.max_tokens,
+                  **self.extra}
+        # an option set to null leaves the field out (Claude Sonnet 5.5 on the AI Gateway refuses `temperature`)
+        body = json.dumps({k: v for k, v in fields.items() if v is not None}).encode()
         tries = 6
         for attempt in range(tries):
             req = urllib.request.Request(self.url, data=body, method="POST", headers={
@@ -1179,7 +1181,7 @@ def main(argv=None) -> int:
     ap.add_argument("--drafter", "--model", dest="model", default=DEFAULT_MODEL,
                     help="the drafting model: a model id on the endpoint, or claude-cli:MODEL for the Claude Code CLI")
     ap.add_argument("--drafter-options", metavar="JSON", help="more request body fields for the drafter, e.g. "
-                    "'{\"chat_template_kwargs\": {\"enable_thinking\": false}}'")
+                    "'{\"chat_template_kwargs\": {\"enable_thinking\": false}}'; a field set to null is left out")
     ap.add_argument("--examples", metavar="FILE.json", help="worked examples for the prompt (default: the demo file)")
     ap.add_argument("--base-url", help="OpenAI-compatible endpoint (default: Workers AI)")
     ap.add_argument("--workers", type=int, default=1, help="rows at a time")
