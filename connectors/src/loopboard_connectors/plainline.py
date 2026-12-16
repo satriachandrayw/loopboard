@@ -3,8 +3,8 @@ progress line. A runner writes one plain sentence for the owner first; this rule
 
 1. take the first paragraph (up to the first blank line), drop markdown emphasis (`**`, `__`) and leading `#`, `>`
    and `-`, and join its lines with a space;
-2. remove links with the brackets around them, ` as <hash>` and ` at <hash>`, bare hex hashes (7 to 40 characters with a digit),
-   `ctx_<hex>`-style tokens, and `<hh:mm> UTC` times;
+2. remove links with the brackets around them, ` as <hash>` and ` at <hash>`, whole UUIDs (never a piece of one), bare
+   hex hashes (7 to 40 characters with a digit), `ctx_<hex>`-style tokens, and `<hh:mm> UTC` times;
 3. keep the first sentence (up to `. `, `! ` or `? `);
 4. cut it to 140 characters at a word boundary with `…`.
 
@@ -25,6 +25,8 @@ _LINK = re.compile(rf"\s*[(\[<]\s*{_URL}\s*[)\]>]|\s*{_URL}")
 _HEX = r"(?=[0-9a-f]*[0-9])[0-9a-f]{7,40}"
 _AS_HASH = re.compile(rf"\s+(?:as|at)\s+{_HEX}\b")
 _HASH = re.compile(rf"\s*\b{_HEX}\b")
+# A whole UUID (8-4-4-4-12 hex, either case): removed before the hash rule, which would leave its 4-digit parts.
+_UUID = re.compile(r"\s*\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b")
 _TOKEN = re.compile(r"\s*\b[a-z]{2,10}_[0-9a-f]{6,}\b")
 _UTC = re.compile(r"(?:\s+at)?\s*\b\d{1,2}:\d{2}(?::\d{2})?\s*UTC\b")
 _EMPTY_BRACKETS = re.compile(r"\s*(?:\(\s*\)|\[\s*\])")
@@ -43,7 +45,7 @@ def plain_line(text) -> str | None:
         return None
     s = _EMPHASIS.sub("", _first_paragraph(text))
     s = _MD_LINK.sub(r"\1", s)
-    for rx in (_LINK, _AS_HASH, _TOKEN, _HASH, _UTC):
+    for rx in (_LINK, _AS_HASH, _UUID, _TOKEN, _HASH, _UTC):
         s = rx.sub("", s)
     s = _EMPTY_BRACKETS.sub("", s)
     s = _SPACE_BEFORE.sub(r"\1", re.sub(r"\s+", " ", s)).strip()

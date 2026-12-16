@@ -104,7 +104,7 @@ def beat_of(task: dict, events: list) -> tuple[str | None, str | None]:
 
 def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
              route: routing.Route = routing.identity, send_body: bool = False,
-             send_progress: bool = False, send_beat: bool = False) -> Item:
+             send_progress: bool = False, send_beat: bool = False, send_wait: bool = False) -> Item:
     status = _need(task, "status")
     if status not in CATEGORY:
         raise SourceError(f"unknown status: {status}")
@@ -144,7 +144,15 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
         body=card_body(task.get("body")) if send_body else None,
         progress=progress_lines(task, show) if send_progress else None,
         beat_at=beat_at, beat_note=beat_note,
+        wait=_wait(task) if send_wait and status == "scheduled" else None,
     )
+
+
+def _wait(task: dict) -> dict:
+    """A scheduled card's wake (`scheduled_until`, epoch seconds; GitHub issue #7): nothing booked when unset."""
+    until = task.get("scheduled_until")
+    ok = isinstance(until, (int, float)) and not isinstance(until, bool)
+    return {"until": _iso(until) if ok else None, "event": None}
 
 
 def _parse(text: str):
@@ -285,10 +293,11 @@ def _read_progress(path, task_ids: list, *, beat: bool = False) -> dict[str, dic
 
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
             board: str | None, events_db=None, route: routing.Route = routing.identity,
-            send_body: bool = False, send_progress: bool = False, send_beat: bool = False) -> list[Item]:
+            send_body: bool = False, send_progress: bool = False, send_beat: bool = False,
+            send_wait: bool = False) -> list[Item]:
     """`route` may move a card to another project by its title (routing rules); `send_body` sends each
     card's body (already in the list output, no extra read); `send_beat` each card's newest heartbeat (from the
-    events already read)."""
+    events already read); `send_wait` a scheduled card's `scheduled_until` (in the list output, no extra read)."""
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
     if not isinstance(tasks, list):
@@ -306,7 +315,7 @@ def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[st
             show = _parse(run_cli(base + ["show", str(tid), "--json"]))
         try:
             items.append(map_task(t, show, human=human, tenants=tenants, route=route, send_body=send_body,
-                                  send_progress=send_progress, send_beat=send_beat))
+                                  send_progress=send_progress, send_beat=send_beat, send_wait=send_wait))
         except SourceError:
             raise
         except (KeyError, TypeError, ValueError, AttributeError):

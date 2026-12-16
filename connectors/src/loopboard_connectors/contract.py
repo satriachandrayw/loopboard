@@ -173,13 +173,17 @@ class Item:
     # True when the run has ended its turn and sits idle at its prompt (Orca `activity: idle`, with `send_beat`;
     # GitHub issue #26): the Worker reads it Not working, never Quiet. Sent only when true, and only with `beat_at`.
     beat_idle: bool | None = None
+    # The scheduled wait of an item that waits on its source (Orca Waiting items, scheduled Kanban cards, with
+    # `send_wait = true`; GitHub issue #7): `{"until": <ISO time> | None, "event": <short phrase> | None}`; an empty
+    # wait (both None) says nothing is booked. Omitted when None, so other payloads are unchanged.
+    wait: dict | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes", "task_refs", "branch",
-                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle"):
+                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait"):
             if d[k] is None:
                 del d[k]
         return d

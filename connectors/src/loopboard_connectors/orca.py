@@ -1,7 +1,7 @@
 """Orca bot item connector (read-only; docs/design-lifecycle-connectors.md, Part 1).
 
-Runs four Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show` and, with
-`send_progress`, `bot item show`. Each Orca item becomes one item that asks for its own task; each of its worker
+Runs five Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show`, with `send_progress`
+`bot item show`, and with `send_wait` `automations list` (once per run). Each Orca item becomes one item that asks for its own task; each of its worker
 dispatches becomes one more item that the Orca item claims, as are its PRs. Free text read: title, description,
 done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
@@ -10,8 +10,10 @@ the chat that posted each, kept in the cache and sent as `asked_codes`, so the i
 asked on it, not only the open one (the Worker links such a code only to an ask born in that chat). With `send_beat` (§ The heartbeat marker), each
 working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
 beat, with the dispatch title as its note, and `beat_idle` when the worker sits idle at its prompt; a settled
-dispatch's beat is its settle time (no read, no note). The owner's comments, report bodies, a worker's progress note, event
-data other than a comment's text, attachments and close notes are never read.
+dispatch's beat is its settle time (no read, no note). With `send_wait` (GitHub issue #7, docs/design-waiting-label.md),
+each Waiting item's next wake from its active automation links (an automation's due time and event triggers, never
+its prompt) and its wait note cut to a short line. The owner's comments, report bodies, a worker's progress note,
+event data other than a comment's text, attachments, close notes and automation prompts are never read.
 """
 from __future__ import annotations
 
@@ -53,6 +55,7 @@ ALLOWED = (
     re.compile(r"repo\x00list\x00--json"),
     re.compile(r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json"),
     re.compile(r"bot\x00item\x00show\x00[0-9]{1,9}(\x00--after\x00e[0-9]{1,15})?\x00--json"),
+    re.compile(r"automations\x00list\x00--json"),
 )
 # The most `bot item show` pages (50 events each) one item read may take.
 MAX_SHOW_PAGES = 40
@@ -160,6 +163,76 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
         last_activity_at=_iso(max(stamps)), own_task=True,
         task_description=_text(raw.get("description"), 2000), task_done_when=_text(raw.get("doneMeans"), 300),
         claims=claims or None, decision_codes=decision_codes(raw))
+
+
+# --- the scheduled wait (send_wait; GitHub issue #7) ---
+
+WHAT_MAX = 90
+_PAREN = re.compile(r"\s*\([^()]*\)")
+_AUTOMATION_NOTE = re.compile(r"^\s*automation\s+'([^']{1,200})'", re.I)
+# An automation's event triggers, as the phrase after "wakes on", first match wins.
+_EVENTS = (("ci_finished", "checks of {}"), ("review", "review of {}"), ("review_comment", "review of {}"),
+           ("pr_merged", "merge of {}"), ("comment", "a comment on {}"))
+
+
+def wait_what(note) -> str | None:
+    """A Waiting item's note as the short line the label shows: parenthetical parts dropped, cut at the first `;`,
+    `Automation 'X' runs …` read as X, then the plain-line rule, without a closing full stop, at most WHAT_MAX
+    characters on a word."""
+    if not isinstance(note, str):
+        return None
+    m = _AUTOMATION_NOTE.match(note)
+    s = m.group(1) if m else _PAREN.sub("", note).split(";", 1)[0]
+    s = plain_line(s)
+    s = s[:-1].rstrip() if s and s.endswith(".") else s  # one clause, not a sentence: no full stop
+    if s and len(s) > WHAT_MAX:
+        s = s[:WHAT_MAX].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+    return s
+
+
+def _due(a: dict) -> int | None:
+    """An automation's next run in ms: a one-time wait's deadline, else a repeating one's next run."""
+    once = a.get("once") if isinstance(a.get("once"), dict) else {}
+    due = once.get("by") or a.get("nextRunAt")
+    return int(due) if isinstance(due, (int, float)) and not isinstance(due, bool) else None
+
+
+def event_phrase(a: dict) -> str | None:
+    """What can wake the automation sooner than its time (`checks of #459`), from its event triggers."""
+    ons = [o for o in a.get("on") or [] if isinstance(o, dict)]
+    if not ons:
+        return None
+
+    def target(o):
+        names = o.get("names") if isinstance(o.get("names"), dict) else {}
+        name = names.get(o.get("subject")) or str(o.get("subject") or "")
+        return f"#{name.rsplit('#', 1)[1]}" if "#" in name else (name.rsplit(":", 1)[-1] or "it")
+
+    for event, words in _EVENTS:
+        o = next((o for o in ons if o.get("source") == "github" and o.get("event") == event), None)
+        if o:
+            return words.format(target(o))[:80]
+    o = ons[0]
+    if o.get("source") == "github":
+        return f"a change to {target(o)}"[:80]
+    return f"a {o.get('source') or 'source'} {o.get('event') or 'event'}"[:80]
+
+
+def item_wait(raw: dict, automations: dict, now: int) -> dict:
+    """`{"until", "event"}` of a Waiting item: the nearest future due time among its active automation links (with
+    that automation's event), else the newest past one (an automation that has not run yet, so the Worker can call
+    it overdue), else nothing booked."""
+    dues = []
+    for link in raw.get("links") or []:
+        a = automations.get(link.get("ref")) if link.get("kind") == "automation" and link.get("active") else None
+        if a and a.get("enabled", True) is not False and (due := _due(a)) is not None:
+            dues.append((due, a))
+    future = sorted(((d, a) for d, a in dues if d > now * 1000), key=lambda x: x[0])
+    if future:
+        return {"until": _iso(future[0][0]), "event": event_phrase(future[0][1])}
+    if dues:
+        return {"until": _iso(max(d for d, _ in dues)), "event": None}
+    return {"until": None, "event": None}
 
 
 def report_line(d: dict, *, prefix: str) -> dict | None:
@@ -335,7 +408,8 @@ def asked_codes(asked, *, skip) -> list[dict] | None:
 
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
-            route: routing.Route = routing.identity, progress: bool = False, beat: bool = False) -> list[Item]:
+            route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
+            wait: bool = False) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
@@ -345,7 +419,10 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
 
     With `beat`, each working dispatch (its newest follow-up) is read with `worker-show` on every sync, since its
     liveness is live state; a settled one is never read for it. One read per dispatch per run serves both its repo
-    and its beat."""
+    and its beat.
+
+    With `wait`, `automations list` is read once, and only when an item is Waiting; each Waiting item (one with no
+    project too: filed by hand, it has a task) sends its next wake (`item_wait`) and its wait note cut short (`wait_what`) as its next step."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -367,6 +444,18 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     kept: dict = {}
     records = None
     shown: dict = {}  # this run's worker-show answers, by dispatch
+
+    autos = None
+
+    def automations() -> dict:
+        nonlocal autos
+        if autos is None:
+            res = _envelope(run_cli([cli, "automations", "list", "--json"]))
+            listed = res.get("automations") if isinstance(res, dict) else None
+            if not isinstance(listed, list):
+                raise SourceError("unexpected automations shape")
+            autos = {a["id"]: a for a in listed if isinstance(a, dict) and isinstance(a.get("id"), str)}
+        return autos
 
     def worker_show(ref: str):
         if ref not in shown:
@@ -420,6 +509,10 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
+            # Every Waiting item, with or without a project: one filed by hand has a task all the same.
+            if wait and r.get("status") == "waiting":
+                it.wait = item_wait(r, automations(), now)
+                it.next_step = _text(wait_what((r.get("wait") or {}).get("text")), 200)
             # The item beats with its newest dispatch (a working one's note rides along). It is idle at its prompt
             # only when every working dispatch is (#26).
             beating = [w for w in ws if w.beat_at]

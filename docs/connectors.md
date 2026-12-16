@@ -72,6 +72,28 @@ the payloads are byte-for-byte what they were. The summary line adds `beats`, th
   idle release refuses `beat_idle` (422 on the whole request), so switch `[orca] send_beat` on only once that
   Worker is live.
 
+### Scheduled waits (`send_wait`)
+
+With `[orca] send_wait = true` or `[kanban] send_wait = true` (default `false`), an item that waits on its source
+carries `wait: {"until", "event"}`, its next wake and what can wake it sooner (GitHub issue #7,
+[design-waiting-label.md](design-waiting-label.md); ingest field in [api.md](api.md#post-apiingest)). The board
+then shows `Waiting: <what> · next check <when>` and keeps the stalled flag off while a check is booked. Nothing
+booked is an empty wait (`{"until": null, "event": null}`). A Worker older than the wait release (migration 0020)
+refuses `wait` (422 on the whole request), so switch it on only once that Worker is live. With the switch off the
+payloads are byte-for-byte what they were. The summary line adds `waits`, the number of items that carry one.
+
+- **Orca:** only when an item is Waiting, `orca automations list --json` is read once per run. Each Waiting item
+  (one with no project too: filed by hand, it still has a task) joins its active automation links (`{kind: "automation", ref, active: true}`) to that list by id:
+  the nearest future due time (a one-time wait's `once.by`, else a repeating one's `nextRunAt`; disabled ones left
+  out) is `until`, and that automation's event trigger is `event` as a short phrase (`checks of #459`, `review of
+  #12`, `merge of #12`, `a comment on #12`). With only past due times (an automation that has not run yet) the
+  newest one is sent, so the Worker can call it overdue. An automation's `prompt` and `name` are never sent. The
+  item's `next_step` becomes its wait note cut to a short line: parenthetical parts dropped, cut at the first `;`,
+  `Automation 'X' runs …` read as X, through the plain-line rule, without a closing full stop, at most 90
+  characters.
+- **Kanban:** a `scheduled` card sends its `scheduled_until` (already in `hermes kanban list`, no extra read) as
+  `until`; other cards send no wait.
+
 ## Ingest payload
 
 ```json
@@ -377,7 +399,9 @@ Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all -
 worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
 comments, events and close notes are never read, except with `send_progress` (below). With `send_beat`, the
-`worker-show` of each working dispatch is read on every sync ([Heartbeats](#heartbeats-send_beat)).
+`worker-show` of each working dispatch is read on every sync ([Heartbeats](#heartbeats-send_beat)). With
+`send_wait`, `automations list --json` is read once per run when an item is Waiting; automation prompts are never
+sent ([Scheduled waits](#scheduled-waits-send_wait)).
 
 With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
 <event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
@@ -589,6 +613,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends
   `beat_idle`, which only the idle release (migration 0018) accepts.
+- `[kanban] send_wait`, `[orca] send_wait`: `true` sends each waiting item's next wake (see
+  [Scheduled waits](#scheduled-waits-send_wait); default `false`). A Worker older than the wait release
+  (migration 0020) refuses `wait` (422): switch it on only once that Worker is live.
 - `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
   16000 characters; a longer Kanban card first moves its review rounds and other run notes after its own
   text, so the cut keeps the brief) as the item's `body` (default `false`). A Worker older than the source-text

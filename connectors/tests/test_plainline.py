@@ -43,3 +43,15 @@ def test_plain_line_empty_is_none(s):
 
 def test_plain_line_skips_leading_blank_lines():
     assert plain_line("\n\n  Queued for Friday.\n\nMore.") == "Queued for Friday."
+
+
+@pytest.mark.parametrize("s,want", [
+    # A whole id goes, never a piece of it (GitHub issue #7: the 8-4-4-4-12 parts used to leave `-c654-4224-97e6`).
+    ("2-hourly watch 3be014e6-c654-4224-97e6-88589f75459e (next 23:36 WIB)", "2-hourly watch (next 23:36 WIB)"),
+    ("reminder 13c084ea-1a7a-4627-9060-0743a0f0d835 on 13 Jan 2027 09:00 WIB", "reminder on 13 Jan 2027 09:00 WIB"),
+    ("walk read-back 4A787340-BF1A-43E2-B30B-B7987DD8F2AC 07:45 WIB", "walk read-back 07:45 WIB"),
+    ("automation 7aea9bb1 (09:00/17:00 WIB precheck) wakes me", "automation (09:00/17:00 WIB precheck) wakes me"),
+    ("the 2-hourly read-back stays", "the 2-hourly read-back stays"),
+])
+def test_plain_line_drops_whole_ids(s, want):
+    assert plain_line(s) == want
