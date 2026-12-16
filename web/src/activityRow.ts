@@ -2,7 +2,7 @@
 // `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
-import { actorName, describeActivity, personName, runnerName } from './activity'
+import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { isNudge } from './nudge'
 import { QUEUE, targetName } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink } from './types'
@@ -97,6 +97,9 @@ export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number
     }
   }
   if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
+  // A rewrite's row says so; opened, it shows the original text of each field it changed.
+  const rewrite = row.kind === 'task.updated' ? rewriteOf(row.payload as Record<string, unknown> | null) : null
+  if (rewrite) return { line: rewrite.line, detail: rewrite.detail, tag: null, wrap: false }
   const p = (row.payload ?? {}) as Record<string, unknown>
   const d = describeActivity(row)
   const texts = d.texts.map((t) => (t.label ? `${t.label}: ${t.body}` : t.body))

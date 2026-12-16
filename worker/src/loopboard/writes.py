@@ -502,6 +502,9 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     labels_changed = labels is not None and labels != old_labels
     payload = {**_payload(changed, task),
                **({"labels": {"from": old_labels, "to": sorted(labels)}} if labels_changed else {})}
+    if changed.keys() & SOURCE_TEXT_FIELDS and task["text_from_source"]:
+        # the page says the task no longer follows its source, and since when (reads.stopped_following_source)
+        payload["text_from_source"] = {"from": 1, "to": 0}
     new_epic_id = new_epic["id"] if new_epic else None
     moving = move and new_epic_id != task["epic_id"]
     if changed or labels_changed:

@@ -4,6 +4,7 @@ import json
 from . import evidence as ev
 from . import filing_format as ff
 from . import status as st
+from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
@@ -282,18 +283,24 @@ def task_activity(task, items) -> int:
 
 
 def acceptance_criteria(done_when) -> list[str]:
-    """done_when as a list: one item per non-empty line, a leading `- ` or `* ` dropped; the
-    boilerplate the worker writes for auto-tasks gives none."""
+    """The done when outcomes as a list: one item per non-empty line, a leading `- ` or `* ` dropped; the
+    boilerplate the worker writes for auto-tasks gives none, and the one check at the end (its labelled last
+    line, `end_check`) is not one of them. The name stays for the readers of the API field."""
     if not done_when or done_when.strip() == AUTO_DONE_WHEN:
         return []
     out = []
-    for line in done_when.splitlines():
+    for line in ws.split_check(done_when)[0].splitlines():
         line = line.strip()
         if line[:2] in ("- ", "* "):
             line = line[2:].strip()
         if line and line not in ("-", "*"):
             out.append(line)
     return out
+
+
+def end_check(done_when) -> str | None:
+    """The one check at the end: the labelled last line of done when (`Check: ...`), else None."""
+    return ws.split_check(done_when)[1]
 
 
 def task_waiting_since(task, items) -> int:
@@ -307,7 +314,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
-        "acceptance_criteria": acceptance_criteria(task["done_when"]),
+        "acceptance_criteria": acceptance_criteria(task["done_when"]), "end_check": end_check(task["done_when"]),
         "goal": task["goal"], "labels": sorted(json.loads(task["label_names"] or "[]")),
         "project_key": project_key, "epic_key": epic_key,
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
@@ -515,6 +522,8 @@ def _source_task_text(p: dict) -> bool:
     if isinstance(p.get("from_source"), str):
         return set(p) - {"from_source"} <= TASK_TEXT_KEYS
     fs = p.get("text_from_source")
+    if str(p.get("via_script") or "").startswith("rewrite_text"):  # undoing a rewrite shows, as the rewrite does
+        return False
     return isinstance(fs, dict) and fs.get("to") == 1 \
         and set(p) - {"text_from_source", "via_script"} <= TASK_TEXT_KEYS
 
@@ -1050,6 +1059,21 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
             **({"redirected_from": redirected} if redirected else {})}
 
 
+def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> dict | None:
+    """A task whose text followed its source and no longer does (a person's edit or the rewrite tool): who stopped it
+    (`edit` or `rewrite`), when, and the source item, so the page can say so next to its link. None while it follows,
+    when it never did, or when it has no source item. Reads the task's events the page loads anyway."""
+    origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
+    if t.get("text_from_source") or origin is None:
+        return None
+    flip = next((e for e in events if e["subject_type"] == "task" and e["kind"] == "task.updated"
+                 and isinstance(e.get("payload"), dict) and _from_to(e["payload"].get("text_from_source"))), None)
+    if flip is None or not flip["payload"]["text_from_source"]["from"] or flip["payload"]["text_from_source"]["to"]:
+        return None
+    by = "rewrite" if str(flip["payload"].get("via_script") or "").startswith("rewrite_text") else "edit"
+    return {"by": by, "at": flip["at"], "item": {k: origin.get(k) for k in ITEM_CONTEXT}}
+
+
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
                       changes="default"):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
@@ -1082,6 +1106,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         "order by at desc, id desc", (t["id"], t["id"]))
     events = _events(events)
     out["events"] = events[:50]
+    if (note := stopped_following_source(t, row["items"], events)) is not None:  # only then: other reads stay as they were
+        out["stopped_following_source"] = note
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
     # The runner's progress lines (Part A): one query, on the task page only.
     lines = await repo.query(

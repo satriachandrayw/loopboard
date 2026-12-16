@@ -4,12 +4,19 @@ import pytest
 
 from loopboard import filing_format as ff
 from loopboard.model import AUTO_DONE_WHEN
+from loopboard import writing_standard as ws
+
+# Text in the writing standard (docs/design-writing-standard.md).
+GOAL = "Owners see which exports failed."
+DESCRIPTION = "Exports fail silently today. This lists the failed ones on the dashboard."
+CRITERIA = "- A failed export shows on the dashboard.\n- Each row links to its log.\nCheck: fail one export and open the dashboard."
 
 
 def task(**kw):
-    base = {"id": 1, "key": "DEMO-1", "epic_id": 3, "summary": "Ship it", "description": "What and why.",
-            "done_when": "It is live.", "owner": "agent:coder", "change_type": "bug", "change_type_source": "label",
-            "change_type_confidence": None, "likely_duplicate_of": None, "reply_code": None, "created_at": 100}
+    base = {"id": 1, "key": "DEMO-1", "epic_id": 3, "summary": "Ship it", "goal": GOAL, "description": DESCRIPTION,
+            "done_when": CRITERIA, "owner": "agent:coder", "change_type": "bug", "change_type_source": "label",
+            "change_type_confidence": None, "likely_duplicate_of": None, "reply_code": None,
+            "created_at": ws.STANDARD_SINCE}
     return {**base, **kw}
 
 
@@ -19,8 +26,8 @@ def test_complete_task_has_no_gaps():
 
 def test_task_gaps_in_template_order():
     t = task(epic_id=None, description="Created from https://github.com/acme/app/pull/1", done_when=AUTO_DONE_WHEN,
-             owner="github", change_type=None, change_type_source=None)
-    assert ff.task_gaps(t) == ["epic", "summary", "done_when", "owner", "type"]
+             owner="github", change_type=None, change_type_source=None, goal=None)
+    assert ff.task_gaps(t) == ["epic", "goal", "summary", "done_when", "owner", "type"]
     assert ff.task_gaps(task(owner="human:owner")) == []
     assert ff.task_gaps(task(owner="  ")) == ["owner"]
     assert ff.task_gaps(task(description="Migrated from kanban:t_1")) == ["summary"]
@@ -54,12 +61,12 @@ def test_duplicate_gap_and_label():
 
 def test_decision_tasks_and_older_rows_are_never_checked():
     assert ff.task_gaps(task(reply_code="D-1", epic_id=None)) == []
-    assert ff.task_gaps(task(epic_id=None), since=200) == []
-    assert ff.task_gaps(task(epic_id=None), since=100) == ["epic"]
+    assert ff.task_gaps(task(epic_id=None), since=ws.STANDARD_SINCE + 1) == []
+    assert ff.task_gaps(task(epic_id=None), since=ws.STANDARD_SINCE) == ["epic"]
 
 
 def epic(**kw):
-    base = {"id": 3, "goal": "Why it matters.", "change_type": "enhancement", "change_type_source": "manual",
+    base = {"id": 3, "goal": GOAL, "change_type": "enhancement", "change_type_source": "manual",
             "change_type_confidence": None, "created_at": 100}
     return {**base, **kw}
 
@@ -158,3 +165,62 @@ def test_epic_spec_and_plan_urls_count_as_design_and_plan():
     assert ff.epic_gaps(e, []) == []
     assert ff.epic_gaps({**e, "plan_url": "  "}, []) == ["plan"]
     assert ff.epic_gaps({**e, "spec_url": None}, [{"role": "design"}]) == []
+
+
+# --- the writing standard (docs/design-writing-standard.md): flagged, never refused ---
+
+def test_task_text_that_breaks_the_writing_standard_is_flagged():
+    t = task(goal="Ship it. Then tell the owner.", description="## Review round 2\nFixed the tests.",
+             done_when="It is live.")
+    assert ff.task_gaps(t) == ["goal_plain", "description_plain", "done_plain", "check"]
+    assert ff.task_gaps(task(goal=None)) == ["goal"]
+    assert ff.task_gaps(task(done_when="- A failed export shows on the dashboard.")) == ["check"]
+
+
+def test_style_rules_skip_blank_and_auto_text():
+    # those parts already have their own rule (goal, summary, done_when); no second flag for them
+    t = task(goal=" ", description="Created from kanban:t_1", done_when=AUTO_DONE_WHEN)
+    assert ff.task_gaps(t) == ["goal", "summary", "done_when"]
+
+
+def test_details_after_the_description_are_not_read():
+    t = task(description=DESCRIPTION + "\n\nDetails:\n- `web/src/Exports.tsx`\n- ```npm test```")
+    assert ff.task_gaps(t) == []
+
+
+def test_epic_goal_is_one_short_sentence():
+    assert ff.epic_gaps(epic(goal=GOAL + "\n\n" + DESCRIPTION), DOCS) == []
+    assert ff.epic_gaps(epic(goal=DESCRIPTION), DOCS) == ["goal_plain"]
+
+
+def test_style_labels_say_what_the_standard_wants():
+    assert ff.label("goal_plain") == "Goal is not one short sentence"
+    assert ff.label("description_plain") == "Description is not 2-5 short plain sentences"
+    assert ff.label("done_plain") == "Done when is not 1-5 short outcomes"
+    assert ff.label("check") == "No one check at the end"
+    assert ff.label("goal") == "No goal"
+
+
+def test_web_labels_mirror_the_worker_labels():
+    """web/src/filingFormat.ts FORMAT_LABELS says what filing_format.LABELS says, rule by rule."""
+    import re
+    from pathlib import Path
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "filingFormat.ts").read_text()
+    block = ts.split("export const FORMAT_LABELS", 1)[1].split("}", 1)[0]
+    web = dict(re.findall(r"^\s*(\w+): '([^']*)',", block, re.M))
+    assert web == ff.LABELS
+
+
+def test_a_missing_check_is_flagged_only_on_cards_filed_since_the_standard_started():
+    # the owner's call: older cards keep their done when as written; only new filings need the check line
+    no_check = "- A failed export shows on the dashboard."
+    assert ff.task_gaps(task(done_when=no_check)) == ["check"]
+    assert ff.task_gaps(task(done_when=no_check, created_at=ws.STANDARD_SINCE - 1)) == []
+    old_style = task(goal="Ship it. Then tell the owner.", done_when="It is live.", created_at=ws.STANDARD_SINCE - 1)
+    assert ff.task_gaps(old_style) == ["goal_plain", "done_plain"]  # the other style rules still apply
+
+
+def test_the_standard_starts_on_16_dec_2026_wib():
+    import datetime
+    assert datetime.datetime.fromtimestamp(ws.STANDARD_SINCE, datetime.timezone(datetime.timedelta(hours=7))) == (
+        datetime.datetime(2026, 12, 16, tzinfo=datetime.timezone(datetime.timedelta(hours=7))))

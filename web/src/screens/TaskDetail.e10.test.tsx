@@ -35,6 +35,16 @@ it('test_goal_labels_and_criteria_render', async () => {
   const sheet = await openDetails()
   expect(sheet.querySelectorAll('.td-props .lbl-soft')).toHaveLength(2)
   expect([...sheet.querySelectorAll('.td-crit li')].map((l) => l.textContent)).toEqual(['Tests pass', 'Docs updated'])
+  expect(within(sheet).getByRole('heading', { name: 'Done when' })).toBeTruthy()
+  expect(within(sheet).queryByText(/acceptance criteria/i)).toBeNull()
+})
+
+it('test_one_check_at_the_end_shows_as_its_own_row', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail({ acceptance_criteria: ['Tests pass'], end_check: 'Open the page on a phone.' }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const sheet = await openDetails()
+  const sec = within(sheet).getByRole('heading', { name: 'One check at the end' }).closest('section') as HTMLElement
+  expect(within(sec).getByText('Open the page on a phone.')).toBeTruthy()
 })
 
 it('test_empty_states', async () => {
@@ -44,7 +54,8 @@ it('test_empty_states', async () => {
   expect(within(await screen.findByRole('region', { name: 'Brief' })).getByText('No goal yet')).toBeTruthy()
   expect(screen.getByText('No decisions')).toBeTruthy()
   const sheet = await openDetails()
-  expect(within(sheet).getByText('No acceptance criteria yet — Hermes fills these when it files the work.')).toBeTruthy()
+  expect(within(sheet).getByText('Nothing in Done when yet — Hermes fills it when it files the work.')).toBeTruthy()
+  expect(within(sheet).getByText('No check yet — the one check that proves the work is done.')).toBeTruthy()
 })
 
 it('test_created_from_description_is_muted', async () => {
@@ -106,4 +117,22 @@ it('test_stylesheet_shares_card_rules_and_phone_stacks_panel', async () => {
   expect(own).toMatch(/@media \(max-width: 640px\)/)
   expect(own).toMatch(/\.td-side \{[^}]*position: static/)
   expect(own).toMatch(/296px/)
+})
+
+it('test_a_task_that_stopped_following_its_source_says_so_next_to_its_description', async () => {
+  const at = Date.UTC(2026, 11, 16, 2, 0) / 1000
+  stubApi({ '/api/tasks/DEMO-41': detail({ stopped_following_source: { by: 'rewrite', at,
+    item: { source: 'kanban', external_id: 't_1', title: 'Fix export', url: 'https://example.com/cards/t_1' } } }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const sheet = await openDetails()
+  const sec = within(sheet).getByRole('heading', { name: 'Description' }).closest('section') as HTMLElement
+  expect(within(sec).getByText(/Rewritten on the board on 16 Dec 2026/)).toBeTruthy()
+  expect(within(sec).getByRole('link', { name: 'Open Kanban card t_1' })).toBeTruthy()
+})
+
+it('test_a_task_that_follows_its_source_has_no_note', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail() })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const sheet = await openDetails()
+  expect(sheet.querySelector('.td-source')).toBeNull()
 })

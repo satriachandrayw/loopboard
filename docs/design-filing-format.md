@@ -21,12 +21,17 @@ in Inbox › Format; it never refuses a write, an ingest or a status move becaus
 | Part | Field | Written as |
 |---|---|---|
 | Epic | `epic_key` | the epic the task belongs to |
-| Summary | `summary` + `description` | a one-line title, and a description of what changes and why (not the auto `Created from <url>` line) |
-| Done when | `done_when` | the checks that prove it is done, one per line (not the auto `The linked work is live.`) |
+| Goal | `goal` | one short sentence on the outcome for the user or the business |
+| Summary | `summary` + `description` | a one-line title, and a description of the problem, who it is for and what changes, in 2 to 5 short sentences (not the auto `Created from <url>` line) |
+| Done when | `done_when` | 1 to 5 short outcomes that must be true, one per line, then one check at the end as the last line, `Check: ...` (not the auto `The linked work is live.`) |
 | Owner | `owner` | `agent:<name>` or `human:<login>`, never a connector name (`github`, `kanban`, …) |
 | Type | `change_type` | `enhancement`, `bug`, `tech-debt`, `chore` or `security` |
 
-**Epic:** a goal (`goal`), a design and a plan link (`spec_url` and `plan_url`, or `PUT /api/doc-links` roles `design` and `plan`)
+Goal, description and done when follow the writing standard (docs/design-writing-standard.md): plain
+English written like a product manager's note, for the person who reads the board; the agent's specifics go
+under a `Details:` line after the description.
+
+**Epic:** a goal (`goal`, its first paragraph one short sentence), a design and a plan link (`spec_url` and `plan_url`, or `PUT /api/doc-links` roles `design` and `plan`)
 and a type (`change_type`).
 
 **Pull request:** its title carries the task key (`[DEMO-12] fix: …`, or `fix(DEMO-12): …`) or its body
@@ -37,9 +42,12 @@ closes the tracker issue (`Closes #12`). The commit prefix (`feat`, `fix`, `refa
 routine, and every revision links to it (its PR names the standing task's key). A new task per revision
 is flagged as a likely duplicate of the oldest task with the same summary.
 
-The one-line rule agents carry: *File every Loopboard epic and task in the filing format (epic, summary,
+The one-line rule agents carry: *File every Loopboard epic and task in the filing format (epic, goal, summary,
 done-when, owner, type; epics add goal, design and plan links; PRs carry [KEY-n] or a closes link;
-recurring upkeep links to its standing task): docs/design-filing-format.md.*
+recurring upkeep links to its standing task), with the text in plain PRD style (one-sentence goal, 2-5
+sentence description, done when as 1-5 short outcomes, a `Check: ...` last line with the one check at the end,
+specifics under `Details:`):
+docs/design-filing-format.md and docs/design-writing-standard.md.*
 
 ## Change type
 
@@ -97,12 +105,15 @@ the board for the epic cards):
 | Kind | Rule | Missing when |
 |---|---|---|
 | task | `epic` | no epic |
+| task | `goal` | blank goal |
 | task | `summary` | the description is blank or the auto line |
 | task | `done_when` | blank or the auto line |
 | task | `owner` | blank or a connector name |
 | task, epic | `type` / `type_unsure` | no change type / an AI type below 0.5 |
 | task | `duplicate` | flagged as a likely duplicate (below) |
 | epic | `goal`, `design`, `plan` | blank goal, no design / plan doc link (or `spec_url` / `plan_url`) |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is not one short sentence (writing standard) |
+| task | `description_plain`, `done_plain`, `check` | the description is not 2-5 short plain sentences; the done when is not 1-5 short outcomes; it has no `Check:` last line, on tasks filed since 16 Dec 2026 (writing standard) |
 | pr | `key` | an open pull request names no key and closes no issue |
 
 It applies to open work only: decision tasks, done and canceled work and tasks of canceled epics are

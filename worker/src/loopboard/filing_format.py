@@ -6,16 +6,20 @@ from a linked item), a done-when, an owner and a change type. An epic needs a go
 link and a change type. A pull request carries a task or epic key ([KEY-n]) or a closes link. Recurring
 upkeep links to one standing task per routine: a new per-revision task (`... rev 14`, a bump) whose
 summary repeats an older task's is flagged as a likely duplicate (`find_duplicates`, kept by the cron in
-tasks.likely_duplicate_of).
+tasks.likely_duplicate_of). A task also needs a goal, and its goal, description and done when (with its one check at the end) are checked
+against the writing standard (writing_standard.py, docs/design-writing-standard.md); an epic's goal too. A
+missing check at the end is flagged only on tasks filed since the standard started (ws.STANDARD_SINCE).
 """
 import json
 import re
 
 from .model import AUTO_DONE_WHEN
 from .worktype import DECISIVE
+from . import writing_standard as ws
 
-TASK_RULES = ("epic", "summary", "done_when", "owner", "type", "type_unsure", "duplicate")
-EPIC_RULES = ("goal", "design", "plan", "type", "type_unsure")
+TASK_RULES = ("epic", "goal", "summary", "done_when", "owner", "type", "type_unsure", "duplicate", "goal_plain",
+              "description_plain", "done_plain", "check")
+EPIC_RULES = ("goal", "design", "plan", "type", "type_unsure", "goal_plain")
 PR_RULES = ("key",)
 LABELS = {
     "epic": "No epic",
@@ -27,6 +31,10 @@ LABELS = {
     "design": "No design link",
     "plan": "No plan link",
     "key": "No [KEY-n] or closes link",
+    "goal_plain": "Goal is not one short sentence",
+    "description_plain": "Description is not 2-5 short plain sentences",
+    "done_plain": "Done when is not 1-5 short outcomes",
+    "check": "No one check at the end",
 }
 # Owners that name a connector, not who does the work (a task made from an item without an assignee).
 SOURCE_OWNERS = {"github", "github-issues", "kanban", "orca", "paperclip", "hermes-asks", "asks", "planned",
@@ -61,6 +69,8 @@ def task_gaps(task: dict, *, since=None) -> list[str]:
     out = []
     if task.get("epic_id") is None:
         out.append("epic")
+    if _blank(task.get("goal")):
+        out.append("goal")
     desc = (task.get("description") or "").strip()
     if not desc or desc.startswith(_AUTO_DESCRIPTION):
         out.append("summary")
@@ -75,6 +85,14 @@ def task_gaps(task: dict, *, since=None) -> list[str]:
         out.append("type_unsure")
     if task.get("likely_duplicate_of") is not None:
         out.append("duplicate")
+    if ws.goal_problems(task.get("goal")):
+        out.append("goal_plain")
+    if ws.description_problems(task.get("description")):
+        out.append("description_plain")
+    if ws.done_problems(task.get("done_when")):
+        out.append("done_plain")
+    if ws.check_missing(task.get("done_when")) and (task.get("created_at") or 0) >= ws.STANDARD_SINCE:
+        out.append("check")  # only on tasks filed since the standard started
     return out
 
 
@@ -98,6 +116,8 @@ def epic_gaps(epic: dict, docs, *, since=None) -> list[str]:
         out.append("type")
     elif _unsure(epic):
         out.append("type_unsure")
+    if ws.goal_problems(ws.epic_goal(epic.get("goal"))):
+        out.append("goal_plain")
     return out
 
 

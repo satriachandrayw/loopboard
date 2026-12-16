@@ -10,7 +10,7 @@ Who owns a task comes from its links. The task's origin item decides first, then
 - an Orca item or one of its workers -> the Orca runner, addressed by the item;
 - a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source.
 
-The owner may also ask the owning agent to validate a task (`validate`): check each acceptance criterion and reply.
+The owner may also ask the owning agent to validate a task (`validate`): check each done-when outcome and the one check at the end, and reply.
 The runner acks it acted with the agent's reply, which the task page shows. A task no runner owns but with an open
 PR waiting on the owner sends its validation to the review's runner (Hermes for a Paperclip PR).
 
@@ -31,7 +31,7 @@ NEEDS_TEXT = ("send_back", "revise", "comment")  # say what to change; a cancel 
 SWITCHED = ("comment",)  # refused (409 nudge_off) until the Worker var NUDGE_ENABLED is "true"
 TEXT_MAX = 500
 EVIDENCE_MAX = 300
-REPLY_MAX = 4000  # the agent's reply (a validation: one line per acceptance criterion), sent with its acted ack
+REPLY_MAX = 4000  # the agent's reply (a validation: one line per done-when outcome and check), sent with its acted ack
 PULL_MAX = 50
 RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
 TRACKED_ONLY = ("paperclip",)
@@ -197,9 +197,11 @@ def cut(text: str | None, n: int) -> str | None:
 
 
 def view(row: dict, *, base: str = "", notes: dict | None = None) -> dict:
-    from .reads import acceptance_criteria
+    from .reads import acceptance_criteria, end_check
     out = {k: row[k] for k in VIEW_KEYS}
-    out["task_criteria"] = acceptance_criteria(row["task_done_when"])  # what a validation checks
+    # what a validation checks: the done when outcomes, then the one check at the end
+    check = end_check(row["task_done_when"])
+    out["task_criteria"] = acceptance_criteria(row["task_done_when"]) + ([f"Check: {check}"] if check else [])
     if str(row["target"] or "").startswith(TASK_TARGET) and row["task_key"]:
         # A task with no runner record (the bump box): the runner gets the brief here, as it has no read token.
         # Only these rows carry the keys, so every other message reads as before.

@@ -2,8 +2,9 @@
 
 GitHub issue #8. A task made from an item (an epic tag, a triaged GitHub issue, an Orca item, a filing)
 used to get "Created from <origin>" as its description, the automatic done when and no goal, even when the
-source carried a summary and a done-when. Now the task reads its goal, description and done when (shown as
-acceptance criteria) from the source's own text, and follows that text until a person edits the task.
+source carried a summary and a done-when. Now the task reads its goal, description and done when (shown under
+"Done when") from the source's own text, and follows that text until a person edits the task (or the
+rewrite pass of docs/design-writing-standard.md stores a plain rewrite).
 
 ## What the sources send
 
@@ -60,8 +61,8 @@ Plain rules, no model:
   sentence that only cites a ruling (`The owner's ruling R2 b (2 Jan 2026).`) or only places the card
   (`Part 2 of 3 of ...`, `Card 1 of 3 for ...`, `Follow-up to PR #12.`) gives way to the next one. A
   body with nothing else has no goal: an empty goal is better than an instruction.
-- **Description**: the body, trimmed, without the done-when block it gave (the page shows that block as the
-  acceptance criteria). Run notes, the sections a runner or reviewer puts on top of a card after it was
+- **Description**: the body, trimmed, without the done-when block it gave (the page shows that block under
+  "Done when"). Run notes, the sections a runner or reviewer puts on top of a card after it was
   written (`Review round N`, `Round N`, `SEND-BACK`, `Fix round`, `Resume note`, `Re-run note`,
   `Check fix`, `Owner rulings`, `Hermes rulings`; each runs to the next heading of the same or a higher
   level), move after the card's own text, so the 2000-character cut drops old notes rather than the brief.
@@ -84,7 +85,9 @@ that is only an older connector's `Created from <url>` counts as no text.
   values) and the update are written. Same text, no write.
 - `PATCH /api/tasks/{key}` that changes the goal, description or done when sets `text_from_source = 0`: the
   person's words win and the source no longer changes any of the three. Other edits (priority, labels,
-  waiter) keep the task following.
+  waiter) keep the task following. The edit's event records the flip (`text_from_source: {from: 1, to: 0}`), as
+  the rewrite tool's does, so the task read can say since when (`stopped_following_source`) and the page says
+  under the description that the text no longer follows its source, with the source's link.
 
 ## Backfill of older tasks
 

@@ -29,7 +29,7 @@ export default function Format({ embedded = false }: { embedded?: boolean }) {
     <Wrap className="screen list format-list">
       <div className="top">
         {!embedded && <h1 className="t">Format</h1>}
-        <p className="s">Open work missing part of the filing template: a task needs an epic, a summary, a done-when, an owner and a type; an epic a goal, design and plan links and a type; a pull request a [KEY-n] or a closes link.</p>
+        <p className="s">Open work missing part of the filing template: a task needs an epic, a goal, a summary, a done-when, an owner and a type; an epic a goal, design and plan links and a type; a pull request a [KEY-n] or a closes link. Text is written plainly: a one-sentence goal, a description of 2-5 short sentences, a done-when of 1-5 short outcomes and one check at the end.</p>
       </div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}

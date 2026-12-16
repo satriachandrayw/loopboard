@@ -323,7 +323,7 @@ The Tasks board of one project: `{"project", "columns": ["todo","in_progress","r
 "lanes": [{"epic": {key, title, progress} | null, "tasks": {<column>: [task card...]}}]}`. One lane
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
-A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
+A task card has `id, key, type, summary, description, done_when, acceptance_criteria, end_check, goal, labels, project_key, epic_key, status,
 flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, in_backlog, waits_on_you, refs, reporter,
 links_summary, evidence_missing, change_type, change_class, change_type_source, change_type_confidence,
 format_missing, likely_duplicate_of, last_activity_at`. The change type fields and `format_missing` are
@@ -359,8 +359,11 @@ waiter or owner without the prefix, or null. Paperclip links never count.
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
-`done_when` split into lines: one item per non-empty line with a leading `- ` or `* ` removed; the
-auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unchanged. `priority`
+the done when outcomes: `done_when` split into lines, one item per non-empty line with a leading `- ` or `* `
+removed, without its one check at the end; the auto-task text `The linked work is live.` gives `[]` (the field
+keeps its name for existing readers). `end_check` is the one check at the end: the labelled last line of
+`done_when` (`Check: ...` or `One check at the end: ...`), without the label, else `null`. `done_when` itself is
+unchanged. `priority`
 (`high|medium|low`) and `type` (`task|bug`) are returned as stored.
 
 ### GET /api/projects/{project_key}/status
@@ -435,7 +438,7 @@ an `item.updated` of an `orca` or `kanban` item whose every change is in `status
 waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
 sync change too: an `item.updated` of any item whose only changes are `text_changed` (and `last_activity_at`), and
 a `task.updated` that only records the task's `goal`, `description` or `done_when` taking its source's text
-(`from_source`, or `text_from_source` set to 1 by a script). Filing clean-up is a sync change as well: a
+(`from_source`, or `text_from_source` set to 1 by a script other than the rewrite tool, whose undo shows). Filing clean-up is a sync change as well: a
 `task.updated` the work-type pass (actor `work-type`, via `cron`) wrote that only sets the change type, and any
 `task.updated` whose every `{from, to}` value is the same before and after (next to only `change_type_source`,
 `change_type_confidence`, `why` or `via_script`), whoever wrote it. So is an `item.updated` of any item whose only
@@ -444,6 +447,9 @@ type, and every other change of a GitHub item, shows. `changes=all` keeps them, 
 the key); `sync_hidden` counts them in either mode. Secret and token text in an activity row
 (known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
 `[redacted]`.
+A task whose text followed its source and no longer does (a person's edit of its goal, description or done when,
+or the rewrite tool) also carries `stopped_following_source`: `{"by": "edit" | "rewrite", "at", "item"}`, `item`
+being its source item (`source, external_id, title, url`); every other task has no such key.
 `last` is the brief's Last: the newest row of the task's whole history (not only this page, either mode) that says
 where the work stands, shaped like an `activity` row, or null when no row does. It counts a progress line, a
 decision asked or answered (`open, answered, picked_up, done`), a nudge (`task.message_queued`) and the agent acting
@@ -522,6 +528,7 @@ epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missi
 | Kind | Rule | Missing when | Label |
 |---|---|---|---|
 | task | `epic` | the task has no epic | No epic |
+| task | `goal` | the goal is blank | No goal |
 | task | `summary` | the description is blank or the auto line (`Created from …`, `Migrated from …`) | No summary: the description is the auto line |
 | task | `done_when` | blank or the auto `The linked work is live.` | No done-when |
 | task | `owner` | blank or a connector name (`github`, `kanban`, `orca`, `hermes-asks`, …) | No owner |
@@ -529,6 +536,10 @@ epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missi
 | task, epic | `type_unsure` | set by the AI below 0.5 confidence | Type unsure: AI says chore (42%) |
 | task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
 | epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link and no `spec_url` / `plan_url` | No goal / No design link / No plan link |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off, a list or heading, or a note to the agent | Goal is not one short sentence |
+| task | `description_plain` | the description before a `Details:` line has fewer than 2 or more than 5 sentences, a sentence over 25 words, headings, lists, tables or code, or is cut off | Description is not 2-5 short plain sentences |
+| task | `done_plain` | the done when (before its `Check:` line) has a line that is not a bullet, no outcome or more than 5, an outcome over 25 words, or a check over 25 words | Done when is not 1-5 short outcomes |
+| task | `check` | the done when has no `Check:` (or `One check at the end:`) last line, on a task created since the writing standard started (16 Dec 2026) | No one check at the end |
 | pr | `key` | an open, not live pull request names no key (no `task_key`/`epic_key`, no key in its title) and closes no issue | No [KEY-n] or closes link |
 
 Decision tasks, done and canceled tasks and epics, and tasks of canceled epics never list. With the
@@ -816,7 +827,8 @@ AI pass; see [Filing format](#get-apiformat))}`. URL fields accept only `http://
 Ask fields are stripped and blank counts as missing. An epic whose `waiting_on` is `human:…` needs
 `question` and `answer_how`: 422 `An epic waiting on a human needs a question and how to answer.`
 `goal` is the epic's description (shown as "Description" in the UI): required, at most 2000
-characters, stored stripped; missing, null, empty or whitespace-only is 422.
+characters, stored stripped; missing, null, empty or whitespace-only is 422. Its first paragraph is the
+epic's goal, one short sentence on the outcome (docs/design-writing-standard.md; flagged, never refused).
 `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`) is required unless
 `manual_column` is `canceled` (422 otherwise). Epic keys are `<PROJECT>-E<n>`, numbered per
 project from 1. 201, 404 unknown project.
@@ -893,6 +905,13 @@ required field is 422; a blank ask field counts as missing. A task whose `waitin
 are exempt; Needs you gives them a standard question. `epic_key` must be an epic of the project (422; 404 unknown). With
 `item_id` the item is linked to the new task. The status starts at `todo`; the reporter is the
 caller. 201, 404 unknown project or item, 409 if a concurrent create took the key.
+
+Agents filing a task write `goal`, `description` and `done_when` in the writing standard
+(docs/design-writing-standard.md): a one-sentence goal on the outcome, a description of the problem, who it
+is for and what changes in 2 to 5 short plain sentences (specifics after a `Details:` line, at most 6 short
+lines, each fact once), and a done when of 1 to 5 `- ` outcomes that ends with the one check at the end as
+its last line, `Check: ...`. Text off the standard is stored as sent and flagged in
+[Filing format](#get-apiformat).
 
 ### PATCH /api/tasks/{key}
 
@@ -1059,8 +1078,8 @@ link, goes to `hermes` with the PR itself as `target` (`github:<owner>/<repo>#<n
 link, `relay` names it (`paperclip:<issue>`) and Hermes relays the message there, since Paperclip is tracked only.
 Merging stays the owner's act and is only queued: the runner merges, Loopboard never does.
 
-Validation: `validate` asks the task's agent to check each acceptance criterion (met, not met or can't tell, with
-evidence) and reply. It goes to the task's runner; a task no runner owns but with a review goes where the review
+Validation: `validate` asks the task's agent to check each done-when outcome and the one check at the end (met, not met or
+can't tell, with evidence) and reply. It goes to the task's runner; a task no runner owns but with a review goes where the review
 goes (validating only reads). The runner sends the agent's reply with its `acted` ack, and the message view carries
 it as `reply`.
 
@@ -1085,7 +1104,7 @@ A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
 "acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
 `validate` or `comment`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
-sends one); `task_criteria` lists the task's acceptance criteria (what a validation checks; empty when none); `state` is `queued`, `delivered` or `acted`.
+sends one); `task_criteria` lists the task's done-when outcomes, then its one check at the end as `Check: ...` (what a validation checks; empty when none); `state` is `queued`, `delivered` or `acted`.
 
 Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
 decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target

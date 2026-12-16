@@ -303,3 +303,13 @@ section.panel-you { border-color: var(--you); }
 .td-q .answer-options legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .td-q .answer-option { padding: 6px 10px; }
 .td-q .answer-form button[type="submit"] { padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
+
+/* A task whose text no longer follows its source (issue #13): under the description, with the source's link. */
+.td-source { margin: 8px 0 0; max-width: 80ch; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.td-source a { margin-left: 6px; color: var(--td-blue); font-weight: 600; white-space: nowrap; }
+.td-source-ref { margin-left: 6px; }
+/* An epic's rewrite in its activity: the original text opens on a tap. */
+.log-what { color: var(--text); }
+.log-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--td-blue); cursor: pointer; }
+.log-orig { margin: 4px 0 2px; padding-left: 8px; border-left: 2px solid var(--line); max-width: 80ch; }
+.log-orig p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }

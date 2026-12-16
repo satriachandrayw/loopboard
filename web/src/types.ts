@@ -241,7 +241,8 @@ export interface TaskView {
   description: string
   goal: string | null
   labels: string[]
-  acceptance_criteria: string[]
+  acceptance_criteria: string[]  // the done when outcomes (the name stays for API readers)
+  end_check?: string | null  // one check at the end: the `Check:` last line of done_when
   done_when: string
   project_key: string
   epic_key: string | null
@@ -468,7 +469,16 @@ export interface ProgressRow {
   item?: ActivityItem | null
 }
 
+// A task whose text followed its source and no longer does: a person's edit or the rewrite tool (issue #13).
+export interface SourceStop {
+  by: 'edit' | 'rewrite'
+  at: number
+  item: { source: string; external_id: string | null; title: string | null; url: string | null }
+}
+
 export interface TaskDetailResponse extends TaskView {
+  // Only on such a task.
+  stopped_following_source?: SourceStop
   merged_into: string | null
   done_confirmed_at: number | null
   created_at: number
@@ -520,7 +530,7 @@ export interface RunnerMessage {
   acted_at: number | null
   acted_evidence: string | null
   reply?: string | null  // the agent's reply, sent with its acted ack (a validation's per-criterion result)
-  task_criteria?: string[]  // the task's acceptance criteria, what a validation checks
+  task_criteria?: string[]  // the task's done when outcomes and its `Check:` line, what a validation checks
   state: 'queued' | 'delivered' | 'acted'
 }
 

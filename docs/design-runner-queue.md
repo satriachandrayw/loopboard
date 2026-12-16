@@ -28,7 +28,7 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
 ## Validate
 
 The owner can ask the agent that owns a task to validate it (`validate`, no text needed, an optional note). The
-runner delivers it as one turn asking the agent to check each acceptance criterion (met, not met or can't tell, with
+runner delivers it as one turn asking the agent to check each done-when outcome and the one check at the end (met, not met or can't tell, with
 evidence from `main`, the live app and the tests) and reply. The runner sends that reply with its `acted` ack; the
 task page shows it under the message. A task no runner owns but with an open PR waiting on the owner validates
 through the review's runner (Hermes for a Paperclip PR), since validating only reads.

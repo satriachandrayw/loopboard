@@ -6,14 +6,19 @@ from tests.test_change_type import env, ingest, pr
 from tests.test_task_writes import mk_task
 from tests.test_writes import NOW, req
 
-DONE = {"description": "Why it matters.", "done_when": "It is live.", "owner": "agent:coder"}
+# Text in the writing standard (docs/design-writing-standard.md), so only the parts a test is about flag.
+PLAIN = {"goal": "Owners see which exports failed.",
+         "description": "Exports fail silently today. This lists the failed ones on the dashboard.",
+         "done_when": "- A failed export shows on the dashboard.\n- Each row links to its log.\n"
+                      "Check: fail one export and open the dashboard."}
+DONE = {**PLAIN, "owner": "agent:coder"}
 
 
 async def test_task_card_and_detail_show_format_gaps(make_app, client_for):
     app, repo, h, _, gh, _ = await env(make_app, client_for)
-    r = await mk_task(client_for, app, h)  # no epic, no type
+    r = await mk_task(client_for, app, h, **PLAIN)  # no epic, no type
     assert r.json()["format_missing"] == ["epic", "type"]
-    r = await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="bug")
+    r = await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="bug", **PLAIN)
     assert r.json()["format_missing"] == []
     # a PR with no key and no closes link, linked by hand to DEMO-1
     await ingest(client_for, app, gh, "github", [pr(ext="acme/app#5", title="Update copy")])
@@ -26,8 +31,8 @@ async def test_task_card_and_detail_show_format_gaps(make_app, client_for):
 
 async def test_format_endpoint_lists_tasks_epics_and_prs(make_app, client_for):
     app, repo, h, _, gh, _ = await env(make_app, client_for)
-    await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="chore")  # complete
-    await mk_task(client_for, app, h, summary="Loose one")  # no epic, no type
+    await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="chore", **PLAIN)  # complete
+    await mk_task(client_for, app, h, summary="Loose one", **PLAIN)  # no epic, no type
     await mk_task(client_for, app, h, summary="Ask", question="Which?", answer_how="Reply", reply_code="D-1",
                   waiting_on="human:owner")  # a decision: never checked
     await ingest(client_for, app, gh, "github", [pr(ext="acme/app#5", title="Update copy"),
@@ -52,7 +57,7 @@ async def test_format_endpoint_lists_tasks_epics_and_prs(make_app, client_for):
 
 async def test_format_since_skips_older_rows(make_app, client_for):
     app, repo, h, _, _, _ = await env(make_app, client_for)
-    await mk_task(client_for, app, h)
+    await mk_task(client_for, app, h, **PLAIN)
     later, _ = make_app(clock=lambda: NOW, format_since=NOW + 1)
     later.state.repo = app.state.repo
     tok = bearer(await add_token(repo, name="reader", scopes="read"))
@@ -87,3 +92,16 @@ async def test_board_epic_card_shows_its_type_and_gaps(make_app, client_for):
     card = next(c for col in b["columns"] for c in col["cards"] if c["key"] == "DEMO-E1")
     assert (card["change_type"], card["change_class"], card["format_missing"]) == (
         "enhancement", "initiative", ["design", "plan"])
+
+
+async def test_text_that_breaks_the_writing_standard_lists_with_its_labels(make_app, client_for):
+    app, repo, h, _, _, _ = await env(make_app, client_for)
+    await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="chore", goal="Ship it. Then report.",
+                  description="## Review round 2\nFixed the tests and ran the gate.", done_when="It is live.")
+    rows = {x["ref"]: x for x in (await req(client_for, app, h, "GET", "/api/format")).json()["rows"]}
+    assert rows["DEMO-1"]["missing"] == ["goal_plain", "description_plain", "done_plain", "check"]
+    assert rows["DEMO-1"]["labels"] == ["Goal is not one short sentence", "Description is not 2-5 short plain sentences",
+                                        "Done when is not 1-5 short outcomes", "No one check at the end"]
+    # flagged, never refused: the task was written as sent
+    t = await repo.first("select goal, done_when from tasks where key = 'DEMO-1'")
+    assert (t["goal"], t["done_when"]) == ("Ship it. Then report.", "It is live.")

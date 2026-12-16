@@ -1,5 +1,6 @@
 // Filing format and change type copy (docs/design-filing-format.md; the worker's filing_format.LABELS says
-// the same). Change type is the kind of change the work makes; it is not the task's `type` (task or bug).
+// the same, and test_web_labels_mirror_the_worker_labels fails if they drift). The *_plain rules are the
+// writing standard (docs/design-writing-standard.md). Change type is the kind of change the work makes; it is not the task's `type` (task or bug).
 export const CHANGE_TYPES = ['enhancement', 'bug', 'tech-debt', 'chore', 'security'] as const
 export type ChangeType = (typeof CHANGE_TYPES)[number]
 export type ChangeClass = 'initiative' | 'operational'
@@ -47,6 +48,10 @@ export const FORMAT_LABELS: Record<string, string> = {
   design: 'No design link',
   plan: 'No plan link',
   key: 'No [KEY-n] or closes link',
+  goal_plain: 'Goal is not one short sentence',
+  description_plain: 'Description is not 2-5 short plain sentences',
+  done_plain: 'Done when is not 1-5 short outcomes',
+  check: 'No one check at the end',
 }
 
 export interface FormatContext extends ChangeTyped {

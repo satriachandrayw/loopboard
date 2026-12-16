@@ -32,7 +32,7 @@ Sub-tasks, sprints, story points, estimates, due dates, custom workflows, commen
 | type | yes, default `task` | `task` or `bug`. |
 | summary | yes | 1-300 characters. |
 | description | yes | What the task is. Non-blank, max 2000. |
-| done_when | yes | The acceptance criteria, one line. Non-blank, max 300. |
+| done_when | yes | Done when: the outcomes that must be true, one per line, then an optional `Check: ...` last line (the one check at the end). Non-blank, max 300. |
 | epic | no | Parent epic in the same project. A task without an epic shows in a **No epic** swimlane (this replaces the old "standalone" filing). |
 | owner | yes | Who does it (the assignee), free text up to 100, e.g. `coder` or `owner`. |
 | waiting_on | yes while open | `agent:<name>`, `human:<name>` or `source:<name>`, as for epics and items. |

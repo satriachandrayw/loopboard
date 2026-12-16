@@ -123,3 +123,37 @@ it('test_other_message_rows_read_as_before', () => {
     { actor: 'orca-runner', message: { kind: 'send_back', text: 'Redo it' } })
   expect(rowLine(acted, { agent: 'Bot' })).toEqual(rowLine(acted))
 })
+
+const REWRITE = {
+  goal: { from: null, to: 'Exports clean up after themselves.' },
+  description: { from: 'Old words about the export.', to: 'New words.' },
+  done_when: { from: 'old done when', to: '- One folder left.\nCheck: run the export test.' },
+  text_from_source: { from: 1, to: 0 },
+  via_script: 'rewrite_text',
+}
+
+it('test_a_rewrite_row_keeps_the_original_text_one_tap_away', () => {
+  const r = rowLine(ev('task.updated', REWRITE, { actor: 'hermes', via: 'api' }))
+  expect(r.line).toBe('Text rewritten · original kept')
+  expect(r.detail).toEqual([
+    'Original goal: none', 'Original description: Old words about the export.', 'Original done when: old done when',
+    'It no longer follows its source.',
+  ])
+  expect(r.tag).toBeNull()
+})
+
+it('test_an_undone_rewrite_says_the_original_text_is_back', () => {
+  const back = Object.fromEntries(Object.entries(REWRITE).map(([k, v]) =>
+    [k, typeof v === 'object' ? { from: v.to, to: v.from } : 'rewrite_text undo']))
+  const r = rowLine(ev('task.updated', back, { actor: 'hermes', via: 'api' }))
+  expect(r.line).toBe('Rewrite undone · original text back')
+  expect(r.detail).toEqual([
+    'Removed rewrite of the goal: Exports clean up after themselves.', 'Removed rewrite of the description: New words.',
+    'Removed rewrite of the done when: - One folder left.\nCheck: run the export test.', 'It follows its source again.',
+  ])
+})
+
+it('test_a_person_edit_still_reads_as_before', () => {
+  const r = rowLine(ev('task.updated', { description: { from: 'a', to: 'b' } }, { actor: 'owner@example.com' }))
+  expect(r.line).toBe('Description: changed · b')
+})

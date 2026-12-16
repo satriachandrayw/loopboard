@@ -1,6 +1,6 @@
 """Ask to validate and Confirm done on linked tasks (GitHub issue #6, docs/design-runner-queue.md "Validate").
 
-The owner asks the task's owning agent to check each acceptance criterion; the runner delivers it as one turn and
+The owner asks the task's owning agent to check each done-when outcome and the one check at the end; the runner delivers it as one turn and
 acks it acted with the agent's reply, which the task page shows. A human may confirm a linked task done: from then on
 its status is done whatever its links say.
 """
@@ -52,6 +52,18 @@ async def test_the_pulled_message_carries_the_tasks_acceptance_criteria(make_app
         await queue(c, await key_of(repo, t), {"kind": "validate"})
         (m,) = (await c.get("/api/runners/orca/messages", headers=bearer(tok))).json()["messages"]
     assert m["task_criteria"] == ["The page shows the button", "The reply shows on the task"]
+
+
+async def test_the_pulled_message_ends_with_the_tasks_one_check(make_app, client_for):
+    app, repo, e = await setup(make_app)
+    t = await orca_task(repo, e)
+    await repo.execute("update tasks set done_when = ? where id = ?",
+                       ("- The page shows the button\nCheck: open the page on a phone", t))
+    tok = await add_token(repo, name="orca-runner", scopes="runner:orca")
+    async with client_for(app) as c:
+        await queue(c, await key_of(repo, t), {"kind": "validate"})
+        (m,) = (await c.get("/api/runners/orca/messages", headers=bearer(tok))).json()["messages"]
+    assert m["task_criteria"] == ["The page shows the button", "Check: open the page on a phone"]
 
 
 async def test_validate_on_a_paperclip_pr_goes_to_hermes_and_is_refused_without_an_agent(make_app, client_for):

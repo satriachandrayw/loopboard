@@ -8,6 +8,7 @@ import Menu from './Menu'
 import NeedsInput from './NeedsInput'
 import Panel from './Panel'
 import Prop from './Prop'
+import SourceNote from './SourceNote'
 import { LabelPills } from './TaskChips'
 import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
 import type { NoteConfig } from '../noteLinks'
@@ -47,13 +48,14 @@ function LinkRows({ links }: { links: TaskLink[] }) {
   )
 }
 
-const NO_CRITERIA = 'No acceptance criteria yet — Hermes fills these when it files the work.'
+const NO_CRITERIA = 'Nothing in Done when yet — Hermes fills it when it files the work.'
+const NO_CHECK = 'No check yet — the one check that proves the work is done.'
 const TYPE_ICON: Record<string, LucideIcon> = { task: CheckSquare, bug: Bug }
 const PRIORITY_ICON: Record<string, LucideIcon> = { high: ChevronsUp, low: ChevronDown }
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 
-// Everything of a task the page does not show up front (design F, the `…` menu): its description and acceptance
-// criteria, every property row, the flags, Needs your input, and Move, Cancel task and Confirm done with their
+// Everything of a task the page does not show up front (design F, the `…` menu): its description, done when and
+// one check at the end, every property row, the flags, Needs your input, and Move, Cancel task and Confirm done with their
 // confirm steps. `act` posts one write and reloads; it resolves when the write is done.
 export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act, onChanged, onAuth, confirmBtn }: {
   task: TaskDetailResponse
@@ -90,14 +92,19 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
         <section className="td-sec">
           <h3 className="td-h">Description</h3>
           <p className={`td-text${created ? ' td-muted' : ''}`}>{t.description}</p>
+          {t.stopped_following_source && <SourceNote note={t.stopped_following_source} />}
         </section>
         <section className="td-sec">
-          <h3 className="td-h">Acceptance criteria</h3>
+          <h3 className="td-h">Done when</h3>
           {criteria.length ? (
             <ul className="td-crit">
               {criteria.map((c, i) => <li key={i}><span className="td-box" aria-hidden="true" />{c}</li>)}
             </ul>
           ) : <p className="td-none">{NO_CRITERIA}</p>}
+        </section>
+        <section className="td-sec">
+          <h3 className="td-h">One check at the end</h3>
+          {t.end_check ? <p className="td-text">{t.end_check}</p> : <p className="td-none">{NO_CHECK}</p>}
         </section>
         <aside className="td-props" aria-label="Properties">
           <dl className="props">

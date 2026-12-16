@@ -19,7 +19,7 @@ export const QUEUE = {
   send: { send_back: 'Send it back', revise: 'Send revision request', cancel: 'Send cancel',
     merge: 'Ask the agent to merge', close: 'Ask the agent to close', validate: 'Ask the agent to validate',
     comment: 'Send' } as Record<SendKind, string>,
-  validateHint: 'The agent checks each acceptance criterion (met, not met or can\u2019t tell, with evidence) and replies here.',
+  validateHint: 'The agent checks each done-when outcome and the one check at the end (met, not met or can\u2019t tell, with evidence) and replies here.',
   replyHeading: 'Agent\u2019s reply',
   prName: (pr: string) => pr.replace(/^github:/, ''),
   reviewLink: (pr: string) => `Review PR ${QUEUE.prName(pr)} ↗`,

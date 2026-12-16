@@ -74,6 +74,16 @@ describe('field changes', () => {
     expect(a.texts).toEqual([{ label: 'Goal', body: 'B' }, { label: 'Description', body: 'D' }])
   })
 
+  it('test_done_when_is_called_done_when', () => {
+    const a = describeActivity(ev('task.updated', { done_when: { from: 'A', to: '- B' } }))
+    expect(a.changes).toEqual(['Done when: changed'])
+  })
+
+  it('test_a_rewrite_that_stops_following_the_source_says_so', () => {
+    const a = describeActivity(ev('task.updated', { text_from_source: { from: 1, to: 0 }, via_script: 'rewrite_text' }))
+    expect(a.changes).toEqual(['Text: no longer follows its source'])
+  })
+
   it('test_unchanged_fields_are_left_out', () => {
     const a = describeActivity(ev('task.updated', { goal: { from: 'Same', to: 'Same' }, owner: { from: 'a', to: 'b' } }))
     expect(a.changes).toEqual(['Owner: a → b'])

@@ -65,7 +65,7 @@ const ITEM_KIND: Record<string, string> = {
 
 const LABELS: Record<string, string> = {
   status: 'Status', status_category: 'Status', raw_status: 'Source status', waiting_on: 'Waiting on', owner: 'Owner',
-  epic_key: 'Epic', summary: 'Title', title: 'Title', description: 'Description', done_when: 'Acceptance criteria',
+  epic_key: 'Epic', summary: 'Title', title: 'Title', description: 'Description', done_when: 'Done when',
   goal: 'Goal', type: 'Type', priority: 'Priority', refs: 'Refs', labels: 'Labels', question: 'Question',
   answer_how: 'How to answer', reply_code: 'Reply code', ask_kind: 'Ask kind', not_before: 'Not before',
   work_kind: 'Work kind', change_type: 'Change type', merged_at: 'Merged', live_at: 'Live', filing: 'Filing',
@@ -120,6 +120,9 @@ function fieldChanges(p: Record<string, unknown>, out: ActivityLine) {
   // One text sits right under its own "changed" line, so it needs no label again.
   if (out.texts.length === 1) out.texts = [{ body: out.texts[0].body }]
   if (p.text_changed) out.changes.push('Text: changed')
+  // A rewrite (or a person's edit) that stops the task following its source's text.
+  const tfs = p.text_from_source
+  if (isFromTo(tfs) && tfs.from && !tfs.to) out.changes.push('Text: no longer follows its source')
   if ('likely_duplicate_of' in p) {
     const d = p.likely_duplicate_of
     out.changes.push((isFromTo(d) ? d.to : d) ? 'Flagged as a possible duplicate' : 'No longer flagged as a possible duplicate')
@@ -132,10 +135,40 @@ function fieldChanges(p: Record<string, unknown>, out: ActivityLine) {
   if (str(p.claimed_by)) out.changes.push(`Claimed by ${p.claimed_by}`)
 }
 
+// The rewrite tool's rows (worker/scripts/rewrite_text.py, issue #13): each text field's old value rides in the row,
+// so the original text stays readable from the page after a rewrite, and the undo says the original is back.
+const TEXT_FIELDS: Record<string, string> = { goal: 'goal', description: 'description', done_when: 'done when' }
+
+export interface Rewrite {
+  line: string
+  detail: string[]
+  // The undo's row: its detail is the rewrite it removed.
+  undo: boolean
+}
+
+export function rewriteOf(payload: Record<string, unknown> | null | undefined): Rewrite | null {
+  const p = payload ?? {}
+  const via = typeof p.via_script === 'string' ? p.via_script : ''
+  if (via !== 'rewrite_text' && via !== 'rewrite_text undo') return null
+  const undo = via === 'rewrite_text undo'
+  const detail: string[] = []
+  for (const [field, word] of Object.entries(TEXT_FIELDS)) {
+    const v = p[field]
+    if (!isFromTo(v) || same(v.from, v.to)) continue
+    detail.push(`${undo ? `Removed rewrite of the ${word}` : `Original ${word}`}: ${str(v.from) ?? 'none'}`)
+  }
+  const tfs = p.text_from_source
+  if (isFromTo(tfs) && !!tfs.from !== !!tfs.to) detail.push(tfs.to ? 'It follows its source again.' : 'It no longer follows its source.')
+  return { line: undo ? 'Rewrite undone · original text back' : 'Text rewritten · original kept', detail, undo }
+}
+
+// What a source's item is called: `kanban` -> Kanban card.
+export const itemKind = (source: string): string => ITEM_KIND[source] ?? `${words(source)} item`
+
 function itemName(row: Extract<ActivityRow, { type: 'event' }>): string | null {
   const it = row.item
   if (!it) return null
-  const kind = ITEM_KIND[it.source] ?? `${words(it.source)} item`
+  const kind = itemKind(it.source)
   const ref = it.external_id ? ` ${it.external_id}` : ''
   return `${kind}${ref}${it.title ? `: ${it.title}` : ''}`
 }

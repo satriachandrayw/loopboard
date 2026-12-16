@@ -40,3 +40,13 @@ it('test_format_empty_state_and_project_filter', async () => {
   expect(await screen.findByText('Everything open is filed in the format.')).toBeTruthy()
   expect(urls(f)[0]).toBe('/api/format?project=DEMO')
 })
+
+it('test_format_intro_names_the_writing_standard', async () => {
+  stubApi({ '/api/format': { counts: { task: 0, epic: 0, pr: 0 }, rows: [] } })
+  render(<Format embedded />)
+  await screen.findByText('Everything open is filed in the format.')
+  const intro = document.querySelector('.top .s')?.textContent ?? ''
+  expect(intro).toContain('a task needs an epic, a goal, a summary')
+  expect(intro).toContain('a one-sentence goal, a description of 2-5 short sentences, a done-when of 1-5 short outcomes and one check at the end')
+  expect(intro.toLowerCase()).not.toContain('acceptance criteria')
+})

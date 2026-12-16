@@ -1,0 +1,51 @@
+[
+ {
+  "kind": "task",
+  "old": {
+   "title": "Clean up export temp folders",
+   "goal": "Your earlier run already finished the export part, so only the cleanup is left in this…",
+   "description": "## Review round 2\nTests green on `api/tests/test_export.py`. Re-run note: do not touch `web/`.\n## Task\nEach nightly export writes a `export-cache-*` folder (about 70 MB) into `$TMPDIR` and never deletes it; on 3 Jan 2026 the build host had 2 GB free. Delete it in a `finally`, see DEMO-12.",
+   "done_when": "Three exports in a row leave at most one folder and a failed export cleans up too; run `api/tests/test_export.py`."
+  },
+  "answer": {
+   "goal": "Nightly exports stop filling the build host's disk.",
+   "description": "Each nightly export leaves an `export-cache-*` folder of about 70 MB in `$TMPDIR`. Nothing deletes it. On 3 Jan 2026 the build host had 2 GB free. Each export will now delete its folder in a `finally`.",
+   "done_when": ["Three exports in a row leave at most one `export-cache-*` folder.", "A failed export also deletes its folder."],
+   "check": "Run `api/tests/test_export.py`.",
+   "details": ["Related: DEMO-12. Leave `web/` as it is."],
+   "unsure": null
+  }
+ },
+ {
+  "kind": "task",
+  "old": {
+   "title": "Invoice download on the billing page",
+   "goal": "Owners can download the monthly invoice PDF from the billing page instead of asking support, which…",
+   "description": "Owners ask support for invoices every month (14 tickets in May). Add a download button.",
+   "done_when": "Button shows on /billing for owners only and the PDF matches the invoice email and support tickets about invoices drop. Open /billing as an owner and as a member to check."
+  },
+  "answer": {
+   "goal": "Owners download their monthly invoice without asking support.",
+   "description": "Owners ask support for their invoice every month. In May that made 14 tickets. A download button on the billing page will give them the invoice PDF.",
+   "done_when": ["The button shows on /billing for owners only.", "The PDF matches the invoice email.", "Support tickets about invoices drop."],
+   "check": "Open /billing as an owner and as a member.",
+   "details": [],
+   "unsure": null
+  }
+ },
+ {
+  "kind": "epic",
+  "old": {
+   "title": "Saved cards at checkout",
+   "text": "Let acme/shop customers pay with saved cards so repeat checkout is faster, using the payment provider's vault (no card data stored by us), after the PCI note in DEMO-E2 is answered, first on web then on the app, done when repeat-checkout time and drop-off are measured before and after, design in designs/Saved Cards.md."
+  },
+  "answer": {
+   "goal": "Repeat customers check out faster with a saved card.",
+   "description": "Customers of acme/shop type their card on every checkout. Saved cards will use the payment provider's vault, so we store no card data. The work waits for an answer to the PCI note in DEMO-E2. Web comes first, then the app.",
+   "done_when": ["Repeat-checkout time and drop-off are measured before and after."],
+   "check": null,
+   "details": ["Design: designs/Saved Cards.md"],
+   "unsure": null
+  }
+ }
+]
