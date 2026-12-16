@@ -67,7 +67,10 @@ JUDGE_MAX_TOKENS = 16000
 PRICES = {"@cf/deepseek-ai/deepseek-v4.1-flash-1214": (0.3, 1.2), "@cf/zai-org/glm-5.3": (1.4, 4.4),
           "@cf/openai/gpt-oss-120b": (0.35, 0.75), "@cf/openai/gpt-oss-20b": (0.2, 0.3),
           "@cf/google/gemma-4-26b-a4b-it": (0.1, 0.3), "@cf/meta/llama-4-scout-17b-16e-instruct": (0.27, 0.85),
-          "@cf/mistralai/mistral-small-3.1-24b-instruct": (0.351, 0.555)}
+          "@cf/mistralai/mistral-small-3.1-24b-instruct": (0.351, 0.555),
+          # through the AI Gateway (billed there; the gateway log's `cost` is the real figure), read 16 Dec 2026
+          "meta/muse-ember-1.0": (0.1, 0.5), "google/gemini-2.5-flash-lite": (0.1, 0.4),
+          "google/gemini-3.1-flash-lite": (0.25, 1.5), "google/gemini-3.5-flash-lite": (0.3, 2.5)}
 _AUTO_DESCRIPTION = ("Created from ", "Migrated from ")
 TASK_FIELDS = ("goal", "description", "done_when")
 DETAILS_MAX = 6  # Details lines in a rewritten card; more holds the draft for review (nothing is cut)
@@ -1134,6 +1137,13 @@ def drafter_extra(args) -> dict:
     return json.loads(args.drafter_options) if getattr(args, "drafter_options", None) else {}
 
 
+def drafter_price(args) -> tuple[float, float]:
+    """The drafter's price for the full-pass estimate: --price-in/--price-out, else the --drafter's, else --model's."""
+    if args.price_in is not None:
+        return args.price_in, args.price_out
+    return PRICES.get(getattr(args, "drafter", None) or args.model, (0, 0))
+
+
 def judge_extra(args) -> dict:
     """More request body fields for the second read (`--judge-options` JSON), such as a switch for its thinking."""
     return json.loads(args.judge_options) if getattr(args, "judge_options", None) else {}
@@ -1152,7 +1162,7 @@ async def run(args) -> int:
     rows = await open_rows(repo, now=now) if args.all_open else await rows_by_key(repo, args.keys.split(","))
     if args.counts:
         usage = usage_of(json.loads(Path(args.usage_from).read_text())) if args.usage_from else None
-        price = (args.price_in, args.price_out) if args.price_in is not None else PRICES.get(args.model, (0, 0))
+        price = drafter_price(args)
         print(json.dumps(counts(rows, usage=usage, price=price, workers=args.workers,
                                 judge_price=PRICES.get(args.judge_model, (0, 0))), indent=1))
         return 0

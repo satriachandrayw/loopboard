@@ -781,3 +781,13 @@ def test_judge_options_go_into_the_second_reads_request_body(monkeypatch):
     c = rw._client(args, model=args.judge_model, max_tokens=rw.JUDGE_MAX_TOKENS, **rw.judge_extra(args))
     assert c.model == "j" and c.extra == {"chat_template_kwargs": {"thinking": False}}
     assert rw.judge_extra(rw.argparse.Namespace(judge_options=None)) == {}
+
+
+def test_the_full_pass_estimate_prices_the_drafter_and_a_gateway_second_read():
+    ns = rw.argparse.Namespace
+    args = ns(model="@cf/deepseek-ai/deepseek-v4.1-flash-1214", drafter="google/gemini-3.1-flash-lite",
+              price_in=None, price_out=None)
+    assert rw.drafter_price(args) == (0.25, 1.5)
+    assert rw.drafter_price(ns(model="meta/muse-ember-1.0", drafter=None, price_in=None, price_out=None)) == (0.1, 0.5)
+    assert rw.drafter_price(ns(model="m", drafter="google/gemini-3.1-flash-lite", price_in=1.0, price_out=2.0)) == (1.0, 2.0)
+    assert rw.PRICES["google/gemini-2.5-flash-lite"] == (0.1, 0.4)
