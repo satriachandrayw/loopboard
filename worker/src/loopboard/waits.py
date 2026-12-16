@@ -21,10 +21,16 @@ DEFAULT_WHAT = {"kanban": "scheduled"}
 FALLBACK_WHAT = "a scheduled check"
 
 
+def link_waits(i: dict) -> bool:
+    """An open link that waits on its source and whose connector reported the wait (booked or not). The links line
+    says `waiting` for it rather than `running` (reads.link_state, status.link_words)."""
+    return (bool(i.get("wait_known")) and (i.get("waiting_on") or "").startswith("source:")
+            and effective_category(i) not in ("done", "canceled"))
+
+
 def _waits(items: list[dict]) -> list[dict]:
     """Open live links that wait on their source and whose connector reported the wait."""
-    return [i for i in live_links(items) if i.get("wait_known") and (i.get("waiting_on") or "").startswith("source:")
-            and effective_category(i) not in ("done", "canceled")]
+    return [i for i in live_links(items) if link_waits(i)]
 
 
 def _what(i: dict) -> str:

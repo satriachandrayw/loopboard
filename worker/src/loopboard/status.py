@@ -5,6 +5,7 @@ Every rule reads only what a load_tasks row holds plus the task's newest runner 
 `{at, by, text}` or None), so nothing on the page is made up."""
 from .derive import effective_category, live_links
 from .model import DAY
+from .waits import link_waits
 
 # Work with no real progress for longer than this is forgotten. web/src/status.ts mirrors it
 # (tests/test_status.py::test_web_and_worker_share_forget_days).
@@ -80,7 +81,9 @@ def link_words(i: dict) -> str:
         return f"PR #{n} open as a draft" if cat == "in_progress" else f"PR #{n} open"
     if i["source"] == "github-issues":
         return f"issue #{n} closed" if cat == "done" else f"issue #{n} open"
-    return f"{_NAMES.get(i['source'], i['source'] + ' item')} {_STATE.get(cat, cat)}"
+    # A link with a reported scheduled wait (GitHub issue #7) waits rather than runs.
+    state = "waiting" if cat == "in_progress" and link_waits(i) else _STATE.get(cat, cat)
+    return f"{_NAMES.get(i['source'], i['source'] + ' item')} {state}"
 
 
 def _update(r: dict, now: int) -> dict | None:

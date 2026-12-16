@@ -369,7 +369,7 @@ an epic or without a goal; the default views (Tasks board, epic page) keep such 
 "Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
 task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
 (epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
-most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
+most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). 200, 404 unknown
 project.
 
 Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
@@ -432,7 +432,7 @@ Response:
   `text` the summary, `at` the last real progress, `button` `Open`, `url` null). `epic` is `{key, title}` or null;
 - `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window: its newest
   progress line as stored (`by` the runner) when that line is in the window, else `<summary>: <link words>` of
-  its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`; `by` null);
+  its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`, `Orca item waiting` for one with a reported scheduled wait; `by` null);
   `more_moved` counts the rest;
 - `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
   tasks (`epic` null for tasks with no epic), most first, then the oldest first; tasks oldest first;

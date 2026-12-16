@@ -85,6 +85,29 @@ def test_kanban_card_without_a_note_reads_scheduled():
     assert task_wait([link(note="  ", until=NOW + H)], NOW)["what"] == "a scheduled check"
 
 
+# --- the links line ---
+
+def test_a_link_with_a_known_wait_reads_waiting_not_running():
+    from loopboard.reads import links_summary
+    from loopboard.status import link_words
+    waiting = link(until=NOW + H, id_=1)
+    assert links_summary([waiting]) == {"orca": {"count": 1, "state": "waiting"}}
+    assert link_words({**waiting, "external_id": "bot#7"}) == "Orca item waiting"
+    # nothing booked is still a known wait: waiting, not running
+    assert links_summary([link(until=None)])["orca"]["state"] == "waiting"
+    card = link(source="kanban", waiting_on="source:kanban", until=NOW + H)
+    assert links_summary([card]) == {"kanban": {"count": 1, "state": "waiting"}}
+    # no wait reported (send_wait off), or the item waits on its agent: running, as today
+    assert links_summary([link(until=NOW + H, known=False)])["orca"]["state"] == "running"
+    assert link_words({**link(known=False), "external_id": "bot#7"}) == "Orca item running"
+    assert links_summary([link(until=NOW + H, waiting_on="agent:bot")])["orca"]["state"] == "running"
+    # a running worker beside the waiting item: the more advanced state, running, wins
+    worker = link(known=False, waiting_on="agent:bot", id_=2)
+    assert links_summary([waiting, worker]) == {"orca": {"count": 2, "state": "running"}}
+    # a closed link never reads waiting
+    assert links_summary([link(until=NOW + H, cat="done", waiting_on=None)])["orca"]["state"] == "done"
+
+
 # --- the stalled rules ---
 
 def test_wake_stalled():

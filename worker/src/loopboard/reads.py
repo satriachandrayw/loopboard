@@ -9,7 +9,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
-from .waits import task_wait
+from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .next_step import epic_next
 from .recompute import _qs, chunks
@@ -22,8 +22,9 @@ COLUMNS = (("backlog", "Backlog"), ("todo", "Todo"), ("in_progress", "In progres
 GROUPS = ("agent", "human", "source")
 TASK_COLUMNS = ("todo", "in_progress", "review", "done")
 OPEN_TASK = ("todo", "in_progress", "review")
-# Links summary: the most advanced state among a source's live links wins.
-LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done", "live")
+# Links summary: the most advanced state among a source's live links wins. `waiting` is an in-progress link whose
+# connector reported a scheduled wait (waits.link_waits, GitHub issue #7); a running one beside it wins.
+LINK_STATES = ("todo", "blocked", "open", "waiting", "running", "review", "merged", "done", "live")
 
 TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, "
              "m.key as merged_into_key, "
@@ -266,6 +267,8 @@ def link_state(i: dict) -> str:
     c = effective_category(i)
     if i["source"] == "github" and c != "done":
         return "open"
+    if c == "in_progress" and link_waits(i):
+        return "waiting"
     return {"backlog": "todo", "in_progress": "running"}.get(c, c)
 
 
