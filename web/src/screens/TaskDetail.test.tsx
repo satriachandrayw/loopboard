@@ -133,6 +133,7 @@ it('test_unknown_task_says_so', async () => {
 it('test_answer_box_first_and_epic_next_step', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail({
     epic_next_step: 'Write the plan.',
+    epic_next_up: { kind: 'todo', task_key: 'DEMO-42', title: 'Write the plan', ask: null },
     ask: { ask_kind: 'decide', question: 'Ship it now?', answer_how: 'Reply to your agent:', reply_code: 'ship DEMO-41',
       auto: false, missing_question: false },
   }) })
@@ -146,8 +147,19 @@ it('test_answer_box_first_and_epic_next_step', async () => {
   expect(box.querySelector('.code')!.textContent).toBe('ship DEMO-41')
   const sheet = await openDetails()
   expect([...sheet.querySelectorAll('.td-h')].map((h) => h.textContent)).toContain('Description')
-  expect(sheet.querySelector('.td-next')!.textContent).toContain('Epic DEMO-E1 · next step')
-  expect(within(sheet).getByText('Write the plan.')).toBeTruthy()
+  const line = sheet.querySelector('.td-next')!
+  expect(line.textContent).toBe('Epic DEMO-E1 · next step DEMO-42 is next to do: Write the plan')
+  expect(line.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-42')
+  expect(within(sheet).queryByText('Write the plan.')).toBeNull()  // the hand-written line is no longer shown
+})
+
+it('test_no_epic_next_step_line_when_the_epic_has_nothing_next', async () => {
+  stubApi({ '/api/tasks/DEMO-41': detail({ epic_next_step: 'Write the plan.', epic_next_up: null }) })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await screen.findByText('Pin the runtime')
+  const sheet = await openDetails()
+  expect(sheet.querySelector('.td-next')).toBeNull()
+  expect(within(sheet).queryByText('Write the plan.')).toBeNull()
 })
 
 it('test_no_answer_box_without_ask', async () => {

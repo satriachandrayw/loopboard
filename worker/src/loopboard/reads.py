@@ -10,6 +10,7 @@ from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
+from .next_step import epic_next
 from .recompute import _qs, chunks
 from .redact import redact
 from .redirects import current_key
@@ -23,7 +24,8 @@ OPEN_TASK = ("todo", "in_progress", "review")
 # Links summary: the most advanced state among a source's live links wins.
 LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done", "live")
 
-TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key, "
+TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, "
+             "m.key as merged_into_key, "
              "dup.key as likely_duplicate_key, "
              # the status of the decision behind the task's question (derive.task_asks), null without one
              "(select d.status from decisions d where d.reply_code = t.reply_code) as reply_status, "
@@ -1044,6 +1046,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     dc = await decision_counts(repo)
     card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
+    card["next_up"] = epic_next(row["tasks"])  # what the page shows as Next step (#10); next_step stays for agents
     tasks = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].status != "canceled"]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
@@ -1100,8 +1103,11 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["created_at"], out["updated_at"] = t["created_at"], t["updated_at"]
     out["done_confirmed_at"] = t["done_confirmed_at"]
     out.update({k: t[k] for k in ("question", "answer_how", "reply_code", "ask_kind", "not_before")})
-    epic = await repo.first("select next_step from epics where id = ?", (t["epic_id"],)) if t["epic_id"] else None
-    out["epic_next_step"] = epic and epic["next_step"]
+    out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
+    # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
+    # epics select this replaces read the hand-written line, which now comes with the task row).
+    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False))
+                           if t["epic_id"] else None)
     out["ask"] = await _detail_ask(repo, row, now)
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.

@@ -167,7 +167,7 @@ The approved mockups (not included) show each screen. Screen 3 (the Epics list) 
 1. **Needs you:** everything waiting on the signed-in human, oldest first.
 2. **Stalled:** everything stalled, grouped by who it waits on.
 3. **Board (the main view):** a Kanban board of epics in the five columns below. Each card shows four things: who it waits on and for how long (orange name = the owner, teal = an agent, red edge when stalled), the stage label, progress (`3/4`) and the project tag. Flags such as "awaiting your approval", "blocked: needs your input" and "merged, not live" sit under the card. Filters for project and "waiting on". On a phone it shows one column at a time.
-4. **Epic detail:** goal, stage, next step, its tasks as a board by status category (Todo, In progress, Blocked, Review, Done), and the activity log. Task cards can't be dragged: their status comes from the source, so a task card opens the source instead.
+4. **Epic detail:** goal, stage, next step (worked out from its tasks: the oldest ask waiting on the owner, else the task in progress that moved last, else the first task to do, else no line; the stored hand-written `next_step` is no longer shown, issue #10), its tasks as a board by status category (Todo, In progress, Blocked, Review, Done), and the activity log. Task cards can't be dragged: their status comes from the source, so a task card opens the source instead.
 5. **Unfiled:** the inbox, with one-tap filing to an epic, standalone or ignore.
 
 Needs you, Stalled and Unfiled stay lists, because they are queues to clear oldest-first, not workflows.

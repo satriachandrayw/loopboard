@@ -12,6 +12,16 @@ export interface NeedsInputAsk {
   url: string | null
 }
 
+// An epic's next step as the Worker works it out from its tasks (issue #10): the oldest ask waiting on you, else the
+// task in progress that moved last, else the first task to do. `title` is the task's goal, else its summary; `ask`
+// is set for kind `ask` only (its text is null when the item asking has no words of its own).
+export interface NextUp {
+  kind: 'ask' | 'in_progress' | 'todo'
+  task_key: string
+  title: string
+  ask: { kind: 'question' | 'input' | 'pr'; text: string | null; url: string | null; ref: string | null; source: string | null } | null
+}
+
 export interface Card {
   id: number
   key: string
@@ -213,7 +223,8 @@ export interface Relation {
 
 export interface EpicDetailResponse {
   epic: Card & {
-    next_step: string | null
+    next_step: string | null  // the hand-written line agents write; the page shows next_up instead
+    next_up?: NextUp | null  // absent from older servers: no line then
     home_url?: string | null
     spec_url?: string | null
     plan_url?: string | null
@@ -507,6 +518,7 @@ export interface TaskDetailResponse extends TaskView {
   ask_kind?: string | null
   not_before?: number | null
   epic_next_step?: string | null
+  epic_next_up?: NextUp | null  // the epic's next step by the epic page's rule; null with none or no epic
   ask?: Ask | null
   decisions?: Decision[]
   work_kind?: 'code' | 'other' | null

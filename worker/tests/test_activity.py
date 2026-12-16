@@ -440,8 +440,9 @@ async def test_changes_all_marks_the_sync_rows(repo):
     assert not [r for r in d["activity"] if "sync" in r]
 
 
-# D1 calls of one task page read of text_world, counted on the code before issue #24.
-TASK_PAGE_CALLS = 13
+# D1 calls of one task page read of text_world, counted on the code before issue #24; one more since issue #10
+# (the epic's tasks and items for its next step, in place of the epics select).
+TASK_PAGE_CALLS = 14
 
 
 async def test_text_rows_cost_the_task_page_no_d1_call():

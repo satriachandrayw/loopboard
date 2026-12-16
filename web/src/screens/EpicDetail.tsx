@@ -5,6 +5,7 @@ import BackLink from '../components/BackLink'
 import { ChangeTypeSelect, ChangeTypeTag, FormatGaps } from '../components/ChangeType'
 import DecisionRow from '../components/DecisionRow'
 import NeedsInput from '../components/NeedsInput'
+import NextUpLine from '../components/NextUpLine'
 import NewTaskForm from '../components/NewTaskForm'
 import Prop from '../components/Prop'
 import TokenPrompt from '../components/TokenPrompt'
@@ -154,7 +155,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               <section className="td-sec">
                 <h2 className="td-h">Goal</h2>
                 {epic.goal ? <p className="td-text">{epic.goal}</p> : <p className="td-none">{NO_GOAL}</p>}
-                {epic.next_step && <p className="td-next"><b>Next step</b>{` ${epic.next_step}`}</p>}
+                <NextUpLine next={epic.next_up} label="Next step" />
               </section>
               {(epic.flags.length > 0 || epic.stalled) && (
                 <div className="foot">

@@ -138,7 +138,8 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
     '/api/tasks/DEMO-3': {
       ...taskView(3, 'review', { summary: 'Title DEMO-3', description: 'Full context.', waiting_on: 'human:owner' }),
       merged_into: null, done_confirmed_at: null, created_at: 1, updated_at: 1, links: [], events: [],
-      epic_next_step: 'Write the plan.',
+      epic_next_step: 'Hand-written line.',
+      epic_next_up: { kind: 'in_progress', task_key: 'DEMO-7', title: 'Write the plan.', ask: null },
       ask: { ask_kind: 'review', question: 'Question DEMO-3?', answer_how: 'Reply to your agent:', reply_code: 'go DEMO-3',
         auto: false, missing_question: false },
     },
@@ -148,7 +149,7 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
   await within(pane as HTMLElement).findByText('Full context.')
   expect(within(pane as HTMLElement).getByRole('region', { name: 'Your answer' })).toBeTruthy()
   await userEvent.click(within(pane as HTMLElement).getByRole('button', { name: 'Details' }))
-  expect(within(await screen.findByRole('dialog', { name: 'Details' })).getByText('Write the plan.')).toBeTruthy()
+  expect(within(await screen.findByRole('dialog', { name: 'Details' })).getByText('DEMO-7 in progress: Write the plan.')).toBeTruthy()
   const sel = document.querySelector('.split .l .card.sel')!
   expect(sel.textContent).toContain('Title DEMO-3')
   expect(screen.getAllByText('Title DEMO-1')[0].closest('a')!.getAttribute('href')).toBe('#/inbox?tab=needs&sel=DEMO-1')

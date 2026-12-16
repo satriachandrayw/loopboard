@@ -319,6 +319,13 @@ one of its non-canceled tasks) and `activity` (events and decisions interleaved,
 a task). An epic card gains `decisions_open` (its own open decisions plus its tasks', a canceled task's
 left out) when that count is above 0. 200, or 404 if the epic does not exist.
 
+The epic card here also carries `next_up`, the epic's next step worked out from its tasks (issue #10), or null when
+there is nothing next: `{kind, task_key, title, ask}`, where `kind` is `ask` (the oldest ask waiting on the human,
+from the asks its `needs_input` label lists; `ask` is `{kind, text, url, ref, source}`, `text` null when the item
+asking has no words of its own), else `in_progress` (the task in progress that moved last), else `todo` (the first
+task to do); `title` is the task's goal, else its summary. The page shows only this line. The stored `next_step`
+stays in the card and is still written by `PATCH /api/epics/{key}`, for agents that read it.
+
 An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the
 epic under its current key, plus `redirected_from` (the key asked for).
 
@@ -426,7 +433,8 @@ A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `work_kind`
 (`code`, `other` or null), `docs` (the task's own doc links) and `epic_docs` (its epic's; `[]` with no
 epic), `evidence` (below), `epic_next_step`
-(the epic's next step, or null), `ask` (the task's own Needs you ask as its row shows it:
+(the epic's stored, hand-written next step, or null), `epic_next_up` (its epic's `next_up` as
+[`GET /api/epics/{key}`](#get-apiepicskey) works it out; null with none or no epic), `ask` (the task's own Needs you ask as its row shows it:
 `{ask_kind, question, answer_how, reply_code, auto, missing_question}`, plus `decision`, the
 [decision view](#decisions) of its reply code or null when the code has no decision; a task with no own row whose
 merged-not-live work folds gets its project's Release ask; null when nothing waits on the human;

@@ -316,3 +316,44 @@ it('test_epic_page_label_lists_the_asking_task_and_where_to_answer', async () =>
   expect(list.querySelector('a[href="#/task/DEMO-4"]')).not.toBeNull()
   expect(list.querySelector('a[href="https://github.com/owner/app/pull/238"]')!.textContent).toBe('Review app#238')
 })
+
+it('test_next_step_is_worked_out_from_the_tasks_and_links_where_to_act', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Start-when decision only.',
+    next_up: { kind: 'ask', task_key: 'DEMO-4', title: 'Approve the copy',
+      ask: { kind: 'question', text: 'Ship the new copy?', url: null, ref: null, source: null } } } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const line = document.querySelector('.td-next')!
+  expect(line.textContent).toBe('Next step Answer DEMO-4: Ship the new copy?')
+  expect(line.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-4')
+  expect(screen.queryByText(/Start-when decision only/)).toBeNull()
+})
+
+it('test_no_next_step_line_when_there_is_nothing_to_say_even_with_a_stored_line', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Start-when decision only.',
+    next_up: null } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(document.querySelector('.td-next')).toBeNull()
+  expect(screen.queryByText(/Next step/)).toBeNull()
+  expect(screen.queryByText(/Start-when decision only/)).toBeNull()
+})
+
+it('test_next_step_from_an_older_server_without_next_up_shows_no_line', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Hand-written.' } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(document.querySelector('.td-next')).toBeNull()
+})
+
+it('test_next_step_line_is_one_line_wide_two_on_the_phone_with_the_whole_text_on_hover', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic,
+    next_up: { kind: 'in_progress', task_key: 'DEMO-2', title: 'Build the form', ask: null } } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const a = document.querySelector('.td-next a')!
+  expect(a.getAttribute('title')).toBe('DEMO-2 in progress: Build the form')
+  // One line on a wide page, two on the phone; the whole line is the link's title and the task page it opens.
+  expect(phoneCss).toMatch(/\.td-next\s*\{[^}]*-webkit-line-clamp:\s*1;/)
+  expect(phoneCss).toMatch(/@media \(max-width: 640px\) \{\s*\/\*[^*]*\*\/\s*\.td-next \{ -webkit-line-clamp: 2;/)
+})

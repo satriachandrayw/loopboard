@@ -6,6 +6,7 @@ import EvidenceBlock from './EvidenceBlock'
 import EvidenceForm from './EvidenceForm'
 import Menu from './Menu'
 import NeedsInput from './NeedsInput'
+import NextUpLine from './NextUpLine'
 import Panel from './Panel'
 import Prop from './Prop'
 import SourceNote from './SourceNote'
@@ -145,9 +146,7 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
             <Prop name="Updated">{fmtWib(t.updated_at)}</Prop>
           </dl>
         </aside>
-        {t.epic_key && t.epic_next_step && (
-          <p className="td-next"><b>{`Epic ${t.epic_key} · next step`}</b>{` ${t.epic_next_step}`}</p>
-        )}
+        {t.epic_key && <NextUpLine next={t.epic_next_up} label={`Epic ${t.epic_key} · next step`} />}
         {(t.flags.length > 0 || t.stalled) && (
           <div className="foot">
             {t.stalled && <span className="flag flag-red">stalled</span>}
