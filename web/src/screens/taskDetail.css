@@ -148,6 +148,7 @@ section.panel-you { border-color: var(--you); }
 .marker.running, .marker.working { color: var(--green); }
 .marker.running .marker-dot, .marker.working .marker-dot { background: var(--green); box-shadow: 0 0 0 3px var(--tint-green); }
 .marker.not-running .marker-dot, .marker.not-working .marker-dot { border: 1.5px solid var(--mute); }
+.marker.waiting .marker-dot { border: 1.5px dashed var(--mute); }
 /* Quiet: still running, no beat for over an hour. Red, never amber (amber is "waits on you"). */
 .marker.quiet { color: var(--red); }
 .marker.quiet .marker-dot { border: 2px solid var(--red); }

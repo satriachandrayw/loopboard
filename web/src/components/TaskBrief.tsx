@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Bot, Package, User } from 'lucide-react'
 import { prRepos } from '../activityRow'
-import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, whatOf } from '../brief'
+import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, waitMarker, waitNext,
+  whatOf } from '../brief'
 import { nowSeconds } from '../format'
 import { agentName } from '../nudge'
 import type { TaskDetailResponse } from '../types'
@@ -39,7 +40,8 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
-  const marker = agentMarker(links, t.agent_state, now)
+  // A booked check (#7) shows Waiting in place of Not working.
+  const marker = waitMarker(agentMarker(links, t.agent_state, now), t.wait, now)
   const bar = prBar(links)
   const next = nextOf(t, links)
   // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
@@ -47,6 +49,8 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
   const nowText = beat?.now ?? nowOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)
+  // A scheduled wait (#7): the source pill reads Waiting, and the text says when the next check is.
+  const waitText = next.who === 'source' && t.wait ? waitNext(t.wait, nowText, now) : null
   const last = lastOf(t.last, t.created_at, prRepos(links), agentName(marker), now)
   const note = markerNote(marker, now)
   return (
@@ -65,9 +69,10 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
                 {next.who === 'you' || next.who === 'owner' ? <User aria-hidden="true" />
                   : next.who === 'agent' ? <Bot aria-hidden="true" />
                   : next.who === 'release' ? <Package aria-hidden="true" /> : null}
-                {next.who === 'source' ? next.text : next.name}
+                {next.who === 'source' ? (waitText ? 'Waiting' : next.text) : next.name}
               </span>
               {next.who !== 'source' && nextText && <>{' '}<span className="next-text">{nextText}</span></>}
+              {waitText && <>{' '}<span className="next-text">{waitText}</span></>}
               {next.who === 'release' && <span className="brief-sub">Asked once in Needs you, for all merged work</span>}
             </>
           )}

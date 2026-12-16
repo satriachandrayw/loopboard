@@ -6,6 +6,7 @@ import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, onYou as waitsOnYou, parkedText, quietWait, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import type { TaskView } from '../types'
+import { waitLabel, waitTail } from '../waitLabel'
 import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import NeedsInput from './NeedsInput'
@@ -47,6 +48,16 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
   }
   if (task.parked) return <span className="wait-parked">{task.waiting_since == null ? 'parked' : parkedText(task.waiting_since, nowSeconds)}</span>
+  // A scheduled wait (#7): what it waits on and when the next check is, in place of the waiter and its age.
+  if (task.wait) {
+    const tail = waitTail(task.wait, nowSeconds)
+    return (
+      <span className="wait-sched" title={waitLabel(task.wait, nowSeconds)}>
+        {`Waiting: ${task.wait.what} · `}
+        {task.stalled ? <span className="stl">{tail}</span> : tail}
+      </span>
+    )
+  }
   const age = ageSince(task.waiting_since, nowSeconds)
   const kind = waitKind(task.waiting_on)
   if (!kind) return null

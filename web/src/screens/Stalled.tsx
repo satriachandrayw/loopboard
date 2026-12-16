@@ -1,9 +1,10 @@
 import Breadcrumb from '../components/Breadcrumb'
 import TokenPrompt from '../components/TokenPrompt'
-import { epicHref, formatAge, taskHref, who } from '../format'
+import { epicHref, formatAge, nowSeconds, taskHref, who } from '../format'
 import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
 import type { StalledRow, WaitingGroup } from '../types'
+import { wakeWhen } from '../waitLabel'
 
 const GROUPS: [WaitingGroup, string][] = [
   ['agent', 'Waiting on agent'],
@@ -59,6 +60,9 @@ export default function Stalled() {
                         {` ${r.kind === 'item' ? (r.external_id ?? r.ref) : r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
                       </div>
                       {r.no_question && <span className="flag nq">waiting on you, no question</span>}
+                      {r.check_due_at != null && (
+                        <span className="flag check-due">{`check was due ${wakeWhen(r.check_due_at, nowSeconds())}`}</span>
+                      )}
                     </li>
                   )
                 })}

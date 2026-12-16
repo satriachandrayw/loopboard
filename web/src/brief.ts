@@ -3,7 +3,8 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink } from './types'
+import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskWait } from './types'
+import { waitBooked, waitTail } from './waitLabel'
 
 const STAGE: Record<string, string> = {
   todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
@@ -150,6 +151,8 @@ export type Marker =
   | { state: 'working'; agent: string | null; at: number | null; note: string | null }
   | { state: 'quiet'; agent: string | null; at: number | null; note: string | null }
   | { state: 'not_working'; agent: string | null; at: number | null; note: string | null; idle?: boolean }
+  // A scheduled wait (#7): a check is booked or just due, so the task waits rather than having stopped.
+  | { state: 'waiting'; agent: string | null; at: number | null }
 
 // A run whose newest beat is at most this old is working. Mirrors BEAT_FRESH_SECONDS in
 // worker/src/loopboard/heartbeat.py (worker/tests/test_heartbeat.py::test_web_and_worker_share_the_threshold).
@@ -201,6 +204,7 @@ export function markerWord(marker: Marker, now = nowSeconds()): string {
     case 'working': return 'Working'
     case 'quiet': return `Quiet ${marker.at === null ? 'no beat' : beatAge(now - marker.at)}`
     case 'not_working': return 'Not working'
+    case 'waiting': return 'Waiting'
   }
 }
 
@@ -225,7 +229,7 @@ const who = (agent: string | null, text: string) => (agent ? `${agent} · ${text
 // with the heartbeat, `<agent> · beat 2 min ago · "<note>"`, `<agent> · last beat 2 h ago`, or
 // `<agent> stopped · last beat <time>`, or `<agent> idle · last beat <time>` for a run waiting at its prompt (#27).
 export function markerNote(marker: Marker | null, now = nowSeconds()): string | null {
-  if (!marker) return null
+  if (!marker || marker.state === 'waiting') return null
   if (marker.state === 'working' || marker.state === 'quiet' || marker.state === 'not_working') {
     if (marker.at === null) return who(marker.agent, 'no beat yet')
     if (marker.state === 'not_working') {
@@ -245,4 +249,18 @@ export function markerNote(marker: Marker | null, now = nowSeconds()): string | 
   }
   const when = `last activity ${shortTime(marker.at, now)}`
   return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
+}
+
+// The marker while a check is booked or just due (#7): Waiting stands in for Not working (or the links-only Not
+// running), since the task waits on its source rather than having stopped. A working or quiet run keeps its own.
+export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | null, now = nowSeconds()): Marker | null {
+  if (!waitBooked(wait, now)) return marker
+  if (marker && marker.state !== 'not_working' && marker.state !== 'not_running') return marker
+  return { state: 'waiting', agent: marker?.agent ?? null, at: wait?.until ?? null }
+}
+
+// Next for a source wait (#7): when the next check is, with what it waits on unless Now already says it.
+export function waitNext(wait: TaskWait, nowText: string, now = nowSeconds()): string {
+  const tail = waitTail(wait, now)
+  return wait.what === nowText ? tail : `${wait.what} · ${tail}`
 }

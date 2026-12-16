@@ -128,6 +128,8 @@ export interface StalledRow {
   external_id?: string
   // A task waiting on you with nothing to answer: listed at once, as "waiting on you, no question".
   no_question?: boolean
+  // A task whose booked check is overdue (GitHub issue #7): when the check was due.
+  check_due_at?: number
 }
 
 export interface UnfiledRow {
@@ -290,6 +292,18 @@ export interface TaskView {
   // The heartbeat (design F § The heartbeat marker): present once a Kanban or Orca link of the task carries a beat
   // (connectors' `send_beat`); absent, the page keeps the links-only Running / Not running marker.
   agent_state?: AgentState
+  // A scheduled wait (GitHub issue #7): present once an open link waits on its source and its connector reported
+  // the wait (`send_wait`); absent, the card reads as before.
+  wait?: TaskWait
+}
+
+// What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just
+// past), `overdue` (past the grace with nothing moved: the task is stalled) or `none` (nothing booked).
+export interface TaskWait {
+  what: string
+  until: number | null
+  event: string | null
+  state: 'booked' | 'due' | 'overdue' | 'none'
 }
 
 export type AgentState =
