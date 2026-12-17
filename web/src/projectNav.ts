@@ -22,6 +22,9 @@ const subscribe = (cb: () => void) => {
 
 export const useLastProject = (): string => useSyncExternalStore(subscribe, getLastProject)
 
+// Fired by the Projects tab on the picker screen, where following the same link changes nothing: it opens the picker again.
+export const CHOOSE_PROJECT_EVENT = 'loopboard:choose-project'
+
 // The project a task or epic key belongs to: `DEMO-41` and `DEMO-E1` -> `DEMO` (a project key may hold a `-`).
 export const projectOfKey = (key: string): string => {
   const i = key.lastIndexOf('-')

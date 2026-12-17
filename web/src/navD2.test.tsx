@@ -161,3 +161,36 @@ it('test_the_list_opens_under_the_bar_full_width_on_a_phone', () => {
   expect(css).toMatch(/\.el-you \{ background: var\(--tint-you\); color: var\(--you\); \}/)
   expect(css).toMatch(/\.el-red \{ background: var\(--tint-red\); color: var\(--red\); \}/)
 })
+
+// The first open on a device (Q3 b): no remembered project, so Projects shows the picker over a page that says no
+// project is chosen yet; a choice opens its status and is remembered, and the tab then opens it at once.
+it.each([390, 1133])('test_the_first_open_shows_the_picker_then_remembers_the_choice_at_%ipx', async (px) => {
+  localStorage.removeItem('loopboard.lastProject')
+  mockWidth(px)
+  stubApi(routes)
+  window.location.hash = '#/inbox'
+  render(<App />)
+  const tab = () => within(screen.getByRole('navigation', { name: 'Bottom navigation' })).getByRole('link', { name: 'Projects' })
+  await userEvent.click(tab())
+  expect(window.location.hash).toBe('#/projects')
+  const picker = await screen.findByRole('dialog', { name: 'Projects' })
+  expect((await within(picker).findAllByRole('link')).map((a) => a.textContent)).toEqual(['DDemo', 'SSample'])
+  // closed without a choice: one plain line, no project's status
+  await userEvent.click(within(picker).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('No project chosen yet. Choose one to see its status.')).toBeTruthy()
+  expect(screen.queryByTestId('status-headline')).toBeNull()
+  // Projects again opens the picker again
+  await userEvent.click(tab())
+  const again = await screen.findByRole('dialog', { name: 'Projects' })
+  await userEvent.click(within(again).getByRole('link', { name: /Sample/ }))
+  expect(window.location.hash).toBe('#/status?project=SAMPLE')
+  expect(await screen.findByTestId('status-headline')).toBeTruthy()
+  await waitFor(() => expect(localStorage.getItem('loopboard.lastProject')).toBe('SAMPLE'))
+  // another tab, then Projects: that status at once, no picker
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Bottom navigation' })).getByRole('link', { name: /^Inbox/ }))
+  await userEvent.click(tab())
+  expect(window.location.hash).toBe('#/status?project=SAMPLE')
+  expect(await screen.findByTestId('status-headline')).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

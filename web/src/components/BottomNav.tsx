@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { navHref } from '../nav'
 import type { Route } from '../nav'
 import { setProject } from '../project'
-import { useLastProject } from '../projectNav'
+import { CHOOSE_PROJECT_EVENT, useLastProject } from '../projectNav'
 import type { Nav } from '../useNav'
 
 const tab = 'flex h-[56px] w-full flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground hover:no-underline'
@@ -42,14 +42,13 @@ function TabLink({ href, Icon, label, n, you, current, onClick }: {
 }
 
 // Phone and tablet navigation: Inbox, All work, Stalled, and Projects, which opens the last project's status
-// (navigation D2, issue #41); the project bar on that screen picks another project and opens its epics.
+// (navigation D2, issue #41); the project bar on that screen picks another project and opens its epics. Before any
+// project was opened on the device, Projects opens the project picker instead of a project chosen for him.
 export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
   const last = useLastProject()
   const allWork = route.screen === 'board' && !route.project && !route.epic
   const inProject = (route.screen === 'board' && Boolean(route.project || route.epic)) || route.screen === 'epic'
-    || route.screen === 'status'
-  // Before any project was opened: the first one.
-  const project = last || nav.projects?.[0]?.key || ''
+    || route.screen === 'status' || route.screen === 'projects'
   return (
     <nav aria-label="Bottom navigation" className="bottom-nav border-t border-border bg-card">
       <ul className="mx-auto flex max-w-[560px]">
@@ -63,8 +62,9 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
           <TabLink href={navHref({ screen: 'stalled' })} Icon={Clock} label="Stalled" n={nav.stalled} current={route.screen === 'stalled'} />
         </li>
         <li className="flex-1">
-          <TabLink href={project ? navHref({ screen: 'status', project }) : navHref({ screen: 'board' })} Icon={FolderKanban}
-            label="Projects" current={inProject} />
+          <TabLink href={last ? navHref({ screen: 'status', project: last }) : navHref({ screen: 'projects' })} Icon={FolderKanban}
+            label="Projects" current={inProject}
+            onClick={() => { if (!last) window.dispatchEvent(new Event(CHOOSE_PROJECT_EVENT)) }} />
         </li>
       </ul>
     </nav>

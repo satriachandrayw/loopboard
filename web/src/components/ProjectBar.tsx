@@ -84,7 +84,7 @@ function EpicsList({ project, name, onClose }: { project: string; name: string; 
 }
 
 // The projects (D2's picker): each opens the same screen for that project; the theme sits at its foot.
-function Picker({ project, screen, onClose }: { project: string; screen: 'status' | 'board'; onClose: () => void }) {
+export function Picker({ project, screen, onClose }: { project: string; screen: 'status' | 'board'; onClose: () => void }) {
   const projects = useProjects()
   return (
     <Over label="Projects" side="left" onClose={onClose}>

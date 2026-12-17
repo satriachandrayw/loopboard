@@ -113,10 +113,14 @@ it('test_projects_tab_opens_the_last_projects_status', async () => {
   localStorage.removeItem('loopboard.lastProject')
 })
 
-it('test_projects_tab_opens_the_first_project_before_any_was_opened', () => {
+// Before any project was opened on the device (Q3 b): the tab opens the project picker, not a project chosen for him.
+it('test_projects_tab_opens_the_picker_before_any_project_was_opened', () => {
   localStorage.removeItem('loopboard.lastProject')
+  // the board's old project filter is no remembered project
+  localStorage.setItem('loopboard.project', 'DEMO')
   render(<BottomNav nav={NAV} route={route()} />)
-  expect(within(bar()).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('#/status?project=DEMO')
+  expect(within(bar()).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('#/projects')
+  localStorage.removeItem('loopboard.project')
 })
 
 it('test_opening_a_project_screen_makes_it_the_last_project', async () => {
