@@ -90,6 +90,8 @@
 a.sp-ctx-name, a.sp-ctx-hub { color: var(--sp-blue); text-decoration: none; }
 a.sp-ctx-name:hover, a.sp-ctx-hub:hover { text-decoration: underline; }
 .sp-ctx-line { font-size: 14px; line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+/* A hub's one-liner continues its link (`- [[Topic]]: customers pay…`); on its own line it starts upper case. */
+.sp-ctx-line::first-letter { text-transform: uppercase; }
 .sp-ctx-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 8px 14px 10px;
   border-top: 1px solid var(--line); font-size: 13px; color: var(--mute); }
 .sp-ctx-hub { font-weight: 600; overflow-wrap: anywhere; }
