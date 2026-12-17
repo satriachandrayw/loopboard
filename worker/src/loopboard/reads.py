@@ -27,8 +27,9 @@ OPEN_TASK = ("todo", "in_progress", "review")
 # connector reported a scheduled wait (waits.link_waits, GitHub issue #7); a running one beside it wins.
 LINK_STATES = ("todo", "blocked", "open", "waiting", "running", "review", "merged", "done", "live")
 # How a source's links in several states are read on the links line (issue #7, the owner's pick): what is still
-# open first, the work moving now before what waits, then what is finished.
-READ_ORDER = ("running", "waiting", "review", "open", "blocked", "todo", "merged", "live", "done")
+# open first, the work moving now before what waits, then what is finished. `needs_you` (a blocked link waiting on
+# the owner) is only a word of the line, never a `state`: it leads, as the one thing on the card that is his turn.
+READ_ORDER = ("needs_you", "running", "waiting", "review", "open", "blocked", "todo", "merged", "live", "done")
 
 TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, "
              "m.key as merged_into_key, "
@@ -279,7 +280,9 @@ def link_state(i: dict) -> str:
 def links_summary(items) -> dict:
     """Per source of the live links: `{count, state}`, `state` the most advanced (LINK_STATES). A source whose
     links are in more than one state also gets `states`, `[{state, count}]` in READ_ORDER, so the line leads with
-    what is still open ("1 waiting · 10 done", issue #7); a source in one state keeps the old shape."""
+    what is still open ("1 waiting · 10 done", issue #7); a source in one state keeps the old shape. In `states` a
+    blocked link that waits on the owner counts as `needs_you`, so a source with one also gets `states`; `state`
+    still says `blocked` for it, for the readers of the old shape."""
     out: dict[str, dict] = {}
     seen: dict[str, dict[str, int]] = {}
     for i in live_links(items):
@@ -288,10 +291,11 @@ def links_summary(items) -> dict:
         st = link_state(i)
         if LINK_STATES.index(st) > LINK_STATES.index(s["state"]):
             s["state"] = st
+        word = "needs_you" if st == "blocked" and _human(i.get("waiting_on")) else st
         by = seen.setdefault(i["source"], {})
-        by[st] = by.get(st, 0) + 1
+        by[word] = by.get(word, 0) + 1
     for src, by in seen.items():
-        if len(by) > 1:
+        if len(by) > 1 or "needs_you" in by:
             out[src]["states"] = [{"state": st, "count": by[st]} for st in sorted(by, key=READ_ORDER.index)]
     return out
 

@@ -44,6 +44,18 @@ describe('linksText', () => {
       .toBe('🗂 1 card done · ⑂ 2 PRs merged')
   })
 
+  // A link that waits on the owner reads "needs you", not "blocked" (#7, the owner's pick).
+  it('says needs you for a link that waits on the owner', () => {
+    const mixed = { count: 11, state: 'done', states: [{ state: 'needs_you', count: 1 }, { state: 'done', count: 10 }] }
+    expect(linksText({ orca: mixed })).toBe('◎ 11 Orca links: 1 needs you · 10 done')
+    expect(linksText({ orca: { count: 1, state: 'blocked', states: [{ state: 'needs_you', count: 1 }] } }))
+      .toBe('◎ 1 Orca link needs you')
+    expect(linksText({ orca: { count: 1, state: 'blocked' } })).toBe('◎ 1 Orca link blocked')
+    // a needing-you source leads a finished one
+    expect(linksText({ github: { count: 1, state: 'live' }, orca: { count: 1, state: 'blocked', states: [{ state: 'needs_you', count: 1 }] } }))
+      .toBe('◎ 1 Orca link needs you · ⑂ 1 PR live')
+  })
+
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
       .toBe('3 other open · ⑂ 1 PR merged')

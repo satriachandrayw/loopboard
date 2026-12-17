@@ -39,6 +39,21 @@ it('test_the_links_row_leads_with_the_count_line_and_the_open_link', async () =>
   expect(titles.slice(1).every((t) => t!.includes('Worker run'))).toBe(true)
 })
 
+it('test_a_link_row_that_waits_on_the_owner_reads_needs_you', async () => {
+  const d = detail()
+  const mine = { ...link(3, 'Gateway restart', 'blocked'), waiting_on: 'human:owner' }
+  const theirs = { ...link(4, 'Agent stuck', 'blocked'), waiting_on: 'agent:bot' }
+  stubApi({ '/api/tasks/DEMO-41': { ...d, links: [d.links[0], mine, theirs], links_summary: { orca: { count: 3, state: 'done',
+    states: [{ state: 'needs_you', count: 1 }, { state: 'blocked', count: 1 }, { state: 'done', count: 1 }] } } } })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  expect(sheet.querySelector('.links-count')!.textContent).toBe('◎ 3 Orca links: 1 needs you · 1 blocked · 1 done')
+  const rows = [...sheet.querySelectorAll('tr')].map((tr) => tr.textContent)
+  expect(rows.find((r) => r!.includes('Gateway restart'))).toContain('needs you')
+  expect(rows.find((r) => r!.includes('Agent stuck'))).toContain('blocked')
+})
+
 it('test_links_in_one_state_show_no_count_line', async () => {
   const d = detail()
   stubApi({ '/api/tasks/DEMO-41': { ...d, links_summary: { orca: { count: 2, state: 'done' } }, links: d.links.slice(0, 2) } })

@@ -107,16 +107,22 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
 // (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
 // A source with an open link comes before a source whose links are all finished; each group keeps its order.
+// A blocked link that waits on the owner comes as `needs_you` in `states` and reads "needs you"; a source with one
+// leads the whole line, as the one thing on the card that is his turn.
 const FINISHED = new Set(['merged', 'live', 'done', 'canceled'])
-const finished = (s: LinkSummary) => FINISHED.has(s.states?.[0]?.state ?? s.state)
+const lead = (s: LinkSummary) => s.states?.[0]?.state ?? s.state
+const rank = (s: LinkSummary) => (lead(s) === 'needs_you' ? 0 : FINISHED.has(lead(s)) ? 2 : 1)
+const word = (state: string) => (state === 'needs_you' ? 'needs you' : state)
 
 export function linksText(summary: Record<string, LinkSummary>): string {
-  const entries = Object.entries(summary)
-  return [...entries.filter(([, s]) => !finished(s)), ...entries.filter(([, s]) => finished(s))]
-    .map(([src, { count, state, states }]) => {
+  return Object.entries(summary)
+    .map((e, n) => [e, n] as const)
+    .sort(([[, a], i], [[, b], j]) => rank(a) - rank(b) || i - j)
+    .map(([[src, { count, state, states }]]) => {
       const w = LINK_WORDS[src]
       const what = w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]}` : `${count} ${src}`
-      return states && states.length > 1 ? `${what}: ${states.map((s) => `${s.count} ${s.state}`).join(' · ')}` : `${what} ${state}`
+      if (states && states.length > 1) return `${what}: ${states.map((s) => `${s.count} ${word(s.state)}`).join(' · ')}`
+      return `${what} ${word(states?.length === 1 ? states[0].state : state)}`
     })
     .join(' · ')
 }

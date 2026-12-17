@@ -39,8 +39,36 @@ def test_each_source_is_read_on_its_own():
     assert out["github"]["states"] == [{"state": "open", "count": 1}, {"state": "merged", "count": 1}]
 
 
+def needs_you(id_=1, who="human:owner"):
+    """An Orca item set to Needs you: blocked, waiting on the owner."""
+    return link(cat="blocked", waiting_on=who, known=False, id_=id_)
+
+
+def test_a_blocked_link_that_waits_on_the_owner_reads_needs_you_and_leads_the_line():
+    worker = link(known=False, waiting_on="agent:bot", id_=2)
+    s = links_summary([needs_you(), worker, *finished(10)])["orca"]
+    assert s["states"] == [{"state": "needs_you", "count": 1}, {"state": "running", "count": 1},
+                           {"state": "done", "count": 10}]
+    # `state` keeps its old meaning for older readers: the most advanced of the link states
+    assert s["state"] == "done" and s["count"] == 12
+
+
+def test_a_single_link_that_needs_you_says_so_and_keeps_state_blocked():
+    assert links_summary([needs_you()]) == {"orca": {"count": 1, "state": "blocked",
+                                                     "states": [{"state": "needs_you", "count": 1}]}}
+
+
+def test_a_blocked_link_that_waits_on_anything_else_still_reads_blocked():
+    for who in ("agent:bot", "source:orca", None):
+        assert links_summary([needs_you(who=who)]) == {"orca": {"count": 1, "state": "blocked"}}
+    s = links_summary([needs_you(who="agent:bot"), needs_you(id_=2)])["orca"]
+    assert s["states"] == [{"state": "needs_you", "count": 1}, {"state": "blocked", "count": 1}]
+
+
 def test_the_reading_order_puts_every_open_state_before_every_finished_one():
-    assert set(READ_ORDER) == {"todo", "blocked", "open", "waiting", "running", "review", "merged", "done", "live"}
+    assert set(READ_ORDER) == {"needs_you", "todo", "blocked", "open", "waiting", "running", "review", "merged",
+                               "done", "live"}
+    assert READ_ORDER[0] == "needs_you"
     assert READ_ORDER.index("running") < READ_ORDER.index("waiting") < READ_ORDER.index("done")
     assert max(READ_ORDER.index(s) for s in ("todo", "blocked", "open", "waiting", "running", "review")) \
         < min(READ_ORDER.index(s) for s in ("merged", "done", "live"))

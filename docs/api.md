@@ -372,10 +372,12 @@ an epic or without a goal; the default views (Tasks board, epic page) keep such 
 task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
 (epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
 most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). A source whose links are in more than one state also
-carries `states`: `[{state, count}]`, each state once, open ones first (`running, waiting, review, open, blocked,
-todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1 waiting ·
-10 done`, issue #7); a source whose links share one state has no `states` and reads as before. `state` keeps its
-meaning for older readers. 200, 404 unknown
+carries `states`: `[{state, count}]`, each state once, open ones first (`needs_you, running, waiting, review, open,
+blocked, todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1
+waiting · 10 done`, issue #7); a source whose links share one state has no `states` and reads as before. In
+`states` only, a `blocked` link whose item waits on the owner (`waiting_on` `human:*`, e.g. an Orca item in Needs
+you) counts as `needs_you`, read "needs you" and placed first; a source with such a link always carries `states`
+(`◎ 1 Orca link needs you`). `state` keeps its meaning for older readers and still says `blocked` for it. 200, 404 unknown
 project.
 
 Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
