@@ -482,6 +482,7 @@ first import).
 
 ```
 loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
+loopboard sync wiki --config PATH [--dry-run]
 ```
 
 Reads the issues and pending Board approvals of the Paperclip companies in `[paperclip.companies]`
@@ -547,6 +548,47 @@ read), `backfilled`, `new_issues_per_day` (`issue.created` rows read, per projec
 to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `activity.json`,
 `approvals.json`, `agents.json` and `issue-<id>.json` in DIR (one company), still through the
 allowlist, and needs no key.
+
+## Wiki hubs
+
+`loopboard sync wiki` gives each project a read-only Context panel on its project page (GitHub issue #42), copied
+from the owner's wiki so the board and the wiki cannot drift: the wiki stays the one place to write it. A hub is a
+note `<[wiki] path>/<hubs_dir>/<Name>.md` (default folder `projects`), mapped to a project by `[wiki.projects]`
+(hub name to project key; case, spaces, `-` and `_` ignored). From a hub it copies only:
+
+- the **summary**: the first paragraph under the `# Title`, as plain text (wiki links show their name or alias,
+  bold and code marks go), cut at a word to 600 characters;
+- the **topics**: the top-level `- [[Topic]]` lines of the `## Topics` section (for example `## Topics (what is
+  true today)`) up to the next heading, at most 30, each with the **one-liner** written after the link
+  (`- [[Topic]]: one line`, or after ` — `). A topic with no one-liner takes the **first sentence of its own
+  page's `## What it is` section**; a page without that section gives no line.
+
+A topic resolves to `topics/<Topic>.md` when that file exists, else to the nearest note of that name anywhere in
+the wiki (hidden folders skipped); a topic whose page is not written yet is listed without a link, and picks its
+page up on the first sync after the page appears. Paths are sent relative to the wiki folder, the form of a note
+doc link, so the web opens hub and topics in Obsidian with the same deep link as an epic's notes
+([install](install.md#wiki-note-links-obsidian)). Nothing else from the notes is sent.
+
+The summary is sent only when the hub lists at least one topic. A mapped hub with no Topics list (or with an empty
+one) is sent with its path and no summary, and a mapped name with no hub file is sent empty: both read "no context
+yet" on the project page, and a later sync fills them once the hub gets its list. Each run sends every mapped
+project with `items: []` and `contexts` on `POST /api/ingest` ([api.md](api.md#project-contexts)) and replaces
+each project's context; the panel's date is that run. The summary line adds `with_topics`, `topics` (the count
+sent), `no_hub` (project keys whose hub file is missing) and `contexts` (stored). A Worker older than the
+project-context release refuses `contexts` (422): add the leg to the sync only once that Worker is live.
+
+```toml
+[loopboard]
+url = "https://loopboard.example.com"
+token_env = "LOOPBOARD_TOKEN_WIKI"   # an ingest token bound to source "wiki"
+
+[wiki]
+path = "~/notes/wiki"
+
+[wiki.projects]
+AcmeHub = "DEMO"
+"Demo Two" = "TWO"
+```
 
 ## Routing rules
 
@@ -679,6 +721,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   approval link with `{id}` (it needs a company prefix, so it fits one company; both optional). `[paperclip] scope`: `non_routine`
   (default) or `v1`; `[paperclip] extra`: identifiers always sent in `v1`. `[paperclip] closed_days`:
   default 14. The Loopboard token is `[loopboard] token_env`, bound to source `paperclip`.
+- `[wiki] path`: the wiki folder (required; a relative path is relative to the config file). `[wiki] hubs_dir`:
+  the hubs' folder inside it (default `projects`). `[wiki] source`: the ingest source name (default `wiki`).
+  `[wiki.projects]`: hub note name to project key (required; one hub per project). See [Wiki hubs](#wiki-hubs).
 - `[paperclip.companies]`: Paperclip company id (lowercase) to project key; other companies are never
   read.
 

@@ -68,3 +68,17 @@ class IngestClient:
             for k in COUNTS:
                 totals[k] += int(res.get(k, 0))
         return totals
+
+    def send_contexts(self, source: str, contexts) -> int:
+        """Project contexts (the wiki leg, issue #42) ride on /api/ingest with no items; returns how many the
+        Worker stored."""
+        stored = 0
+        contexts = list(contexts)
+        headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
+                   "User-Agent": USER_AGENT}
+        for i in range(0, len(contexts), CHUNK):
+            body = json.dumps({"source": source, "items": [], "contexts": contexts[i:i + CHUNK]}).encode()
+            res = self._post_with_retry(body, headers)
+            self.posts += 1
+            stored += int(res.get("contexts", 0))
+        return stored

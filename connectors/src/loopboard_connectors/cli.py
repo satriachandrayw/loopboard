@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing
+from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -355,6 +355,60 @@ def _sync_asks(args, env, post) -> int:
     return 0
 
 
+def _wiki_config(cfg: dict, config_path) -> tuple[Path, str, str, dict]:
+    wcfg = cfg.get("wiki", {})
+    folder = wcfg.get("path")
+    if not isinstance(folder, str) or not folder:
+        raise ConfigError("[wiki] path is not set")
+    root = Path(folder).expanduser()
+    if not root.is_absolute():
+        root = Path(config_path).parent / root
+    source = wcfg.get("source", "wiki")
+    if not isinstance(source, str) or not _SOURCE.match(source):
+        raise ConfigError("[wiki] source must look like a source name (lowercase, 2-32 chars)")
+    hubs_dir = wcfg.get("hubs_dir", "projects")
+    if not isinstance(hubs_dir, str) or not hubs_dir or ".." in hubs_dir.split("/"):
+        raise ConfigError("[wiki] hubs_dir must be a folder inside the wiki")
+    projects = wcfg.get("projects")
+    if not isinstance(projects, dict) or not projects or not all(
+            isinstance(k, str) and k and isinstance(v, str) and _PROJECT.match(v) for k, v in projects.items()):
+        raise ConfigError("[wiki.projects] must map hub note names to project keys")
+    return root, source, hubs_dir, projects
+
+
+def _sync_wiki(args, env, post) -> int:
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token = None if args.dry_run else resolve_token(cfg, env)
+        root, source, hubs_dir, projects = _wiki_config(cfg, args.config)
+        contexts = wiki.collect(root, projects, hubs_dir=hubs_dir)
+    except ConfigError as e:
+        _emit({"connector": "wiki", "error": str(e)})
+        return 2
+    except SourceError as e:
+        _emit({"connector": "wiki", "error": str(e)})
+        return 1
+    stored, posts = 0, 0
+    if contexts and not args.dry_run:
+        client = IngestClient(url, token, post=post)
+        try:
+            stored = client.send_contexts(source, contexts)
+        except IngestRejected as e:
+            _emit({"connector": "wiki", "error": f"ingest rejected (HTTP {e.status})"})
+            return 3
+        posts = client.posts
+    _emit({"connector": "wiki", "collected": len(contexts),
+           "with_topics": sum(1 for c in contexts if c["topics"]),
+           "topics": sum(len(c["topics"]) for c in contexts),
+           "no_hub": [c["project_key"] for c in contexts if c["hub"] is None],
+           "contexts": stored, "posts": posts, "dry_run": bool(args.dry_run)})
+    return 0
+
+
 _REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
@@ -640,6 +694,9 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     pc.add_argument("--config", required=True)
     pc.add_argument("--replay", metavar="DIR", help="read recorded responses from DIR instead of Paperclip")
     pc.add_argument("--dry-run", action="store_true")
+    w = sp.add_parser("wiki")
+    w.add_argument("--config", required=True)
+    w.add_argument("--dry-run", action="store_true")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
     if args.connector == "paperclip":
         return _sync_paperclip(args, env, post, paperclip_get, now)
@@ -649,6 +706,8 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
         return _sync_hermes_threads(args, env, post, now)
     if args.connector == "asks":
         return _sync_asks(args, env, post)
+    if args.connector == "wiki":
+        return _sync_wiki(args, env, post)
     if args.connector == "github":
         return _sync_github(args, env, post, fetch_json, now)
     if args.connector == "github-issues":
