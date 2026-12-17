@@ -231,6 +231,16 @@ class ItemIn(BaseModel):
     # The item's scheduled wait (Orca, Kanban, with `send_wait = true`; GitHub issue #7): live state like
     # `beat_idle`, so each payload says it afresh and one without it clears a stored one.
     wait: WaitIn | None = None
+    # A step an agent owes (the hermes-threads follow-ups, GitHub issue #43; docs/api.md § Follow-ups): placed by
+    # the source on every ingest, whatever its filing, on the task its `task_key` or `about` names, else on the
+    # task of this request's `standing` item; never left in Unfiled while a place exists.
+    follow_up: StrictBool | None = None
+    # Items of any source (`<source>:<external_id>`) the follow-up is about; the first one filed to an open task
+    # gives the follow-up its task.
+    about: list[Annotated[str, Field(pattern=CLAIM)]] | None = Field(default=None, max_length=10)
+    # The source's one standing item: its task is where a follow-up naming no known task goes. It is placed like
+    # any item (its `task_key`, else its own task with `own_task`).
+    standing: StrictBool | None = None
 
     _url = field_validator("url")(_http_url)
 
@@ -329,6 +339,10 @@ class IngestIn(BaseModel):
     items: list[ItemIn] = Field(max_length=100)
     # Project contexts (issue #42), stored after the items; absent or empty, the request is the one before them.
     contexts: list[ProjectContextIn] = Field(default_factory=list, max_length=100)
+    # The source's full set of still-open external ids (a full listing, GitHub issue #43): every open item of this
+    # source outside it and outside this request's items is closed. Absent, nothing is closed (a partial run).
+    still_open: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None,
+                                                                                       max_length=5000)
 
 
 # --- write API models ---

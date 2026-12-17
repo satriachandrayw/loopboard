@@ -17,6 +17,11 @@ its claimed items of other sources are all filed to (before the epic key). One t
 
 An item with a `question` (an ask) skips that linking: a new open one gets its own standalone task
 carrying the question, a new closed one is filed `ignored`, and a known one is only upserted.
+
+A `follow_up` item (a step an agent owes, GitHub issue #43) is placed by its source on every ingest, whatever its
+filing: on the open task its `task_key` names, else the task of the first `about` item filed to an open task, else
+the task of this request's `standing` item. A request with `still_open` is the source's full listing: its open
+items outside that list and outside the request are closed (`done`), each with an `item.updated` event.
 """
 import json
 import re
@@ -140,18 +145,21 @@ async def _refs_and_seqs(repo, project_ids) -> tuple[dict[int, list], dict[int, 
     return refs, seqs
 
 
-async def ingest_items(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int) -> dict:
+async def ingest_items(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
+                       still_open: list[str] | None = None) -> dict:
     """Upsert items. The write batch is one transaction, so a lost create race rolls everything
     back; it is retried once, re-reading state, so the raced item goes through the update path."""
     try:
-        return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now)
+        return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now,
+                                  still_open=still_open)
     except Exception as e:
         if not _lost_create_race(e):
             raise
-    return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now)
+    return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now, still_open=still_open)
 
 
-async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int) -> dict:
+async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
+                       still_open: list[str] | None = None) -> dict:
     # Reject far-future timestamps up front: nothing is written for the request.
     for it in items:
         for name in ("last_activity_at", "merged_at", "live_at", "beat_at"):
@@ -194,8 +202,11 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     epic_keys_by_id = {e["id"]: e["key"] for e in epics.values()}
     # Items claimed by an item of this request (`<source>:<external_id>`): one select, only when
     # some item sends claims, so plain payloads keep their D1 budget.
-    claim_refs = {c for it in items for c in it.claims or ()}
+    # The items follow-ups are `about` ride in the same select (#43).
+    claim_refs = {c for it in items for c in it.claims or ()} | {
+        c for it in items if it.follow_up for c in it.about or ()}
     claimed = await _claimed(repo, claim_refs) if claim_refs else {}
+    standing_ext = next((it.external_id for it in items if it.standing), None)
 
     out = {"accepted": len(items), "created": 0, "updated": 0, "skipped_older": 0,
            "unknown_epic": sum(1 for it in items if it.epic_key and it.epic_key not in epics),
@@ -205,7 +216,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "decisions_created": 0, "decisions_updated": 0, "unknown_decision_task": 0,
            "decision_rejected": 0, "decision_fields_dropped": 0,
            "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
-           "decision_link_refused": 0}
+           "decision_link_refused": 0, "follow_ups_placed": 0, "follow_ups_unplaced": 0, "closed_gone": 0}
     touched: set[int] = set()
     stmts: list = []
     made: dict[str, str] = {}  # external_id -> key of the task made for it in this request
@@ -269,7 +280,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         # by a human or Hermes) is never overwritten by one.
         # An ask's text often names another tracker's key: it is never linked by key, ref or tag.
         asked = it.question is not None
-        eligible = (stored is None or stored["filing"] == "unfiled") and not asked
+        # A follow-up is placed by its source below, whatever its filing (#43): never by key, ref or tag.
+        follow = bool(it.follow_up) and not asked
+        eligible = (stored is None or stored["filing"] == "unfiled") and not asked and not follow
         ask_task = asked and stored is None and it.status_category in OPEN_CATEGORIES
         keeps_project = stored is not None and stored["filing"] in ("epic", "standalone")
         if it.project_key and not keeps_project:
@@ -288,6 +301,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         epic = key_epic or (epics.get(it.epic_key) if eligible and task is None else None)
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
             and not keeps_project
+        if follow:
+            task = _follow_up_target(it, tasks=tasks, claimed=claimed, state=state, made=made,
+                                     standing_ext=standing_ext)
+            if task is None:
+                out["follow_ups_unplaced"] += 1
+            elif stored is None or stored["task_id"] != task["id"] or stored["filing"] in ("unfiled", "ignored"):
+                out["follow_ups_placed"] += 1
         pre: list = []  # auto-task statements, before the item's own
         post: list = []  # statements after the item's (and its events)
         task_key = None
@@ -295,7 +315,12 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             task_key = task["key"]
             new.update(task_id=task["id"], project_id=task["project_id"], epic_id=task["epic_id"],
                        filing="epic" if task["epic_id"] else "standalone")
-            out["linked_task"] += 1
+            if task["id"] is None:  # the standing task made in this request: its id is known only in the batch
+                del new["task_id"]
+                post = [("update items set task_id = (select id from tasks where key = ?) where source = ? "
+                         "and external_id = ? and last_activity_at <= ?", (task_key, source, it.external_id, ts))]
+            if not follow:
+                out["linked_task"] += 1
         elif epic is not None or ask_task or own:
             if epic is not None:
                 pid, epic_id, ask = epic["project_id"], epic["id"], None
@@ -386,6 +411,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             if eid:
                 touched.add(eid)
 
+    if still_open is not None:
+        await _close_gone(repo, source=source, keep=set(still_open) | {it.external_id for it in items},
+                          stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
     # Claims run on every ingest of a claiming item, changed or not (outside the gates above).
     if claimed:
         _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
@@ -408,6 +436,48 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     return out
+
+
+def _follow_up_target(it, *, tasks, claimed, state, made, standing_ext) -> dict | None:
+    """The task a follow-up goes on (#43): the open task its `task_key` names, else the open task of the first
+    `about` item filed to one, else the task of this request's standing item (an `id` of None when that task is
+    made in this request). None when there is no place, so the item keeps the filing it has."""
+    if it.task_key and it.task_key in tasks:
+        return tasks[it.task_key]
+    for ref in it.about or ():
+        r = claimed.get(ref)
+        if r and r["task_id"] is not None and r["task_status"] != "canceled":
+            return {"id": r["task_id"], "key": r["task_key"], "project_id": r["task_project_id"],
+                    "epic_id": r["task_epic_id"]}
+    st = state.get(standing_ext) if standing_ext else None
+    if st is None or st["project_id"] is None:
+        return None
+    if standing_ext in made:
+        return {"id": None, "key": made[standing_ext], "project_id": st["project_id"], "epic_id": st["epic_id"]}
+    if st["task_id"] is None:
+        return None
+    return {"id": st["task_id"], "key": st.get("_task_key"), "project_id": st["project_id"], "epic_id": st["epic_id"]}
+
+
+async def _close_gone(repo, *, source, keep, stmts, out, touched, actor, via, now):
+    """A full listing (#43): every open item of the source it no longer lists is closed (`done`), with an
+    `item.updated` event. One select, only for a request that sends `still_open`."""
+    qs = _qs(len(OPEN_CATEGORIES))
+    rows = await repo.query(f"select id, external_id, status_category, epic_id from items where source = ? "
+                            f"and status_category in ({qs})", (source, *OPEN_CATEGORIES))
+    for r in rows:
+        if r["external_id"] in keep:
+            continue
+        payload = {"status_category": {"from": r["status_category"], "to": "done"}, "gone_from_source": True}
+        stmts += [
+            ("update items set status_category = 'done', updated_at = ? where id = ? and status_category = ?",
+             (now, r["id"], r["status_category"])),
+            (EVENT + "select ?, ?, ?, 'item', ?, 'item.updated', ? where changes() > 0",
+             (now, actor, via, r["id"], json.dumps(payload))),
+        ]
+        out["closed_gone"] += 1
+        if r["epic_id"]:
+            touched.add(r["epic_id"])
 
 
 PROGRESS_SQL = (

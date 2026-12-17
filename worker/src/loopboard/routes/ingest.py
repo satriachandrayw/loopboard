@@ -21,7 +21,7 @@ async def ingest(body: IngestIn, p: Principal = require("ingest"),
         # request without them answers exactly as before.
         projects = await contexts.resolve(repo, body.contexts) if body.contexts else {}
         out = await ingest_items(repo, source=body.source, items=body.items,
-                                 actor=p.name, via="ingest", now=now)
+                                 actor=p.name, via="ingest", now=now, still_open=body.still_open)
     except ValidationError as e:
         raise HTTPException(422, str(e)) from None
     if body.contexts:

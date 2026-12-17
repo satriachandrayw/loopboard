@@ -54,6 +54,20 @@ An unknown or canceled epic or task is not an error: the item is ingested as if 
 items land in `unfiled`), it is counted in `unknown_epic` or `unknown_task`, and the rest of the
 request still commits. An unknown `project_key` is still 422 for the whole request.
 
+**Follow-ups** (GitHub issue #43). An item with `follow_up: true` is a step an agent owes (the hermes-threads
+rows, [connectors](connectors.md#hermes-thread-follow-ups)). It skips the linking above and is placed on every
+ingest, whatever its stored filing (an `ignored` one included), in this order: the open task its `task_key`
+names; else the open task of the first `about` item (`<source>:<external_id>`, at most 10) filed to one, in any
+project; else the task of this request's `standing: true` item, which is itself placed like any item (its
+`task_key`, else its own task with `own_task`). The item takes that task's project and epic; a changed place
+writes `item.filed`. With no place it keeps the filing it has. The response counts `follow_ups_placed` (new or
+moved) and `follow_ups_unplaced`.
+
+**Full listings.** A request may carry `still_open`: the source's full set of open external ids (at most 5000).
+Every open item of that source outside `still_open` and outside the request's items is closed (`status_category`
+`done`, last activity unchanged) with an `item.updated` event carrying `gone_from_source: true`; the response
+counts `closed_gone`. Without `still_open` nothing is closed: ingest never closes what a request leaves out.
+
 An item with a `question` is an ask (for example from the [asks connector](connectors.md#asks-file))
 and skips the linking above: its text often names another tracker's key, and it must not be linked
 to that task.
