@@ -7,7 +7,7 @@ from tests.test_confirm_note_off import NOTE, seed
 from tests.test_runner_queue import owner, queue
 
 
-SENT_BACK = "Sent back to Builder with your note: Builder has it now"
+SENT_BACK = "Sent back to Builder with your note"
 
 
 async def test_after_a_note_now_says_the_task_went_back_to_its_agent(make_app, client_for):

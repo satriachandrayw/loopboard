@@ -1237,7 +1237,7 @@ def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
         return None
     name = rq.waiting_agent(t)
     who = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[\s_-]+", name) if w) if name else "its agent"
-    return f"Sent back to {who} with your note: {who} has it now"
+    return f"Sent back to {who} with your note"
 
 
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,

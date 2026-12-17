@@ -1222,9 +1222,8 @@ also moves the task back to `in_progress` (still waiting on its agent) and recor
 (`{"from": "done", "to": "in_progress", "reason": "a note says what is missing", "note": <message id>}`) before its
 `task.message_queued`, so the task leaves Needs you until the agent reports done again (the agent's own
 [POST /api/tasks/{key}/status](#post-apitaskskeystatus) `done` brings the confirm back). While that event is the
-task's newest status change, the task page's `reason` reads `Sent back to <Agent> with your note: <Agent> has it
-now` in place of `Moved by hand` (the board's views keep derive's line). With either switch off, such a task
-answers as before.
+task's newest status change, the task page's `reason` reads `Sent back to <Agent> with your note` in place of
+`Moved by hand` (the board's views keep derive's line). With either switch off, such a task answers as before.
 
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
