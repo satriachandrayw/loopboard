@@ -106,7 +106,12 @@ The owner found one column per stage too much and proposed five. A four-seat cou
 | Done | Live, not just merged. | Automatic: all tasks done and deploy evidence present. Epics without code are confirmed by a human. Hidden after 7 days, never deleted. |
 
 Rules:
-- **The stage label keeps the detail** (idea, spec, plan, build, review, ship), set by agents through the API. It replaces the extra columns.
+- **The stage label keeps the detail** (idea, spec, plan, build, review, ship). It replaces the extra columns. Idea, spec and plan are set by hand through the API; once the epic has linked work, the stage follows that work (below).
+- **Stage and waiting-on follow the work** (issue #47, like the epic's Next step, issue #10), so neither needs a person or a weekly job to keep it true. The Worker works both out on every read (`worker/src/loopboard/epic_state.py`); the stored values stay in the table, are still written, and still decide for a done or canceled epic.
+  - *Linked work* is the live links of the epic's tasks that are not canceled, except asks and tracker issues that have not started: they say what is wanted, not that it is being built. Pull requests, runner cards and items (Kanban, Orca and other agent boards) and chat threads count, and so does a tracker issue once it is in progress, blocked or closed.
+  - *Stage:* with no linked work, the stage set by hand. Otherwise **build** while any piece of work is running, queued, blocked or a draft; else **review** while any piece is handed over for review (an open pull request, a card in review) or merged but not live; else **ship** (all of it is live or done while the epic still has a task open).
+  - *Waiting on* (whoever holds the epic's next step): the owner while the epic has its own question set by hand; else the holder of the task its Next step names (for an ask, the owner it asks; else the task in progress that moved last; else the first task to do); else the holder of the review task that moved last; else, with nothing open, the waiter set by hand. A task's holder is its `waiting_on`, or, when that names a source (a runner reporting itself), the agent that owns its running link.
+  - Needs you lists an epic only for its own wait (its own question, or nothing open and set to wait on the owner); an ask of one of its tasks has that task's row. "Awaiting your approval" holds only while the stage is still spec or plan and that own wait is on the owner.
 - **Waiting on is required on every card.** Todo cards waiting on a spec or plan approval show "awaiting your approval" and appear in Needs you.
 - **Blocked and stalled are flags, not columns.** A blocked task flags its epic without moving it. A task marked running with no heartbeat past the threshold gets a stale flag and a driver nudge; it never moves the column.
 - **Merged but not live** stays in Review with a "merged, not live" flag and appears in Needs you until deploy evidence arrives.
@@ -158,7 +163,7 @@ v1 connectors:
 
 - When the owner approves a spec or plan in a thread, Hermes creates or advances the epic through the API (a rule in the relevant Hermes skills).
 - When Hermes creates a Kanban card or PR for an epic, it links it at creation.
-- The column follows the tasks by itself (Workflow below); agents write task status and the stage label, never the column.
+- The column follows the tasks by itself (Workflow below); agents write task status and the early stage label (idea, spec, plan), never the column. Once the epic has linked work its stage and waiting-on follow that work (Workflow, "Stage and waiting-on follow the work").
 
 ### Screens (mobile-first; approved mockups, not included)
 

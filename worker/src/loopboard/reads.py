@@ -10,6 +10,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
 from .derive import REASONS, Derived, derive_epic, derive_task, effective_category, live_links, open_items
+from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -233,7 +234,26 @@ def _epic_row(e, tasks) -> dict:
 
 
 def _derive(row, now):
-    return derive_epic(row["epic"], [t["derived"] for t in row["tasks"]], now)
+    """The epic's derived column and flags, with `state`: the stage and waiting-on worked out from its tasks and
+    linked work (epic_state, GitHub issue #47). \"Awaiting your approval\" holds only while the derived stage is
+    spec or plan and the epic's own (hand-set) wait is on the owner."""
+    e, tasks = row["epic"], [t["derived"] for t in row["tasks"]]
+    s = epic_state(e, row["tasks"], derive_epic(e, tasks, now).board_column)
+    own = s["waiting_on"] if s["waiting_from"] in OWN_WAIT else None
+    d = derive_epic({**e, "stage": s["stage"], "waiting_on": own}, tasks, now)
+    d.state = s
+    return d
+
+
+def _set_fields(e, s) -> dict:
+    """The stored (hand-set) stage and waiter beside the derived ones, only where they differ, so a card whose
+    values did not change reads as before."""
+    out = {}
+    if s["stage"] != e["stage"]:
+        out["stage_set"] = e["stage"]
+    if s["waiting_on"] != e["waiting_on"]:
+        out["waiting_on_set"] = e["waiting_on"]
+    return out
 
 
 def _waiting_since(epic, items, tasks) -> int:
@@ -269,18 +289,20 @@ def _needs_input(asks) -> dict:
 def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
     """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
     shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
+    s = d.state or {"stage": e["stage"], "waiting_on": e["waiting_on"]}
     return _marker({
         "id": e["id"], "key": e["key"], "title": e["title"], "goal": e["goal"],
         "project_key": e["project_key"],
-        "column": d.board_column, "stage": e["stage"],
+        "column": d.board_column, "stage": s["stage"],
         "progress": {"done": d.done, "total": d.total},
-        "owner": e["owner"], "waiting_on": e["waiting_on"],
+        "owner": e["owner"], "waiting_on": s["waiting_on"],
         "waiting_since": _waiting_since(e, items, tasks),
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
         **change_type_fields(e),
         "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
         **_needs_input(d.needs_input),
+        **_set_fields(e, s),
     }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
@@ -448,7 +470,7 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
             continue
-        if waiting_on and group_of(e["waiting_on"]) != waiting_on:
+        if waiting_on and group_of(d.state["waiting_on"]) != waiting_on:
             continue
         shown.append((row, d))
     docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
@@ -1005,6 +1027,10 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
         d = _derive(row, now)
         if d.hidden or d.board_column in ("done", "canceled"):
             continue
+        # Only the epic's own wait lists (GitHub issue #47): an ask of one of its tasks has that task's row, and an
+        # epic whose next step an agent holds is not his turn, whatever was set on it.
+        if d.state["waiting_from"] not in OWN_WAIT or not _human(d.state["waiting_on"]):
+            continue
         reasons = ["waiting on you"]
         if "awaiting_approval" in d.flags:
             reasons.append("awaiting your approval")
@@ -1012,7 +1038,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
              else _missing(e["key"]))
         rows.append({"kind": "epic", "id": e["id"], "ref": e["key"], "title": e["title"],
                      "project_key": e["project_key"], "epic_key": e["key"], "url": None,
-                     "waiting_on": e["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
+                     "waiting_on": d.state["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
                      "reasons": reasons, **{k: v for k, v in a.items() if k != "url"},
                      "context": e["goal"], "items": None})
     # Tasks of hidden epics don't list. An epic is hidden when canceled, or done and old; a done epic has no
@@ -1091,7 +1117,7 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
             canceled.add(e["id"])
         d = _derive(row, now)
         if epic_stalled(e, items, row["tasks"], d, now, th):
-            add("epic", e["id"], e["key"], e["title"], e["waiting_on"],
+            add("epic", e["id"], e["key"], e["title"], d.state["waiting_on"],
                 _waiting_since(e, items, row["tasks"]), {})
     # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
     # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.

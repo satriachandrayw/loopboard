@@ -231,6 +231,13 @@ waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_cla
 change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
 for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
 
+`stage` and `waiting_on` are worked out from the epic's tasks and their linked work (issue #47; the rule is in
+[design.md](design.md#workflow-five-columns-the-owners-call-refined-by-a-pm-council-2026-11-12), "Stage and
+waiting-on follow the work"), the way `next_up` is. The values set by hand (`POST`/`PATCH /api/epics`) stay stored
+and still decide while the epic has no linked work (stage) or nothing open (waiting-on), and always for a done or
+canceled epic. When a card shows another value than the stored one, the stored one rides beside it as `stage_set`
+or `waiting_on_set`; both keys are absent when the two agree. The `waiting_on` filter reads the shown value.
+
 A task whose only blocked links are ones blocked for the owner's input (reason `needs_input`, waiting on a human)
 carries `blocked_needs_input` without `blocked` (issue #35): it is his turn, not stuck, so the web shows one
 "needs you" label, not "blocked" beside it, and its `reason` reads `In progress: a linked item waits on you`. A link
@@ -299,8 +306,10 @@ Release rows: one per project with merged-not-live links on open tasks; `id` is 
 `Release <Project name> to its live branch?`, `Reply to your agent:`, reply
 `release <project key lowercased>`, `waiting_on` null, `waiting_since` the oldest merge.
 
-Epic rows: only an open epic whose own `waiting_on` is a human, with its stored question or the
-rule 8 wording (reply `<EPIC_KEY>?`). Task-derived reasons show once, on the task.
+Epic rows: only an open epic whose own wait is on a human, with its stored question or the
+rule 8 wording (reply `<EPIC_KEY>?`). Task-derived reasons show once, on the task. The epic's own wait is its
+stored `waiting_on` while it has its own question, or while it has no open task; otherwise its waiter follows its
+tasks (see [GET /api/board](#get-apiboard)) and an ask of one of them lists as that task's row (issue #47).
 
 A task or epic row whose `reply_code` has a decision (see [Decisions](#decisions)) that is no longer
 `open` (answered, picked up, done, failed, moot, expired, dropped) is left out at once, before its
@@ -321,7 +330,8 @@ the smallest stall threshold among their sources, over the newest open item. Wit
 but open tasks (status todo, in progress or review), it uses the `planned` threshold (168 h unless
 set with `PUT /api/sources/planned`) over the newest of the epic's and those tasks' activity; done
 and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An epic row's
-`waiting_since` (and `stalled_for_hours`) is measured from the same point. 200.
+`waiting_since` (and `stalled_for_hours`) is measured from the same point, and its `waiting_on` (and the filter) is
+the one the board shows. 200.
 A scheduled wait decides first, for tasks, epics (over their open items) and items alike (GitHub issue #7; see
 `wait` under the Tasks board): a check booked in the future never stalls; one more than 2 hours past
 (`WAKE_GRACE_SECONDS`) with no activity on its item since stalls, and the task row carries `check_due_at` (when the
@@ -967,6 +977,8 @@ one, unless the epic stays canceled (422). A patch that sets `waiting_on` to a h
 other patches to older epics without a question still work. Moving an epic out of Backlog restarts
 the clock of its open tasks (their `last_activity_at` becomes now), so they do not all turn stalled
 at once. 200, 404 unknown epic. Agents never set a column other than backlog, todo or canceled.
+A `stage` or `waiting_on` set here is stored and returned as `stage_set`/`waiting_on_set`, but the board shows
+the value worked out from the epic's work while there is any (see [GET /api/board](#get-apiboard), issue #47).
 
 ### POST /api/epics/{key}/confirm-done
 

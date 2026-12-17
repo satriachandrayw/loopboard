@@ -21,6 +21,8 @@ class Derived:
     has_code: bool = False
     hidden: bool = False
     needs_input: list[dict] = field(default_factory=list)  # the asks of its open tasks (task_asks), in task order
+    # The stage and waiting-on the reads show (epic_state.epic_state); set by reads._derive, None elsewhere.
+    state: dict | None = None
 
 
 def _human(w) -> bool:
