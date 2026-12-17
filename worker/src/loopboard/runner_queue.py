@@ -136,11 +136,14 @@ def bump_of(task: dict, agents: dict[str, str] | None, *, awaiting: bool = False
     BUMP_AGENTS map: a name mapped to a runner -> Hermes, with the task itself as target (Orca can only reach an
     existing item, so it has no path here); one mapped to `paperclip` or missing from the map -> nobody, and why.
     None while switched off, or for a task that waits on no agent, is closed or was merged away. `awaiting`: a task
-    stored done that waits for the owner's confirm (awaits_confirm) counts as open."""
+    stored done that waits for the owner's confirm (awaits_confirm) counts as open; one that names no agent gets no
+    runner, `no_runner` `no_agent`, so the page shows the box disabled with why (issue #36, R2 a)."""
     name = waiting_agent(task)
     closed = task.get("status") in CLOSED and not awaiting
-    if agents is None or name is None or task.get("merged_into") is not None or closed:
+    if agents is None or task.get("merged_into") is not None or closed:
         return None
+    if name is None:
+        return {"runner": None, "target": None, "no_runner": "no_agent", "agent": None} if awaiting else None
     runner = agents.get(name.lower())
     if runner in RUNNERS:
         return {"runner": "hermes", "target": f"{TASK_TARGET}{task['key']}", "unlinked": True, "agent": name}

@@ -600,9 +600,10 @@ export interface TaskMessagesResponse {
   can_send: boolean
   messages: RunnerMessage[]
   // The bump box (issue #30), only while BUMP_AGENTS is on: a task with no runner record that goes to Hermes as
-  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why.
+  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why;
+  // `no_agent` (issue #36): a task waiting for his Confirm done that names no agent at all.
   unlinked?: boolean
-  no_runner?: 'paperclip' | 'unknown'
+  no_runner?: 'paperclip' | 'unknown' | 'no_agent'
   agent?: string | null
   // Where the work stands at its source (Paperclip issue, else GitHub PR or issue), from the board's own record.
   source_status?: SourceStatus | null

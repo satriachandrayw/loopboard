@@ -68,6 +68,10 @@ export const NUDGE = {
   confirmAt: (agent: string, where: string) => `Press Confirm done, or tell ${agent} what is missing on its ${where}.`,
   confirmInPaperclip: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in Paperclip.`,
   confirmElsewhere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing where it runs: Loopboard can\u2019t send it a note.`,
+  // One that names no agent (R2 a): the box shows disabled with why, and the line promises no note.
+  noAgent: 'No agent is named on this task, so there is no one to send a note to.',
+  noAgentPlaceholder: 'No agent to send a note to',
+  confirmNoAgent: 'Press Confirm done if the work is finished. No agent is named on this task.',
   // The Needs you row of such a task leads to the task page, where the box is.
   confirmRow: 'Tell the agent what is missing',
 }

@@ -72,7 +72,10 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // The bump box (issue #30): while BUMP_AGENTS is on, every open task that waits on an agent loads its queue, record
   // or not; switched off, only a task with a runner, Paperclip or GitHub link does, as before.
   const agentTask = !!data && !CLOSED.has(data.status) && !!data.waiting_on?.startsWith('agent:')
-  const bumpOn = useBumpOn(agentTask)
+  // A task waiting for his Confirm done reads the bump switch too, even with no agent named (issue #36): its box
+  // then shows disabled with why.
+  const confirmWait = !!data && data.status !== 'canceled' && data.flags.includes('awaiting_confirmation')
+  const bumpOn = useBumpOn(agentTask || confirmWait)
   const queue = useQueue(taskKey, !!data && (data.links.some((l) => QUEUE_SOURCES.has(l.source)) || bumpOn))
   // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
   const nudgeOn = useNudgeOn(!!queue.q?.can_send)
@@ -155,7 +158,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // revision), and the task's other actions (Ask to validate, Cancel) move into the Details sheet. Switched off, the
   // page is the one before the nudge.
   // A bump-box state (no record, or no runner) shows only on an open task, whatever the Worker read says.
-  const nudge = nudgeShown(nudgeOn, q) && (agentTask || !(q.unlinked || q.no_runner)) ? q : null
+  const nudge = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !(q.unlinked || q.no_runner)) ? q : null
   const marker = t ? agentMarker(t.links, t.agent_state) : null
   const agent = nudge ? nudgeAgent(marker, nudge) : ''
   // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the box asks what is missing,

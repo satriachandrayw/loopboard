@@ -49,7 +49,12 @@ def test_bump_of_opens_only_for_a_task_awaiting_confirm():
     b = rq.bump_of(task(), agents, awaiting=True)
     assert (b["runner"], b["target"]) == ("hermes", "task:DEMO-1")
     assert rq.bump_of(task(), None, awaiting=True) is None  # switched off
-    assert rq.bump_of(task(waiting_on="human:o"), agents, awaiting=True) is None  # waits on no agent
+    # waits on no agent (issue #36, R2 a): the box shows disabled with why, so the read says no agent is named
+    assert rq.bump_of(task(waiting_on="human:o"), agents, awaiting=True) == {
+        "runner": None, "target": None, "no_runner": "no_agent", "agent": None}
+    assert rq.bump_of(task(waiting_on="human:o"), agents) is None  # stored done, not awaiting: closed, as before
+    assert rq.bump_of(task(status="in_progress", waiting_on="human:o"), agents) is None  # open, waits on him: no box
+    assert rq.bump_of(task(waiting_on="human:o"), None, awaiting=True) is None  # switched off
 
 
 # --- the read -------------------------------------------------------------------------------------------------------
@@ -68,6 +73,9 @@ async def test_each_task_awaiting_confirm_reads_who_its_note_reaches(make_app, c
     # no runner carries a note: the read says why, so the page says where to tell the agent
     assert (got["paper"]["runner"], got["paper"]["no_runner"]) == (None, "paperclip")
     assert (got["ghost"]["runner"], got["ghost"]["no_runner"]) == (None, "unknown")
+    # waits for his confirm with no agent named: no runner, and why (the page shows the box disabled)
+    h = got["human"]
+    assert (h["runner"], h["target"], h["no_runner"], h["agent"]) == (None, None, "no_agent", None)
     # confirmed: closed, nothing to send
     assert got["confirmed"]["runner"] is None and "no_runner" not in got["confirmed"]
 
@@ -87,7 +95,8 @@ async def test_a_note_on_a_task_awaiting_confirm_queues_for_its_runner(make_app,
         assert m["task_url"].endswith(f"/#/task/{keys['unlinked']}")  # the runner gets the brief, as for a bump
         r = await queue(c, keys["card"], {"kind": "comment", "text": NOTE})
         assert (r.status_code, r.json()["target"]) == (201, "kanban:t_9")
-        for name, why in (("paper", "no_runner"), ("ghost", "no_runner"), ("confirmed", "no_runner")):
+        for name, why in (("paper", "no_runner"), ("ghost", "no_runner"), ("human", "no_runner"),
+                          ("confirmed", "no_runner")):
             r = await queue(c, keys[name], {"kind": "comment", "text": NOTE})
             assert (r.status_code, r.json()["detail"]) == (409, why), name
         # the runner pulls both notes
@@ -185,3 +194,4 @@ async def test_the_epic_follows_the_task_back_to_in_progress(make_app, client_fo
     assert epic["column"] == "in_progress"
     # the stored column the board sorts by follows too
     assert (await repo.first("select board_column from epics where key = 'DEMO-E1'"))["board_column"] == "in_progress"
+

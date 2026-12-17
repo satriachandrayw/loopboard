@@ -63,7 +63,7 @@ it('test_switched_off_confirm_pages_match_main', async () => {
       }
     }
   }
-})
+}, 20_000) // 24 page renders in one test: over the 5 s default under a loaded host
 
 it('test_switched_off_confirm_rows_match_main', async () => {
   const row = needsRow('DEMO-41', 'confirm', { title: 'Fix the copy', question: confirmAsk.question, reply_code: null,

@@ -79,6 +79,10 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const nudgeOn = useNudgeOn(confirmRow)
   const bumpOn = useBumpOn(confirmRow)
   const tell = nudgeOn && bumpOn
+  // One that names no agent: no link to a box that cannot send, and a line that promises no note.
+  const noAgent = tell && confirmRow && !r.waiting_on?.startsWith('agent:')
+  // Only the standard confirm line changes: a question of his own (a stored decide) keeps its reply line.
+  const ask = noAgent && r.ask_kind === 'confirm' ? { ...r, answer_how: NUDGE.confirmNoAgent } : r
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
   // Clicks on the answer controls (and any other control) never change the selection.
@@ -111,7 +115,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
           </Question>
         </ControlsHere.Provider>
       ) : (
-        <Question ask={r}>{r.context && <p className="ctx">{r.context}</p>}</Question>
+        <Question ask={ask}>{r.context && <p className="ctx">{r.context}</p>}</Question>
       )}
       {r.url && r.kind !== 'release' && (
         <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
@@ -119,7 +123,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
       {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
-          {tell && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
+          {tell && !noAgent && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
         </div>
       )}
       {r.kind === 'release' ? (

@@ -1258,7 +1258,9 @@ While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` 
   `"unlinked": true` and `"agent"` (the name from `waiting_on`); with the nudge on too, a task waiting for the
   owner's Confirm done counts as open here (see [Runner queue](#runner-queue));
 - one that waits on an agent mapped to `paperclip` or not in the map: `"no_runner": "paperclip" | "unknown"`,
-  `"agent"`, and `"source_status"`; `source_url` is then the record's link;
+  `"agent"`, and `"source_status"`; `source_url` is then the record's link; with the nudge on too, a task waiting
+  for the owner's Confirm done that names no agent reads `"no_runner": "no_agent"` with `"agent": null` (the page
+  shows the box disabled, saying no agent is named);
 - a Paperclip task (`tracked_only`): `"agent"` (null when it waits on no agent) and `"source_status"`.
 
 `source_status` is where the task stands at its source, from the record the board already holds (no call out):

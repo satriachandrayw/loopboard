@@ -52,6 +52,7 @@ export const continueWaiting = (q: TaskMessagesResponse): boolean =>
 // issue, else where it runs). Null keeps the stored line.
 export function confirmHow(q: TaskMessagesResponse | null, agent: string): string | null {
   if (!q) return null
+  if (q.no_runner === 'no_agent') return NUDGE.confirmNoAgent
   if (!nudgeClosed(q)) return NUDGE.confirmHere(agent)
   const s = q.source_status
   if (s) return NUDGE.confirmAt(agent, NUDGE.source[s.source] ?? s.source)

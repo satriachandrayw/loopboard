@@ -39,7 +39,9 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContin
   const ready = !closed && !held && !sending && text.trim().length > 0 && text.length <= TEXT_MAX
   const runner = q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent
   const label = held ? NUDGE.queuedFor(runner) : offer && !typed && text.trim() ? NUDGE.continue : NUDGE.send
-  const source = closed ? sourceLine(q) : null
+  // A task that names no agent (issue #36) has no agent's record to look up: its why stands alone.
+  const noAgent = q.no_runner === 'no_agent'
+  const source = closed && !noAgent ? sourceLine(q) : null
 
   const send = async () => {
     if (!ready) return
@@ -64,16 +66,17 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContin
   const title = NUDGE.heading(agent)
   // Why the box is disabled (bump box on): an agent that works in Paperclip, or one no runner takes. A tracked-only
   // task that waits on no agent keeps the old words; switched off, the whole hint is the one before the bump.
-  const bumped = closed && source !== null
-  const why = q.no_runner === 'unknown' ? NUDGE.unknown(agent)
+  const bumped = closed && (source !== null || noAgent)
+  const why = noAgent ? NUDGE.noAgent : q.no_runner === 'unknown' ? NUDGE.unknown(agent)
     : q.no_runner === 'paperclip' || q.agent ? NUDGE.paperclip(agent) : QUEUE.refused.tracked_only
-  const link = q.no_runner === 'unknown' ? null : q.no_runner || q.agent ? NUDGE.atSource : QUEUE.answerAt
+  const link = q.no_runner === 'unknown' || noAgent ? null : q.no_runner || q.agent ? NUDGE.atSource : QUEUE.answerAt
   return (
     <Panel title={title} className={`nudge${compact ? ' nudge-one' : ''}`}>
       <form className="panel-body nudge-form" aria-label={title} onSubmit={(e) => { e.preventDefault(); void send() }}>
         <div className="nudge-row">
           <textarea className="nudge-text" aria-label={title} rows={compact ? 1 : 3} maxLength={TEXT_MAX} value={text}
-            placeholder={missing ? NUDGE.placeholderMissing(agent) : compact ? NUDGE.placeholderOne(agent) : NUDGE.placeholder}
+            placeholder={noAgent ? NUDGE.noAgentPlaceholder : missing ? NUDGE.placeholderMissing(agent)
+              : compact ? NUDGE.placeholderOne(agent) : NUDGE.placeholder}
             disabled={closed || sending}
             onChange={(e) => { setText(e.target.value); setError(null) }}
             onKeyDown={(e) => {
@@ -90,7 +93,7 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContin
               {why}
               {link && q.source_url && <>{' '}<a href={q.source_url} target="_blank" rel="noopener noreferrer">{link}</a></>}
             </p>
-            <p className="nudge-hint nudge-source">{source}</p>
+            {source !== null && <p className="nudge-hint nudge-source">{source}</p>}
           </>
         ) : closed ? (
           <p className="nudge-hint" role="alert">

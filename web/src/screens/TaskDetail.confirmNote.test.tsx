@@ -94,6 +94,26 @@ it('test_a_paperclip_agent_is_told_on_its_issue', async () => {
   expect(howLine()).toBe('Press Confirm done, or tell Planner what is missing on its Paperclip issue.')
 })
 
+// R2 a (fix round): a task waiting for his confirm with no agent named shows the box disabled with the reason; the
+// card's line no longer tells him to tell an agent, and his Confirm stays.
+const NO_AGENT_HOW = 'Press Confirm done if the work is finished. No agent is named on this task.'
+const noAgent = { runner: null, target: null, tracked_only: false, source_url: null, review: null, can_send: true,
+  messages: [], no_runner: 'no_agent', agent: null, source_status: null }
+
+it('test_a_task_awaiting_confirm_with_no_agent_shows_the_box_disabled_with_why', async () => {
+  stubApi(routes(task({ waiting_on: 'human:owner', owner: 'owner' }), noAgent))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const box = await screen.findByRole('region', { name: 'Nudge the agent' })
+  expect(textbox(box).disabled).toBe(true)
+  expect(textbox(box).placeholder).toBe('No agent to send a note to')
+  expect(within(box).getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+  expect(within(box).getByRole('alert').textContent).toBe('No agent is named on this task, so there is no one to send a note to.')
+  expect(box.querySelector('.nudge-source')).toBeNull() // no "nothing is linked" line: there is no agent to look up
+  expect(howLine()).toBe(NO_AGENT_HOW)
+  expect(howLine()).not.toMatch(/tell/i)
+  expect(screen.getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+})
+
 it('test_with_the_bump_box_off_the_confirm_card_keeps_its_line', async () => {
   stubApi(routes(task(), { runner: null, target: null, tracked_only: false, source_url: null, review: null,
     can_send: true, messages: [] }, false))
@@ -120,4 +140,34 @@ it('test_the_needs_you_row_leads_to_the_task_page', async () => {
   }
   // the link sits on the button's line: the global `.more` top margin is cancelled there
   expect(css).toMatch(/\.btns \.more\.confirm-tell\s*\{\s*margin-top:\s*0;/)
+})
+
+it('test_the_needs_you_row_of_a_task_with_no_agent_promises_no_note', async () => {
+  const mine = needsRow('DEMO-42', 'confirm', { title: 'Mine to check', question: confirmAsk.question, reply_code: null,
+    reasons: ['awaiting your confirmation'], answer_how: HOW, waiting_on: 'human:owner' })
+  stubApi({ '/api/needs-you': [row, mine], ...routes(task(), unlinked) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Mine to check', { selector: '.ti a, .ti' })).closest('li')!
+  const other = screen.getByText('Fix the copy', { selector: '.ti a, .ti' }).closest('li')!
+  // the agent's row gets its link once the switches are read; the no-agent row never does, and its line changes
+  await within(other).findByRole('link', { name: 'Tell the agent what is missing ›' })
+  expect(within(li).queryByRole('link', { name: /what is missing/ })).toBeNull()
+  expect(within(li).getByText(NO_AGENT_HOW)).toBeTruthy()
+  expect(within(li).queryByText(HOW)).toBeNull()
+  expect(within(li).getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+})
+
+it('test_a_no_agent_task_with_its_own_question_keeps_its_reply_line', async () => {
+  // LOOPBOARD-21's shape: waits on him with a stored question; the confirm comes from the agent's done
+  const own = needsRow('DEMO-43', 'decide', { title: 'Start the reply box', question: 'Start the reply box?',
+    reply_code: 'start reply box', reasons: ['awaiting your confirmation'], answer_how: 'reply: start reply box',
+    waiting_on: 'human:owner' })
+  stubApi({ '/api/needs-you': [row, own], ...routes(task(), unlinked) })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Start the reply box', { selector: '.ti a, .ti' })).closest('li')!
+  const other = screen.getByText('Fix the copy', { selector: '.ti a, .ti' }).closest('li')!
+  await within(other).findByRole('link', { name: 'Tell the agent what is missing ›' })
+  expect(within(li).queryByRole('link', { name: /what is missing/ })).toBeNull()
+  expect(li.textContent).toContain('reply: start reply box')
+  expect(li.textContent).not.toContain(NO_AGENT_HOW)
 })
