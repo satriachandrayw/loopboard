@@ -485,6 +485,28 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
     return {"columns": out}
 
 
+async def project_epics(repo, *, project_key, now) -> dict | None:
+    """Every epic of one project for the Epics list (navigation D2, GitHub issue #41): open, backlog, done (also
+    the ones the board hides after 7 days) and canceled, by id. Each has its derived column, stage, progress,
+    `on_you` (its open tasks that wait on the owner, the Needs you rule) and `stalled`. The project, the
+    thresholds, its epics, its tasks and their links: the same few selects whatever the number of epics.
+    None for an unknown project."""
+    p = await repo.first("select key, name from projects where key = ?", (project_key,))
+    if p is None:
+        return None
+    th = await thresholds(repo)
+    out = []
+    for row in await load_epics(repo, project_key=project_key, with_parked=False):
+        e = row["epic"]
+        d = _derive(row, now)
+        you = sum(1 for t in row["tasks"] if waits_on_you(t["task"], t["items"], t["derived"], now))
+        out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": e["stage"],
+                    "progress": {"done": d.done, "total": d.total}, "on_you": you,
+                    "stalled": epic_stalled(e, row["items"], row["tasks"], d, now, th)})
+    return {"project": {"key": p["key"], "name": p["name"]}, "epics": out,
+            "open": sum(1 for e in out if e["column"] in OPEN_TASK)}
+
+
 async def decision_counts(repo) -> dict:
     """Open decisions (open, answered, picked_up) per task id and per epic id. An epic counts its own
     plus its tasks'; a canceled task's decision does not count on its epic. `asks`: per task id, the newest

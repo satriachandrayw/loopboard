@@ -474,6 +474,14 @@ keeps its name for existing readers). `end_check` is the one check at the end: t
 unchanged. `priority`
 (`high|medium|low`) and `type` (`task|bug`) are returned as stored.
 
+### GET /api/projects/{project_key}/epics
+
+Every epic of one project, for the Epics list (navigation D2, issue #41): open, backlog, done (also the ones the
+board hides after 7 days) and canceled, by id. `{project: {key, name}, open, epics: [{key, title, column, stage,
+progress: {done, total}, on_you, stalled}]}`: `column` is the derived board column, `on_you` counts the epic's open
+tasks that wait on the owner (the Needs you rule), `open` counts the epics in todo, in progress or review. The same
+few D1 calls whatever the number of epics. 200, or 404 for an unknown project.
+
 ### GET /api/projects/{project_key}/status
 
 The project's status page (docs/design-task-page-f.md, Part B): what waits on the owner, what moved this week and
