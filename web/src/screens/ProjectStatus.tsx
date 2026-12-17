@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import ContextPanel from '../components/ContextPanel'
 import TokenPrompt from '../components/TokenPrompt'
 import { nowSeconds, taskHref } from '../format'
 import { navHref } from '../nav'
@@ -168,6 +169,8 @@ export default function ProjectStatus() {
     </section>
   )
   const rest = s && <Rest s={s} />
+  // The project's wiki context (issue #42): under the update on a wide page, last on a narrow one.
+  const context = s && <ContextPanel project={s.project.key} />
 
   return (
     <main className="screen status-page" ref={setRoot}>
@@ -181,11 +184,11 @@ export default function ProjectStatus() {
         {s && <Headline s={s} />}
         {s && (wide ? (
           <div className="sp-cols wide">
-            <div className="sp-col">{update}</div>
+            <div className="sp-col">{update}{context}</div>
             <div className="sp-col">{needs}{forgotten}{rest}</div>
           </div>
         ) : (
-          <div className="sp-cols">{needs}{update}{forgotten}{rest}</div>
+          <div className="sp-cols">{needs}{update}{forgotten}{rest}{context}</div>
         ))}
       </div>
     </main>

@@ -646,6 +646,18 @@ export interface StatusForgotten {
   tasks: { key: string; summary: string; last_at: number }[]
 }
 
+// A project's read-only context from its wiki hub (GET /api/projects/{key}/context, issue #42). Note paths are
+// relative to the wiki folder, the form of a note doc link; null when there is no page.
+export interface ContextTopic { name: string; path: string | null; line: string | null }
+export interface ProjectContext {
+  hub: string | null
+  summary: string | null
+  topics: ContextTopic[]
+  source: string
+  synced_at: number
+}
+export interface ProjectContextResponse { project: { key: string; name: string }; context: ProjectContext | null }
+
 export interface ProjectStatusResponse {
   project: { key: string; name: string }
   forget_days: number

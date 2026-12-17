@@ -80,6 +80,21 @@
 .sp-rest a, .sp-rest .sp-link { padding: 0; border: 0; background: none; color: var(--sp-blue); font: inherit; font-weight: 600;
   cursor: pointer; text-decoration: none; }
 
+/* Context (issue #42): the wiki hub's summary, then one row per topic (its name opens the note in Obsidian, its
+   one-liner below), then the hub link and the last sync's date. */
+.sp-ctx-sum { margin: 0; padding: 12px 14px 4px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.sp-ctx-topics { margin: 0; padding: 4px 14px 6px; list-style: none; }
+.sp-ctx-topics li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.sp-ctx-topics li + li { border-top: 1px solid var(--line); }
+.sp-ctx-name { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+a.sp-ctx-name, a.sp-ctx-hub { color: var(--sp-blue); text-decoration: none; }
+a.sp-ctx-name:hover, a.sp-ctx-hub:hover { text-decoration: underline; }
+.sp-ctx-line { font-size: 14px; line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+.sp-ctx-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 8px 14px 10px;
+  border-top: 1px solid var(--line); font-size: 13px; color: var(--mute); }
+.sp-ctx-hub { font-weight: 600; overflow-wrap: anywhere; }
+.sp-ctx-icon { width: 14px; height: 14px; flex: none; }
+
 @container (min-width: 1100px) {
   .sp-title { font-size: 24px; }
 }
