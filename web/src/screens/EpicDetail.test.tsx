@@ -166,7 +166,9 @@ it('test_epic_page_mirrors_task_page_layout', async () => {
   const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
   expect(container.querySelector('main')!.className).toContain('task-page')
-  expect(container.querySelector('.tp-bar .tp-crumbs')!.textContent).toBe('DEMO/E1Epic')
+  expect(container.querySelector('.tp-bar .tp-crumbs')!.textContent).toBe('Demo/E1Epic')
+  // the project goes up to its status (navigation D2)
+  expect(container.querySelector('.tp-crumbs a.tp-proj')!.getAttribute('href')).toBe('#/status?project=DEMO')
   expect(container.querySelector('.tp-main .td-title')!.textContent).toBe('Epic')
   // every section is one panel of the task page's style
   const titles = [...container.querySelectorAll('.tp-main > section.panel')].map((s) => s.getAttribute('aria-label'))

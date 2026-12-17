@@ -3,7 +3,7 @@ import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
 import Column from '../components/Column'
 import NewEpicForm from '../components/NewEpicForm'
-import Breadcrumb from '../components/Breadcrumb'
+import ProjectBar from '../components/ProjectBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { announceChange, epicHref, isOpenItem, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
@@ -105,6 +105,8 @@ function EpicsBoard() {
 
   return (
     <main className="screen board">
+      {/* A project's board carries the project bar (navigation D2); All work has none. */}
+      {project && <ProjectBar project={project} name={projects?.find((p) => p.key === project)?.name} screen="board" />}
       {narrow && <div className="top"><h1 className="t">Board</h1></div>}
       <div className="filters">
         <label className="chip select">
@@ -118,7 +120,6 @@ function EpicsBoard() {
         </label>
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
       </div>
-      <Breadcrumb screen="board" project={project} projects={projects} />
       {error && <p className="error" role="alert">{error}</p>}
       {empty ? (
         <EmptyBoard project={project} onNew={() => setCreating(true)} />

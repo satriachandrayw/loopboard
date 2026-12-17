@@ -693,3 +693,19 @@ export interface ProjectStatusResponse {
   release: number
   parked_epics: number
 }
+
+// GET /api/projects/{key}/epics (navigation D2, issue #41): every epic of one project.
+export interface ProjectEpic {
+  key: string
+  title: string
+  column: string
+  stage: string | null
+  progress: { done: number; total: number }
+  on_you: number
+  stalled: boolean
+}
+export interface ProjectEpicsResponse {
+  project: { key: string; name: string }
+  open: number
+  epics: ProjectEpic[]
+}

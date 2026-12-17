@@ -127,7 +127,9 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
         <BackLink parent={parent} compact />
         {epic && (
           <nav className="tp-crumbs" aria-label="Breadcrumb">
-            <span className="tp-proj">{epic.project_key}</span>
+            <a className="tp-proj" href={navHref({ screen: 'status', project: epic.project_key })}>
+              {projects?.find((p) => p.key === epic.project_key)?.name ?? epic.project_key}
+            </a>
             <span className="tp-sep" aria-hidden="true">/</span>
             <span className="td-epic">
               <span className="ekey">{shortEpicKey(epic.key)}</span>

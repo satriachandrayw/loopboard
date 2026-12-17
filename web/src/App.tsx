@@ -4,6 +4,7 @@ import BottomNav from './components/BottomNav'
 import Sidebar from './components/Sidebar'
 import SidebarResizer from './components/SidebarResizer'
 import { redirectFor } from './nav'
+import { projectOfKey, rememberProject } from './projectNav'
 import { useHash, useRoute } from './project'
 import Board from './screens/Board'
 import EpicDetail from './screens/EpicDetail'
@@ -27,6 +28,10 @@ function useRedirects(): void {
 export default function App() {
   useRedirects()
   const route = useRoute()
+  // The project last opened, for the Projects tab (navigation D2): any screen of a project counts.
+  const opened = route.screen === 'status' || route.screen === 'board' ? route.project
+    : (route.screen === 'epic' || route.screen === 'task') && route.key ? projectOfKey(route.key) : ''
+  useEffect(() => { if (opened) rememberProject(opened) }, [opened])
   const narrow = useNarrow()
   const nav = useNav()
   const sidebar = useSidebarWidth()

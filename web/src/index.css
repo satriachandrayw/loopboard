@@ -650,3 +650,63 @@ table.t a { color: var(--text); }
   border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .ct-src { font-size: 11px; color: var(--mute); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .ct-edit select { min-height: 44px; font-size: 16px; } }
+
+/* Navigation D2 (issue #41): the slim bar of a project screen, the project picker on the left and one Epics button
+   on the right, and the plain lists that open over the page under it. Amber only for "on you", red only for
+   "Stalled". */
+.pbar { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 48px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pb-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 8px; margin-left: -8px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.pb-pick:hover { background: var(--accent); }
+.pb-pick svg { flex: none; width: 16px; height: 16px; color: var(--mute); }
+.pb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-epics { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; }
+.pb-epics:hover { background: var(--accent); }
+.pb-epics.on { background: var(--text); border-color: var(--text); color: var(--panel); }
+.pb-epics svg { width: 15px; height: 15px; }
+.pb-scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.32); }
+.pb-over { position: absolute; top: calc(100% + 4px); z-index: 41; display: flex; flex-direction: column;
+  width: 560px; max-width: calc(100vw - 16px); max-height: min(72dvh, 640px); overflow: hidden;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18); outline: none; }
+.pb-right { right: 8px; }
+.pb-left { left: 8px; width: 320px; }
+.pb-over-h { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line); }
+.pb-over-t { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
+.pb-link { flex: none; min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--td-blue, #2563eb);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pb-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
+.pb-close:hover { background: var(--accent); color: var(--text); }
+.pb-close svg { width: 18px; height: 18px; }
+.pb-none { margin: 0; padding: 14px; font-size: 13px; color: var(--mute); }
+.pb-foot { padding: 10px 12px; border-top: 1px solid var(--line); }
+.el-list { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.el-list > li + li { border-top: 1px solid var(--line); }
+.el-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 14px; color: var(--text);
+  text-decoration: none; }
+.el-row:hover, .el-row[aria-current='page'] { background: var(--accent); text-decoration: none; }
+.el-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.el-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.el-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--mute); }
+.el-col { font-weight: 600; }
+.el-pill { padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; }
+.el-you { background: var(--tint-you); color: var(--you); }
+.el-red { background: var(--tint-red); color: var(--red); }
+.el-chev { flex: none; width: 15px; height: 15px; color: var(--mute); }
+.pk-row { min-height: 44px; }
+.pk-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; }
+@media (max-width: 640px) {
+  .pb-over, .pb-left { left: 0; right: 0; top: 100%; width: auto; max-width: none; border-radius: 0 0 10px 10px; }
+}
+
+/* The epic's board (D2): the task page's top bar, with the path up and the one Epic page button. */
+.eb-path { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 4px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.eb-path .tp-crumbs a { color: inherit; }
+.eb-path .tp-proj { color: var(--td-blue, #2563eb); }
+.epic-detail .tp-crumbs .tp-proj { color: var(--td-blue, #2563eb); }
