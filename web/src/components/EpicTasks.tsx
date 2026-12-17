@@ -13,8 +13,8 @@ function TaskRow({ task: t, narrow, now }: { task: EpicTask; narrow: boolean; no
   const id = useId()
   const sign = rowSign(t, now)
   const agent = rowAgent(t, now)
-  // The sign already names the agent (`Not running · Coder`): the name shows once.
-  const named = !!agent && !!sign?.text.endsWith(` · ${agent}`)
+  // The sign already names the agent (`Not running · Coder`, `Delivered to Coder`): the name shows once.
+  const named = !!agent && !!sign?.text.includes(agent)
   const pill = (
     <span className={`et-pill st-${t.status}`} id={`${id}-p`}><ColumnIcon column={t.status} />{GROUP_WORD[t.status as Group] ?? t.status}</span>
   )

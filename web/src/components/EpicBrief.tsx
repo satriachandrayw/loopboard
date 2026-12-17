@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { Bot, CircleAlert, User } from 'lucide-react'
+import { rowLine } from '../activityRow'
 import { lastOf, shortTime } from '../brief'
 import { COLUMN_WORD, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
   shortKey, stalledTasks, stalledWords, statusCounts, waitingOnYou, waitsWords } from '../epicPage'
@@ -71,7 +72,10 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, action, n
   const nextTask = epic.next_up ? tasks.find((t) => t.key === epic.next_up!.task_key) : undefined
   const nextAgent = epic.next_up?.kind !== 'ask' && nextTask ? rowAgent(nextTask, now) : null
   const lastTask = last?.task_key ?? null
-  const l = lastOf(last, null, 1, undefined, now)
+  // The task page's Last words, except where they speak of one task ("No progress since it opened"): on the epic,
+  // that row names its task and says what happened.
+  const ownWords = last?.type === 'event' && (last.kind === 'item.created' || last.kind === 'stall.started')
+  const l = ownWords ? { at: last.at, text: rowLine(last).line, plain: false } : lastOf(last, null, 1, undefined, now)
   const lastText = [l.plain || l.at === null ? null : shortTime(l.at, now), l.plain ? null : lastTask, l.text]
     .filter(Boolean).join(' · ')
   const lastCls = `brief-last${narrow ? ' two' : ''}${l.plain ? ' td-muted' : ''}`

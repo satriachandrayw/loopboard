@@ -361,6 +361,16 @@ asking has no words of its own), else `in_progress` (the task in progress that m
 task to do); `title` is the task's goal, else its summary. The page shows only this line. The stored `next_step`
 stays in the card and is still written by `PATCH /api/epics/{key}`, for agents that read it.
 
+For the epic page (issue #40) the read also carries:
+- `epic.stalled_since`: when the stall pass marked the epic stalled; null while it does not read as stalled.
+- `no_progress_since` on an open task of an open epic: when it last made real progress, present only when that is
+  longer ago than the [status page](#get-apiprojectsproject_keystatus)'s forgotten window (7 days; not on a task waiting on
+  the owner or one only waiting for the release). Edits and the owner's own lines do not count as progress.
+- `activity` rows include the runner's progress lines on the epic's tasks (newest 50, one select for the whole
+  epic), and each row has `task_key` (the task it is about, null for the epic's own rows); an item's row and a
+  progress line carry `item`, and the sync changes a task page folds have `sync: true`.
+- `last`: the newest `activity` row that says where the work stands (the task page's Last rule), or null.
+
 An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the
 epic under its current key, plus `redirected_from` (the key asked for).
 

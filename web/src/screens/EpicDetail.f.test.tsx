@@ -153,7 +153,7 @@ it('test_each_open_task_row_shows_its_status_word_its_sign_and_its_agent', async
   expect([word('Needs you'), sign('Needs you'), agent('Needs you')]).toEqual(['Review', 'On you', null])
   // the sign already names the agent: once
   expect([word('Agent working'), sign('Agent working'), agent('Agent working')]).toEqual(['In progress', 'Working · Coder', null])
-  expect([sign('Note delivered'), agent('Note delivered')]).toEqual(['Delivered to Coder · 6m', 'Coder'])
+  expect([sign('Note delivered'), agent('Note delivered')]).toEqual(['Delivered to Coder · 6m', null])
   expect([word('Done, to confirm'), sign('Done, to confirm')]).toEqual(['Review', 'awaiting your confirmation'])
   expect(rowOf('Plain todo').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-1')
   expect(rowOf('Plain todo').querySelector('.et-key')!.textContent).toBe('DEMO-1')
