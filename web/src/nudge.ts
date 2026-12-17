@@ -47,5 +47,16 @@ export const nudgeClosed = (q: TaskMessagesResponse): boolean => (q.tracked_only
 export const continueWaiting = (q: TaskMessagesResponse): boolean =>
   q.messages.some((m) => m.kind === 'comment' && m.state === 'queued' && m.target === q.target)
 
+// The confirm card's how line on a task waiting for his Confirm done while the nudge box shows (issue #36): the note
+// goes in the box below, or, when nothing here carries it, where to tell the agent instead (its Paperclip or GitHub
+// issue, else where it runs). Null keeps the stored line.
+export function confirmHow(q: TaskMessagesResponse | null, agent: string): string | null {
+  if (!q) return null
+  if (!nudgeClosed(q)) return NUDGE.confirmHere(agent)
+  const s = q.source_status
+  if (s) return NUDGE.confirmAt(agent, NUDGE.source[s.source] ?? s.source)
+  return q.no_runner === 'paperclip' || q.tracked_only ? NUDGE.confirmInPaperclip(agent) : NUDGE.confirmElsewhere(agent)
+}
+
 // A row of a nudge: its queued, delivered or acted event.
 export const isNudge = (row: ActivityRow): boolean => row.type === 'event' && row.message?.kind === 'comment'

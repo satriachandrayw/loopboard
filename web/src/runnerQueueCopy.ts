@@ -61,6 +61,15 @@ export const NUDGE = {
   sourceStatus: (where: string, status: string, ago: string | null) =>
     `${where}: ${status}.${ago ? ` Last change synced ${ago}.` : ''}`,
   noSource: 'No Paperclip issue, GitHub issue or PR is linked.',
+  // A task waiting for his Confirm done (issue #36): the box takes what is missing; the confirm card's line says where
+  // the note goes, or where to tell the agent when no runner carries one.
+  placeholderMissing: (agent: string) => `Tell ${agent} what is missing\u2026`,
+  confirmHere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in the box below.`,
+  confirmAt: (agent: string, where: string) => `Press Confirm done, or tell ${agent} what is missing on its ${where}.`,
+  confirmInPaperclip: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in Paperclip.`,
+  confirmElsewhere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing where it runs: Loopboard can\u2019t send it a note.`,
+  // The Needs you row of such a task leads to the task page, where the box is.
+  confirmRow: 'Tell the agent what is missing',
 }
 
 // A runner-queue target as the page names it: a task with no agent record (`task:<KEY>`) is a card Hermes opens.

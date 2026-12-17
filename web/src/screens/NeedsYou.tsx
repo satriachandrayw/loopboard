@@ -9,6 +9,8 @@ import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
+import { useBumpOn, useNudgeOn } from '../nudgeFlag'
+import { NUDGE } from '../runnerQueueCopy'
 import { setProject, useHash, useProjects, useRoute } from '../project'
 
 import { useWide } from '../useNarrow'
@@ -71,6 +73,12 @@ const isDecision = (r: NeedsYouRow) =>
 function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
   const [open, setOpen] = useState(false)
   const [live, setLive] = useState(false)
+  // A Confirm done row (issue #36): with the nudge and the bump box on, it leads to the task page, whose box takes
+  // what is missing (on a wide screen the split's task page). Switched off, the row is the one before.
+  const confirmRow = r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
+  const nudgeOn = useNudgeOn(confirmRow)
+  const bumpOn = useBumpOn(confirmRow)
+  const tell = nudgeOn && bumpOn
   const age = ageSince(r.waiting_since)
   const href = wide ? needsYouHref(r.ref) : pageHref(r)
   // Clicks on the answer controls (and any other control) never change the selection.
@@ -111,6 +119,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
       {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
+          {tell && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
         </div>
       )}
       {r.kind === 'release' ? (

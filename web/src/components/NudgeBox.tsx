@@ -14,13 +14,16 @@ import Panel from './Panel'
 // The bump box (issue #30): `offerContinue` (a stalled task) opens the box filled with the Continue note, its button
 // reading Continue; while one still waits to be delivered the button reads Queued and is disabled, and a typed note
 // still sends. An agent no runner reaches shows the box disabled with why, and where its work stands at its source.
-export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContinue = false, onSent, onAuth }: {
+// `missing` (issue #36): the task waits for his Confirm done, so the box asks what is missing.
+export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContinue = false, missing = false, onSent,
+  onAuth }: {
   taskKey: string
   q: TaskMessagesResponse
   agent: string
   hint: string
   compact: boolean
   offerContinue?: boolean
+  missing?: boolean
   onSent: () => Promise<void>
   onAuth: () => void
 }) {
@@ -70,7 +73,8 @@ export default function NudgeBox({ taskKey, q, agent, hint, compact, offerContin
       <form className="panel-body nudge-form" aria-label={title} onSubmit={(e) => { e.preventDefault(); void send() }}>
         <div className="nudge-row">
           <textarea className="nudge-text" aria-label={title} rows={compact ? 1 : 3} maxLength={TEXT_MAX} value={text}
-            placeholder={compact ? NUDGE.placeholderOne(agent) : NUDGE.placeholder} disabled={closed || sending}
+            placeholder={missing ? NUDGE.placeholderMissing(agent) : compact ? NUDGE.placeholderOne(agent) : NUDGE.placeholder}
+            disabled={closed || sending}
             onChange={(e) => { setText(e.target.value); setError(null) }}
             onKeyDown={(e) => {
               // A one-line box sends on Enter; Shift+Enter (and the large box) keeps the new line.

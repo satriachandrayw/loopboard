@@ -21,7 +21,7 @@ import { projectBadgeColor } from '../labelColor'
 import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
-import { agentName, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
+import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useNudgeOn } from '../nudgeFlag'
 import { actionsShown, menuShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
@@ -158,6 +158,11 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const nudge = nudgeShown(nudgeOn, q) && (agentTask || !(q.unlinked || q.no_runner)) ? q : null
   const marker = t ? agentMarker(t.links, t.agent_state) : null
   const agent = nudge ? nudgeAgent(marker, nudge) : ''
+  // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the box asks what is missing,
+  // and the card's line says where it goes. With either switch off, the page is the one before.
+  const missing = awaiting && bumpOn && !!nudge
+  const how = missing && ask?.ask_kind === 'confirm' ? confirmHow(nudge, agent) : null
+  const shownAsk = ask && how ? { ...ask, answer_how: how } : ask
 
   return (
     <Root className="screen task-detail task-page" ref={setRoot}>
@@ -191,15 +196,16 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
             <TaskBrief task={t} narrow={!wide} />
-            {ask && (
-              <AnswerBox ask={ask} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
-                <><User aria-hidden="true" />{['Waiting on you', ask.reply_code, askedAt ? shortTime(askedAt) : null]
+            {shownAsk && (
+              <AnswerBox ask={shownAsk} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
+                <><User aria-hidden="true" />{['Waiting on you', shownAsk.reply_code, askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
             {nudge && (
               <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent, t.links)} compact={!!ask}
-                offerContinue={bumpOn && t.stalled} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+                offerContinue={bumpOn && t.stalled && !awaiting} missing={missing} onSent={sent}
+                onAuth={() => queue.setNeedsAuth(true)} />
             )}
             {!nudge && actionsShown(q) && (
               <Panel title={QUEUE.heading} className="td-actions">
