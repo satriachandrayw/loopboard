@@ -35,8 +35,17 @@ describe('linksText', () => {
     expect(linksText({ orca: { count: 2, state: 'done', states: [{ state: 'done', count: 2 }] } })).toBe('◎ 2 Orca links done')
   })
 
+  // The same rule across sources: a source with an open link comes before a source whose links are all finished, so
+  // a live PR never leads the line of a card whose Orca item waits. Finished sources keep their order.
+  it('puts a source with open links before a finished one', () => {
+    const orca = { count: 2, state: 'done', states: [{ state: 'waiting', count: 1 }, { state: 'done', count: 1 }] }
+    expect(linksText({ github: { count: 1, state: 'live' }, orca })).toBe('◎ 2 Orca links: 1 waiting · 1 done · ⑂ 1 PR live')
+    expect(linksText({ kanban: { count: 1, state: 'done' }, github: { count: 2, state: 'merged' } }))
+      .toBe('🗂 1 card done · ⑂ 2 PRs merged')
+  })
+
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
-      .toBe('⑂ 1 PR merged · 3 other open')
+      .toBe('3 other open · ⑂ 1 PR merged')
   })
 })

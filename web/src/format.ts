@@ -106,8 +106,13 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
 
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
 // (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
+// A source with an open link comes before a source whose links are all finished; each group keeps its order.
+const FINISHED = new Set(['merged', 'live', 'done', 'canceled'])
+const finished = (s: LinkSummary) => FINISHED.has(s.states?.[0]?.state ?? s.state)
+
 export function linksText(summary: Record<string, LinkSummary>): string {
-  return Object.entries(summary)
+  const entries = Object.entries(summary)
+  return [...entries.filter(([, s]) => !finished(s)), ...entries.filter(([, s]) => finished(s))]
     .map(([src, { count, state, states }]) => {
       const w = LINK_WORDS[src]
       const what = w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]}` : `${count} ${src}`
