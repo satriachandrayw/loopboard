@@ -1,3 +1,4 @@
+import json
 import time
 
 from fastapi import FastAPI, Request
@@ -30,7 +31,8 @@ class ApiHeaders:
 
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
-              answer_enabled=None, evidence_since=None) -> FastAPI:
+              answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
+              nudge_enabled=None, bump_agents=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -42,12 +44,23 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.fetch_certs = fetch_certs
     app.state.answer_enabled = answer_enabled
     app.state.evidence_since = evidence_since
+    app.state.format_since = format_since
+    app.state.obsidian = obsidian
+    app.state.nudge_enabled = nudge_enabled
+    app.state.bump_agents = bump_agents
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
         # Answering is owner-only: a token is never the owner, so it never sees the answer controls.
         enabled = get_answer_enabled(request) and p.kind == "access"
-        return {"ok": True, "principal": p.name, "answer_enabled": enabled}
+        vault, prefix = get_obsidian(request)
+        out = {"ok": True, "principal": p.name, "answer_enabled": enabled,
+               "obsidian_vault": vault, "obsidian_prefix": prefix}
+        if get_nudge_enabled(request):
+            out["nudge_enabled"] = True  # only while switched on, so the off response is the one before the nudge
+        if get_bump_agents(request) is not None:
+            out["bump_enabled"] = True  # the same for the bump box (issue #30)
+        return out
 
     from loopboard.routes import ingest as ingest_routes
 
@@ -64,6 +77,12 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import decisions as decisions_routes
 
     app.include_router(decisions_routes.router)
+    from loopboard.routes import filing as filing_routes
+
+    app.include_router(filing_routes.router)
+    from loopboard.routes import runners as runners_routes
+
+    app.include_router(runners_routes.router)
     return app
 
 
@@ -97,6 +116,62 @@ def get_answer_enabled(request: Request) -> bool:
     return getattr(env, "DECISIONS_ANSWER_ENABLED", "") == "true"
 
 
+def get_nudge_enabled(request) -> bool:
+    """The nudge (a runner-queue `comment` from the task page) is off unless NUDGE_ENABLED is exactly 'true': the
+    runner must know the kind first, or it would read a comment as a send-back (docs/design-task-page-f.md)."""
+    override = getattr(request.app.state, "nudge_enabled", None)
+    if override is not None:
+        return bool(override)
+    env = request.scope.get("env")
+    return getattr(env, "NUDGE_ENABLED", "") == "true"
+
+
+def parse_bump_agents(value) -> dict[str, str] | None:
+    """BUMP_AGENTS as {agent name: runner}, both lower-cased; None (switched off) unless it is a non-empty JSON
+    object of strings. Wrangler passes a var written as a JSON object as an object (a JS proxy on Workers), and one
+    written as a string as text: both are read."""
+    if hasattr(value, "to_py"):
+        value = value.to_py()
+    if isinstance(value, dict):
+        raw = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            raw = json.loads(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if not isinstance(raw, dict) or not raw or not all(isinstance(k, str) and isinstance(v, str)
+                                                          for k, v in raw.items()):
+        return None
+    return {k.strip().lower(): v.strip().lower() for k, v in raw.items()}
+
+
+def get_bump_agents(request) -> dict[str, str] | None:
+    """The bump box (issue #30) is off unless BUMP_AGENTS maps agent names to runners. The map is private config, so
+    the agents' names stay out of this repo; it decides who gets a nudge on a task with no runner record."""
+    override = getattr(request.app.state, "bump_agents", None)
+    if override is not None:
+        return override
+    env = request.scope.get("env")
+    return parse_bump_agents(getattr(env, "BUMP_AGENTS", None))
+
+
+def get_obsidian(request) -> tuple[str, str]:
+    """(vault, prefix) for wiki note deep links, from OBSIDIAN_VAULT and OBSIDIAN_PREFIX. A blank vault (the
+    default) means note links stay plain text; the prefix is the notes' folder inside the vault (e.g. `wiki/`)."""
+    override = getattr(request.app.state, "obsidian", None)
+    if override is not None:
+        return override
+    env = request.scope.get("env")
+
+    def var(name):
+        v = getattr(env, name, "")
+        return v.strip() if isinstance(v, str) else ""
+
+    return var("OBSIDIAN_VAULT"), var("OBSIDIAN_PREFIX")
+
+
 def parse_since(value) -> int | None:
     """EVIDENCE_SINCE as epoch seconds; unset, blank or not a whole number >= 0 is None (every task)."""
     v = (value or "").strip() if isinstance(value, str) else ""
@@ -110,6 +185,15 @@ def get_evidence_since(request: Request) -> int | None:
     if override is not None:
         return int(override)
     return parse_since(getattr(request.scope.get("env"), "EVIDENCE_SINCE", None))
+
+
+def get_format_since(request: Request) -> int | None:
+    """Tasks, epics and pull requests created before FORMAT_SINCE (epoch seconds) are not checked against the
+    filing format (docs/design-filing-format.md); unset, every open one is."""
+    override = getattr(request.app.state, "format_since", None)
+    if override is not None:
+        return int(override)
+    return parse_since(getattr(request.scope.get("env"), "FORMAT_SINCE", None))
 
 
 def get_verify_sig(request: Request):

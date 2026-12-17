@@ -1,0 +1,537 @@
+{
+ "nudge=None": {
+  "health owner": {
+   "ok": true,
+   "principal": "owner@example.com",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": ""
+  },
+  "health token": {
+   "ok": true,
+   "principal": "me",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": ""
+  },
+  "GET unlinked": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET issue": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET paper": {
+   "runner": null,
+   "target": null,
+   "tracked_only": true,
+   "source_url": "https://paper.example/ACME-3",
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET card": {
+   "runner": "hermes",
+   "target": "kanban:t_9",
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": [
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET human": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "POST comment unlinked": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment issue": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment paper": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment card": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment human": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST send_back unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST validate unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST cancel unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "pull hermes": {
+   "messages": [
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET after unlinked": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after issue": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after paper": {
+   "runner": null,
+   "target": null,
+   "tracked_only": true,
+   "source_url": "https://paper.example/ACME-3",
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after card": {
+   "runner": "hermes",
+   "target": "kanban:t_9",
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": [
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET after human": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  }
+ },
+ "nudge=True": {
+  "health owner": {
+   "ok": true,
+   "principal": "owner@example.com",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": "",
+   "nudge_enabled": true
+  },
+  "health token": {
+   "ok": true,
+   "principal": "me",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": "",
+   "nudge_enabled": true
+  },
+  "GET unlinked": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET issue": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET paper": {
+   "runner": null,
+   "target": null,
+   "tracked_only": true,
+   "source_url": "https://paper.example/ACME-3",
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET card": {
+   "runner": "hermes",
+   "target": "kanban:t_9",
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": [
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET human": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "POST comment unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment issue": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment paper": [
+   409,
+   {
+    "detail": "tracked_only"
+   }
+  ],
+  "POST comment card": [
+   201,
+   {
+    "id": 2,
+    "runner": "hermes",
+    "kind": "comment",
+    "target": "kanban:t_9",
+    "pr": null,
+    "pr_url": null,
+    "relay": null,
+    "task_key": "DEMO-4",
+    "task_summary": "Card work",
+    "decision_code": null,
+    "text": "Carry on with this task.",
+    "created_by": "human:owner@example.com",
+    "created_at": 1800000000,
+    "delivered_at": null,
+    "delivered_evidence": null,
+    "acted_at": null,
+    "acted_evidence": null,
+    "reply": null,
+    "task_criteria": [
+     "w"
+    ],
+    "state": "queued"
+   }
+  ],
+  "POST comment human": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST send_back unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST validate unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST cancel unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "pull hermes": {
+   "messages": [
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    },
+    {
+     "id": 2,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Carry on with this task.",
+     "created_by": "human:owner@example.com",
+     "created_at": 1800000000,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET after unlinked": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after issue": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after paper": {
+   "runner": null,
+   "target": null,
+   "tracked_only": true,
+   "source_url": "https://paper.example/ACME-3",
+   "review": null,
+   "can_send": true,
+   "messages": []
+  },
+  "GET after card": {
+   "runner": "hermes",
+   "target": "kanban:t_9",
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": [
+    {
+     "id": 2,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Carry on with this task.",
+     "created_by": "human:owner@example.com",
+     "created_at": 1800000000,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    },
+    {
+     "id": 1,
+     "runner": "hermes",
+     "kind": "comment",
+     "target": "kanban:t_9",
+     "pr": null,
+     "pr_url": null,
+     "relay": null,
+     "task_key": "DEMO-4",
+     "task_summary": "Card work",
+     "decision_code": null,
+     "text": "Earlier note",
+     "created_by": "human:o",
+     "created_at": 10,
+     "delivered_at": null,
+     "delivered_evidence": null,
+     "acted_at": null,
+     "acted_evidence": null,
+     "reply": null,
+     "task_criteria": [
+      "w"
+     ],
+     "state": "queued"
+    }
+   ]
+  },
+  "GET after human": {
+   "runner": null,
+   "target": null,
+   "tracked_only": false,
+   "source_url": null,
+   "review": null,
+   "can_send": true,
+   "messages": []
+  }
+ }
+}

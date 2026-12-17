@@ -368,3 +368,133 @@ def test_300_tasks_with_50_events_each_under_5s(tmp_path):
     assert len(run.calls) == 1
     assert elapsed < 5
     assert "SECRET" not in json.dumps(payloads(items))
+
+
+# Runner progress with send_progress (docs/design-task-page-f.md, Part A)
+
+COMMENTS = ("CREATE TABLE task_comments (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL, "
+            "body TEXT NOT NULL, created_at INTEGER NOT NULL)")
+
+
+def progress_db(path, events=(), comments=()):
+    """events: (task_id, kind, payload, created_at); comments: (task_id, author, body, created_at)."""
+    make_db(path, list(fixture_events()) + list(events))
+    conn = sqlite3.connect(path)
+    conn.execute(COMMENTS)
+    conn.executemany("INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?, ?, ?, ?)",
+                     list(comments))
+    conn.commit()
+    conn.close()
+    return path
+
+
+def by_ext(items):
+    return {it.external_id: it for it in items}
+
+
+def pcollect(db, progress=True, run=None):
+    return kanban.collect(run or list_only(), human="owner", tenants=TENANTS, board=None, events_db=str(db),
+                          send_progress=progress)
+
+
+def test_kanban_progress_only_with_send_progress(tmp_path, fixture_db):
+    db = progress_db(tmp_path / "p.db", events=[(4, "completed", {"summary": "Shipped the reader."}, 1762999000)],
+                     comments=[(4, "builder", "Tests pass.", 1762998000)])
+    off = pcollect(db, progress=False)
+    # Off: byte-for-byte what the code before progress sent (no send_progress argument at all).
+    assert payloads(off) == payloads(kanban.collect(list_only(), human="owner", tenants=TENANTS, board=None,
+                                                    events_db=str(db)))
+    assert all("progress" not in p for p in payloads(off))
+    # A DB without the comments table still works with the switch off.
+    assert payloads(pcollect(fixture_db, progress=False)) == payloads(
+        kanban.collect(list_only(), human="owner", tenants=TENANTS, board=None, events_db=str(fixture_db)))
+    on = by_ext(pcollect(db))
+    assert [ln["text"] for ln in on["4"].to_payload()["progress"]] == ["Shipped the reader.", "Tests pass."]
+
+
+def test_kanban_comments_and_summaries_newest_five(tmp_path):
+    t0 = 1763000000
+    events = [(3, "review_requested", {"summary": "Review round one is ready.", "implementer": "x"}, t0 + 10),
+              (3, "completed", {"summary": "Done and merged.", "result_len": 0}, t0 + 70),
+              (3, "blocked", {"kind": "transient", "reason": "Waiting for the API key."}, t0 + 55),
+              (3, "blocked", {"kind": "needs_input", "reason": "initial_status"}, t0 + 45),
+              (3, "heartbeat", {"note": "still rendering"}, t0 + 80),
+              (3, "commented", {"body": "event copy of a comment"}, t0 + 81),
+              (3, "completed", {"result_len": 0}, t0 + 82)]
+    comments = [(3, "builder", f"Step {n} done.", t0 + n * 10) for n in range(1, 7)] + [
+        (3, "default", "Asked the owner about the copy.", t0 + 65)]
+    items = by_ext(pcollect(progress_db(tmp_path / "p.db", events, comments)))
+    lines = items["3"].to_payload()["progress"]
+    assert [(ln["kind"], ln["text"], ln["by"]) for ln in lines] == [
+        ("result", "Done and merged.", "builder"),
+        ("comment", "Asked the owner about the copy.", "hermes"),
+        ("comment", "Step 6 done.", "builder"),
+        ("blocked", "Waiting for the API key.", "builder"),
+        ("comment", "Step 5 done.", "builder"),
+    ]
+    assert lines[0]["ref"].startswith("event:") and lines[1]["ref"].startswith("comment:")
+    assert lines[0]["at"] == kanban._iso(t0 + 70)
+    # A card without lines sends no progress key.
+    assert "progress" not in items["1"].to_payload()
+
+
+def test_kanban_lines_use_plain_line(tmp_path):
+    t0 = 1763000000
+    comments = [(3, "reviewer", "## Review\n**Approved** as b4866d8 at 10:35 UTC (https://x.test/r/1). Two nits.\n\nDetails.",
+                 t0)]
+    events = [(3, "completed", {"summary": "https://x.test/only"}, t0 + 5)]
+    lines = by_ext(pcollect(progress_db(tmp_path / "p.db", events, comments)))["3"].to_payload()["progress"]
+    assert [ln["text"] for ln in lines] == ["Review Approved."]
+
+
+def test_kanban_events_db_one_pass_still(tmp_path, monkeypatch):
+    db = progress_db(tmp_path / "p.db", comments=[(3, "builder", "Tests pass.", 1763000000)])
+    executed = []
+    real_open = kanban.open_events_db
+
+    class Spy:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, sql, *a):
+            executed.append(sql)
+            return self.conn.execute(sql, *a)
+
+        def close(self):
+            self.conn.close()
+
+    monkeypatch.setattr(kanban, "open_events_db", lambda path: Spy(real_open(path)))
+    run = list_only()
+    pcollect(db, run=run)
+    assert len(executed) == 1 and "task_comments" in executed[0]
+    assert run.calls == [["hermes", "kanban", "list", "--archived", "--json"]]
+    executed.clear()
+    pcollect(db, progress=False)
+    assert len(executed) == 1 and "task_comments" not in executed[0]
+
+
+def test_kanban_progress_db_left_unchanged(tmp_path):
+    db = progress_db(tmp_path / "p.db", comments=[(3, "builder", "Tests pass.", 1763000000)])
+    before = Path(db).read_bytes()
+    pcollect(db)
+    assert Path(db).read_bytes() == before
+
+
+def test_cli_send_progress_needs_events_db(tmp_path, capsys, fixture_db):
+    code, out = run_cli_main(tmp_path, capsys, "--dry-run", cfg_extra="send_progress = true\n")
+    assert code == 2 and last_line(out)["error"] == "[kanban] send_progress needs events_db"
+    code, out = run_cli_main(tmp_path, capsys, "--dry-run", cfg_extra='send_progress = "on"\n')
+    assert code == 2 and last_line(out)["error"] == "[kanban] send_progress must be true or false"
+    db = progress_db(tmp_path / "p.db", comments=[(3, "builder", "Tests pass.", 1763000000)])
+    posted = []
+
+    def post(url, body, headers):
+        posted.append(json.loads(body))
+        n = len(posted[-1]["items"])
+        return {"accepted": n, "created": n, "updated": 0, "skipped_older": 0}
+
+    code, out = run_cli_main(tmp_path, capsys, "--events-db", str(db), post=post, cfg_extra="send_progress = true\n")
+    # The comment, plus the fixtures' three block reasons (read only with the switch on).
+    assert code == 0 and last_line(out)["progress_lines"] == 4
+    three = next(i for i in posted[0]["items"] if i["external_id"] == "3")
+    assert three["progress"][0]["text"] == "Tests pass."

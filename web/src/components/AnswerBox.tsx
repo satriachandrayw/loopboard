@@ -1,8 +1,10 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
 import AnswerControls from './AnswerControls'
+import AskedIn from './AskedIn'
 import CopyCode from './CopyCode'
 import DecisionContext from './DecisionContext'
+import Panel from './Panel'
 import type { Ask } from '../types'
 
 export const KIND_LABEL: Record<string, string> = {
@@ -17,8 +19,8 @@ export function KindLabel({ kind }: { kind: string }) {
 // plain how line only while this is true and the flag is on, so a card with no live form keeps its how line.
 export const ControlsHere = createContext(false)
 
-// The question with a leading `?`, then how to answer and the reply code with Copy.
-export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) {
+// The question with a leading `?`, then how to answer and the reply code with Copy (`how` false: neither).
+export function Question({ ask, children, how = true }: { ask: Ask; children?: ReactNode; how?: boolean }) {
   // With the answer controls on, their own hint and code chip replace this plain line.
   const flagOn = useAnswerOn()
   const inBox = useContext(ControlsHere)
@@ -28,7 +30,7 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
       {ask.missing_question && <span className="flag nq">No question recorded</span>}
       {ask.question && <p className="q">{ask.question}</p>}
       {children}
-      {!controlsOn && (ask.answer_how || ask.reply_code) && (
+      {how && !controlsOn && (ask.answer_how || ask.reply_code) && (
         <div className="how">
           {ask.answer_how && <span>{ask.answer_how}</span>}
           {ask.reply_code && <CopyCode code={ask.reply_code} />}
@@ -40,18 +42,35 @@ export function Question({ ask, children }: { ask: Ask; children?: ReactNode }) 
 
 // Task page and desktop detail: the answer box on top. `action` holds an existing button (Confirm done).
 // `controls` false: the box shows the question read-only (the desktop split; the Needs-you card holds the live form).
-export default function AnswerBox({ ask, action, controls = true }: { ask: Ask; action?: ReactNode; controls?: boolean }) {
+// `title`: the task page's question card (design F), one amber-bordered panel with that header line.
+// `compact`: the card on the phone leaves out the how-to-answer hint and the reply-code line, so the nudge box under
+// it fits the first screen (the owner, 15 Dec 2026); its header still names the code.
+export default function AnswerBox({ ask, action, controls = true, title, compact = false }: {
+  ask: Ask; action?: ReactNode; controls?: boolean; title?: ReactNode; compact?: boolean
+}) {
   const [live, setLive] = useState(false)
+  const body = (
+    <>
+      <Question ask={ask} how={!compact}>
+        {/* The task page's card sits under the brief, which already says what is going on: it shows a decision's
+            context only when there is one. */}
+        {ask.decision && ((!title || ask.decision.context?.trim()) ? <DecisionContext decision={ask.decision} />
+          : <AskedIn decision={ask.decision} className="s src-line" />)}
+        {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} hint={!compact} />}
+      </Question>
+      {action && <div className="btns">{action}</div>}
+    </>
+  )
   return (
     <ControlsHere.Provider value={controls && live}>
-      <section className="box ans" aria-label="Your answer">
-        <h2 className="bh">Your answer</h2>
-        <Question ask={ask}>
-          {ask.decision && <DecisionContext decision={ask.decision} />}
-          {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} onLive={setLive} />}
-        </Question>
-        {action && <div className="btns">{action}</div>}
-      </section>
+      {title ? (
+        <Panel title={title} tone="you" label="Your answer" className="td-q"><div className="panel-body">{body}</div></Panel>
+      ) : (
+        <section className="box ans" aria-label="Your answer">
+          <h2 className="bh">Your answer</h2>
+          {body}
+        </section>
+      )}
     </ControlsHere.Provider>
   )
 }

@@ -361,3 +361,29 @@ def test_context_is_lenient():
     assert stats["decision_fields_dropped"] == 3
     d = m(a(decision_status="open", context="   ", context_source="chat", context_drafted=True)).decision
     assert d == {"status": "open"}  # no context: no source and no mark either
+
+
+# --- where it was asked (GitHub issue #33) ---
+
+def test_asked_in_maps_into_the_decision_without_a_context():
+    d = m(a(decision_status="answered", asked_in={"kind": "orca_chat", "name": " Demo   chat ", "ref": "c-1"})).decision
+    assert d["asked_in"] == {"kind": "orca_chat", "name": "Demo chat", "ref": "c-1"}
+    d = m(a(decision_status="open", asked_in={"kind": "job"})).decision
+    assert d["asked_in"] == {"kind": "job"}
+
+
+def test_asked_in_is_lenient():
+    stats = {}
+    for bad in ({"kind": "slack", "name": "x"}, "orca_chat", {"name": "x"}, {"kind": "telegram", "ref": 7}):
+        d = m(a(decision_status="open", asked_in=bad), stats=stats).decision
+        assert "asked_in" not in d or "ref" not in d["asked_in"], bad
+    assert stats["decision_fields_dropped"] == 4
+    d = m(a(decision_status="open", asked_in={"kind": "telegram", "name": "n" * 150, "ref": "r" * 120}),
+          stats=stats).decision
+    assert (len(d["asked_in"]["name"]), len(d["asked_in"]["ref"])) == (120, 100)
+    assert stats["decision_fields_dropped"] == 6
+
+
+def test_asked_in_alone_with_decision_status_is_a_decision_and_never_without_one():
+    assert m(a(decision_status="open", asked_in={"kind": "job", "name": "Drift"})).decision == {
+        "status": "open", "asked_in": {"kind": "job", "name": "Drift"}}

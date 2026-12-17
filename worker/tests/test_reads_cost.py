@@ -309,3 +309,19 @@ async def test_open_work_loader_keeps_every_open_task(repo):
     by_id = {r["task"]["id"]: r for r in every}
     for r in some:  # the rows it returns are the full rows
         assert r["items"] == by_id[r["task"]["id"]]["items"] and r["task"] == by_id[r["task"]["id"]]["task"]
+
+
+async def test_task_detail_cost_one_more_query_only_on_the_task_page():
+    """Runner progress (docs/design-task-page-f.md, Part A): the task page reads the task's lines with one
+    query; the board and Needs you read no progress rows."""
+    db, repo = await counting_repo()
+    await seed(repo)
+    key = (await repo.first("select key from tasks order by id"))["key"]
+    db.log.clear()
+    await reads.task_detail(repo, key=key, now=NOW)
+    assert db.count("from progress") == 1, [sql[:60] for sql, _ in db.log]
+    db.log.clear()
+    await reads.board(repo, now=NOW)
+    await reads.needs_you_page(repo, now=NOW, limit=5)
+    await reads.stalled(repo, now=NOW)
+    assert db.count("progress") == 0

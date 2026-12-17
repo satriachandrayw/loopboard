@@ -15,7 +15,9 @@ def test_constants_pinned():
 
 LEGAL = {("open", "answered"), ("open", "moot"), ("open", "expired"), ("open", "dropped"),
          ("answered", "done"), ("answered", "failed"), ("answered", "picked_up"),
-         ("picked_up", "done"), ("picked_up", "failed")}
+         ("picked_up", "done"), ("picked_up", "failed"),
+         # an unanswered close reopens (the asker's ledger reopened a wrong close)
+         ("moot", "open"), ("expired", "open"), ("dropped", "open")}
 
 
 @pytest.mark.parametrize("pair", sorted(LEGAL))
@@ -36,7 +38,9 @@ def test_staying_put_is_fine_and_terminal_rows_are_final():
         assert dec.transition(s, s)[0] is True
     for t in dec.TERMINAL:
         for other in dec.DECISION_STATUSES:
-            assert dec.transition(t, other)[0] is (other == t)
+            assert dec.transition(t, other)[0] is (other == t or (t in dec.REOPENABLE and other == "open"))
+    assert dec.REOPENABLE == ("moot", "expired", "dropped")
+    assert dec.transition("moot", "answered") == (False, "moot is final")
     assert dec.transition("open", "nonsense")[0] is False
 
 

@@ -9,7 +9,7 @@ beforeEach(() => { clearToken(); mockWidth(390) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 const release = needsRow('release:DEMO', 'release', {
-  kind: 'release', id: 1, title: 'Demo: 2 changes merged, not live', epic_key: null, question: 'Release Demo to its live branch?',
+  kind: 'release', id: 1, title: 'Demo: 2 merged, waiting for the release', epic_key: null, question: 'Release Demo to its live branch?',
   reply_code: 'release demo', context: 'first, second', reasons: ['merged, not live'], auto: true,
   items: [
     { ref: 'github:owner/sample#1', title: 'first', url: 'https://example.test/pr/1', project_key: 'DEMO' },
@@ -104,8 +104,9 @@ it('test_empty_keeps_current_empty_state', async () => {
 it('test_release_row_expands_to_items', async () => {
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou />)
-  const li = (await screen.findByText('Demo: 2 changes merged, not live')).closest('li')!
+  const li = (await screen.findByText('Demo: 2 merged, waiting for the release')).closest('li')!
   expect(li.querySelector('.kind')!.textContent).toBe('Release')
+  expect(li.querySelector('.meta')!.textContent).toBe('DEMO 2 merged, waiting for the release')
   expect(li.querySelector('.code')!.textContent).toBe('release demo')
   expect(within(li).queryByRole('link', { name: 'first' })).toBeNull()
   await userEvent.click(within(li).getByRole('button', { name: 'Context and details ›' }))
@@ -137,7 +138,8 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
     '/api/tasks/DEMO-3': {
       ...taskView(3, 'review', { summary: 'Title DEMO-3', description: 'Full context.', waiting_on: 'human:owner' }),
       merged_into: null, done_confirmed_at: null, created_at: 1, updated_at: 1, links: [], events: [],
-      epic_next_step: 'Write the plan.',
+      epic_next_step: 'Hand-written line.',
+      epic_next_up: { kind: 'in_progress', task_key: 'DEMO-7', title: 'Write the plan.', ask: null },
       ask: { ask_kind: 'review', question: 'Question DEMO-3?', answer_how: 'Reply to your agent:', reply_code: 'go DEMO-3',
         auto: false, missing_question: false },
     },
@@ -145,8 +147,9 @@ it('test_desktop_split_shows_selected_row_detail', async () => {
   render(<NeedsYou selected="DEMO-3" />)
   const pane = await waitFor(() => document.querySelector('.split .r')!)
   await within(pane as HTMLElement).findByText('Full context.')
-  expect(within(pane as HTMLElement).getByText('Your answer')).toBeTruthy()
-  expect(within(pane as HTMLElement).getByText('Write the plan.')).toBeTruthy()
+  expect(within(pane as HTMLElement).getByRole('region', { name: 'Your answer' })).toBeTruthy()
+  await userEvent.click(within(pane as HTMLElement).getByRole('button', { name: 'Details' }))
+  expect(within(await screen.findByRole('dialog', { name: 'Details' })).getByText('DEMO-7 in progress: Write the plan.')).toBeTruthy()
   const sel = document.querySelector('.split .l .card.sel')!
   expect(sel.textContent).toContain('Title DEMO-3')
   expect(screen.getAllByText('Title DEMO-1')[0].closest('a')!.getAttribute('href')).toBe('#/inbox?tab=needs&sel=DEMO-1')
@@ -157,7 +160,7 @@ it('test_desktop_release_detail_lists_items', async () => {
   mockWidth(1280)
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou selected="release:DEMO" />)
-  await screen.findAllByText('Demo: 2 changes merged, not live')
+  await screen.findAllByText('Demo: 2 merged, waiting for the release')
   const pane = document.querySelector('.split .r') as HTMLElement
   expect(within(pane).getByText('Your answer')).toBeTruthy()
   expect(within(pane).getByRole('link', { name: 'second' }).getAttribute('target')).toBe('_blank')

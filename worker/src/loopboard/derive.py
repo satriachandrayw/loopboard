@@ -20,6 +20,7 @@ class Derived:
     total: int = 0
     has_code: bool = False
     hidden: bool = False
+    needs_input: list[dict] = field(default_factory=list)  # the asks of its open tasks (task_asks), in task order
 
 
 def _human(w) -> bool:
@@ -30,12 +31,14 @@ REASONS = {
     "canceled": "Canceled",
     "closed_at_source": "Its work was closed at the source.",
     "manual": "Moved by hand",
+    "confirmed_over_links": "Confirmed done by a human",
     "awaiting_confirmation": "Done by an agent; waiting for a human to confirm",
     "in_progress": "In progress: a linked item is running",
     "merged_not_live": "Review: a linked PR is merged but not live yet",
     "review": "Review: a linked item is in review",
     "done": "Done: every linked item is done",
     "blocked": "In progress: a linked item is blocked",
+    "blocked_on_you": "In progress: a linked item waits on you",
     "todo": "Todo: linked items haven't started",
 }
 
@@ -53,6 +56,10 @@ class TaskDerived:
     # status and flags it had before (the epic rules are unchanged).
     epic_status: str | None = None
     epic_flags: list[str] | None = None
+    # What this open task asks the human (task_asks), behind its `blocked_needs_input` flag; and whether it
+    # waits on the human with nothing to answer (a stale waiter, listed as "waiting on you, no question").
+    asks: list[dict] = field(default_factory=list)
+    stale_wait: bool = False
 
 
 def live_links(items: list[dict]) -> list[dict]:
@@ -64,7 +71,77 @@ def _merged_not_live(i: dict) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
 
+OPEN_STATUSES = ("todo", "in_progress", "review")
+
+
+def _ask(task, kind, text, item=None) -> dict:
+    return {"task_key": task.get("key"), "kind": kind, "text": text,
+            "source": item and item.get("source"), "ref": item and item.get("external_id"),
+            "url": item and item.get("url")}
+
+
+def _open_pr(i: dict) -> bool:
+    return i.get("source") == "github" and not i.get("merged_at") and effective_category(i) not in ("done", "canceled")
+
+
+def _input_text(i: dict) -> str:
+    if i.get("next_step"):
+        return i["next_step"]
+    if i.get("source") == "kanban":
+        return f"What should card {i.get('external_id')} do next?"
+    return f"{i.get('source')} {i.get('external_id')} needs your input"
+
+
+def _on_his_input(i: dict) -> bool:
+    """A link blocked for the human's input and waiting on him (an Orca Needs-you item, a Kanban card)."""
+    return i.get("blocked_reason") == "needs_input" and _human(i.get("waiting_on"))
+
+
+def task_asks(task: dict, items: list[dict]) -> list[dict]:
+    """What an open task asks the human, as the "needs your input" label lists it: its stored question
+    (answered on the task), else a live item blocked on his input (an Orca Needs-you item, a Kanban card),
+    else an open PR waiting on him. [] when nothing here is his to answer, even if the task waits on him."""
+    links = live_links(items)
+    human = _human(task.get("waiting_on"))
+    needs = [i for i in links if effective_category(i) == "blocked" and _on_his_input(i)]
+    # A question whose decision was answered here (or moved on) waits on the agent now, as in Needs you.
+    asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
+    if asked and (human or needs):
+        return [_ask(task, "question", task["question"])]
+    if needs:
+        return [_ask(task, "input", _input_text(needs[0]), needs[0])]
+    prs = [i for i in links if _open_pr(i) and (human or _human(i.get("waiting_on")))]
+    if prs:
+        prs.sort(key=lambda i: not _human(i.get("waiting_on")))
+        n = prs[0]["external_id"].rpartition("#")[2]
+        return [_ask(task, "pr", f"PR #{n} waiting for your review", prs[0])]
+    return []
+
+
 def derive_task(task: dict, items: list[dict], merged_into_key: str | None = None) -> TaskDerived:
+    """Displayed status of a task (spec "Lifecycle"), then what it asks the human (task_asks)."""
+    d = _derive_task(task, items, merged_into_key)
+    if d.status not in OPEN_STATUSES:
+        return d
+    d.asks = task_asks(task, items)
+    if d.asks:
+        at = d.flags.index("blocked") + 1 if "blocked" in d.flags else len(d.flags)
+        d.flags.insert(at, "blocked_needs_input")
+        # Blocked only because it waits on his input (issue #35): his turn, not stuck, so the label he reads says
+        # it once ("needs you"), not "blocked" beside it. A link blocked on anything else keeps `blocked`.
+        if "blocked" in d.flags and all(_on_his_input(i) for i in live_links(items)
+                                        if effective_category(i) == "blocked"):
+            d.flags.remove("blocked")
+            if d.reason == REASONS["blocked"]:
+                d.reason = REASONS["blocked_on_you"]
+    else:
+        d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question")
+                        and "awaiting_confirmation" not in d.flags
+                        and not any(_merged_not_live(i) for i in live_links(items)))
+    return d
+
+
+def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = None) -> TaskDerived:
     """Displayed status of a task (spec "Lifecycle"): canceled wins; live links decide; else manual."""
     links = live_links(items)
     cats = [effective_category(i) for i in links]
@@ -80,6 +157,9 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
         else:
             d.reason = REASONS["closed_at_source" if closed else "canceled"]
         return d
+    if links and task["status"] == "done" and task.get("done_over_links_at"):
+        d.status, d.reason = "done", REASONS["confirmed_over_links"]  # a human closed it; links no longer decide
+        return d
     if not links:
         if task["status"] == "done" and not task.get("done_confirmed_at"):
             d.status, d.flags, d.reason = "review", ["awaiting_confirmation"], REASONS["awaiting_confirmation"]
@@ -92,8 +172,6 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     blocked = [i for i, c in zip(links, cats) if c == "blocked"]
     if blocked:
         d.flags.append("blocked")
-        if any(i.get("blocked_reason") == "needs_input" for i in blocked):
-            d.flags.append("blocked_needs_input")
     if any(_merged_not_live(i) for i in links):
         d.flags.append("merged_not_live")
     if "in_progress" in cats:
@@ -128,6 +206,7 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
         for f in t.flags:
             if f not in flags:
                 flags.append(f)
+    d.needs_input = [a for t in live for a in t.asks]
 
     confirmed = bool(epic.get("done_confirmed_at"))
     if "in_progress" in stats:

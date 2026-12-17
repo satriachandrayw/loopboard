@@ -26,8 +26,17 @@
 .td-crit li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
 .td-box { flex: none; width: 14px; height: 14px; margin-top: 3px; border: 1.5px solid var(--line); border-radius: 4px; }
 .td-log { list-style: none; margin: 0; padding: 0; }
-.td-log li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.td-log > li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45;
+  overflow-wrap: anywhere; }
 .td-what { font-weight: 600; }
+.td-what a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.td-changes { list-style: none; margin: 0; padding: 0; }
+.td-changes li { padding: 0; }
+.td-quote { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); white-space: pre-wrap; }
+.td-quote-label { color: var(--mute); }
+.td-more { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--mute); font: inherit;
+  text-decoration: underline; cursor: pointer; }
+.td-meta { margin-top: 2px; font-size: 12px; }
 .td-by, .td-log time { color: var(--mute); }
 .td-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--mute); }
 .td-pager span { margin-right: auto; }
@@ -45,12 +54,17 @@
 .epic-tasks td.own { overflow-wrap: anywhere; }
 .td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
 .td-docs a { color: var(--acc); text-decoration: underline; }
-.td-next { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); }
+.td-docs + .td-doclinks { margin-top: 10px; }
+.td-next { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.td-next a { color: var(--acc); text-decoration: underline; }
 @container td (max-width: 760px) {
   .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
   .td-side { position: static; }
 }
 @media (max-width: 640px) {
+  /* The epic's Next step: one line on a wide page, up to two on the phone (as the brief's Last line). */
+  .td-next { -webkit-line-clamp: 2; line-clamp: 2; }
   .td-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 8px 14px 24px; }
   .td-side { position: static; }
   .task-detail .td-head { padding: 14px 14px 6px; }
@@ -62,3 +76,248 @@
 .prop dd > table.t { width: 100%; table-layout: auto; }
 .prop dd table.t td, .prop dd table.t a { overflow-wrap: break-word; word-break: normal; white-space: normal; }
 .prop dd table.t td:last-child { width: 1%; white-space: nowrap; }
+/* The links' count line (#7): what is still open first, above the rows. */
+.prop dd .links-count { margin: 0 0 6px; color: var(--mute); }
+
+/* Runner queue: what the owner sent back to the agent, and how far it got. */
+.runner-queue .td-none a { color: var(--acc); text-decoration: underline; }
+.rq-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rq-form .btns { margin-top: 0; }
+.rq-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.rq-msg { padding: 8px 0; border-top: 1px solid var(--line); }
+.rq-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rq-kind { font-size: 13px; font-weight: 600; }
+.rq-text { margin: 4px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-when { margin: 4px 0 0; font-size: 12px; color: var(--mute); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.rq-reply { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--muted); }
+.rq-reply-h { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--mute); }
+.rq-reply-text { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.td-confirm-note { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--mute); }
+
+/* Task page F (docs/design-task-page-f.md). One panel style for every section: 1 px border, 10 px radius, the
+   panel background on the grey page, the heading inside as the first line with a rule under it. No tinted panel;
+   amber only on the question card (waiting on you). */
+.task-detail { --td-page: var(--muted); --td-blue: #2563eb; --td-purple: #7c3aed; }
+.dark .task-detail { --td-page: var(--background); --td-blue: #60a5fa; --td-purple: #a78bfa; }
+/* section.panel: outranks the app's older `.panel` (dialogs: 16 px padding, 12 px radius). */
+section.panel { min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+section.panel-you { border-color: var(--you); }
+.panel-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.panel-t { flex: 1; min-width: 0; margin: 0; font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase;
+  letter-spacing: .04em; }
+.panel-aside { flex: none; font-size: 11px; font-weight: 600; color: var(--mute); }
+.panel-more { display: block; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none;
+  color: var(--td-blue); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.panel-body { padding: 10px 12px; }
+
+/* Tag colours: green live, purple merged (not live), amber yours, blue checks and agent work, grey the rest. */
+.tone-live { --tone: var(--green); }
+.tone-merged { --tone: var(--td-purple); }
+.tone-you { --tone: var(--you); }
+.tone-checks, .tone-agent { --tone: var(--td-blue); }
+.tone-draft, .tone-release, .tone-owner, .tone-source { --tone: var(--mute); }
+
+/* The brief: the stage word and the marker on the header line, then four rows with a 40 px label column. */
+.td-brief .panel-t { font-size: 12.5px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.brief { margin: 0; }
+.brief-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.45; }
+.brief-row + .brief-row { border-top: 1px solid var(--line); }
+.brief-row dt { color: var(--mute); font-size: 13px; font-weight: 500; }
+.brief-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.brief-what { white-space: pre-line; }
+.brief-last { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Narrow (the phone): up to two lines, then the whole line on a tap. Activity rows stay one line. */
+.brief-last.two { display: -webkit-box; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-clamp: 2; cursor: pointer; }
+.brief-last.two[aria-expanded="true"] { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+/* Nothing moved (issue #29): the plain words read muted at every width, the phone's button too. */
+.brief-last.td-muted, .brief-last.two.td-muted { color: var(--mute); }
+.brief-now { display: block; }
+.brief-sub, .marker-note { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
+.prbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.prbar-track { flex: 1; display: flex; gap: 2px; height: 8px; min-width: 0; }
+.prbar .prseg { flex: 1; min-width: 4px; border-radius: 2px; background: var(--tone); }
+.prbar-label { flex: none; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.npill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; background: var(--secondary);
+  color: var(--text); font-size: 12.5px; font-weight: 600; vertical-align: 1px; }
+.npill svg { width: 13px; height: 13px; flex: none; }
+.npill.tone-you { background: var(--tint-you); color: var(--you); }
+
+/* The agent marker: green Running or Working, grey ring Not running or Not working, red ring Quiet (slice 4). */
+.marker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.marker-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; box-sizing: border-box; }
+.marker.running, .marker.working { color: var(--green); }
+.marker.running .marker-dot, .marker.working .marker-dot { background: var(--green); box-shadow: 0 0 0 3px var(--tint-green); }
+.marker.not-running .marker-dot, .marker.not-working .marker-dot { border: 1.5px solid var(--mute); }
+.marker.waiting .marker-dot { border: 1.5px dashed var(--mute); }
+/* Quiet: still running, no beat for over an hour. Red, never amber (amber is "waits on you"). */
+.marker.quiet { color: var(--red); }
+.marker.quiet .marker-dot { border: 2px solid var(--red); }
+
+/* Pull requests: one row per PR that still needs something; the live ones fold behind one line. */
+.pr-list { margin: 0; padding: 0; list-style: none; }
+.pr-row { padding: 8px 12px; }
+.pr-row + .pr-row { border-top: 1px solid var(--line); }
+.pr-line { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.4; }
+.pr-icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--tone); }
+.pr-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-title a { color: inherit; }
+.pr-num { font-weight: 700; }
+.prtag { flex: none; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: var(--tone); background: color-mix(in oklab, var(--tone) 13%, transparent); }
+.pr-actions { margin-top: 8px; padding-left: 23px; }
+.pr-actions-loose { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }
+
+/* Decisions, Epic and Notes: three panels in the sidebar, or one panel of rows on a narrow page. */
+.side-list { margin: 0; padding: 4px 0; list-style: none; }
+.side-dec, .side-note { display: flex; gap: 8px; padding: 7px 12px; font-size: 13px; line-height: 1.4; }
+.side-dec-icon, .side-note > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--mute); }
+.side-dec-icon.tone-you { color: var(--you); }
+.side-dec-text { min-width: 0; }
+.side-dec-q { margin: 0; overflow-wrap: anywhere; }
+.side-dec-code { font-weight: 700; }
+.side-dec-line { margin: 2px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.side-dec-line.tone-you { color: var(--you); font-weight: 600; }
+.side-dec-src { margin: 2px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.side-epic-title { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 700; line-height: 1.35; }
+.side-epic-title svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--mute); }
+.side-epic-title a { color: inherit; overflow-wrap: anywhere; }
+.side-goal { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+.side-note a, .side-note > span { display: flex; flex-direction: column; min-width: 0; color: inherit; }
+.side-note-role { font-weight: 700; }
+.side-note-title { color: var(--mute); font-size: 12.5px; overflow-wrap: anywhere; }
+.side-row { display: grid; grid-template-columns: 16px 76px minmax(0, 1fr) 14px; align-items: center; gap: 8px; width: 100%;
+  min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px;
+  text-align: left; cursor: pointer; }
+.side-row + .side-row { border-top: 1px solid var(--line); }
+.side-row-icon, .side-row-chev { width: 15px; height: 15px; color: var(--mute); }
+.side-row-word { color: var(--mute); font-weight: 500; }
+.side-row-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.td-sheet { max-height: 85vh; overflow-y: auto; padding: 16px 12px calc(16px + env(safe-area-inset-bottom)); background: var(--td-page); }
+
+/* The page: a top bar with Back, the breadcrumb and `…`, then the panels on the grey page background. */
+.task-page { min-height: 100%; background: var(--td-page); }
+.task-page .tp-bar { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 4px 8px 4px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.task-page .tp-bar .td-back { flex: none; padding: 0; }
+.task-page .tp-bar .td-back a { margin-left: 0; }
+.tp-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 13px;
+  color: var(--mute); white-space: nowrap; }
+.tp-crumbs > * { flex: none; }
+.tp-crumbs .td-epic { flex: 0 1 auto; min-width: 0; display: inline-flex; gap: 4px; color: inherit; }
+.tp-crumbs .td-epic .etitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tp-key { color: var(--text); font-weight: 700; }
+.tp-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
+.tp-more:hover { background: var(--accent); color: var(--text); }
+.tp-more svg { width: 18px; height: 18px; }
+.tp-error { margin: 12px 20px 0; }
+
+/* One column below 840 px of the page's own width; two from 840 (sidebar 300 px, 20 px gap), wider from 1400. */
+.tp-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 1320px;
+  padding: 16px 20px 32px; box-sizing: border-box; }
+@container td (min-width: 840px) {
+  .tp-cols.wide { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+}
+@media (min-width: 1400px) {
+  .tp-cols.wide { grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; }
+  .task-page .tp-main > .td-title { font-size: 24px; }
+}
+.tp-main, .tp-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tp-side { position: sticky; top: 12px; }
+.task-page .tp-main > .td-title { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* The question card: the existing answer box as one amber-bordered panel. */
+.td-q .panel-t { display: flex; align-items: center; gap: 6px; color: var(--you); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+.td-q .panel-t svg { flex: none; width: 14px; height: 14px; }
+.td-q .q { margin-top: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.td-q .q::before { content: none; }
+.td-q .answer-option { border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
+.td-q .btns { margin-top: 10px; }
+
+/* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
+.td-actions .panel-body > .td-none + .rq-form { margin-top: 8px; }
+.td-actions .panel-body > .rq-form + .td-none, .td-actions .panel-body > .rq-form + .rq-list { margin-top: 10px; }
+.pr-goes { margin-top: 6px; font-size: 12px; }
+/* The Details sheet's queue panel (while the nudge is on): Ask to validate, Cancel and what was sent. */
+.td-menu-queue { margin-top: 12px; }
+
+/* The nudge box (slice 3): a text box and Send on one row, one hint line under them. One line high under an open
+   question (`nudge-one`), three lines when it takes the question's place. Never amber: amber is waiting on you. */
+.nudge-row { display: flex; align-items: flex-end; gap: 8px; }
+.nudge-text { flex: 1; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; resize: vertical; }
+.nudge-one .nudge-text { resize: none; }
+.nudge-text:focus { outline: 2px solid color-mix(in oklab, var(--td-blue) 45%, transparent); outline-offset: 0; border-color: var(--td-blue); }
+.nudge-text:disabled { opacity: .6; }
+.nudge-send.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
+.nudge-send svg { width: 14px; height: 14px; }
+/* The bump box's "Queued, waiting for Hermes" (issue #30): its label wraps instead of squeezing the text box on a phone. */
+.nudge-send.nudge-wait { flex: 0 1 auto; max-width: 45%; text-align: left; line-height: 1.3; }
+.nudge-send.nudge-wait svg { flex: none; }
+.nudge-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
+.nudge-hint a { color: var(--td-blue); font-weight: 600; }
+.nudge-refused { color: var(--red); }
+.pr-actions .rq-form { margin-top: 0; }
+
+/* Activity: oldest first; a time column, then a name tag or an icon, then the words. */
+.panel-link { padding: 0; border: 0; background: none; color: var(--td-blue); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.act-earlier { display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 12px; border: 0;
+  border-bottom: 1px solid var(--line); background: none; color: var(--td-blue); font: inherit; font-size: 12.5px;
+  font-weight: 600; text-align: left; cursor: pointer; }
+.act-earlier svg { width: 14px; height: 14px; }
+/* The foot line that shows or hides the sync changes (waiting_on flips, runner status changes). */
+.act-sync { display: block; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: none;
+  color: var(--td-blue); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.act-log { padding: 0 12px; }
+/* One line per row (the owner, 14 Dec 2026): time, a name tag or an icon, then the text cut with an ellipsis.
+   A tap opens the row (it wraps, and its detail shows below); an answer the owner gave wraps (`wrap`). */
+.act-log > li.act-row { display: grid; grid-template-columns: 40px auto minmax(0, 1fr); align-items: baseline;
+  column-gap: 8px; padding: 6px 0; font-size: 13.5px; line-height: 20px; }
+.act-log > li.act-row:last-child { border-bottom: 0; }
+.act-time { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.act-line { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.act-line:hover { color: var(--td-blue); }
+.act-row.open .act-line, .act-row.wrap .act-line { white-space: normal; overflow-wrap: anywhere; }
+.act-static { cursor: default; }
+.act-static:hover { color: var(--text); }
+.act-detail { grid-column: 3; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.act-detail p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.act-detail a { color: var(--td-blue); font-weight: 600; }
+.act-tag { align-self: center; padding: 0 6px; border-radius: 4px; background: var(--secondary); color: var(--text);
+  font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.act-tag.act-you { background: color-mix(in oklab, var(--td-blue) 14%, transparent); color: var(--td-blue); }
+.act-icon { align-self: center; width: 14px; height: 14px; color: var(--mute); }
+/* A row that wraps keeps its tag and icon on the first line. */
+.act-row.wrap > .act-tag, .act-row.open > .act-tag, .act-row.wrap > .act-icon, .act-row.open > .act-icon { align-self: start; margin-top: 1px; }
+.act-row.wrap > .act-icon, .act-row.open > .act-icon { margin-top: 3px; }
+
+/* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
+.td-sheet.td-details-sheet { max-height: none; height: 100%; }
+.td-details-body { display: flex; flex-direction: column; gap: 14px; }
+.td-details-body .td-sec { margin: 0; }
+.td-props .note.reason { flex-basis: 100%; font-size: 12px; color: var(--mute); }
+@media (max-width: 640px) {
+  .tp-cols { padding: 8px 12px 24px; }
+  .tp-crumbs .td-epic .etitle { display: none; }
+  .task-page .tp-main > .td-title { font-size: 19px; }
+}
+
+/* The question card stays short enough for the first phone screen: options as compact rows, the legend for
+   screen readers only (the hint above already says "Pick one"), a full-size Send answer. */
+.td-q .answer-form { gap: 8px; margin-top: 8px; }
+.td-q .answer-options legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.td-q .answer-option { padding: 6px 10px; }
+.td-q .answer-form button[type="submit"] { padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
+
+/* A task whose text no longer follows its source (issue #13): under the description, with the source's link. */
+.td-source { margin: 8px 0 0; max-width: 80ch; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.td-source a { margin-left: 6px; color: var(--td-blue); font-weight: 600; white-space: nowrap; }
+.td-source-ref { margin-left: 6px; }
+/* An epic's rewrite in its activity: the original text opens on a tap. */
+.log-what { color: var(--text); }
+.log-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--td-blue); cursor: pointer; }
+.log-orig { margin: 4px 0 2px; padding-left: 8px; border-left: 2px solid var(--line); max-width: 80ch; }
+.log-orig p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }

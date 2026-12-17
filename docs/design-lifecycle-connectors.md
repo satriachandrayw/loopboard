@@ -32,7 +32,9 @@ No part needs a D1 migration.
   rules of the same kind as title refs, never dispatch or execution logic.
 - Each source has its own ingest token bound to its source name.
 - Filing uses deterministic links only. Text similarity, author or branch-word guesses are never
-  used; an item without a link stays in Unfiled.
+  used; an item without a link stays in Unfiled. (Widened 13 Dec 2026 by
+  [design-auto-filing.md](design-auto-filing.md): a later cron run may suggest a filing by text, and
+  file it only when the match is sure, with an undo.)
 - A human or Hermes filing always wins: a rule only files an item that is new or `unfiled`.
 
 # Part 1. Orca items (approved)
@@ -127,7 +129,11 @@ item's task. One filed elsewhere is left there and counted (`claims_elsewhere`) 
 be proposed through the existing merge write. A partial overlap does not join.
 
 While the Orca item is open and is its task's origin, the task's `waiting_on` follows the item's, so
-Needs you and Stalled group it under the right waiter.
+Needs you and Stalled group it under the right waiter. It follows changes, not every sync: the task
+takes the item's waiter when the item is new or its status, owner or waiter changed, and a waiter set
+on Loopboard (by hand or by a housekeeping job) stands until then. The same holds for every source that
+sends `own_task` (GitHub issues, Paperclip); without it a 15-minute sync undid each move (owner
+ruling, 13 Dec 2026).
 
 ## 1.6 Questions and decision codes
 
@@ -216,12 +222,15 @@ Part 2 also widens the 1.5 join from `own_task` items to any item that sends `cl
 - Own source `github-issues` with its own token: the reads treat every `github` link as a PR, so
   issues under that source would be asked about as PRs.
 - A GraphQL leg of the GitHub connector (REST has no closing-PR references): open issues, plus those
-  closed within 14 days. The issue body is never read.
+  closed within 14 days. The issue body is never read (since the source-text release, only with `send_body = true`:
+  docs/design-source-text.md).
 - Status from the triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
   `wontfix`, plus `blocked`) and the assignee: closed completed → done; not planned or `wontfix` →
-  canceled; `blocked` → blocked; `needs-info` → blocked (needs input) on the author; `ready-for-agent`
-  → todo on the assigned agent, else `source:github`; `ready-for-human` → todo on the assignee or
-  owner; assigned → todo; otherwise backlog.
+  canceled; `blocked` → blocked; `needs-info` → blocked (needs input) on the reporter (an outside
+  reporter: `source:github`; an agent or the owner: the needs-info waiter, since agents file under
+  the owner's login); `ready-for-agent` → todo on the assigned agent, else `source:github`;
+  `ready-for-human` → todo on the assignee or owner; assigned → todo; otherwise backlog on the
+  project's triage runner. Only `ready-for-human` puts an issue on the owner.
 - Proposed: an issue asks for its own task once triaged or when a PR closes it; untriaged issues stay
   in Unfiled as the triage inbox. The issue claims its closing PRs, so issue and PR are one task.
 

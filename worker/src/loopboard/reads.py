@@ -1,10 +1,21 @@
 """Read API logic: board, needs-you, stalled, unfiled, epic and task detail, tasks board, projects."""
 import json
+import re
 
 from . import evidence as ev
+from . import filing_format as ff
+from . import status as st
+from . import writing_standard as ws
+from .ask_tasks import MIRROR as MIRROR_TASK
+from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from .derive import derive_epic, derive_task, effective_category, live_links, open_items
-from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, REVIEW_WARN_AT
+from .heartbeat import agent_state
+from .waits import link_waits, task_wait
+from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
+from .next_step import epic_next
 from .recompute import _qs, chunks
+from .redact import redact
+from .redirects import current_key
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 
 COLUMNS = (("backlog", "Backlog"), ("todo", "Todo"), ("in_progress", "In progress"),
@@ -12,22 +23,31 @@ COLUMNS = (("backlog", "Backlog"), ("todo", "Todo"), ("in_progress", "In progres
 GROUPS = ("agent", "human", "source")
 TASK_COLUMNS = ("todo", "in_progress", "review", "done")
 OPEN_TASK = ("todo", "in_progress", "review")
-# Links summary: the most advanced state among a source's live links wins.
-LINK_STATES = ("todo", "blocked", "open", "running", "review", "merged", "done", "live")
+# Links summary: the most advanced state among a source's live links wins. `waiting` is an in-progress link whose
+# connector reported a scheduled wait (waits.link_waits, GitHub issue #7); a running one beside it wins.
+LINK_STATES = ("todo", "blocked", "open", "waiting", "running", "review", "merged", "done", "live")
+# How a source's links in several states are read on the links line (issue #7, the owner's pick): what is still
+# open first, the work moving now before what waits, then what is finished. `needs_you` (a blocked link waiting on
+# the owner) is only a word of the line, never a `state`: it leads, as the one thing on the card that is his turn.
+READ_ORDER = ("needs_you", "running", "waiting", "review", "open", "blocked", "todo", "merged", "live", "done")
 
-TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, m.key as merged_into_key, "
+TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, "
+             "m.key as merged_into_key, "
+             "dup.key as likely_duplicate_key, "
+             # the status of the decision behind the task's question (derive.task_asks), null without one
+             "(select d.status from decisions d where d.reply_code = t.reply_code) as reply_status, "
              "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
              "where tl.task_id = t.id) as label_names "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
-             "left join tasks m on m.id = t.merged_into")
+             "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
 DECISION_FIELDS = ("reply_code", "question", "answer_how", "options", "pick", "status", "answer", "answered_by",
                    "answered_via", "answered_at", "target", "link_how", "outcome_evidence", "status_at",
                    "project_key", "task_key", "epic_key", "context", "context_source")
 OPEN_DECISIONS = ("open", "answered", "picked_up")
 DECISION_EVENTS_SHOWN = 20
-# `answer_at_url`: the URL of the item a source-owned target names (`kanban:<id>`, `paperclip:<id>`,
-# `github:<owner/repo#n>`), by the items' (source, external_id) key; null for a thread decision.
+# `answer_at_url`: the URL of the item a target names (`kanban:<id>`, `paperclip:<id>`, `github:<owner/repo#n>`),
+# by the items' (source, external_id) key; null for a thread decision.
 DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
                  "si.url as answer_at_url "
                  "from decisions d left join projects p on p.id = d.project_id "
@@ -215,7 +235,22 @@ def _marker(out: dict, n) -> dict:
     return out
 
 
-def _card(e, items, tasks, d, now, th, dc=None) -> dict:
+def change_type_fields(row) -> dict:
+    """The change type of a task or epic as the views show it (docs/design-filing-format.md)."""
+    return {"change_type": row.get("change_type"), "change_class": class_of(row.get("change_type")),
+            "change_type_source": row.get("change_type_source"),
+            "change_type_confidence": row.get("change_type_confidence")}
+
+
+def _needs_input(asks) -> dict:
+    """`needs_input`: what the "needs your input" label lists (derive.task_asks); absent when it is empty, so a
+    card or task with nothing to answer is unchanged."""
+    return {"needs_input": list(asks)} if asks else {}
+
+
+def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
+    """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
+    shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
     return _marker({
         "id": e["id"], "key": e["key"], "title": e["title"], "goal": e["goal"],
         "project_key": e["project_key"],
@@ -225,6 +260,9 @@ def _card(e, items, tasks, d, now, th, dc=None) -> dict:
         "waiting_since": _waiting_since(e, items, tasks),
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
+        **change_type_fields(e),
+        "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
+        **_needs_input(d.needs_input),
     }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
@@ -234,17 +272,31 @@ def link_state(i: dict) -> str:
     c = effective_category(i)
     if i["source"] == "github" and c != "done":
         return "open"
+    if c == "in_progress" and link_waits(i):
+        return "waiting"
     return {"backlog": "todo", "in_progress": "running"}.get(c, c)
 
 
 def links_summary(items) -> dict:
+    """Per source of the live links: `{count, state}`, `state` the most advanced (LINK_STATES). A source whose
+    links are in more than one state also gets `states`, `[{state, count}]` in READ_ORDER, so the line leads with
+    what is still open ("1 waiting · 10 done", issue #7); a source in one state keeps the old shape. In `states` a
+    blocked link that waits on the owner counts as `needs_you`, so a source with one also gets `states`; `state`
+    still says `blocked` for it, for the readers of the old shape."""
     out: dict[str, dict] = {}
+    seen: dict[str, dict[str, int]] = {}
     for i in live_links(items):
         s = out.setdefault(i["source"], {"count": 0, "state": "todo"})
         s["count"] += 1
         st = link_state(i)
         if LINK_STATES.index(st) > LINK_STATES.index(s["state"]):
             s["state"] = st
+        word = "needs_you" if st == "blocked" and _human(i.get("waiting_on")) else st
+        by = seen.setdefault(i["source"], {})
+        by[word] = by.get(word, 0) + 1
+    for src, by in seen.items():
+        if len(by) > 1 or "needs_you" in by:
+            out[src]["states"] = [{"state": st, "count": by[st]} for st in sorted(by, key=READ_ORDER.index)]
     return out
 
 
@@ -254,18 +306,24 @@ def task_activity(task, items) -> int:
 
 
 def acceptance_criteria(done_when) -> list[str]:
-    """done_when as a list: one item per non-empty line, a leading `- ` or `* ` dropped; the
-    boilerplate the worker writes for auto-tasks gives none."""
+    """The done when outcomes as a list: one item per non-empty line, a leading `- ` or `* ` dropped; the
+    boilerplate the worker writes for auto-tasks gives none, and the one check at the end (its labelled last
+    line, `end_check`) is not one of them. The name stays for the readers of the API field."""
     if not done_when or done_when.strip() == AUTO_DONE_WHEN:
         return []
     out = []
-    for line in done_when.splitlines():
+    for line in ws.split_check(done_when)[0].splitlines():
         line = line.strip()
         if line[:2] in ("- ", "* "):
             line = line[2:].strip()
         if line and line not in ("-", "*"):
             out.append(line)
     return out
+
+
+def end_check(done_when) -> str | None:
+    """The one check at the end: the labelled last line of done when (`Check: ...`), else None."""
+    return ws.split_check(done_when)[1]
 
 
 def task_waiting_since(task, items) -> int:
@@ -275,11 +333,13 @@ def task_waiting_since(task, items) -> int:
 
 
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
-              evidence_missing=None) -> dict:
+              evidence_missing=None, format_missing=None, asked=None) -> dict:
+    """`asked`: the open decision the task waits on the owner for (decision_ask); it makes the task wait on him
+    (`waits_on_you`) and shows as `decision_ask`, absent without one, so other tasks read as before."""
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
-        "acceptance_criteria": acceptance_criteria(task["done_when"]),
+        "acceptance_criteria": acceptance_criteria(task["done_when"]), "end_check": end_check(task["done_when"]),
         "goal": task["goal"], "labels": sorted(json.loads(task["label_names"] or "[]")),
         "project_key": project_key, "epic_key": epic_key,
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
@@ -287,34 +347,86 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "waiting_since": task_waiting_since(task, items),
         "stalled": task_stalled(task, items, derived, now, th, parked),
         "parked": parked,
+        **quiet_fields(task, items, derived, now, asked=asked is not None),
+        **({"decision_ask": asked} if asked else {}),
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "evidence_missing": list(evidence_missing or []),
+        **change_type_fields(task),
+        "format_missing": list(format_missing or []),
+        "likely_duplicate_of": task.get("likely_duplicate_key"),
         "last_activity_at": task_activity(task, items),
+        **_needs_input(derived.asks),
+        **_agent(items, now),
+        **_wait(items, now),
     }, decisions_open)
 
 
-def _view(row, now, th, dc=None, since=None) -> dict:
+def _agent(items, now) -> dict:
+    """The heartbeat's agent state (heartbeat.agent_state); absent with no beat stored, so a task reads as before."""
+    s = agent_state(items, now)
+    return {"agent_state": s} if s else {}
+
+
+def _wait(items, now) -> dict:
+    """The task's scheduled wait (waits.task_wait, GitHub issue #7); absent when no link reports one, so a task
+    reads as before."""
+    w = task_wait(items, now)
+    return {"wait": w} if w else {}
+
+
+def _check_due(items, now) -> dict:
+    """`check_due_at` on a Stalled row whose booked check is overdue (waits.task_wait): the list says when it was
+    due. Absent otherwise."""
+    w = task_wait(items, now)
+    return {"check_due_at": w["until"]} if w and w["state"] == "overdue" else {}
+
+
+def row_format(row, fsince=None) -> list[str]:
+    """The filing format gaps of a load_tasks row; [] once the task is done or canceled."""
+    if row["derived"].status in ("done", "canceled"):
+        return []
+    return ff.task_gaps(row["task"], since=fsince)
+
+
+def _view(row, now, th, dc=None, since=None, fsince=None) -> dict:
     """The task view of a load_tasks row; `evidence_missing` needs a with_docs row (else [])."""
     t = row["task"]
     e = row_evidence(row, since) if "docs" in row else None
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
                      now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0),
-                     evidence_missing=e.missing if e else [])
+                     evidence_missing=e.missing if e else [], format_missing=row_format(row, fsince),
+                     asked=decision_ask(dc, t["id"], row["derived"]))
 
 
-async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
+async def _epic_doc_links(repo, ids) -> dict[int, list[dict]]:
+    """Doc links of these epics, by epic id (one select)."""
+    out: dict[int, list[dict]] = {i: [] for i in ids}
+    if ids:
+        for d in await repo.query(
+                f"select subject_id, {', '.join(DOC_FIELDS)} from doc_links where subject_type = 'epic' "
+                "and subject_id in (select value from json_each(?)) order by id", (json.dumps(sorted(ids)),)):
+            out[d["subject_id"]].append({k: d[k] for k in DOC_FIELDS})
+    return out
+
+
+async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) -> dict:
     th = await thresholds(repo)
     dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
+    shown = []
     for row in await load_epics(repo, project_key=project_key, with_parked=False):
-        e, items = row["epic"], row["items"]
+        e = row["epic"]
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
             continue
         if waiting_on and group_of(e["waiting_on"]) != waiting_on:
             continue
-        cols[d.board_column].append(_card(e, items, row["tasks"], d, now, th, dc))
+        shown.append((row, d))
+    docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
+    for row, d in shown:
+        e = row["epic"]
+        cols[d.board_column].append(_card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince))
     out = []
     for c, label in COLUMNS:
         cards = sorted(cols[c], key=lambda x: x["id"])
@@ -325,14 +437,22 @@ async def board(repo, *, now, project_key=None, waiting_on=None) -> dict:
 
 async def decision_counts(repo) -> dict:
     """Open decisions (open, answered, picked_up) per task id and per epic id. An epic counts its own
-    plus its tasks'; a canceled task's decision does not count on its epic."""
+    plus its tasks'; a canceled task's decision does not count on its epic. `asks`: per task id, the newest
+    decision still `open` that is not the task's own ask (decision_asks, GitHub issue #35), from the same
+    select, so it costs no D1 call of its own."""
     tasks: dict[int, int] = {}
     epics: dict[int, int] = {}
+    asks: dict[int, dict] = {}
     for r in await repo.query(
-            "select d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n "
+            "select 'n' as k, d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n, "
+            "null as id, null as reply_code, null as question, null as answer_how, null as created_at "
             "from decisions d left join tasks t on t.id = d.task_id "
-            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status",
+            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status "
+            f"union all {DECISION_ASKS_SQL}",
             OPEN_DECISIONS):
+        if r["k"] == "ask":
+            _newest_ask(asks, r)
+            continue
         if r["task_id"] is not None:
             tasks[r["task_id"]] = tasks.get(r["task_id"], 0) + r["n"]
             eid = r["task_epic"] if r["task_status"] != "canceled" else None
@@ -340,14 +460,42 @@ async def decision_counts(repo) -> dict:
             eid = r["epic_id"]
         if eid is not None:
             epics[eid] = epics.get(eid, 0) + r["n"]
-    return {"tasks": tasks, "epics": epics}
+    return {"tasks": tasks, "epics": epics, "asks": asks}
+
+
+# A task's open decisions that wait on the owner (GitHub issue #35): linked to the task, still `open` (not yet
+# answered), and not the task's own ask (the ask's mirror task carries the reply code and asks it itself). The
+# second half of decision_counts' select; its columns line up with the counts' half.
+DECISION_ASKS_SQL = (
+    "select 'ask' as k, d.task_id, null, null, null, null, d.id, d.reply_code, d.question, d.answer_how, d.created_at "
+    "from decisions d join tasks t on t.id = d.task_id "
+    "where d.status = 'open' and coalesce(t.reply_code, '') != d.reply_code")
+
+
+def _newest_ask(asks: dict[int, dict], r) -> None:
+    """Keep the newest open decision per task (by when it was asked, then id), and count them."""
+    cur = asks.get(r["task_id"])
+    n = (cur["open"] if cur else 0) + 1
+    if cur is None or (r["created_at"], r["id"]) > (cur["asked_at"], cur["_id"]):
+        cur = {"reply_code": r["reply_code"], "question": r["question"], "asked_at": r["created_at"], "_id": r["id"],
+               "_answer_how": r["answer_how"]}
+    asks[r["task_id"]] = {**cur, "open": n}
+
+
+def decision_ask(dc, task_id, derived) -> dict | None:
+    """The decision an open task waits on the owner for (the newest open one, GitHub issue #35): `reply_code`,
+    `question`, `asked_at` and `open` (how many are open), or None."""
+    a = (dc or {}).get("asks", {}).get(task_id)
+    if a is None or derived.status not in OPEN_TASK:
+        return None
+    return {k: a[k] for k in ("reply_code", "question", "asked_at", "open")}
 
 
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `delivered_at`, `too_late_at`, `answer_at`
-    and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `delivered_at`, `too_late_at`, `answer_at`,
+    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
@@ -378,15 +526,27 @@ async def decision_views(
             events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
-             "asked_at": r["created_at"], "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
-             "answer_at": answer_at(r["target"], r["answer_at_url"]), "events": events.get(r["id"], [])}
+             "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
+             "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
+             "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
+             "events": events.get(r["id"], [])}
             for r in rows]
 
 
-def answer_at(target, url) -> dict | None:
-    """Where a decision owned by its source is answered: `{source, ref, url}` for a Kanban, Paperclip or GitHub
-    target (a Loopboard answer reaches none of them), None for a thread decision. A GitHub target with no linked
-    item gets the public issue URL, which GitHub redirects to the PR."""
+def asked_in(r) -> dict | None:
+    """Where the decision was asked, as reads show it: `{kind, name}` (an Orca chat or worker, a Telegram topic,
+    a job; the name may be null), or None when not known. The reference stays inside the Worker."""
+    kind = r.get("asked_kind")
+    return {"kind": kind, "name": r.get("asked_name")} if kind else None
+
+
+# The connector sources that are each target system itself: only a decision one of them sent is owned by its target.
+OWNER_SOURCES = {"kanban": ("kanban",), "paperclip": ("paperclip",), "github": ("github", "github-issues")}
+
+
+def target_item(target, url) -> dict | None:
+    """The item a `kanban:`, `paperclip:` or `github:` target names, as `{source, ref, url}`; None for a thread
+    target. A GitHub target with no linked item gets the public issue URL, which GitHub redirects to the PR."""
     if not target or target == "thread" or ":" not in target:
         return None
     source, _, ref = target.partition(":")
@@ -396,12 +556,191 @@ def answer_at(target, url) -> dict | None:
     return {"source": source, "ref": ref, "url": url}
 
 
-def _activity(events: list[dict], decisions: list[dict]) -> list[dict]:
-    """Events and decisions interleaved, newest first; `type` is `event` or `decision` (a decision
-    sits at its status_at)."""
+def owned_by_target(target, source) -> bool:
+    """True when the decision came from its target's own system (a Kanban card's decision from the Kanban
+    connector, and so on). A Hermes ask's target (its `on_answer`) only says where Hermes posts the answer
+    afterwards: the asking agent still gets it from Loopboard, so it is never owned there."""
+    if not target or ":" not in target:
+        return False
+    return source in OWNER_SOURCES.get(target.partition(":")[0], ())
+
+
+def answer_at(target, url, source) -> dict | None:
+    """Where a decision owned by its target is answered (a Loopboard answer reaches none of them): the target item,
+    or None when the decision is answered in Loopboard (a thread target, or one its source does not own)."""
+    return target_item(target, url) if owned_by_target(target, source) else None
+
+
+def answer_posted_to(target, url, source) -> dict | None:
+    """Where the answer of a decision answered in Loopboard is also posted afterwards: the target item when its
+    source does not own it (a Hermes ask's `on_answer`), else None."""
+    return None if owned_by_target(target, source) else target_item(target, url)
+
+
+def _activity(events: list[dict], decisions: list[dict], lines: list[dict] = ()) -> list[dict]:
+    """Events, decisions and runner progress lines interleaved, newest first; `type` is `event`, `decision`
+    or `progress` (a decision sits at its status_at, a line at its own `at`)."""
     rows = [{"type": "event", **e} for e in events] + [{"type": "decision", "at": d["status_at"], **d}
                                                       for d in decisions]
-    return sorted(rows, key=lambda r: -r["at"])  # stable: events first, then decisions, at a tie
+    answered = {d["reply_code"] for d in decisions if (d.get("answer") or "").strip()}
+    rows += [{"type": "progress", **ln} for ln in lines if not _answer_shown(ln, answered)]
+    return sorted(rows, key=lambda r: -r["at"])  # stable: events, decisions, then lines, at a tie
+
+
+def _answer_shown(ln: dict, answered: set) -> bool:
+    """An owner's answer line from his runner's item (`answer:<id>` by `human:*`, GitHub issue #9) whose decision
+    codes all have an answered decision on this task: the decision rows already show that answer."""
+    if not (ln.get("ref") or "").startswith("answer:") or not (ln.get("by") or "").startswith("human:"):
+        return False
+    codes = set(DCODE_TEXT.findall(ln.get("text") or ""))
+    return bool(codes) and codes <= answered
+
+
+# The decision codes an owner's answer line names (the Orca connector writes them as `(D-12, D-13)`).
+DCODE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
+
+
+# A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
+# waiter, block reason, next step, title, activity time or text. The task page folds these by default.
+RUNNER_SOURCES = ("orca", "kanban")
+SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
+                            "last_activity_at", "text_changed"))
+# A text change at the source (issue #24): an item of any source whose only changes are its text and activity time,
+# and the task text that follows it (`from_source`, or the one-off script that put the source's text back).
+SOURCE_TEXT_ITEM_KEYS = frozenset(("text_changed", "last_activity_at"))
+TASK_TEXT_KEYS = frozenset(("goal", "description", "done_when"))
+# Filing clean-up (issue #25): the work-type pass setting or re-setting a task's change type, and a task change whose
+# every value is the same before and after (next to plain notes of who set it or why, which change nothing alone).
+WORK_TYPE_KEYS = frozenset(("change_type", "change_type_source", "change_type_confidence"))
+NO_CHANGE_NOTES = frozenset(("change_type_source", "change_type_confidence", "why", "via_script"))
+CHANGES = ("default", "all")
+
+
+def _source_task_text(p: dict) -> bool:
+    """A `task.updated` payload that only records the task's text taking its source's text."""
+    if isinstance(p.get("from_source"), str):
+        return set(p) - {"from_source"} <= TASK_TEXT_KEYS
+    fs = p.get("text_from_source")
+    if str(p.get("via_script") or "").startswith("rewrite_text"):  # undoing a rewrite shows, as the rewrite does
+        return False
+    return isinstance(fs, dict) and fs.get("to") == 1 \
+        and set(p) - {"text_from_source", "via_script"} <= TASK_TEXT_KEYS
+
+
+def _from_to(v) -> bool:
+    return isinstance(v, dict) and "from" in v and "to" in v
+
+
+def _same(a, b) -> bool:
+    """Equal as the web compares them (JSON text), so `1` and `true` stay different."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def _filing_clean_up(r: dict, p: dict) -> bool:
+    """A `task.updated` the work-type pass wrote that only sets or re-sets the change type, or one that changes no
+    value, whoever wrote it. A person's change type comes from the API with its own actor, so it still shows."""
+    if r.get("actor") == WORK_TYPE_ACTOR and r.get("via") == WORK_TYPE_VIA and "change_type" in p \
+            and set(p) <= WORK_TYPE_KEYS:
+        return True
+    pairs = [v for v in p.values() if _from_to(v)]
+    return bool(pairs) and all(_same(v["from"], v["to"]) for v in pairs) \
+        and all(k in NO_CHANGE_NOTES for k, v in p.items() if not _from_to(v))
+
+
+def _sync_change(r: dict, sources: dict) -> bool:
+    """A `task.updated` that changes only `waiting_on`, only takes the source's text or is filing clean-up (the
+    work-type pass, or no value changed); an `item.updated` of an Orca or Kanban item whose every change is in
+    SYNC_ITEM_KEYS, or one of any item whose only change is its text at the source. Every other row shows, including
+    any other GitHub item change, a person's edit of the task's text and a change type a person sets."""
+    if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
+        return False
+    p = r["payload"]
+    keys = set(p)
+    if r["kind"] == "task.updated" and r["subject_type"] == "task":
+        return keys == {"waiting_on"} or _source_task_text(p) or _filing_clean_up(r, p)
+    if r["kind"] == "item.updated" and r["subject_type"] == "item":
+        if keys == {"last_activity_at"}:  # an item's activity time moved, nothing else (issue #29)
+            return True
+        if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
+            return True
+        return sources.get(r["subject_id"]) in RUNNER_SOURCES and keys <= SYNC_ITEM_KEYS
+    return False
+
+
+# The brief's Last (issue #29): only rows that say where the work stands count. Every other row (filing, labels,
+# change type, text changes, backfills, waiter flips, owner and title edits, other task edits, a decision closed as
+# moot, a runner's next step on its own, a delivered nudge, task created) stays in the activity but is never Last;
+# so is any sync change the page folds, which covers a runner's own status rows. web/src/brief.ts words it.
+LAST_DECISIONS = frozenset(("open", "answered", "picked_up", "done"))
+LAST_EVENTS = frozenset(("task.message_queued", "task.message_acted", "task.status_changed", "task.done_confirmed",
+                         "stall.started", "stall.cleared", "item.created", "item.deployed"))
+
+
+def _set(v) -> bool:
+    """A field the row moved to a value: a {from, to} pair that differs and ends set, or an older plain value."""
+    if _from_to(v):
+        return v["to"] is not None and not _same(v["from"], v["to"])
+    return v is not None
+
+
+def _says_where_it_stands(r: dict, sync: bool) -> bool:
+    if r["type"] == "progress":
+        return True
+    if r["type"] == "decision":
+        return r["status"] in LAST_DECISIONS
+    if sync or r["type"] != "event":
+        return False
+    p = r["payload"] if isinstance(r.get("payload"), dict) else {}
+    if r["kind"] in LAST_EVENTS:
+        return True
+    if r["kind"] == "item.updated":
+        cat: dict | str | None = p.get("status_category")
+        moved = (not _same(cat.get("from"), cat.get("to"))) if isinstance(cat, dict) and _from_to(cat) \
+            else cat is not None
+        return moved or _set(p.get("merged_at")) or _set(p.get("live_at"))
+    if r["kind"] == "task.updated":
+        q = p.get("question")
+        return bool(q.get("to") if isinstance(q, dict) else q)
+    return False
+
+
+def _last(activity: list[dict], sync: list[bool]) -> dict | None:
+    """The newest row that says where the work stands, in the activity's own order (newest first), or None."""
+    return next((r for r, s in zip(activity, sync) if _says_where_it_stands(r, s)), None)
+
+
+PROGRESS_LIMIT = 200
+
+
+ITEM_CONTEXT = ("source", "title", "url", "external_id")
+
+
+async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[dict]:
+    """What a task's activity rows need to say what happened: an item's event gets the item (source, title, url,
+    external id), a runner message's event gets the message (kind, text). A nudge (`comment`) also carries its runner,
+    when it was delivered and acted on, and the agent's reply, so its rows can name the agent. The task's linked items
+    are already loaded; the messages cost one query, only when the page (or Last) has a message event."""
+    by_id = {i["id"]: i for i in items}
+    mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
+            and isinstance(r.get("payload"), dict)} - {None}
+    msgs = {m["id"]: m for m in await repo.query(
+        "select id, kind, text, runner, delivered_at, acted_at, reply from runner_messages "
+        "where id in (select value from json_each(?))",
+        (json.dumps(sorted(mids)),))} if mids else {}
+    out = []
+    for r in rows:
+        if r["type"] == "progress":
+            r = {**r, "item": {k: by_id[r["item_id"]].get(k) for k in ITEM_CONTEXT} if r["item_id"] in by_id
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+        elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
+            r = {**r, "item": {k: by_id[r["subject_id"]].get(k) for k in ITEM_CONTEXT}}
+        elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
+            m = msgs[r["payload"]["message"]]
+            r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
+            if m["kind"] == "comment":  # every other kind reads exactly as before the nudge
+                r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
+        out.append(r)
+    return out
 
 
 def _human(w) -> bool:
@@ -427,6 +766,10 @@ REPLY = "Reply to your agent:"
 def _ask(kind, question, answer_how, reply_code, *, auto=True, missing=False, url=None) -> dict:
     return {"ask_kind": kind, "question": question, "answer_how": answer_how, "reply_code": reply_code,
             "auto": auto, "missing_question": missing, "url": url}
+
+
+# Where an item blocked on his input asks him, in the ask's answer_how (other sources read by their source name).
+SOURCE_NAMES = {"orca": "Orca", "kanban": "Kanban"}
 
 
 def _missing(ref) -> dict:
@@ -499,6 +842,55 @@ def resolve_ask(task: dict, items: list[dict], flags: list[str], now: int):
     return a
 
 
+# --- Quiet board (docs/design-quiet-board.md): what the default task views show ---
+
+def waits_on_you(task: dict, items: list[dict], derived, now: int) -> bool:
+    """True when the open task has a Needs you row of its own with a real question (resolve_ask: a stored
+    question whose decision, if any, is still open, Confirm done, a blocked card's question, a PR to merge, a
+    card to approve). A task that only waits for its project's release, or waits on the human with nothing
+    to answer, does not wait on you, whatever its stored `waiting_on`."""
+    if derived.status not in OPEN_TASK or not _task_reasons(task, derived):
+        return False
+    a = resolve_ask(task, items, derived.flags, now)
+    if a is None or a["missing_question"]:
+        return False
+    return a["reply_code"] != task.get("reply_code") or task.get("reply_status") in (None, "open")
+
+
+def in_backlog(task: dict, derived, waits: bool) -> bool:
+    """True for an open todo task the default views keep behind Backlog: it asks the owner nothing and lacks
+    an epic or a goal. In progress, review and asking tasks always show; the rule reads live state, so a task
+    leaves the backlog by itself once it moves, gets a question, or has both an epic and a goal."""
+    filed = task.get("epic_id") is not None and bool((task.get("goal") or "").strip())
+    return derived.status == "todo" and not derived.asks and not waits and not filed
+
+
+def _input_ask(derived):
+    """The ask of a link blocked on his input that has no question of its own on the board (an Orca Needs-you
+    item; a Kanban card already asks its own): the item's question, answered where it asks (GitHub issue #35).
+    It shows on the card and the task page only: Needs you lists the item's decision, if any, as its own row."""
+    i = next((a for a in derived.asks if a["kind"] == "input"), None)
+    if i is None or derived.status not in OPEN_TASK:
+        return None
+    where = SOURCE_NAMES.get(i["source"], i["source"])
+    return _ask("decide", i["text"], f"Answer it in {where}, item {i['ref']}.", None, url=i["url"])
+
+
+def quiet_fields(task: dict, items: list[dict], derived, now: int, *, asked: bool = False) -> dict:
+    """`in_backlog` and `waits_on_you` of a task view. `asked`: the open task has an open decision for the owner
+    (decision_ask, GitHub issue #35), so it waits on him whatever its stored waiter; so does a task blocked on
+    his input (`_input_ask`), which reads "needs you"."""
+    waits = (waits_on_you(task, items, derived, now) or (asked and derived.status in OPEN_TASK)
+             or _input_ask(derived) is not None)
+    return {"in_backlog": in_backlog(task, derived, waits), "waits_on_you": waits}
+
+
+def row_in_backlog(row, now: int) -> bool:
+    """in_backlog of a load_tasks row."""
+    t, d = row["task"], row["derived"]
+    return in_backlog(t, d, waits_on_you(t, row["items"], d, now))
+
+
 def release_ask(name: str, project_key: str) -> dict:
     return _ask("release", f"Release {name} to its live branch?", REPLY, f"release {project_key.lower()}")
 
@@ -523,7 +915,7 @@ def release_rows(tasks: list[dict], names: dict[str, str]) -> list[dict]:
         a = release_ask(name, pk)
         out.append({
             "kind": "release", "id": pids[pk], "ref": f"release:{pk}",
-            "title": f"{name}: {n} {'change' if n == 1 else 'changes'} merged, not live",
+            "title": f"{name}: {n} merged, waiting for the release",
             "project_key": pk, "epic_key": None, "url": None, "waiting_on": None,
             "waiting_since": links[0]["merged_at"], "reasons": ["merged, not live"],
             **{k: v for k, v in a.items() if k != "url"},
@@ -541,7 +933,7 @@ def _task_reasons(t, d) -> list[str]:
         reasons.append("awaiting your confirmation")
     if "merged_not_live" in d.flags:
         reasons.append("merged, not live")
-    if "blocked_needs_input" in d.flags:
+    if any(a["kind"] == "input" for a in d.asks):  # an item blocked on his input; a question or PR has its own row
         reasons.append("blocked: needs your input")
     return reasons
 
@@ -673,35 +1065,62 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
         if epic_stalled(e, items, row["tasks"], d, now, th):
             add("epic", e["id"], e["key"], e["title"], e["waiting_on"],
                 _waiting_since(e, items, row["tasks"]), {})
+    # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
+    # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.
+    # Backlog tasks (row_in_backlog) never list, like parked ones: the quiet board keeps them one click away.
     for row in tasks:
         t = row["task"]
-        if row["parked"] or t["epic_id"] in canceled or not task_stalled(t, row["items"], row["derived"], now, th):
+        if row["parked"] or t["epic_id"] in canceled or row_in_backlog(row, now):
+            continue
+        stale = row["derived"].stale_wait
+        if not stale and not task_stalled(t, row["items"], row["derived"], now, th):
             continue
         add("task", t["id"], t["key"], t["summary"], t["waiting_on"], task_activity(t, row["items"]),
-            {"epic_key": t["epic_key"]})
+            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {}), **_check_due(row["items"], now)})
     return sorted(rows, key=lambda r: (r["waiting_since"], r["kind"], r["id"]))
 
 
-async def unfiled(repo, *, now, project_key=None) -> list[dict]:
+_OPEN_SQL = ", ".join(f"'{c}'" for c in OPEN_CATEGORIES)
+
+
+async def unfiled(repo, *, now, project_key=None, state="open", fsince=None) -> list[dict]:
+    """Unfiled items; `open` (the default) only those the Unfiled screen lists: an open effective
+    category and not live. A merged PR keeps the stored category `review`, so without this a reader
+    counting `status_category` takes merged-and-live history for open work. `all` adds the closed ones."""
     sql = ("select i.id, i.source, i.external_id, i.title, i.url, i.owner, i.waiting_on, "
-           "i.last_activity_at, p.key as project_key, i.status_category, i.merged_at, i.live_at "
+           "i.last_activity_at, p.key as project_key, i.status_category, i.merged_at, i.live_at, "
+           "i.named_key, i.closes, i.created_at "
            "from items i left join projects p on p.id = i.project_id "
            "where i.filing = 'unfiled' and i.status_category != 'canceled'")
+    if state == "open":
+        sql += f" and i.status_category in ({_OPEN_SQL}) and coalesce(i.live_at, 0) = 0"
     args: tuple = ()
     if project_key:
         sql += " and p.key = ?"
         args = (project_key,)
     rows = await repo.query(sql + " order by i.last_activity_at, i.id", args)
-    # `category` folds a merged-and-live review item into done, as everywhere else.
-    return [{**r, "category": effective_category(r)} for r in rows]
+    # `category` folds a merged-and-live review item into done, as everywhere else. `format_missing`: an open
+    # pull request that names no key and closes no issue (docs/design-filing-format.md).
+    out = []
+    for r in rows:
+        cat = effective_category(r)
+        fmt = ff.pr_gaps(r, since=fsince) if _open_pr(r, cat) else []
+        out.append({**{k: v for k, v in r.items() if k not in ("named_key", "closes", "created_at")},
+                    "category": cat, "format_missing": fmt})
+    return out
+
+
+def _open_pr(i, cat=None) -> bool:
+    return i["source"] == "github" and (cat or effective_category(i)) in OPEN_CATEGORIES and not i.get("live_at")
 
 
 async def projects(repo) -> list[dict]:
     return await repo.query("select id, key, name, created_at from projects order by key")
 
 
-def _link_entry(i, now, th, parked=False) -> dict:
+def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     cat = effective_category(i)
+    fmt = ff.pr_gaps(i, since=fsince) if _open_pr(i, cat) else []
     if cat == "backlog":
         cat = "todo"
     return {
@@ -710,7 +1129,7 @@ def _link_entry(i, now, th, parked=False) -> dict:
         "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
-        "stalled": item_stalled(i, now, th, parked)}
+        "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}
 
 
 def _events(rows):
@@ -719,10 +1138,12 @@ def _events(rows):
     return rows
 
 
-async def epic_detail(repo, *, key, now, since=None):
-    e = await repo.first(
-        "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id "
-        "where e.key = ?", (key,))
+async def epic_detail(repo, *, key, now, since=None, fsince=None):
+    sql = "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id where e.key = ?"
+    e = await repo.first(sql, (key,))
+    redirected = None
+    if e is None and (new := await current_key(repo, key, "epic")) is not None:  # an old key of a moved epic
+        e, redirected = await repo.first(sql, (new,)), key
     if e is None:
         return None
     th = await thresholds(repo)
@@ -731,9 +1152,10 @@ async def epic_detail(repo, *, key, now, since=None):
     row = _epic_row(e, rows)
     d = _derive(row, now)
     dc = await decision_counts(repo)
-    card = _card(e, row["items"], row["tasks"], d, now, th, dc)
+    card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    tasks = [_view(t, now, th, dc, since) for t in row["tasks"] if t["derived"].status != "canceled"]
+    card["next_up"] = epic_next(row["tasks"])  # what the page shows as Next step (#10); next_step stays for agents
+    tasks = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].status != "canceled"]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -751,17 +1173,50 @@ async def epic_detail(repo, *, key, now, since=None):
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
     events = _events(events)
     return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
-            "events": events, "decisions": decisions, "activity": _activity(events, decisions)}
+            "events": events, "decisions": decisions, "activity": _activity(events, decisions),
+            **({"redirected_from": redirected} if redirected else {})}
 
 
-async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None):
+def text_source_item(t: dict, items: list[dict]) -> dict | None:
+    """The item whose text a task follows: the item it was made from, or, for a task made from a pull request (no
+    text), its oldest linked issue with text (ingest.PR_TASK_OF_ISSUE)."""
+    origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
+    if origin is None or origin["source"] != "github" or origin.get("body") is not None \
+            or origin.get("done_means") is not None:
+        return origin
+    issues = sorted((i for i in items if i["source"] == "github-issues" and (i.get("body") or "").strip()),
+                    key=lambda i: i["id"])
+    return issues[0] if issues else origin
+
+
+def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> dict | None:
+    """A task whose text followed its source and no longer does (a person's edit or the rewrite tool): who stopped it
+    (`edit` or `rewrite`), when, and the source item, so the page can say so next to its link. None while it follows,
+    when it never did, or when it has no source item. Reads the task's events the page loads anyway."""
+    origin = text_source_item(t, items)
+    if t.get("text_from_source") or origin is None:
+        return None
+    flip = next((e for e in events if e["subject_type"] == "task" and e["kind"] == "task.updated"
+                 and isinstance(e.get("payload"), dict) and _from_to(e["payload"].get("text_from_source"))), None)
+    if flip is None or not flip["payload"]["text_from_source"]["from"] or flip["payload"]["text_from_source"]["to"]:
+        return None
+    by = "rewrite" if str(flip["payload"].get("via_script") or "").startswith("rewrite_text") else "edit"
+    return {"by": by, "at": flip["at"], "item": {k: origin.get(k) for k in ITEM_CONTEXT}}
+
+
+async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
+                      changes="default"):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
+    redirected = None
+    if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
+        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True), key
     if not rows:
         return None
     row = rows[0]
     th = await thresholds(repo)
     t = row["task"]
-    out = _view(row, now, th, await decision_counts(repo), since)
+    dc = await decision_counts(repo)
+    out = _view(row, now, th, dc, since, fsince)
     e = row_evidence(row, since)
     out.update({"docs": row["docs"], "epic_docs": row["epic_docs"], "work_kind": t["work_kind"],
                 "evidence": e.as_dict() if e else None})
@@ -769,46 +1224,79 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["created_at"], out["updated_at"] = t["created_at"], t["updated_at"]
     out["done_confirmed_at"] = t["done_confirmed_at"]
     out.update({k: t[k] for k in ("question", "answer_how", "reply_code", "ask_kind", "not_before")})
-    epic = await repo.first("select next_step from epics where id = ?", (t["epic_id"],)) if t["epic_id"] else None
-    out["epic_next_step"] = epic and epic["next_step"]
-    out["ask"] = await _detail_ask(repo, row, now)
+    out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
+    # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
+    # epics select this replaces read the hand-written line, which now comes with the task row).
+    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False))
+                           if t["epic_id"] else None)
+    out["ask"] = await _detail_ask(repo, row, now, (dc["asks"].get(t["id"]) if "decision_ask" in out else None))
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
         await _attach_decisions(repo, [out["ask"]], await _decision_states(repo, [out["ask"]["reply_code"]]))
-    out["links"] = [_link_entry(i, now, th, row["parked"]) for i in row["items"]]
+    out["links"] = [_link_entry(i, now, th, row["parked"], fsince) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "
         "or (subject_type='item' and subject_id in (select id from items where task_id = ?)) "
         "order by at desc, id desc", (t["id"], t["id"]))
     events = _events(events)
     out["events"] = events[:50]
+    if (note := stopped_following_source(t, row["items"], events)) is not None:  # only then: other reads stay as they were
+        out["stopped_following_source"] = note
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
-    activity = _activity(events, out["decisions"])
+    # The runner's progress lines (Part A): one query, on the task page only.
+    lines = await repo.query(
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        "join items i on i.id = p.item_id where i.task_id = ? order by p.at desc, p.id desc limit ?",
+        (t["id"], PROGRESS_LIMIT))
+    activity = _activity(events, out["decisions"], lines)
+    # Sync changes fold by default; `changes=all` shows them, each marked `sync`, so the brief's Last can skip them.
+    # Either way the response counts them.
+    sources = {i["id"]: i["source"] for i in row["items"]}
+    sync = [_sync_change(r, sources) for r in activity]
+    full = activity
+    out["sync_hidden"] = sum(sync)
+    if changes == "all":
+        activity = [{**r, "sync": True} if hide else r for r, hide in zip(activity, sync)]
+    else:
+        activity = [r for r, hide in zip(activity, sync) if not hide]
     out["activity_total"] = len(activity)
-    out["activity"] = activity[activity_offset:activity_offset + activity_limit]
+    page = activity[activity_offset:activity_offset + activity_limit]
+    # Last comes from the whole history, so it is right when the first page holds none of the rows that count; it
+    # shares the page's context call, so it costs no D1 call of its own.
+    last = [r for r in [_last(full, sync)] if r is not None]
+    shown = await _activity_context(repo, page + last, row["items"])
+    out["activity"] = redact(shown[:len(page)])
+    out["last"] = redact(shown[len(page)]) if last else None
+    if redirected:
+        out["redirected_from"] = redirected
     return out
 
 
-async def _detail_ask(repo, row, now):
-    """The task's own Needs you ask as its row shows it; a task whose only ask is its merged-not-live
+async def _detail_ask(repo, row, now, asked=None):
+    """The task's own Needs you ask as its row shows it; else the open decision it waits on the owner for
+    (`asked`, decision_counts' `asks` entry, GitHub issue #35); a task whose only ask is its merged-not-live
     work gets its project's Release ask; None when nothing waits on the human."""
     t, d = row["task"], row["derived"]
     if d.status not in OPEN_TASK:
         return None
     a = resolve_ask(t, row["items"], d.flags, now) if _task_reasons(t, d) else None
+    if (a is None or a["missing_question"]) and asked:
+        a = _ask("decide", asked["question"], asked["_answer_how"], asked["reply_code"], auto=False)
+    elif (a is None or a["missing_question"]) and (on := _input_ask(d)):
+        a = on
     if a is None and _merged_links(row["items"]):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])
     return a and {k: v for k, v in a.items() if k != "url"}
 
 
-async def task_card(repo, *, key, now, since=None):
+async def task_card(repo, *, key, now, since=None, fsince=None):
     """The task as the boards show it (task_view), or None."""
     rows = await load_tasks(repo, keys=[key], with_docs=True)
-    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo), since) if rows else None
+    return _view(rows[0], now, await thresholds(repo), await decision_counts(repo), since, fsince) if rows else None
 
 
-async def tasks_board(repo, *, project_key, now, since=None):
+async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
     """One project's tasks in swimlanes: its shown epics in board order, then No epic."""
     p = await repo.first("select id from projects where key = ?", (project_key,))
     if p is None:
@@ -840,8 +1328,89 @@ async def tasks_board(repo, *, project_key, now, since=None):
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue
-        lane["tasks"][d.status].append(_view(row, now, th, dc, since))
+        lane["tasks"][d.status].append(_view(row, now, th, dc, since, fsince))
     return {"project": project_key, "columns": list(TASK_COLUMNS), "lanes": lanes}
+
+
+# --- Project status page (docs/design-task-page-f.md, Part B) ---
+
+async def project_status(repo, *, project_key, now) -> dict | None:
+    """What a project's status page shows: what waits on the owner, the week's update, forgotten work per epic and
+    the rest, over the project's open tasks (derived todo, in progress or review). Mirror tasks of decisions and
+    tasks of canceled epics are left out; tasks of parked (Backlog) epics are only counted, except one that waits
+    on the owner, which lists as the Inbox lists it. None for an unknown project. Six queries whatever the size:
+    the project, its open tasks and their links, its epics, each task's newest progress line, and the mirrors."""
+    p = await repo.first("select id, key, name from projects where key = ?", (project_key,))
+    if p is None:
+        return None
+    rows = [r for r in await load_tasks(repo, project_id=p["id"], open_only=True, with_parked=False)
+            if r["derived"].status in OPEN_TASK]
+    # The project's epics, with how many non-canceled tasks each holds: an epic none of whose tasks may be open
+    # derives its column from that (no tasks: its manual column; only done ones: done).
+    epics = await repo.query(
+        "select e.*, (select count(*) from tasks t where t.epic_id = e.id and t.status != 'canceled') as task_n "
+        "from epics e where e.project_id = ? order by e.id", (p["id"],))
+    by_epic: dict[int, list] = {}
+    for r in rows:
+        if r["task"]["epic_id"] is not None:
+            by_epic.setdefault(r["task"]["epic_id"], []).append(r["derived"])
+    canceled, parked = set(), set()
+    for e in epics:
+        if e["manual_column"] == "canceled":
+            canceled.add(e["id"])
+            continue
+        open_ = by_epic.get(e["id"])
+        if open_ or not e["task_n"]:
+            if derive_epic(e, open_ or [], now).board_column == "backlog":
+                parked.add(e["id"])
+    lines = {r["task_id"]: r for r in await repo.query(
+        "select task_id, at, by, text from (select i.task_id, p.at, p.by, p.text, "
+        "row_number() over (partition by i.task_id order by p.at desc, p.id desc) as rn "
+        "from progress p join items i on i.id = p.item_id join tasks t on t.id = i.task_id "
+        "where t.project_id = ? and i.filing != 'ignored' and i.status_category != 'canceled' "
+        # The owner's own lines (GitHub issue #9) are not progress on the work: the runner's lines only.
+        "and p.by not like 'human:%') where rn = 1",
+        (p["id"],))}
+    mirrors = {r["id"] for r in await repo.query(
+        f"select t.id from decisions d join tasks t on {MIRROR_TASK} where t.project_id = ?", (p["id"],))}
+    titles = {e["id"]: {"key": e["key"], "title": e["title"]} for e in epics}
+    srows, needs_you, stuck = [], [], []
+    for r in rows:
+        t, items, d = r["task"], r["items"], r["derived"]
+        if t["id"] in mirrors or t["epic_id"] in canceled:
+            continue
+        waits = waits_on_you(t, items, d, now)
+        if t["epic_id"] in parked and not waits:
+            continue
+        ln = lines.get(t["id"])
+        g = st.group(t, items, d, ln, now, waits=waits)
+        s = {"task": t, "items": items, "derived": d, "line": ln, "group": g,
+             "last_at": st.last_real_progress(t, items, ln)}
+        srows.append(s)
+        epic = titles.get(t["epic_id"])
+        if g == "you":
+            a = resolve_ask(t, items, d.flags, now)
+            text = a["question"] if not a["auto"] else f"{t['summary']}: {a['question']}"
+            needs_you.append({"key": t["key"], "kind": "you", "text": text, "summary": t["summary"], "epic": epic,
+                              "at": task_waiting_since(t, items), "button": "Review" if a["url"] else "Answer",
+                              "url": a["url"]})
+        elif st.nothing_running(items, d, g):
+            stuck.append({"key": t["key"], "kind": "nothing_running", "text": t["summary"], "summary": t["summary"],
+                          "epic": epic, "at": s["last_at"], "button": "Open", "url": None})
+    needs_you.sort(key=lambda n: (n["at"], n["key"]))
+    stuck.sort(key=lambda n: (n["at"], n["key"]))
+    counts = {g: sum(1 for s in srows if s["group"] == g) for g in st.GROUPS}
+    forgotten = st.forgotten_by_epic(srows, titles)
+    update, more = st.update_lines(srows, now)
+    return redact({
+        "project": {"key": p["key"], "name": p["name"]}, "forget_days": st.FORGET_DAYS,
+        "headline": st.headline(counts, forgotten),
+        "needs": needs_you + stuck[:st.NOTHING_RUNNING_LIMIT],
+        "update": update, "more_moved": more, "forgotten": forgotten,
+        "not_started": [{"key": s["task"]["key"], "summary": s["task"]["summary"]} for s in srows
+                        if s["group"] == "not_started"],
+        "release": counts["release"], "parked_epics": len(parked),
+    })
 
 
 # --- Evidence gaps (docs/design-lifecycle-evidence.md) ---
@@ -878,6 +1447,70 @@ async def evidence(repo, *, now, since=None, project_key=None, stage=None, fixer
     if stage:
         out = [r for r in out if r["stage"] == stage]
     return {"counts": counts, "rows": [{k: v for k, v in r.items() if k != "_id"} for r in out]}
+
+
+# --- Filing format gaps (docs/design-filing-format.md) ---
+
+FORMAT_KINDS = ("task", "epic", "pr")
+
+
+def _format_row(kind, *, ref, title, project_key, epic_key, owner, missing, row, created_at, url=None,
+                task_key=None) -> dict:
+    return {"kind": kind, "ref": ref, "title": title, "project_key": project_key, "epic_key": epic_key,
+            "task_key": task_key, "owner": owner, "url": url, "missing": missing,
+            "labels": [ff.label(m, row) for m in missing], "created_at": created_at}
+
+
+async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) -> dict:
+    """Open tasks, open epics and open pull requests that miss part of the filing template: `rows`, newest
+    first inside each kind (tasks, epics, pull requests), and `counts` per kind. Decision tasks, done and
+    canceled work and tasks of canceled epics never list; `kind` narrows only the rows. Flags only."""
+    pid = await _project_id(repo, project_key)
+    epics = await _epics(repo, project_key)
+    canceled = {e["id"] for e in epics if e["manual_column"] == "canceled"}
+    rows: list[dict] = []
+    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False):
+        t = row["task"]
+        if t["epic_id"] in canceled:
+            continue
+        gaps = row_format(row, fsince)
+        if gaps:
+            rows.append(_format_row("task", ref=t["key"], title=t["summary"], project_key=t["project_key"],
+                                    epic_key=t["epic_key"], owner=t["owner"], missing=gaps, row=t,
+                                    created_at=t["created_at"]))
+    live = []
+    for row in _epic_rows(epics, await load_tasks(repo, project_id=pid, with_epic=True, with_parked=False)
+                          if epics else []):
+        d = _derive(row, now)
+        if not (d.hidden or d.board_column in ("done", "canceled") or row["epic"]["manual_column"] == "canceled"):
+            live.append(row["epic"])
+    docs = await _epic_doc_links(repo, [e["id"] for e in live])
+    for e in live:
+        gaps = ff.epic_gaps(e, docs[e["id"]], since=fsince)
+        if gaps:
+            rows.append(_format_row("epic", ref=e["key"], title=e["title"], project_key=e["project_key"],
+                                    epic_key=e["key"], owner=e["owner"], missing=gaps, row=e,
+                                    created_at=e["created_at"]))
+    sql = ("select i.*, p.key as project_key, t.key as task_key, e.key as epic_key from items i "
+           "left join projects p on p.id = i.project_id left join tasks t on t.id = i.task_id "
+           "left join epics e on e.id = i.epic_id "
+           f"where i.source = 'github' and i.filing != 'ignored' and i.status_category in ({_OPEN_SQL}) "
+           "and coalesce(i.live_at, 0) = 0")
+    args: tuple = ()
+    if project_key:
+        sql += " and p.key = ?"
+        args = (project_key,)
+    for i in await repo.query(sql, args):
+        gaps = ff.pr_gaps(i, since=fsince) if _open_pr(i) else []
+        if gaps:
+            rows.append(_format_row("pr", ref=i["external_id"], title=i["title"], project_key=i["project_key"],
+                                    epic_key=i["epic_key"], owner=i["owner"], missing=gaps, row=i,
+                                    created_at=i["created_at"], url=i["url"], task_key=i["task_key"]))
+    rows.sort(key=lambda r: (FORMAT_KINDS.index(r["kind"]), -(r["created_at"] or 0), r["ref"]))
+    counts = {k: sum(1 for r in rows if r["kind"] == k) for k in FORMAT_KINDS}
+    if kind:
+        rows = [r for r in rows if r["kind"] == kind]
+    return {"counts": counts, "rows": rows}
 
 
 STATUS_GROUPS = {"decided": ("answered", "done", "failed"), "unanswered": ("open", "expired", "dropped")}

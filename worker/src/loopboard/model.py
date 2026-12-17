@@ -17,6 +17,8 @@ PLANNED_STALL_HOURS = 168.0
 TASK_TYPES = ("task", "bug")
 # What a task delivers: code (reviewed as a pull request) or other work (an artifact doc link).
 WORK_KINDS = ("code", "other")
+# The kind of change a task or epic makes (docs/design-filing-format.md); not `type` and not `work_kind`.
+CHANGE_TYPES = ("enhancement", "bug", "tech-debt", "chore", "security")
 TASK_STATUSES = ("todo", "in_progress", "review", "done", "canceled")
 PRIORITIES = ("high", "medium", "low")
 TASK_KEY = r"^[A-Z][A-Z0-9]{1,9}-[0-9]+$"
@@ -25,6 +27,8 @@ LABEL_SLUG = r"^[a-z0-9-]{1,32}$"
 LABELS_MAX = 10
 # The done_when the worker writes for a task made from a linked item; reads show it as no criteria.
 AUTO_DONE_WHEN = "The linked work is live."
+# The longest source text (`body`) an ingest item may carry.
+BODY_MAX = 16000
 # An ingest item's claim on another item: `<source>:<external_id>`.
 CLAIM = r"^[a-z][a-z0-9_-]{1,31}:.{1,200}$"
 
@@ -69,6 +73,24 @@ def _http_url(v):
     return v
 
 
+class AskedInIn(BaseModel):
+    """Where a decision was asked (asks connector, GitHub issue #33): the kind of place, its name and its
+    reference. Lenient like the rest of the decision: decisions.clean drops an unknown kind and cuts the text."""
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1, max_length=40)
+    name: str | None = Field(default=None, max_length=400)
+    ref: str | None = Field(default=None, max_length=200)
+
+
+class AskedCodeIn(BaseModel):
+    """A decision code an Orca item's bot asked earlier, with the Orca chat that posted it."""
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=40)
+    chat: str | None = Field(default=None, max_length=100)
+
+
 class DecisionIn(BaseModel):
     """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
     answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
@@ -92,6 +114,58 @@ class DecisionIn(BaseModel):
     context: str | None = None
     context_source: str | None = None
     context_drafted: StrictBool | None = None
+    # Where it was asked (an Orca chat or worker, a Telegram topic, a job); a payload without it keeps the stored one.
+    asked_in: AskedInIn | None = None
+
+
+PROGRESS_KINDS = ("comment", "report", "result", "blocked")
+# Per item and request: the runner's newest 5 and, from the Orca connector's `send_own_comments`, the owner's newest
+# 5 (GitHub issue #9).
+PROGRESS_MAX = 10
+BEAT_NOTE_MAX = 120
+PROGRESS_TEXT_MAX = 300
+
+
+class ProgressIn(BaseModel):
+    """One plain line a runner wrote on its own record (docs/design-task-page-f.md, Part A): `ref` is the
+    source's own id for it, so a re-sent line is stored once."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ref: str = Field(min_length=1, max_length=80)
+    at: str
+    by: str = Field(min_length=1, max_length=64)
+    kind: Literal[PROGRESS_KINDS]  # type: ignore[valid-type]
+    text: str = Field(min_length=1, max_length=PROGRESS_TEXT_MAX)
+
+    @field_validator("at")
+    @classmethod
+    def _ts(cls, v):
+        parse_ts(v)
+        return v
+
+
+WAIT_EVENT_MAX = 80
+
+
+class WaitIn(BaseModel):
+    """An item's scheduled wait (GitHub issue #7): its next wake and what can wake it sooner. Both may be null: a
+    wait the source reports with nothing booked."""
+    model_config = ConfigDict(extra="forbid")
+
+    until: str | None = None
+    event: str | None = Field(default=None, max_length=WAIT_EVENT_MAX)
+
+    @field_validator("until")
+    @classmethod
+    def _ts(cls, v):
+        if v is not None:
+            parse_ts(v)
+        return v
+
+    @field_validator("event", mode="before")
+    @classmethod
+    def _event(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
 
 class ItemIn(BaseModel):
@@ -128,18 +202,49 @@ class ItemIn(BaseModel):
     # Reply codes of decisions to link to this item's task.
     decision_codes: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(
         default=None, max_length=20)
+    # Codes this item's bot asked earlier (Orca, newest first), each with the chat that posted it: linked only to
+    # a decision asked in that same chat (GitHub issue #33).
+    asked_codes: list[AskedCodeIn] | None = Field(default=None, max_length=20)
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)
+    # Filing hints (GitHub PRs, docs/design-auto-filing.md): the head branch and the issue numbers the
+    # PR body closes. Stored on the item; the auto-filing pass reads them.
+    branch: str | None = Field(default=None, min_length=1, max_length=200)
+    closes: list[Annotated[int, Field(strict=True, ge=1)]] | None = Field(default=None, max_length=20)
+    # The source's labels (GitHub issue and pull request labels): the change type rules read them
+    # (docs/design-filing-format.md).
+    labels: list[Annotated[str, Field(min_length=1, max_length=50)]] | None = Field(default=None, max_length=20)
+    # The source's own text (a GitHub issue body, a Kanban card body), stored on the item: the task made
+    # from it reads its goal, description and done when from it (docs/design-source-text.md).
+    body: str | None = Field(default=None, max_length=BODY_MAX)
+    # The runner's newest progress lines on this record (Orca, Kanban; docs/design-task-page-f.md, Part A).
+    progress: list[ProgressIn] | None = Field(default=None, max_length=PROGRESS_MAX)
+    # The agent run's newest heartbeat and its short note (Orca, Kanban, with `send_beat = true`;
+    # docs/design-task-page-f.md § The heartbeat marker). A payload without a beat keeps the stored one.
+    beat_at: str | None = None
+    beat_note: str | None = Field(default=None, max_length=BEAT_NOTE_MAX)
+    # True when the run has ended its turn and sits idle at its prompt, waiting for input (an Orca worker with
+    # `activity: idle`; GitHub issue #26): it reads Not working, never Quiet. Only with `beat_at`; each payload
+    # says it afresh, so one without it stores not idle.
+    beat_idle: StrictBool | None = None
+    # The item's scheduled wait (Orca, Kanban, with `send_wait = true`; GitHub issue #7): live state like
+    # `beat_idle`, so each payload says it afresh and one without it clears a stored one.
+    wait: WaitIn | None = None
 
     _url = field_validator("url")(_http_url)
 
-    @field_validator("last_activity_at", "merged_at", "live_at")
+    @field_validator("last_activity_at", "merged_at", "live_at", "beat_at")
     @classmethod
     def _ts(cls, v):
         if v is not None:
             parse_ts(v)
         return v
+
+    @field_validator("beat_note", mode="before")
+    @classmethod
+    def _note(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
     @property
     def closed_ask_without_project(self) -> bool:
@@ -155,6 +260,10 @@ class ItemIn(BaseModel):
             raise ValidationError("an item with a question needs a project_key")
         if self.decision is not None and (self.question is None or not (self.reply_code or "").strip()):
             raise ValidationError("a decision needs an item with a question and a reply_code")
+        if self.beat_note is not None and self.beat_at is None:
+            raise ValidationError("beat_note needs beat_at")
+        if self.beat_idle and self.beat_at is None:
+            raise ValidationError("beat_idle needs beat_at")
         return self
 
 
@@ -218,6 +327,7 @@ class EpicIn(BaseModel):
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)
@@ -246,6 +356,8 @@ class EpicPatch(BaseModel):
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)
+    # A person's choice: stored as `manual` and never overwritten; null hands it back to the rules and the AI.
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)
@@ -311,6 +423,7 @@ class TaskIn(BaseModel):
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
     work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)
@@ -345,6 +458,7 @@ class TaskPatch(BaseModel):
     ask_kind: Literal[ASK_KINDS] | None = None  # type: ignore[valid-type]
     not_before: int | None = Field(default=None, ge=0)
     work_kind: Literal[WORK_KINDS] | None = None  # type: ignore[valid-type]
+    change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
 
     _refs = field_validator("refs")(_refs)
     _labels = field_validator("labels")(_labels)

@@ -6,14 +6,14 @@ import Sidebar from './Sidebar'
 import { nowSeconds } from '../format'
 import type { Route } from '../nav'
 import { clearToken } from '../token'
-import { board, epicCard, mockMatchMedia, needsRow, PROJECTS, stubApi, taskView, tasksBoard } from '../test/api'
+import { board, epicCard, mockMatchMedia, needsRow, projectStatus, PROJECTS, stubApi, taskView, tasksBoard } from '../test/api'
 import type { Nav } from '../useNav'
 
 beforeEach(() => { clearToken(); mockMatchMedia(false) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = '' })
 
 const NAV: Nav = {
-  needs: 2, unfiled: 1, inbox: 3, evidence: 99, stalled: 4,
+  needs: 2, unfiled: 1, inbox: 3, evidence: 99, format: 98, stalled: 4,
   projects: [{ key: 'DEMO', name: 'Demo', open: 1, parked: 1, done: 0,
     epics: [{ key: 'DEMO-E1', title: 'Epic 1', column: 'todo' }, { key: 'DEMO-E2', title: 'Epic 2', column: 'backlog' }] }],
 }
@@ -86,13 +86,30 @@ const app = (extra: Record<string, unknown> = {}) => stubApi({
   ...extra,
 })
 
-it('test_project_row_click_sets_board_url', async () => {
-  app()
+it('test_project_link_opens_status', async () => {
+  app({ '/api/projects/DEMO/status': projectStatus() })
   render(<App />)
-  await userEvent.click(await screen.findByRole('link', { name: /^Demo/ }))
-  expect(window.location.hash).toBe('#/board?project=DEMO')
+  const link = await within(document.querySelector('aside')!).findByRole('link', { name: /^Demo/ })
+  expect(link.getAttribute('href')).toBe('#/status?project=DEMO')
+  await userEvent.click(link)
+  expect(window.location.hash).toBe('#/status?project=DEMO')
   expect(localStorage.getItem('loopboard.project')).toBe('DEMO')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Demo' })).toBeTruthy()
+  expect(screen.getByTestId('status-headline')).toBeTruthy()
   expect(await screen.findByRole('button', { name: 'Collapse Demo' })).toBeTruthy()
+  expect(within(document.querySelector('aside')!).getByRole('link', { name: /^Demo/ }).getAttribute('aria-current')).toBe('page')
+})
+
+it('test_status_board_link_opens_epics_board', async () => {
+  app({ '/api/projects/DEMO/status': projectStatus() })
+  window.location.hash = '#/status?project=DEMO'
+  render(<App />)
+  const rest = await screen.findByRole('navigation', { name: 'The rest' })
+  await userEvent.click(within(rest).getByRole('link', { name: 'Board' }))
+  expect(window.location.hash).toBe('#/board?project=DEMO')
+  const main = document.querySelector('.main-col') as HTMLElement
+  expect(await within(main).findByRole('link', { name: 'Epic 1' })).toBeTruthy()
+  expect(within(main).queryByTestId('status-headline')).toBeNull()
 })
 
 it('test_epic_row_click_shows_that_epics_tasks', async () => {

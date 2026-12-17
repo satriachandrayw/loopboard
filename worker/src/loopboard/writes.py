@@ -4,7 +4,13 @@ import re
 
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
+from .derive import derive_task
 from .recompute import recompute_epic, recompute_epics
+from .redirects import NEXT_EPIC_SEQ, NEXT_TASK_SEQ, current_key
+from .source_text import task_text
+
+# The task fields a source's text fills while `text_from_source` is 1 (docs/design-source-text.md).
+SOURCE_TEXT_FIELDS = {"goal", "description", "done_when"}
 
 EVENT = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
          "values(?, ?, 'api', ?, ?, ?, ?)")
@@ -31,6 +37,15 @@ def _check_ask(before, given, message):
         raise ValidationError(message)
 
 
+def _change_type(given: dict) -> dict:
+    """A change type a person sets is `manual` (never overwritten by the rules or the AI); null clears it,
+    handing it back to them (docs/design-filing-format.md)."""
+    if "change_type" in given:
+        given["change_type_source"] = "manual" if given["change_type"] is not None else None
+        given["change_type_confidence"] = None
+    return given
+
+
 class NotFound(LookupError):
     pass
 
@@ -45,6 +60,20 @@ class Forbidden(Exception):
 
 def _ev(now, actor, stype, sid, kind, payload):
     return (EVENT, (now, actor, stype, sid, kind, json.dumps(payload)))
+
+
+def filed_away_stmt(stype, sid, ttype, tid, *, actor, now) -> tuple:
+    """A subject moved off a target by hand (docs/design-auto-filing.md): the auto-filer never files it back
+    there. An open or accepted record becomes `dismissed`, an `auto` one `moved`; a new record is `dismissed`."""
+    return (
+        "insert into filing_suggestions(subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, "
+        "state, decided_by, created_at, updated_at) values (?, ?, ?, ?, 0, 0, 0, '[]', 'dismissed', ?, ?, ?) "
+        "on conflict(subject_type, subject_id, target_type, target_id) do update set "
+        "state = case filing_suggestions.state when 'auto' then 'moved' when 'open' then 'dismissed' "
+        "when 'accepted' then 'dismissed' else filing_suggestions.state end, "
+        "decided_by = case when filing_suggestions.state in ('open', 'accepted') then excluded.decided_by "
+        "else filing_suggestions.decided_by end, updated_at = excluded.updated_at",
+        (stype, sid, ttype, tid, actor, now, now))
 
 
 async def _batch(repo, stmts, what):
@@ -69,8 +98,18 @@ async def _project(repo, key):
     return await _one(repo, "select * from projects where key = ?", (key,), f"project {key} not found")
 
 
+async def _by_key_or_old_key(repo, table, stype, key):
+    """The row with this key; an old key of a moved row (key_redirects) gets the row it moved to."""
+    row = await repo.first(f"select * from {table} where key = ?", (key,))
+    if row is None and (new := await current_key(repo, key, stype)) is not None:
+        row = await repo.first(f"select * from {table} where key = ?", (new,))
+    if row is None:
+        raise NotFound(f"{stype} {key} not found")
+    return row
+
+
 async def _epic(repo, key):
-    return await _one(repo, "select * from epics where key = ?", (key,), f"epic {key} not found")
+    return await _by_key_or_old_key(repo, "epics", "epic", key)
 
 
 async def create_project(repo, *, key, name, actor, now):
@@ -88,10 +127,12 @@ async def create_epic(repo, *, project_key, body: EpicIn, actor, now):
     if _waits_without_ask(body.model_dump()):
         raise ValidationError(EPIC_ASK_RULE)
     project = await _project(repo, project_key)
-    row = await repo.first("select max(seq) as m from epics where project_id = ?", (project["id"],))
+    row = await repo.first(NEXT_EPIC_SEQ, (project["id"], project["id"]))
     seq = (row["m"] or 0) + 1
     key = f"{project_key}-E{seq}"
     fields = body.model_dump()
+    if fields["change_type"] is not None:
+        _change_type(fields)
     payload = {"key": key, "project_id": project["id"], **fields}
     cols = ["project_id", "seq", "key", *fields, "board_column", "last_activity_at", "created_at", "updated_at"]
     vals = [project["id"], seq, key, *fields.values(), fields["manual_column"], now, now, now]
@@ -118,6 +159,7 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
             "waiting_on" in given or epic["manual_column"] == "canceled"):
         raise ValidationError("waiting_on is required unless the epic is canceled")
     _check_ask(epic, given, EPIC_ASK_RULE)
+    _change_type(given)
     changed = {k: v for k, v in given.items() if epic[k] != v}
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)
@@ -263,7 +305,7 @@ async def put_source(repo, *, name, stall_hours, actor, now):
 # --- tasks ---
 
 TASK_FIELDS = ("summary", "description", "done_when", "goal", "owner", "waiting_on", "type", "priority", "refs",
-               "question", "answer_how", "reply_code", "ask_kind", "not_before", "work_kind")
+               "question", "answer_how", "reply_code", "ask_kind", "not_before", "work_kind", "change_type")
 TASK_NOT_NULL = ("summary", "description", "done_when", "owner", "type", "priority", "refs")
 TASK_BY_KEY = "(select id from tasks where key = ?)"
 OPEN_STATUSES = ("todo", "in_progress", "review")
@@ -274,11 +316,11 @@ async def _item(repo, item_id):
 
 
 async def _task(repo, key):
-    return await _one(repo, "select * from tasks where key = ?", (key,), f"task {key} not found")
+    return await _by_key_or_old_key(repo, "tasks", "task", key)
 
 
 async def _next_seq(repo, project_id) -> int:
-    row = await repo.first("select max(seq) as m from tasks where project_id = ?", (project_id,))
+    row = await repo.first(NEXT_TASK_SEQ, (project_id, project_id))
     return (row["m"] or 0) + 1
 
 
@@ -298,26 +340,38 @@ def item_origin(item: dict) -> str:
     return item.get("url") or f"{item['source']}:{item['external_id']}"
 
 
+def source_task_text(item: dict) -> dict:
+    """The goal, description and done when of a task made from `item`, read from the text its source gave
+    it (`body`, `done_means`; docs/design-source-text.md), with the defaults ("Created from <origin>", the
+    auto done when) for what the text lacks. `text_from_source` is 1 when there was any text."""
+    t = task_text(item.get("body"), item.get("done_means"))
+    return {"goal": (t or {}).get("goal"),
+            "description": (t or {}).get("description") or f"Created from {item_origin(item)}",
+            "done_when": (t or {}).get("done_when") or AUTO_DONE_WHEN,
+            "text_from_source": 1 if t else 0}
+
+
 def auto_task_stmts(item: dict, *, project_id, epic_id, seq, key, actor, now, via="api", ask=None,
-                    description=None, done_when=None, refs=None) -> list:
+                    refs=None) -> list:
     """Insert a task made from an item (epic tag, filing, ask, own task) and its task.created event.
     The item is found by (source, external_id), so it may be inserted later in the same batch. `ask`
-    sets the task's question, answer_how, reply_code and ask_kind; `description` and `done_when`
-    replace the defaults ("Created from <origin>", the auto done when); `refs` are the task's refs
-    (default none)."""
+    sets the task's question, answer_how, reply_code and ask_kind; the goal, description and done when
+    come from the item's source text (source_task_text); `refs` are the task's refs (default none)."""
     ask = ask or {}
     owner = ((item.get("owner") or "").strip() or item["source"])[:100]
     summary = item["title"].strip()[:300] or key
+    text = source_task_text(item)
     payload = {"key": key, "project_id": project_id, "epic_id": epic_id, "summary": summary,
                "origin": item_origin(item), **ask, **({"refs": list(refs)} if refs else {})}
     return [
-        ("insert into tasks(project_id, epic_id, seq, key, type, summary, description, done_when, status, "
+        ("insert into tasks(project_id, epic_id, seq, key, type, summary, description, done_when, goal, "
+         "text_from_source, status, "
          "priority, owner, waiting_on, reporter, refs, origin_item_id, last_activity_at, created_at, updated_at"
          ", question, answer_how, reply_code, ask_kind) "
-         "values (?, ?, ?, ?, 'task', ?, ?, ?, 'todo', 'medium', ?, ?, ?, ?, "
+         "values (?, ?, ?, ?, 'task', ?, ?, ?, ?, ?, 'todo', 'medium', ?, ?, ?, ?, "
          "(select id from items where source = ? and external_id = ?), ?, ?, ?, ?, ?, ?, ?)",
-         (project_id, epic_id, seq, key, summary, description or f"Created from {item_origin(item)}",
-          done_when or AUTO_DONE_WHEN, owner,
+         (project_id, epic_id, seq, key, summary, text["description"], text["done_when"], text["goal"],
+          text["text_from_source"], owner,
           item.get("waiting_on") or f"source:{item['source']}", actor, json.dumps(list(refs or [])),
           item["source"], item["external_id"], now, now, now,
           *(ask.get(c) for c in ("question", "answer_how", "reply_code", "ask_kind")))),
@@ -383,6 +437,8 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     labels = body.labels or []
     fields = {k: getattr(body, k) for k in TASK_FIELDS}
     fields["refs"] = json.dumps(body.refs)
+    if fields["change_type"] is not None:
+        _change_type(fields)
     cols = ["project_id", "epic_id", "seq", "key", *fields, "status", "reporter", "last_activity_at",
             "created_at", "updated_at"]
     vals = [project["id"], epic_id, seq, key, *fields.values(), "todo", actor, now, now, now]
@@ -405,7 +461,9 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
 async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
     """Re-point a task (and its linked items) at another epic of its project, or No epic."""
     epic_key = (await repo.first("select key from epics where id = ?", (epic_id,)))["key"] if epic_id else None
-    changed = {**(extra or {}), "epic_key": epic_key}
+    old_key = (await repo.first("select key from epics where id = ?", (task["epic_id"],)))["key"] \
+        if task["epic_id"] else None
+    changed = {**(extra or {}), "epic_key": {"from": old_key, "to": epic_key}}
     stmts = [
         ("update tasks set epic_id = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (epic_id, now, now, task["id"])),
@@ -414,6 +472,8 @@ async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
         _ev(now, actor, "task", task["id"], "task.updated", changed),
         *_touch_epic(task["epic_id"], now), *_touch_epic(epic_id, now),
     ]
+    if task["epic_id"] is not None and task["epic_id"] != epic_id:
+        stmts.append(filed_away_stmt("task", task["id"], "epic", task["epic_id"], actor=actor, now=now))
     await repo.batch(stmts)
     await recompute_epics(repo, {task["epic_id"], epic_id} - {None}, actor=actor, via="api", now=now)
 
@@ -436,13 +496,21 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     if "refs" in given:
         given["refs"] = json.dumps(given["refs"])
     labels = given.pop("labels", None)
+    _change_type(given)
     changed = {k: v for k, v in given.items() if task[k] != v}
-    labels_changed = labels is not None and labels != await _labels_of(repo, task["id"])
-    payload = {**_payload(changed), **({"labels": sorted(labels)} if labels_changed else {})}
+    old_labels = await _labels_of(repo, task["id"]) if labels is not None else None
+    labels_changed = labels is not None and labels != old_labels
+    payload = {**_payload(changed, task),
+               **({"labels": {"from": old_labels, "to": sorted(labels)}} if labels_changed else {})}
+    if changed.keys() & SOURCE_TEXT_FIELDS and task["text_from_source"]:
+        # the page says the task no longer follows its source, and since when (reads.stopped_following_source)
+        payload["text_from_source"] = {"from": 1, "to": 0}
     new_epic_id = new_epic["id"] if new_epic else None
     moving = move and new_epic_id != task["epic_id"]
     if changed or labels_changed:
         sets = "".join(f"{k} = ?, " for k in changed)
+        if changed.keys() & SOURCE_TEXT_FIELDS:  # a person's words: the source no longer changes them
+            sets += "text_from_source = 0, "
         await repo.batch([
             (f"update tasks set {sets}last_activity_at = ?, updated_at = ? where id = ?",
              [*changed.values(), now, now, task["id"]]),
@@ -457,8 +525,10 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
     return await _task(repo, key)
 
 
-def _payload(changed):
-    return {k: json.loads(v) if k == "refs" else v for k, v in changed.items()}
+def _payload(changed, before):
+    """Each changed field as `{"from": old, "to": new}`, so the task's activity can say what changed."""
+    val = lambda k, v: json.loads(v or "[]") if k == "refs" else v  # noqa: E731
+    return {k: {"from": val(k, before[k]), "to": val(k, v)} for k, v in changed.items()}
 
 
 async def _live_link_count(repo, task_id) -> int:
@@ -491,7 +561,9 @@ async def confirm_task_done(repo, *, key, actor, human: bool, now) -> dict:
     if not human:
         raise Forbidden("only a human can confirm a task done")
     task = await _task(repo, key)
-    if task["status"] != "done" or task["done_confirmed_at"] or await _live_link_count(repo, task["id"]):
+    if await _live_link_count(repo, task["id"]):
+        return await _confirm_linked_done(repo, task, actor=actor, now=now)
+    if task["status"] != "done" or task["done_confirmed_at"]:
         raise ValidationError("task is not waiting for a human to confirm it")
     await repo.batch([
         ("update tasks set done_confirmed_at = ?, last_activity_at = ?, updated_at = ? where id = ?",
@@ -501,6 +573,23 @@ async def confirm_task_done(repo, *, key, actor, human: bool, now) -> dict:
     ])
     await recompute_epics(repo, {task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, key)
+
+
+async def _confirm_linked_done(repo, task, *, actor, now) -> dict:
+    """A human closes a linked task whose links are not all done (after its agent validated it, say): its status
+    is done from now on, whatever the links say (derive.py). A done, canceled or merged task is refused."""
+    items = await repo.query("select * from items where task_id = ?", (task["id"],))
+    if task["merged_into"] is not None or derive_task(task, items).status in ("done", "canceled"):
+        raise ValidationError("task is already closed")
+    await repo.batch([
+        ("update tasks set status = 'done', done_confirmed_at = ?, done_over_links_at = ?, last_activity_at = ?, "
+         "updated_at = ? where id = ?", (now, now, now, now, task["id"])),
+        _ev(now, actor, "task", task["id"], "task.done_confirmed",
+            {"done_confirmed_at": now, "from": task["status"], "over_links": True}),
+        *_touch_epic(task["epic_id"], now),
+    ])
+    await recompute_epics(repo, {task["epic_id"]} - {None}, actor=actor, via="api", now=now)
+    return await _task(repo, task["key"])
 
 
 async def merge_tasks(repo, *, key, into, actor, now) -> dict:
@@ -529,7 +618,8 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
         ("update tasks set status = 'canceled', merged_into = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (b["id"], now, now, a["id"])),
         _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"]}),
-        _ev(now, actor, "task", b["id"], "task.updated", {"refs": refs, "merged_from": a["key"]}),
+        _ev(now, actor, "task", b["id"], "task.updated",
+            {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}),
         *_touch_epic(a["epic_id"], now), *_touch_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
     ])
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
@@ -547,9 +637,11 @@ async def link_item(repo, *, item_id, task_key, actor, now) -> dict:
         raise ValidationError(f"task {task_key} is canceled")
     if item["task_id"] == task["id"]:
         return item
-    await repo.batch(_link_stmts(item, task_sql="?", task_args=(task["id"],), epic_id=task["epic_id"],
-                                 project_id=task["project_id"], actor=actor, now=now,
-                                 payload={"task_key": task_key}))
+    stmts = _link_stmts(item, task_sql="?", task_args=(task["id"],), epic_id=task["epic_id"],
+                        project_id=task["project_id"], actor=actor, now=now, payload={"task_key": task_key})
+    if item["task_id"]:
+        stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
+    await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"], task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)
 
@@ -568,6 +660,7 @@ async def unlink_item(repo, *, item_id, actor, now, filing="unfiled") -> dict:
     ]
     if item["task_id"]:
         stmts += _touch_task(item["task_id"], now)
+        stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)

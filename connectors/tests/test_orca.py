@@ -266,6 +266,42 @@ def test_runner_accepts_the_three_commands():
         orca.check_argv(argv)
 
 
+LIST = ["bot", "item", "list", "--bot", "Helper", "--all", "--json", "--limit", "100", "--cursor"]
+
+
+@pytest.mark.parametrize("cursor", ["1797250000000:42", "ms:1797250000000:42", "abc=", "eyJhIjoxfQ=="])
+def test_cursor_with_colons_is_accepted(cursor):
+    orca.check_argv([*LIST, cursor])
+
+
+@pytest.mark.parametrize("cursor", ["1797250000000 42", "1797250000000:42;rm", "ms:1;b", ":42", "-x", "a|b", "a$b",
+                                    "a`b`", "a\nb", "a&b", "", "a" * 201])
+def test_cursor_with_spaces_or_shell_characters_is_refused(cursor, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a process was started"))
+    with pytest.raises(SourceError, match="refused orca command"):
+        orca.run_cli_subprocess(["orca", *LIST, cursor])
+
+
+def test_colon_stays_refused_outside_the_cursor():
+    with pytest.raises(SourceError, match="refused orca command"):
+        orca.check_argv(["bot", "item", "list", "--bot", "a:b", "--all", "--json", "--limit", "100"])
+
+
+def test_collect_pages_through_a_colon_cursor():
+    pages = {None: {"items": [], "nextCursor": "1797250000000:42"}, "1797250000000:42": {"items": [], "nextCursor": None}}
+    seen = []
+
+    def run(argv):
+        orca.check_argv(argv[1:])
+        cursor = argv[argv.index("--cursor") + 1] if "--cursor" in argv else None
+        seen.append(cursor)
+        return json.dumps({"ok": True, "result": pages[cursor]})
+
+    assert orca.collect(run, cli="orca", bot="Helper", prefix="helper", human="owner", repos={}, aliases={},
+                        now=1_800_000_000) == []
+    assert seen == [None, "1797250000000:42"]
+
+
 def test_child_env_has_no_tokens(monkeypatch):
     seen = {}
 
@@ -298,3 +334,247 @@ def test_envelope_not_ok_is_source_error():
         collect(run_cli=run)
     with pytest.raises(SourceError, match="orca returned invalid JSON"):
         collect(run_cli=lambda argv: "not json")
+
+
+# --- runner progress (send_progress; docs/design-task-page-f.md, Part A) ---
+
+def event(n, kind="commented", actor="bot", text="", at=1799990000000, chat=None, **data):
+    who = {"kind": actor, **({"chatId": chat} if chat else {})}
+    return {"id": f"e{n}", "kind": kind, "actor": who, "data": {"text": text, **data}, "at": at + n}
+
+
+def progress_cli(items, shows, calls=None):
+    """A fake Orca CLI: `items` for the list, `shows[number]` = all of an item's events, oldest first, paged 2 at
+    a time the way `bot item show` pages (nextCursor = the last id of a full page; `--after` reads on from it)."""
+    base = fake_cli(items, workers={"ctx_w": "repo-1::/x"})
+
+    def run(argv):
+        if calls is not None:
+            calls.append(argv[1:])
+        if argv[1:4] != ["bot", "item", "show"]:
+            return base(argv)
+        orca.check_argv(argv[1:])
+        evs = shows[int(argv[4])]
+        if "--after" in argv:
+            after = argv[argv.index("--after") + 1]
+            evs = evs[[e["id"] for e in evs].index(after) + 1:]
+        page = evs[:2]
+        res = {"item": {}, "events": page}
+        if len(evs) > 2:
+            res["nextCursor"] = page[-1]["id"]
+        return json.dumps({"ok": True, "result": res})
+    return run
+
+
+def open_item(number=21, **over):
+    return raw(**{"number": number, "status": "in_progress", "links": [{"kind": "pr", "ref": "acme/app#7"}],
+                  "owner": {"name": "Helper"}, **over})
+
+
+def pcollect(run, tmp_path=None, progress=True):
+    return orca.collect(run, cli="orca", bot="Helper", prefix="helper", human="owner", repos=REPOS, aliases=ALIASES,
+                        cache=(tmp_path / "cache.json") if tmp_path else None, closed_days=0, now=NOW,
+                        git_remote=lambda path: None, progress=progress)
+
+
+def test_orca_progress_only_with_send_progress():
+    calls = []
+    shows = {21: [event(1, text="Queued.")]}
+    off = pcollect(progress_cli([open_item()], shows, calls), progress=False)
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+    assert all("progress" not in i.to_payload() for i in off)
+    # Off: byte-for-byte the payloads of the code before progress (the replay fixtures too).
+    assert [json.dumps(i.to_payload()) for i in collect()] == [
+        json.dumps(i.to_payload()) for i in orca.collect(orca.replay_runner(FIX), cli="orca", bot="Helper",
+                                                         prefix="helper", human="owner", repos=REPOS,
+                                                         aliases=ALIASES, cache=None, closed_days=0, now=NOW,
+                                                         git_remote=lambda path: None, progress=False)]
+    assert all("progress" not in i.to_payload() for i in collect())
+    on = by_id(pcollect(progress_cli([open_item()], shows)))
+    assert on["helper#21"].to_payload()["progress"] == [
+        {"ref": "e1", "at": orca._iso(1799990000001), "by": "Helper", "kind": "comment", "text": "Queued."}]
+
+
+def test_orca_bot_comments_use_plain_line():
+    shows = {21: [event(n, text=f"Step {n} done as b4866d8 at 10:35 UTC. Details follow.") for n in range(1, 8)]
+             + [event(8, text="**Carousels** are queued (https://x.test/p/1).\n\nMore later."),
+                event(9, text="https://x.test/only-a-link")]}
+    item = by_id(pcollect(progress_cli([open_item()], shows)))["helper#21"]
+    lines = item.to_payload()["progress"]
+    # Newest first, at most 5, every text through plain_line; a line left empty is skipped.
+    assert [ln["ref"] for ln in lines] == ["e8", "e7", "e6", "e5", "e4"]
+    assert lines[0]["text"] == "Carousels are queued."
+    assert lines[1]["text"] == "Step 7 done."
+    assert all(ln["kind"] == "comment" and ln["by"] == "Helper" for ln in lines)
+
+
+def test_orca_owner_comments_never_sent():
+    shows = {21: [event(1, text="Bot line."), event(2, actor="owner", text="Owner answer."),
+                  event(3, kind="status", text="x", **{"from": "a", "to": "b"}),
+                  event(4, actor="owner", kind="status"), event(5, kind="linked")]}
+    item = by_id(pcollect(progress_cli([open_item()], shows)))["helper#21"]
+    assert [ln["text"] for ln in item.to_payload()["progress"]] == ["Bot line."]
+
+
+def test_orca_by_falls_back_to_the_configured_bot():
+    shows = {21: [event(1, text="Queued.")]}
+    r = open_item()
+    del r["owner"]
+    item = by_id(pcollect(progress_cli([r], shows)))["helper#21"]
+    assert item.to_payload()["progress"][0]["by"] == "Helper"
+
+
+def test_orca_report_subject_only():
+    d = dispatch("ctx_w", state="completed", settledAt=1799995000000, agent="Claude Code",
+                 report={"subject": "PR #7 ready to merge: head 119512cf, checks green. More here.",
+                         "body": "SECRET BODY never read"})
+    r = open_item(links=[{"kind": "pr", "ref": "acme/app#7"}, d])
+    items = by_id(pcollect(progress_cli([r], {21: []})))
+    w = items["helper#21/ctx_w"].to_payload()
+    assert w["progress"] == [{"ref": "report:ctx_w", "at": orca._iso(1799995000000), "by": "claude-code",
+                              "kind": "report", "text": "PR #7 ready to merge: head, checks green."}]
+    assert "SECRET" not in json.dumps([i.to_payload() for i in items.values()])
+    # A worker with no report (still working) sends no line.
+    r2 = open_item(links=[{"kind": "pr", "ref": "acme/app#7"}, dispatch("ctx_w")])
+    assert "progress" not in by_id(pcollect(progress_cli([r2], {21: []})))["helper#21/ctx_w"].to_payload()
+
+
+def test_orca_reads_item_again_only_when_it_moved(tmp_path):
+    calls = []
+    evs = [event(n, text=f"Line {n}.") for n in range(1, 6)]
+    shows = {21: evs, 22: [event(9, text="Closed item line.")]}
+    items = [open_item(), raw(number=22, status="done", links=[{"kind": "pr", "ref": "acme/app#8"}])]
+    run = progress_cli(items, shows, calls)
+    first = by_id(pcollect(run, tmp_path))
+    shown = [c for c in calls if c[:3] == ["bot", "item", "show"]]
+    # Paged through every event once (2 per page: no cursor, then --after the last id of each full page).
+    assert shown == [["bot", "item", "show", "21", "--json"], ["bot", "item", "show", "21", "--after", "e2", "--json"],
+                     ["bot", "item", "show", "21", "--after", "e4", "--json"]]
+    # A closed item never seen open is not read on first contact.
+    assert "progress" not in first["helper#22"].to_payload()
+    state = json.loads((tmp_path / "cache.json").read_text())["progress"]
+    assert state["21"]["last_event"] == "e5" and state["21"]["last_activity"] == 1799990000000
+
+    # Nothing moved: no read, the stored lines are sent again (ingest stores each once).
+    calls.clear()
+    again = by_id(pcollect(run, tmp_path))
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+    assert again["helper#21"].to_payload()["progress"] == first["helper#21"].to_payload()["progress"]
+
+    # It moved (and closed): read only what came after the last seen event.
+    evs.append(event(6, text="Done: all posted."))
+    items[0] = open_item(status="done", lastActivityAt=1799999000000)
+    calls.clear()
+    moved = by_id(pcollect(progress_cli(items, shows, calls), tmp_path))
+    assert [c for c in calls if c[:3] == ["bot", "item", "show"]] == [
+        ["bot", "item", "show", "21", "--after", "e5", "--json"]]
+    assert [ln["ref"] for ln in moved["helper#21"].to_payload()["progress"]] == ["e6", "e5", "e4", "e3", "e2"]
+
+
+def test_orca_progress_state_keeps_the_worker_cache(tmp_path):
+    (tmp_path / "cache.json").write_text(json.dumps({"ctx_old": "repo-1"}))
+    pcollect(progress_cli([open_item()], {21: [event(1, text="Queued.")]}), tmp_path)
+    state = json.loads((tmp_path / "cache.json").read_text())
+    assert state["ctx_old"] == "repo-1" and "21" in state["progress"]
+    # The worker cache reader ignores the progress map.
+    assert orca._load_cache(tmp_path / "cache.json") == {"ctx_old": "repo-1"}
+
+
+def test_orca_show_argv_allowlisted(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a process was started"))
+    for argv in (["bot", "item", "show", "21"], ["bot", "item", "show", "x1", "--json"],
+                 ["bot", "item", "show", "21", "--after", "e1;rm", "--json"],
+                 ["bot", "item", "show", "21", "--after", "1", "--json"],
+                 ["bot", "item", "show", "21", "--json", "--after", "e1"],
+                 ["bot", "item", "comment", "21", "--json"]):
+        with pytest.raises(SourceError, match="refused orca command"):
+            orca.run_cli_subprocess(["orca", *argv])
+    for argv in (["bot", "item", "show", "21", "--json"], ["bot", "item", "show", "21", "--after", "e4012", "--json"]):
+        orca.check_argv(argv)
+
+
+def test_orca_show_replay_fixture():
+    items = by_id(orca.collect(orca.replay_runner(FIX), cli="orca", bot="Helper", prefix="helper", human="owner",
+                               repos=REPOS, aliases=ALIASES, cache=None, closed_days=0, now=NOW,
+                               git_remote=lambda path: None, progress=True))
+    lines = items["helper#2"].to_payload()["progress"]
+    assert [ln["text"] for ln in lines] == ["The landing page draft is ready for your review.",
+                                            "Started the landing page draft."]
+
+
+# --- decision codes from the item's history of asks (GitHub issue #33) ---
+
+C1, C2 = "chat-1", "chat-2"
+
+
+def asked(*pairs):
+    return [{"code": c, "chat": chat} for c, chat in pairs]
+
+
+def test_orca_item_sends_the_codes_its_bot_asked_with_their_chat(tmp_path):
+    """An answered ask leaves the open question; the item still sends its code, with the chat that posted it, on
+    every later sync, as `asked_codes` (the Worker links it only to an ask born in that chat)."""
+    shows = {21: [event(1, text="Which layout? (D-11)\n   - a) cards\n   - b) table", chat=C1),
+                  event(2, actor="owner", text="a) cards (D-99 is mine, never read)"),
+                  event(3, text="Done. Next: push it? (D-12)", chat=C2),
+                  event(4, text="Push now? (D-13)", chat=C1)]}
+    run = progress_cli([open_item(question={"text": "Push now? (D-13)"})], shows)
+    first = by_id(pcollect(run, tmp_path))["helper#21"]
+    assert first.decision_codes == ["D-13"]
+    assert first.asked_codes == asked(("D-12", C2), ("D-11", C1))
+    # Nothing moved: no read, the kept codes are sent again; the open question has gone.
+    calls = []
+    again = by_id(pcollect(progress_cli([open_item()], shows, calls), tmp_path))["helper#21"]
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+    assert again.decision_codes is None
+    assert again.asked_codes == asked(("D-13", C1), ("D-12", C2), ("D-11", C1))
+    assert json.loads((tmp_path / "cache.json").read_text())["progress"]["21"]["asked"] == [
+        ["D-13", C1], ["D-12", C2], ["D-11", C1]]
+    assert again.to_payload()["asked_codes"] == asked(("D-13", C1), ("D-12", C2), ("D-11", C1))
+
+
+def test_orca_asked_codes_newest_first_at_most_twenty():
+    shows = {21: [event(n, text=f"Pick one (D-{n})", chat=C1) for n in range(1, 31)]}
+    item = by_id(pcollect(progress_cli([open_item(description="Started by D-50.")], shows)))["helper#21"]
+    assert item.decision_codes == ["D-50"]
+    assert item.asked_codes == asked(*((f"D-{n}", C1) for n in range(30, 10, -1)))
+
+
+def test_orca_a_code_posted_from_two_chats_keeps_the_newest():
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Reminder: D-7", chat=C2)]}
+    item = by_id(pcollect(progress_cli([open_item()], shows)))["helper#21"]
+    assert item.asked_codes == asked(("D-7", C2))
+
+
+def test_orca_state_from_before_asked_codes_is_read_again_once(tmp_path):
+    """A cache written before asked codes were kept reads the item's whole history once, keeping its lines."""
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Queued.", chat=C1)]}
+    (tmp_path / "cache.json").write_text(json.dumps({"progress": {"21": {
+        "last_activity": 1799990000000, "last_event": "e2",
+        "lines": [{"ref": "e2", "at": orca._iso(1799990000002), "by": "Helper", "kind": "comment", "text": "Queued."}]}}}))
+    calls = []
+    item = by_id(pcollect(progress_cli([open_item()], shows, calls), tmp_path))["helper#21"]
+    assert [c for c in calls if c[:3] == ["bot", "item", "show"]][0] == ["bot", "item", "show", "21", "--json"]
+    assert item.asked_codes == asked(("D-7", C1))
+    assert [ln["ref"] for ln in item.to_payload()["progress"]] == ["e2", "e1"]
+    calls.clear()
+    pcollect(progress_cli([open_item()], shows, calls), tmp_path)
+    assert not [c for c in calls if c[:3] == ["bot", "item", "show"]]
+
+
+def test_orca_asked_codes_need_send_progress():
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1)]}
+    item = by_id(pcollect(progress_cli([open_item()], shows), progress=False))["helper#21"]
+    assert item.asked_codes is None and "asked_codes" not in item.to_payload()
+
+
+def test_orca_open_question_wins_over_another_items_history():
+    """A code an item's open question or description names now is sent by that item only, never from another
+    item's history, so the item the owner is answering on gets the decision."""
+    shows = {21: [event(1, text="Pick? (D-7)", chat=C1), event(2, text="Also (D-8)", chat=C1)],
+             22: [event(3, text="Next? (D-9)", chat=C1)]}
+    items = [open_item(), open_item(number=22, links=[{"kind": "pr", "ref": "acme/app#8"}],
+                                    question={"text": "Still open: D-7"})]
+    got = by_id(pcollect(progress_cli(items, shows)))
+    assert got["helper#21"].asked_codes == asked(("D-8", C1))
+    assert (got["helper#22"].decision_codes, got["helper#22"].asked_codes) == (["D-7"], asked(("D-9", C1)))

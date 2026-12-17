@@ -10,6 +10,8 @@ human = "owner"
 [kanban]
 # board = "default"      # optional Hermes board slug
 # events_db = "/srv/hermes/kanban.db"  # optional: read card events from the Hermes SQLite file (read-only)
+# send_body = true       # send each card body: the task's goal, description and done when come from it
+# send_progress = true   # send comments, results and block reasons as progress lines (needs events_db)
 
 [kanban.tenants]         # Hermes tenant -> Loopboard project key
 demo = "DEMO"
@@ -31,6 +33,10 @@ builder-bot = "builder"
 token_env = "LOOPBOARD_TOKEN_ISSUES"  # its own ingest token, bound to source github-issues
 # lookback_days = 14         # closed issues are sent this many days after closing; open ones always
 # triage_waiting_on = "human:owner"  # who untriaged issues wait on; defaults to human:<[general] human>
+# needs_info_waiting_on = "agent:triager"  # needs-info filed by an agent or the owner; defaults to the triage waiter
+# send_body = true           # read and send each issue body: the task's goal, description and done when come from it
+# [github.issues.triage_by_project]       # a project whose triage runs elsewhere gets its own triage waiter
+# DEMO = "agent:triager"
 
 [asks]
 file = "asks.json"           # asks file written by your assistant; relative paths are from this config
@@ -45,7 +51,8 @@ bot = "helper"                 # the Orca bot whose items are read
 # id_prefix = "helper"         # external_id prefix; defaults to the bot name in lower case
 # cli = "orca"                 # path of the Orca CLI
 # closed_days = 30             # closed items are sent this many days after closing; 0 = all
-cache = "orca-cache.json"      # worker dispatch -> Orca repo id; relative to this file
+cache = "orca-cache.json"      # worker dispatch -> Orca repo id (and the progress read state); relative to this file
+# send_progress = true         # send the bot's item comments and worker report subjects as progress lines
 # repos_from = "github.toml"   # another config whose [github.repos] is the repo map; here [github.repos] is used
 
 [orca.repos]                   # extra repos the GitHub connector does not watch

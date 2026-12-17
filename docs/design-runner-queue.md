@@ -1,0 +1,91 @@
+# Runner queue
+
+Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
+asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
+plane and is only tracked. This design adds the way back: when the owner answers, sends work back, asks for a
+revision or cancels, Loopboard queues one message for the runner that owns the task.
+
+## Rules
+
+- **Loopboard only queues.** It never starts a run and never writes into a runner's own system. A send-back is
+  a message; the runner reopens its own record (Kanban card, Orca item) when it acts on it.
+- **The runner pulls.** Nothing reaches from Loopboard into the machine that runs the agents. Each runner polls
+  `GET /api/runners/<runner>/messages` with its own token, which holds exactly one scope, `runner:<runner>`.
+- **Two acknowledgements.** `delivered` when the message reached the agent that owns the record (a queued turn
+  in its session or chat), `acted` when the runner's own record shows it acted (reopened, revised, canceled).
+  Both are idempotent: the first evidence stands. The task page shows `queued`, `delivered at` and `acted on at`.
+- **One path for answers.** Decision answers already reach the asking session through the Hermes router, which
+  posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
+  events, so the queue shows answers next to send-backs without a second delivery path.
+- **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
+- **Reviews need no decision.** A task waiting on the owner with an open PR waiting on his review (the PR's own
+  waiter is the owner, the "Your review" tag) offers Merge, Send back (with text) and Close about that PR, whether
+  or not an agent asked a question. With several, the origin PR first, then the newest. A PR in checks or back with
+  its agent gets none of the three. Merge stays the owner's act and is only queued to the runner that
+  owns the work (its open card or item); Loopboard never merges. A PR no open runner record owns, such as a
+  Paperclip agent's PR, goes to Hermes, which acts on the PR and relays the message to the Paperclip issue.
+
+## Validate
+
+The owner can ask the agent that owns a task to validate it (`validate`, no text needed, an optional note). The
+runner delivers it as one turn asking the agent to check each done-when outcome and the one check at the end (met, not met or can't tell, with
+evidence from `main`, the live app and the tests) and reply. The runner sends that reply with its `acted` ack; the
+task page shows it under the message. A task no runner owns but with an open PR waiting on the owner validates
+through the review's runner (Hermes for a Paperclip PR), since validating only reads.
+
+Linked tasks hide Move (their status follows their links), so the owner closes a validated task with
+**Confirm done**: a human confirmation makes a linked task `done` whatever its links say from then on
+(`tasks.done_over_links_at`, migration 0012).
+
+## Nudge
+
+The owner can send a short note to the agent that owns a task from the task page's nudge box (`comment`, text
+required, docs/design-task-page-f.md § The nudge). It replaces the separate Send back and Ask for revision controls
+on the task page; Merge, Send back and Close stay on the PR row that waits on the owner. It goes to the task's
+runner like `revise` (never to a review's runner), and is sent also when no agent is working: the runner reopens
+its own record. The runner delivers it as one turn to that agent and acks `delivered` when the turn is queued, then
+`acted` with the agent's reply. The task's activity shows the nudge, `delivered` and `acted` with the reply, one line
+each.
+
+It ships switched off behind the Worker var `NUDGE_ENABLED` (409 `nudge_off` until it is `true`), because a runner
+that does not know the kind reads it as a send-back. The runner change ships first, then the switch.
+
+## Who owns a task
+
+The task's origin item decides first; else its newest open link that a runner owns; else nobody.
+
+| link | runner | target |
+| --- | --- | --- |
+| Kanban card | hermes | `kanban:<card id>` |
+| Hermes ask | hermes | `hermes-ask:<reply code>` |
+| Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
+| Paperclip issue | none (tracked only) | |
+| Open PR waiting on the owner (review) | the open record's runner, else hermes | that record, else `github:<owner>/<repo>#<n>` (+ `relay` `paperclip:<issue>`) |
+
+## Data
+
+`runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`; 0016 adds the `comment`
+kind): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
+decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
+`acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
+`task.message_acted` record each step in the task's activity.
+
+## Runner side (outside this repo)
+
+The runner's worker pulls its queue every few minutes. For each message it finds the agent that owns the
+target: the Kanban card's notify thread, the Orca item's chat, the session that raised the ask. It queues one
+turn there carrying the owner's words and what to do with the record, and falls back to the runner's home
+thread when that agent cannot take a turn. Then it acks `delivered`. It watches its own record (the card's
+status and events, the item's status) and acks `acted` once the record moved after delivery.
+
+A `comment` (the nudge) is one turn to the agent that owns the target: the owner's words, the task key and summary,
+and "answer or act on it, then reply with the reply command". The runner acks `delivered` when the turn is queued
+and `acted` when the agent replies (the reply goes with the ack as `reply`), or when the agent's record moves after
+delivery. A closed card or item is reopened by the runner, as for a send-back. A runner must know this kind before
+`NUDGE_ENABLED` is switched on: one that does not would treat it as a send-back.
+
+## Access
+
+Behind Cloudflare Access, `/api/runners/` needs a path-scoped Access app with a `bypass` policy (a copy of the
+`/api/ingest` app), so a runner's bearer token reaches the Worker. The token is the gate there; an Access
+session holds no runner scope.

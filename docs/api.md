@@ -8,9 +8,11 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`) and may be bound to one `source`.
+  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`, `runner:hermes`, `runner:orca`) and
+  may be bound to one `source`.
   `docs` allows only `PUT /api/doc-links`. `human` goes with
-  `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope.
+  `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope,
+  and so does each `runner:<name>` scope (one runner's queue, see [Runner queue](#runner-queue)).
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
 - Cloudflare Access: when `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, a request with a valid
@@ -64,6 +66,8 @@ to that task.
 - A known ask is upserted as usual: it never gets a second task, and its task's question fields are
   not rewritten. When it later arrives `done`, its task derives `done` from the link and leaves
   Needs you.
+- The task made from an ask (its *ask task*: its origin item is the decision's own ask item and it
+  carries the reply code) follows its decision's status, see [Decisions](#decisions).
 
 An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
@@ -73,10 +77,18 @@ An item may ask for **its own task** (the [Orca connector](connectors.md#orca-it
 optional, other payloads are unchanged): `own_task` (bool), `task_description` (1–2000 chars) and
 `task_done_when` (1–300). A new or `unfiled` item with `own_task` and a `project_key` that matched no
 task key, title ref or epic key gets a new standalone task in its project: summary = title,
-description = `task_description` (else "Created from <origin>"), done when = `task_done_when` (else
-the auto default), owner and `waiting_on` from the item, reporter = the ingest token; the item is its
-origin. An item without a project stays `unfiled` until a later post brings one. When it matched an
-`epic_key`, the task made under the epic takes the same text.
+goal, description and done when read from the item's source text (below; else no goal, "Created from
+<origin>" and the auto default), owner and `waiting_on` from the item, reporter = the ingest token; the
+item is its origin. An item without a project stays `unfiled` until a later post brings one. When it
+matched an `epic_key`, the task made under the epic takes the same text.
+
+**Source text** (optional, [design-source-text.md](design-source-text.md)): `body` (at most 16000
+chars), the source's own text (a GitHub issue or Kanban card body), else `task_description`, plus
+`task_done_when`. Stored on the item (`body`, `done_means`; never in its events); an absent key leaves
+the stored text. A task made from the item (by ingest or by filing) takes its goal (a first sentence),
+description (the body without its done-when block) and done when (a "Done when" section or label, Orca's
+done-means, or a checklist) from it, and each later post with text updates them, with a `task.updated`
+event, until a person edits the task's goal, description or done when.
 
 `task_refs` (at most 10, each `KEY-n` such as `OPS-1`; the [Paperclip connector](connectors.md#paperclip-issues-and-approvals)
 sends the issue's identifier) become the refs of the task made for the item (its own task, or the
@@ -97,7 +109,9 @@ not), each claimed item that is stored, `unfiled` and in the same project is fil
 `claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
 
 While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
-item's (a `task.updated` event when it changes); a closed item leaves it.
+item's (a `task.updated` event when it changes) on the post that creates the item or changes its
+`status_category`, `raw_status`, `owner` or `waiting_on`. A post that re-sends the same values leaves
+the task alone, so a waiter set on Loopboard stands until the source changes; a closed item leaves it.
 
 `decision_codes` (at most 20 reply codes) names decisions to link to the item's task, on every ingest
 of an item that has a task. A decision with no task and no epic is linked (`link_how` `task`, a
@@ -106,6 +120,59 @@ task's project, or was only given by default (`link_how` `project`); it then tak
 project. A decision filed to another project in any other way is left and counted in
 `decision_link_refused`; unknown codes are ignored. An `own_task` item never needs a `question`: its
 task waits on the human with no Needs you row of its own, and the named decision keeps its row.
+
+`asked_codes` (at most 20 objects `{code, chat}`, no other keys) names decisions the item's bot asked earlier,
+each with the Orca chat that posted it. Each links like `decision_codes`, but only a decision whose `asked_in`
+is an `orca_chat` with that same chat as its reference (an ask born in that chat), so a code an agent wrote on
+an item without registering it there links nothing (`why` `asked on <source>:<external_id>`). And on the Orca
+source, a worker item (`<bot>#<n>/<dispatch id>`) links each decision whose `asked_in` is an `orca_worker`
+with its dispatch id as the reference, to the task of the worker's own item (`why` `asked by
+<source>:<external_id>`). In each case the first link wins (`decision_codes`, then `asked_codes`, then
+workers), and the project rule above applies; a decision with a task or an epic is never moved.
+
+**Filing hints** (the [GitHub connector](connectors.md) sends them with `filing_hints = true`; optional):
+`branch` (the PR's head branch, 1–200 chars) and `closes` (at most 20 issue numbers ≥ 1 that the PR
+body closes; stored sorted, without repeats). Both are stored on the item and read only by the
+auto-filing run ([Filing suggestions](#filing-suggestions)); an absent key leaves the stored value.
+
+**Labels** (optional): `labels` (at most 20 strings of 1–50 chars), the source's labels (GitHub issue
+and pull request labels; the GitHub connectors send them with `labels = true`). Stored on the item (a
+repeat is dropped) and read by the change type rules ([Filing format](#get-apiformat)); an absent key
+leaves the stored labels. The `task_key` or `epic_key` an item sends is stored as its `named_key`
+(the format check reads it).
+
+**Progress** (optional, [design-task-page-f.md](design-task-page-f.md) § Part A; the Orca and Kanban
+connectors send it with `send_progress = true`): `progress`, at most 10 lines the runner wrote on its own
+record (its newest 5; with the Orca connector's `send_own_comments`, also the owner's own newest 5 on the item,
+`by` `human:<owner>`, an answer under `ref` `answer:<event id>`; GitHub issue #9), newest first, each `{ref, at, by, kind, text}`: `ref` (1–80 chars) the source's own id for the line
+(an Orca event id, `report:<dispatch>`, `comment:<id>` or `event:<id>` for Kanban), `at` (ISO 8601 with an
+offset, at most 1 hour ahead, else 422 for the request) when it was written, `by` (1–64) who wrote it, `kind`
+`comment|report|result|blocked`, and `text` (1–300 chars after stripping) plain text. Each line is stored once
+per item and `ref` (`insert or ignore`: a re-sent line keeps its first text), on every ingest that sends it,
+whatever `skipped_older` says; no event row is written for it. A payload without `progress` is unchanged.
+Deploy the Worker before a connector sends `progress`: an older one refuses the key (422).
+An older Worker refuses more than 5 lines per item (422): deploy this one before switching `send_own_comments` on.
+
+**Heartbeat** (optional, [design-task-page-f.md](design-task-page-f.md) § The heartbeat marker; the Orca
+and Kanban connectors send it with `send_beat = true`): `beat_at` (ISO 8601 with an offset, at most 1 hour
+ahead, else 422 for the request) is the agent run's newest sign of life, and `beat_note` (at most 120 chars
+after stripping; blank is null; only with `beat_at`, else 422) the short note it carried. A newer `beat_at`
+replaces the stored beat and its note; an older one, or a payload without it, keeps the stored beat, so a
+run's last beat stays after it ends. No event row is written for a beat. The task views read it into
+`agent_state` (below). Deploy the Worker before a connector sends either key: an older one refuses them (422).
+`beat_idle` (optional, strict boolean, only with `beat_at`, else 422; GitHub issue #26) is `true` when the run
+has ended its turn and sits idle at its prompt, waiting for input (an Orca worker with `activity: idle`); such a
+run reads Not working, never Quiet. Idle is live state, not a beat: every payload says it afresh, even when its
+`beat_at` is not newer than the stored one, and a payload without it (or with `false`) stores not idle. No event
+row is written for it. Deploy the Worker that accepts it before a connector sends it: an older one refuses it
+(422).
+`wait` (optional object; GitHub issue #7, [design-waiting-label.md](design-waiting-label.md)) is the scheduled
+wait of an item that waits on its source: `{"until", "event"}`, `until` the next wake (an ISO 8601 time with an
+offset, else 422) and `event` what can wake it sooner (at most 80 characters after stripping; blank is null), both
+optional and null when nothing is booked. Unknown keys are refused (422). The Orca and Kanban connectors send it
+with `send_wait = true`. Like `beat_idle` it is live state: each payload says it afresh, and one without it clears
+a stored wait; an item that never sent one is never touched. No event row is written for it. The task views read
+it into `wait` and the stalled rules (below). Deploy the Worker that accepts it before a connector sends it.
 
 Items without `question` behave as before. Deploy the Worker before a connector sends `question`,
 `answer_how` or `reply_code`: an older Worker refuses unknown item fields (`extra="forbid"`, 422).
@@ -126,9 +193,17 @@ See [connectors.md](connectors.md).
 
 ### GET /api/health
 
-`{"ok": true, "principal": "<name>", "answer_enabled": <bool>}`. 200. `answer_enabled` is true only for a
+`{"ok": true, "principal": "<name>", "answer_enabled": <bool>, "obsidian_vault": "<name>", "obsidian_prefix": "<folder>"}`.
+200. `answer_enabled` is true only for a
 signed-in Access session while `DECISIONS_ANSWER_ENABLED` is `true`; a token always gets false, whatever its
-scopes. The web shows the answer controls only when it is true.
+scopes. The web shows the answer controls only when it is true. `obsidian_vault` and `obsidian_prefix` are the
+Worker vars `OBSIDIAN_VAULT` and `OBSIDIAN_PREFIX` (`""` when unset); with a vault, the web opens wiki note links
+as Obsidian deep links ([install](install.md#wiki-note-links-obsidian)).
+`nudge_enabled: true` is added only while the Worker var `NUDGE_ENABLED` is `true` (the nudge,
+[POST /api/tasks/{key}/messages](#post-apitaskskeymessages) kind `comment`); switched off, the key is absent and
+the response is the one before the nudge. The web shows the nudge box only when it is true.
+`bump_enabled: true` is added the same way, only while the Worker var `BUMP_AGENTS` holds an agent map (the bump
+box, [Runner queue](#runner-queue)); the web then loads the queue of every open task that waits on an agent.
 
 ### GET /api/projects
 
@@ -139,8 +214,30 @@ List of `{id, key, name, created_at}`. 200.
 Query: `project` (key), `waiting_on` (`agent|human|source`). Response 200:
 `{"columns": [{column, label, count, warn, cards: [...]}]}` for backlog, todo, in_progress,
 review, done. A card has `id, key, title, goal, project_key, column, stage, progress, owner,
-waiting_on, waiting_since, stalled, flags, review_owner`. Canceled epics and Done epics older
-than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
+waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_class, change_type_source,
+change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
+for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
+
+A task whose only blocked links are ones blocked for the owner's input (reason `needs_input`, waiting on a human)
+carries `blocked_needs_input` without `blocked` (issue #35): it is his turn, not stuck, so the web shows one
+"needs you" label, not "blocked" beside it, and its `reason` reads `In progress: a linked item waits on you`. A link
+blocked on anything else (or waiting on him with another reason) keeps `blocked`. Epic flags follow from their tasks.
+Such a task also reads `waits_on_you: true`, and when it has no question of its own (an Orca Needs-you item; a
+Kanban card asks its own) nor an open decision, its task page `ask` is the item's: `decide`, the `input` text
+below, `answer_how` `Answer it in Orca, item <ref>.`, no reply code. Needs you is unchanged: it lists the item's
+decision, if any, as its own row, never this ask a second time.
+
+`needs_input` (only when its `flags` hold `blocked_needs_input`) says what that label stands for: one
+`{task_key, kind, text, source, ref, url}` per open task that asks the human something, in task order. A task
+asks (first match wins): `question`, its stored question while the task or a blocked-on-input link waits on
+a human and its decision, if any, is still `open` (answered on the task page; `source`, `ref`, `url` null);
+`input`, a live link blocked with reason `needs_input` that waits on a human, such as an Orca Needs-you item
+or a Kanban card (`text` is the link's `next_step`, else `What should card <id> do next?` for a card; `url`
+the link's, null for an Orca item); `pr`, a linked open GitHub PR that waits on a human, or any linked open
+PR when the task does (`text` `PR #<n> waiting for your review`, `ref` `<owner>/<repo>#<n>`). A task that
+waits on a human with none of these raises no label; it lists in [Stalled](#get-apistalled) with
+`no_question: true` unless it sits in the quiet Backlog (`in_backlog`, see the Tasks board). Task views (epic page, task page, tasks board) carry the task's own `needs_input` the
+same way.
 
 ### GET /api/needs-you
 
@@ -179,13 +276,13 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
    `Reply to your agent:`, reply `push <id>`;
-8. otherwise: a task waiting on a human with nothing above gets no Needs you row (it still shows
-   on the board and in Stalled); the agent fills in its question. (Epic rows still show `decide`,
+8. otherwise: a task waiting on a human with nothing above gets no Needs you row and is not
+   `waits_on_you` (it still shows on the board, or behind its Backlog, and in Stalled unless it sits in
+   the Backlog); the agent fills in its question. (Epic rows still show `decide`,
    `No question recorded yet.`, `Ask your agent about this task:`, `missing_question: true`.)
 
 Release rows: one per project with merged-not-live links on open tasks; `id` is the project id,
-`ref` `release:<PROJECT_KEY>`, title `<Project name>: 1 change merged, not live` or
-`<Project name>: N changes merged, not live` (N ≥ 2), question
+`ref` `release:<PROJECT_KEY>`, title `<Project name>: N merged, waiting for the release`, question
 `Release <Project name> to its live branch?`, `Reply to your agent:`, reply
 `release <project key lowercased>`, `waiting_on` null, `waiting_since` the oldest merge.
 
@@ -212,13 +309,27 @@ but open tasks (status todo, in progress or review), it uses the `planned` thres
 set with `PUT /api/sources/planned`) over the newest of the epic's and those tasks' activity; done
 and canceled tasks don't count. Otherwise it uses 24 h over its own activity. An epic row's
 `waiting_since` (and `stalled_for_hours`) is measured from the same point. 200.
+A scheduled wait decides first, for tasks, epics (over their open items) and items alike (GitHub issue #7; see
+`wait` under the Tasks board): a check booked in the future never stalls; one more than 2 hours past
+(`WAKE_GRACE_SECONDS`) with no activity on its item since stalls, and the task row carries `check_due_at` (when the
+check was due; absent on every other row); with nothing booked the thresholds above apply.
+A task that waits on a human with nothing to answer (no open question, no blocked-on-input link waiting
+on a human, no open PR waiting on one, not awaiting confirmation and with no merged-not-live link) lists at
+once, whatever its threshold, with `no_question: true` ("waiting on you, no question"); the field is absent
+on every other row. Tasks in the quiet Backlog (`in_backlog`, see the Tasks board) never list, as tasks of
+a parked epic never do.
 
 ### GET /api/unfiled
 
-Query: `project` (key). Non-canceled items that are not yet filed, oldest first. A row has
+Query: `project` (key), `state` (`open`, the default, or `all`; anything else 422). Items that are
+not yet filed, oldest first. `open` lists what the Unfiled screen lists: items whose effective
+category is open (backlog, todo, in progress, blocked, review) and that are not live, so a merged and
+live PR (stored `review`) is left out. `all` adds the closed ones (done, merged and live), never
+canceled ones. A row has
 `id, source, external_id, title, url, owner, waiting_on, last_activity_at, project_key` (null when
 the item names no project), `status_category`, `category` (the effective category: a merged and
-live review item counts as `done`), `merged_at, live_at`. 200.
+live review item counts as `done`), `merged_at, live_at`, `format_missing` (`["key"]` for an open pull
+request that names no task or epic key and closes no issue, else `[]`; see [Filing format](#get-apiformat)). 200.
 
 ### GET /api/epics/{key}
 
@@ -230,6 +341,16 @@ one of its non-canceled tasks) and `activity` (events and decisions interleaved,
 a task). An epic card gains `decisions_open` (its own open decisions plus its tasks', a canceled task's
 left out) when that count is above 0. 200, or 404 if the epic does not exist.
 
+The epic card here also carries `next_up`, the epic's next step worked out from its tasks (issue #10), or null when
+there is nothing next: `{kind, task_key, title, ask}`, where `kind` is `ask` (the oldest ask waiting on the human,
+from the asks its `needs_input` label lists; `ask` is `{kind, text, url, ref, source}`, `text` null when the item
+asking has no words of its own), else `in_progress` (the task in progress that moved last), else `todo` (the first
+task to do); `title` is the task's goal, else its summary. The page shows only this line. The stored `next_step`
+stays in the card and is still written by `PATCH /api/epics/{key}`, for agents that read it.
+
+An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the
+epic under its current key, plus `redirected_from` (the key asked for).
+
 The epic column is derived from its tasks: any task in progress → in_progress; else any in review
 → review; all done → done; no tasks → the manual column (done if a human confirmed it).
 `progress` is done tasks / tasks, canceled tasks left out.
@@ -240,45 +361,178 @@ The Tasks board of one project: `{"project", "columns": ["todo","in_progress","r
 "lanes": [{"epic": {key, title, progress} | null, "tasks": {<column>: [task card...]}}]}`. One lane
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
-A task card has `id, key, type, summary, description, done_when, acceptance_criteria, goal, labels, project_key, epic_key, status,
-flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, refs, reporter,
-links_summary, evidence_missing, last_activity_at`. `evidence_missing` lists the evidence rules the task
+A task card has `id, key, type, summary, description, done_when, acceptance_criteria, end_check, goal, labels, project_key, epic_key, status,
+flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, in_backlog, waits_on_you, refs, reporter,
+links_summary, evidence_missing, change_type, change_class, change_type_source, change_type_confidence,
+format_missing, likely_duplicate_of, last_activity_at`. The change type fields and `format_missing` are
+described under [Filing format](#get-apiformat); `likely_duplicate_of` is the key of the standing task a
+per-revision task repeats, or null. `evidence_missing` lists the evidence rules the task
 fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
-(its derived board column); a parked task is never `stalled`. `links_summary` maps each source of the live links to `{count, state}` with the
-most advanced state (`todo, blocked, open, running, review, merged, done, live`). 200, 404 unknown
+(its derived board column); a parked task is never `stalled`.
+
+Quiet board (docs/design-quiet-board.md): `waits_on_you` (boolean) is `true` when the open task has a
+[Needs you](#get-apineeds-you) row of its own with a real question (a stored question whose decision, if any,
+is still open, Confirm done, a blocked card, a PR to merge, a card to approve), or an open decision linked to it
+(`decision_ask`, see the task page below); a stored human `waiting_on` with
+nothing to answer, or merged-not-live work that waits for its project's Release row, is `false`. `in_backlog`
+(boolean) is `true` for an open `todo` task with no ask (`needs_input` empty), not `waits_on_you`, and without
+an epic or without a goal; the default views (Tasks board, epic page) keep such tasks behind one
+"Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
+task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
+(epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
+most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). A source whose links are in more than one state also
+carries `states`: `[{state, count}]`, each state once, open ones first (`needs_you, running, waiting, review, open,
+blocked, todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1
+waiting · 10 done`, issue #7); a source whose links share one state has no `states` and reads as before. In
+`states` only, a `blocked` link whose item waits on the owner (`waiting_on` `human:*`, e.g. an Orca item in Needs
+you) counts as `needs_you`, read "needs you" and placed first; a source with such a link always carries `states`
+(`◎ 1 Orca link needs you`). `state` keeps its meaning for older readers and still says `blocked` for it. 200, 404 unknown
 project.
+
+Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
+task page, tasks board) carries `agent_state` once a live `kanban` or `orca` link of the task carries a beat
+(`beat_at`, see [ingest](#post-apiingest)); with no beat stored the key is absent and the task reads as before.
+An active run is such a link `in_progress` and waiting on an `agent:`, and not idle at its prompt (an Orca item
+parked on `source:orca`, a card blocked on the owner, or a link stored with `beat_idle`, is not one). `{"state": "working", "agent", "beat_at", "note"}` when an active run's
+newest beat is at most `BEAT_FRESH_SECONDS` (3600) old; `{"state": "quiet", "agent", "beat_at"}` when a run is
+active but its newest beat is older (`beat_at` null when no run has beaten); `{"state": "not_working", "agent",
+"beat_at"}` when no run is active (`beat_at` the newest beat of any agent link), plus `"idle": true` when that newest
+beat is an `in_progress` link stored with `beat_idle` (a worker waiting at its prompt, so the page says idle, not
+stopped; absent otherwise). `agent` is the link's `agent:`
+waiter or owner without the prefix, or null. Paperclip links never count.
+
+Scheduled wait ([design-waiting-label.md](design-waiting-label.md), GitHub issue #7): every task view (epic page,
+task page, tasks board) carries `wait` once an open live link of the task waits on its source (`source:*`) and its
+connector reported the wait (`wait` on [ingest](#post-apiingest)); absent otherwise, and absent while one of the
+task's agent runs is active (an Orca item set to Waiting while its own worker runs). `{"what", "until", "event",
+"state"}`: `what` is the link's `next_step` (the source's wait note), else `scheduled` for a Kanban card, else `a
+scheduled check`; `state` is `booked` (the nearest future wake; `event` what can wake it sooner, or null), `due`
+(the newest wake passed at most 2 hours ago with no activity on its item since), `overdue` (longer ago, nothing
+since: the task is stalled) or `none` (nothing booked, or the item moved after its last wake; `until` null).
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
-`done_when` split into lines: one item per non-empty line with a leading `- ` or `* ` removed; the
-auto-task text `The linked work is live.` gives `[]`. `done_when` itself is unchanged. `priority`
+the done when outcomes: `done_when` split into lines, one item per non-empty line with a leading `- ` or `* `
+removed, without its one check at the end; the auto-task text `The linked work is live.` gives `[]` (the field
+keeps its name for existing readers). `end_check` is the one check at the end: the labelled last line of
+`done_when` (`Check: ...` or `One check at the end: ...`), without the label, else `null`. `done_when` itself is
+unchanged. `priority`
 (`high|medium|low`) and `type` (`task|bug`) are returned as stored.
+
+### GET /api/projects/{project_key}/status
+
+The project's status page (docs/design-task-page-f.md, Part B): what waits on the owner, what moved this week and
+what is forgotten. Scope `read`. 200, 404 unknown project.
+
+It reads the project's open tasks (derived `todo`, `in_progress` or `review`), leaving out the mirror tasks of
+decisions (a decision's open ask is on [Needs you](#get-apineeds-you)) and tasks of canceled epics. Tasks of parked
+(Backlog) epics are only counted in `parked_epics`, except one that waits on the owner, which lists in `needs`.
+Each task falls in one group, first match wins:
+
+- **you:** `waits_on_you` (the quiet-board rule);
+- **release:** its only open work is merged, not live; never forgotten;
+- **forgotten:** its last real progress is older than `forget_days` (7) days. Last real progress is the newest of
+  its newest runner progress line (the owner's own lines, `by` `human:*`, never count) and its live links'
+  `last_activity_at`; a task with no live link counts its
+  `created_at` instead. The task's own `last_activity_at` (field edits) is not used, and neither is a linked
+  task's `created_at` (filing old work into a new task is no progress);
+- **moving:** derived `in_progress` or `review`;
+- **not started:** the rest.
+
+Response:
+- `project` `{key, name}`, `forget_days`;
+- `headline` `{moving, waits_on_you, forgotten, top_epic}`: `top_epic` is `{key, title, count}` of the epic with
+  the most forgotten tasks (`key` and `title` null for the tasks with no epic), null when nothing is forgotten;
+- `needs`: `[{key, kind, text, summary, epic, at, button, url}]`. First every `you` task, oldest wait first
+  (`kind` `you`; `text` its stored question, or `<summary>: <question>` for a computed one such as
+  `Merge PR app#226?`; `button` `Review` with the PR or card `url`, else `Answer`). Then up to 3 forgotten tasks
+  that claim to be in progress with no Orca or Kanban link running, oldest first (`kind` `nothing_running`,
+  `text` the summary, `at` the last real progress, `button` `Open`, `url` null). `epic` is `{key, title}` or null;
+- `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window: its newest
+  progress line as stored (`by` the runner; never one of the owner's own lines) when that line is in the window, else `<summary>: <link words>` of
+  its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`, `Orca item waiting` for one with a reported scheduled wait; `by` null);
+  `more_moved` counts the rest;
+- `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
+  tasks (`epic` null for tasks with no epic), most first, then the oldest first; tasks oldest first;
+- `not_started` `[{key, summary}]`, `release` (count) and `parked_epics` (count of the project's epics in the
+  Backlog column).
+
+Text goes through the same secret redaction as a task's activity. Six D1 queries whatever the project's size.
 
 ### GET /api/tasks/{key}
 
-Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`.
+Query: `activity_limit` (1-50, default 10) and `activity_offset` (>= 0, default 0) page `activity`;
+`changes` (`default` or `all`, default `default`) says whether `activity` folds sync changes (below).
+
+An old key of a task moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the task
+under its current key, plus `redirected_from` (the key asked for).
 
 A task card plus `merged_into` (key or null), `done_confirmed_at`, `created_at`, `updated_at`,
 the stored ask fields `question, answer_how, reply_code, ask_kind, not_before`, `work_kind`
 (`code`, `other` or null), `docs` (the task's own doc links) and `epic_docs` (its epic's; `[]` with no
 epic), `evidence` (below), `epic_next_step`
-(the epic's next step, or null), `ask` (the task's own Needs you ask as its row shows it:
+(the epic's stored, hand-written next step, or null), `epic_next_up` (its epic's `next_up` as
+[`GET /api/epics/{key}`](#get-apiepicskey) works it out; null with none or no epic), `ask` (the task's own Needs you ask as its row shows it:
 `{ask_kind, question, answer_how, reply_code, auto, missing_question}`, plus `decision`, the
 [decision view](#decisions) of its reply code or null when the code has no decision; a task with no own row whose
 merged-not-live work folds gets its project's Release ask; null when nothing waits on the human;
 a task with no stored question can still carry the `missing_question` fallback here although the
 Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
-owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled`) and the
+owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
 each decision linked to the task, newest first) and `activity` (one page of its events and
-decisions interleaved, newest first; each row has `type`, `event` or `decision`, and `at`).
-`activity_total` is the count of the whole merged list, so a client pages until
+decisions interleaved with the runner's progress lines, newest first; each row has `type`, `event`,
+`decision` or `progress`, and `at`). An event of a
+linked item also carries `item` (`source, title, url, external_id`) and an event of a runner message carries
+`message` (`kind, text`), so the page can say what happened. A `progress` row is one line a runner wrote on a
+linked item (see `progress` in [POST /api/ingest](#post-apiingest); the task's newest 200): `id, item_id, ref,
+at, by, kind, text, source, external_id` and `item` as above. A line by `human:*` is the owner's own (GitHub
+issue #9); an answer of his (`ref` `answer:<id>`) whose decision codes all have an answered decision on the task
+is left out, since its decision rows show that answer.
+By default the activity leaves out **sync changes**: a `task.updated` whose only change is `waiting_on`, and
+an `item.updated` of an `orca` or `kanban` item whose every change is in `status_category, raw_status,
+waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
+sync change too: an `item.updated` of any item whose only changes are `text_changed` (and `last_activity_at`), and
+a `task.updated` that only records the task's `goal`, `description` or `done_when` taking its source's text
+(`from_source`, or `text_from_source` set to 1 by a script other than the rewrite tool, whose undo shows). Filing clean-up is a sync change as well: a
+`task.updated` the work-type pass (actor `work-type`, via `cron`) wrote that only sets the change type, and any
+`task.updated` whose every `{from, to}` value is the same before and after (next to only `change_type_source`,
+`change_type_confidence`, `why` or `via_script`), whoever wrote it. So is an `item.updated` of any item whose only
+change is `last_activity_at` (its activity time moved, nothing else). A person's edit of the task's text or its change
+type, and every other change of a GitHub item, shows. `changes=all` keeps them, each with `sync: true` (the default read never carries
+the key); `sync_hidden` counts them in either mode. Secret and token text in an activity row
+(known token shapes, a bearer credential, a value after a secret's name such as `password=`) comes back as
+`[redacted]`.
+A task whose text followed its source and no longer does (a person's edit of its goal, description or done when,
+or the rewrite tool) also carries `stopped_following_source`: `{"by": "edit" | "rewrite", "at", "item"}`, `item`
+being its source item (`source, external_id, title, url`); every other task has no such key.
+`last` is the brief's Last: the newest row of the task's whole history (not only this page, either mode) that says
+where the work stands, shaped like an `activity` row, or null when no row does. It counts a progress line, a
+decision asked or answered (`open, answered, picked_up, done`), a nudge (`task.message_queued`) and the agent acting
+on it (`task.message_acted`), a `task.updated` that sets a `question`, `task.status_changed`, `task.done_confirmed`,
+`stall.started`, `stall.cleared`, `item.created`, `item.deployed`, and an `item.updated` that changes
+`status_category` or sets `merged_at` or `live_at`. It never counts a sync change (above) or any other row: labels,
+change type, backfills, owner, title and other task edits, filing (`item.linked`, `item.filed`, `task.moved`, an epic
+move, a merge), doc links, `task.created`, a decision closed as moot, canceled, expired or failed, a delivered
+message, a runner's next step on its own (issue #29).
+`activity_total` is the count of the whole merged list (after the fold), so a client pages until
 `activity_offset + activity_limit >= activity_total`. 200, 404 unknown task, 422 for a bad
-`activity_limit` or `activity_offset`.
+`activity_limit`, `activity_offset` or `changes`.
 A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
 that count is above 0.
+
+A decision the owner has not answered waits on him (issue #35): an open task (derived `todo`, `in_progress` or
+`review`) linked to a decision whose status is `open`, other than the task's own ask (a task whose `reply_code` is
+the decision's, like the ask's mirror task, asks it itself), gains `decision_ask`
+`{reply_code, question, asked_at, open}`: the newest such decision (by `asked_at`, then id) and how many are open.
+Such a task reads `waits_on_you: true` whatever its stored `waiting_on`, which stays as the source set it. On the
+task page its `ask` is that decision (`decide`, its question, `answer_how` and reply code, with its decision view)
+unless the task has a real ask of its own, which comes first. Answered (or moot, expired, dropped), the field goes
+and the task reads as before. Every task view carries it (boards, epic page, task page, MCP `get_task`); the
+Needs-you list is unchanged, so the decision lists once, as its ask's own row. The Stalled list and the project
+status page do not read it yet.
 
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows
@@ -331,16 +585,70 @@ project has no repo: no tracker issue needed"); with the Worker variable `EVIDEN
 seconds) set, a task created before it skips `tracker`, `design` and `plan` (`before_rules`,
 "Created before the evidence rules"); unset, no task skips them.
 
+### GET /api/format
+
+Query: `project`?, `kind`? (`task|epic|pr`); another value is 422. Open work that misses part of the
+filing template (docs/design-filing-format.md): `{"counts": {"task", "epic", "pr"}, "rows": [...]}`.
+Rows are grouped by kind (tasks, epics, pull requests), newest first inside each; each has `kind, ref,
+title, project_key, epic_key, task_key, owner, url, missing, labels, created_at` (`ref` is the task or
+epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missing`). The counts follow
+`project`, not `kind`. Loopboard only flags: no write or ingest is refused because of a gap.
+
+| Kind | Rule | Missing when | Label |
+|---|---|---|---|
+| task | `epic` | the task has no epic | No epic |
+| task | `goal` | the goal is blank | No goal |
+| task | `summary` | the description is blank or the auto line (`Created from …`, `Migrated from …`) | No summary: the description is the auto line |
+| task | `done_when` | blank or the auto `The linked work is live.` | No done-when |
+| task | `owner` | blank or a connector name (`github`, `kanban`, `orca`, `hermes-asks`, …) | No owner |
+| task, epic | `type` | `change_type` is null | No type |
+| task, epic | `type_unsure` | set by the AI below 0.5 confidence | Type unsure: AI says chore (42%) |
+| task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
+| epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link and no `spec_url` / `plan_url` | No goal / No design link / No plan link |
+| task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off, a list or heading, or a note to the agent; an epic's goal is also flagged over 95 characters (it no longer fits the board card's 3 lines) when the epic was created since the writing standard started (16 Dec 2026) | Goal is not one short sentence |
+| task | `description_plain` | the description before a `Details:` line has fewer than 2 or more than 5 sentences, a sentence over 25 words, headings, lists, tables or code, or is cut off | Description is not 2-5 short plain sentences |
+| task | `done_plain` | the done when (before its `Check:` line) has a line that is not a bullet, no outcome or more than 5, an outcome over 25 words, or a check over 25 words | Done when is not 1-5 short outcomes |
+| task | `check` | the done when has no `Check:` (or `One check at the end:`) last line, on a task created since the writing standard started (16 Dec 2026) | No one check at the end |
+| pr | `key` | an open, not live pull request names no key (no `task_key`/`epic_key`, no key in its title) and closes no issue | No [KEY-n] or closes link |
+
+Decision tasks, done and canceled tasks and epics, and tasks of canceled epics never list. With the
+Worker variable `FORMAT_SINCE` (epoch seconds) set, rows created before it are not checked; unset,
+every open row is.
+
+**Change type.** `change_type` is `enhancement|bug|tech-debt|chore|security` or null; `change_class`
+is derived: `initiative` for `enhancement`, `operational` for the rest. It is not the task's `type`
+(`task|bug`) and not `work_kind` (`code|other`). `change_type_source` says who set it: `label` (a label
+of a linked GitHub issue or pull request: `enhancement`/`feature`, `bug`, `tech-debt`, `chore`/`docs`/
+`dependencies`, `security`; security wins, several other types give none), `commit_prefix` (the title
+prefix of the oldest linked pull request that has one, else of the task's own summary: `feat` → enhancement, `fix` → bug,
+`refactor`/`perf` → tech-debt, `chore`/`docs`/`ci`/`build`/`style`/`test` → chore, `security` or a
+`security` scope → security), `ai` (the cron's model pass, with `change_type_confidence` its
+probability) or `manual` (set through the write API, never overwritten). A label beats a prefix, both
+beat the AI. The cron applies the rules every run; the AI pass runs only when the Worker variable
+`WORK_TYPE_AI` is `on` and the Workers AI binding `AI` exists (at most 25 tasks and epics per run).
+Every change writes a `task.updated` / `epic.updated` event (actor `work-type`).
+
+**Likely duplicates.** Recurring upkeep links to one standing task per routine. The cron flags an open
+task whose summary names a revision (`rev 13`, `revision 4`, a bump, a version, a date, a week number)
+when an older per-revision task of its project names the same routine: the same summary without the commit prefix,
+keys, `rev N`, numbers and punctuation, or at least 80% of the routine words of the shorter one (words
+such as `sync`, `live`, `routine`, `docs` do not count). `likely_duplicate_of` is the oldest such task (a
+`task.updated` event, actor `filing-format`). Decision tasks are never flagged or used.
+
 ## Decisions
 
 A decision record is the ADR-style record of one ask: question, options, pick, answer, who answered
-and how, status and outcome. Its code is the ask item's `reply_code`; one row per code.
+and how, status and outcome. Its code is the ask item's `reply_code`; one row per code. `pick` is the
+asking agent's recommendation (an option's text or letter), never the owner's choice: the answer route leaves
+it alone. The web tags that option "Recommended" (on the answer form and the read-only rows, nothing
+preselected) and, once answered, tags the option the `answer` names "Your answer".
 
 Ingest: an item with `question` and `reply_code` may carry `decision`, an object with keys `task`
 (`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
 expired, dropped`; default `open`), `answer`, `answered_by`, `answered_via` (`loopboard` or
 `telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused),
-`outcome_evidence`, `context`, `context_source` and `context_drafted` (a boolean; other types are 422). Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
+`outcome_evidence`, `context`, `context_source`, `context_drafted` (a boolean; other types are 422) and
+`asked_in`. Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
 Content is lenient and never an error: `options` are stripped, blanks dropped, each cut to 80
 characters, the first 6 kept; `pick` is kept when it is one of the options or an option letter
 (`^[a-z]{1,2}$`), else dropped; `answer` and `outcome_evidence` are cut to 300 characters;
@@ -359,27 +667,54 @@ is shown as having none, never a guess. An open decision takes a later `context`
 mark (an identical one writes nothing, so a drafted context gives way to the asker's own), and a payload
 without `context` keeps the stored one. A decision that is no longer open keeps its context.
 
+Where it was asked: `asked_in` is an object `{kind, name, ref}` (no other keys; `kind` required, `name` and
+`ref` optional strings). `kind` is `orca_chat`, `orca_worker`, `telegram` or `job`; another kind is dropped
+and counted. `name` is the name its owner knows the place by (the Orca chat's title, the Telegram topic, the
+job), one line cut to 120 characters; `ref` is its reference (the Orca chat id, the Orca dispatch id, the
+Telegram thread id, the job id), cut to 100. A sent `asked_in` that differs from the stored one replaces it at
+any status, with no event and without touching the decision's card; a payload without it keeps the stored
+one. Reads show `kind` and `name` only.
+
 Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
 yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs
 `outcome_evidence`) or `failed` (needs a reason in `outcome_evidence`). A terminal row (`done, failed,
-moot, expired, dropped`) is never edited. Answering an answered row with other text writes
+moot, expired, dropped`) is never edited, with one exception: an unanswered close (`moot`, `expired`,
+`dropped`) moves back to `open` when its own source sends `open` again (the asker reopened a wrong close);
+its `status_at` is the time of the reopen. Answering an answered row with other text writes
 `decision.follow_up` and keeps the answer. Any other move changes nothing: `decision_rejected` goes
 up and one `decision.rejected` event is stored (the same refusal once). Replaying an identical
 payload writes no event. A decision first seen already decided with `answered_at` keeps that time
 as its `created_at` and `status_at`.
 
+Ask task: when a decision's status changes (by ingest, a decision first seen closed, or the answer route),
+the task made from its ask moves with it in the same batch: `answered` (and `picked_up`, `done`, `failed`)
+closes it `done` with `done_confirmed_at` set (the answer is the confirmation), `moot`, `expired` or
+`dropped` cancel it, and a reopened decision moves it back to `todo`. Only an open task closes and only a
+closed one reopens, so a task closed by hand while its decision is open stays closed; other tasks that
+carry the same reply code, and merged tasks, are left alone. Each move writes one `task.status_changed`
+event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and its outcome
+(`Decision D-12 answered`, `Decision D-12 reopened`). Migration 0009 closed the ask tasks of the
+`hermes-asks` source whose decision had already closed, the same way (actor `migration`).
+
 Link rule, on creation, stopping at the first step that gives exactly one task: the `task` key when it
-names a task or epic of the item's project; one known Loopboard key in the question or options
-(`text`); one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
+names a live task or epic of any project (`task`); one known Loopboard key of any project in the question
+or options, or, when they name several, exactly one of the item's project (`text`); the item the `target`
+names, when it is stored with a live task in any project: a `kanban` card (`card_id`), a `github` pull
+request or `github-issues` issue (`pr`), a `paperclip` issue (`tracker_key`); then, within the item's
+project only, one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
 matching a `github` item of the project (`pr`); one tracker key such as `ABC-123` in the title of one item
-of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match.
+of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match. A
+decision linked to a task or epic of another project takes that project (the asker's project is often a
+guess). The rule runs once, when the decision is created, so a decision that has a task, an epic or a
+project set by filing keeps it.
 `link_how` is one of `task, text, card_id, pr, tracker_key, project, manual, none`; `manual` is set by
 filing. The default `target` is the linked task's single open kanban or GitHub link, else `thread`.
 
-A closed ask with no `project_key` is Unsorted. Closed means the item is in a closed category (`done` or
-`canceled`) and its `decision` status is not `open`. Ingest stores the decision with `project_id`, `task_id`
-and `epic_id` all null and `link_how` `none`: the link rule is skipped (a `task` key is counted as unknown),
-and no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
+A closed ask with no `project_key` is Unsorted unless the link rule finds its card. Closed means the item is
+in a closed category (`done` or `canceled`) and its `decision` status is not `open`. Ingest runs the link
+rule's `task`, `text` and `target` steps (any project); a match stores the decision on that task or epic in
+its project. With no match the decision is stored with `project_id`, `task_id` and `epic_id` all null and
+`link_how` `none` (a `task` key is counted as unknown). Either way no item row and no task are made. It is listed by `GET /api/decisions?unsorted=1` and by the mirror. An
 open ask with no `project_key` is still 422. The ask's own ingest never moves a decision that already has a
 project; filing (below) is how an Unsorted decision gets one, and so is an ingest item that names its code in
 `decision_codes` (see [POST /api/ingest](#post-apiingest): only an Unsorted, same-project or default-project
@@ -395,15 +730,21 @@ decision.rejected, decision.corrected`.
 
 Decision view: `reply_code, question, answer_how, options, pick, status, answer, answered_by,
 answered_via, answered_at, target, link_how, outcome_evidence, status_at, project_key, task_key,
-epic_key, context, context_source, context_drafted, asked_at, delivered_at, too_late_at, answer_at, events` (`context`
+epic_key, context, context_source, context_drafted, asked_at, asked_in, delivered_at, too_late_at, answer_at,
+answer_posted_to, events` (`context`
 and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
-real created time; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
+real created time; `asked_in` is `{kind, name}` (where it was asked, `name` possibly null) or null when not known; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
 that the answer reached the agent that asked (see
 [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`
-is null for a `thread` target, else `{source, ref, url}` for a decision owned by its source (`kanban:`, `paperclip:`
-or `github:` target), where it is answered: `url` is the linked item's URL, for GitHub the public issue URL when no
-item is linked, else null; `events` the newest 20 as `{at, kind, actor, via, payload}`).
+is `{source, ref, url}` for a decision owned by its target, where it is answered: a `kanban:`, `paperclip:` or
+`github:` target of a decision that system's own connector sent (source `kanban`, `paperclip`, or `github` /
+`github-issues`); `url` is the linked item's URL, for GitHub the public issue URL when no item is linked, else null.
+It is null for a `thread` target and for any target its source does not own, such as a Hermes ask (source
+`hermes-asks`) registered with `on_answer`: that target only says where Hermes posts the answer after delivery,
+and the asking agent still gets the answer from Loopboard. `answer_posted_to` names such a target in the same
+`{source, ref, url}` shape, and is null when there is none or the target owns the decision; `events` the newest 20
+as `{at, kind, actor, via, payload}`).
 
 ### POST /api/decisions/{reply_code}/answer
 
@@ -423,15 +764,16 @@ them is needed. `text` alone is allowed on any decision: on one with options it 
 web's "Other" choice), stored as `answer` with no `pick`. `expected_seq` (0 or more) is the
 decision's change sequence the caller saw; when sent, the write is a compare-and-set on it (a mismatch is
 409 `stale_seq`), so the first answer wins across both channels. It sets `status` `answered`, `answer` (the
-text when given, else the chosen option's text), `pick` (the letter), `answered_by`, `answered_via`,
-`answered_at` and `status_at`, moves the sequence above every other row so [the mirror](#get-apidecisions)
-returns it, and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
+text when given, else the chosen option's text), `answered_by`, `answered_via`,
+`answered_at` and `status_at` (never `pick`: it stays the agent's recommendation), moves the sequence above every other row so [the mirror](#get-apidecisions)
+returns it, closes the decision's ask task `done` (see [Decisions](#decisions)), and writes one `decision.answered` event (`option`, `text`, `expected_seq`, `who`) whose `via` is
 `telegram` for the relay and `loopboard` for Access, and whose `actor` is the token name or the email.
 Returns the decision view.
 Follow-up answers on an answered decision are not handled: they are 409. A decision whose `answer_at` is set (its
-target is a Kanban card, Paperclip issue or GitHub PR) is answered at that source: an Access answer is 409
+target is a Kanban card, Paperclip issue or GitHub PR whose own connector sent it) is answered at that source: an Access answer is 409
 `{"error": "answer_at_source", "decision": view}` and writes nothing, because nothing carries it there. The relay's
-answer is still taken (Telegram forwards it to the asking thread itself).
+answer is still taken (Telegram forwards it to the asking thread itself). A decision with only `answer_posted_to`
+(a Hermes ask whose answer is also posted to a card, PR or issue) is answered here like any other.
 
 Status codes: 200 answered; 403 neither an Access session nor the relay token; 404 flag off or unknown code; 409
 `{"error": "already_answered", "decision": view}` when the decision is not open (including a lost race),
@@ -537,7 +879,7 @@ missing epic, task or project is a tool result with `isError: true` and the REST
 | `get_board` | `project?`, `waiting_on?` (agent\|human\|source) | `GET /api/board` |
 | `get_needs_you` | `project?` | `GET /api/needs-you` |
 | `get_stalled` | `project?`, `waiting_on?` | `GET /api/stalled` |
-| `get_unfiled` | `project?` | `GET /api/unfiled` |
+| `get_unfiled` | `project?` | `GET /api/unfiled` (open items) |
 | `get_epic` | `key` | `GET /api/epics/{key}` |
 | `get_task` | `key` | `GET /api/tasks/{key}` |
 | `get_project_tasks` | `project` | `GET /api/projects/{project_key}/tasks` |
@@ -564,11 +906,15 @@ key exists.
 
 Body: `{"title", "goal", "stage"? (idea|spec|plan|build|review|ship), "owner"?, "next_step"?,
 "waiting_on", "home_url"?, "spec_url"?, "plan_url"?, "manual_column"? (backlog|todo|canceled),
-"question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80)}`. URL fields accept only `http://` or `https://` (else 422).
+"question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80), "change_type"?
+(enhancement|bug|tech-debt|chore|security, stored as `manual`; `null` in a PATCH clears it and hands it back to the
+AI pass; see [Filing format](#get-apiformat))}`. URL fields accept only `http://` or `https://` (else 422).
 Ask fields are stripped and blank counts as missing. An epic whose `waiting_on` is `human:…` needs
 `question` and `answer_how`: 422 `An epic waiting on a human needs a question and how to answer.`
 `goal` is the epic's description (shown as "Description" in the UI): required, at most 2000
-characters, stored stripped; missing, null, empty or whitespace-only is 422.
+characters, stored stripped; missing, null, empty or whitespace-only is 422. Its first paragraph is the
+epic's goal, one short sentence on the outcome in at most 95 characters, so it shows whole on the board card
+(docs/design-writing-standard.md; flagged, never refused).
 `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`) is required unless
 `manual_column` is `canceled` (422 otherwise). Epic keys are `<PROJECT>-E<n>`, numbered per
 project from 1. 201, 404 unknown project.
@@ -625,7 +971,8 @@ Task keys are `<PROJECT>-<n>`, numbered per project from 1, separate from epic k
 (`<PROJECT>-E<n>`). Task routes return the task card as `GET /api/projects/{project_key}/tasks`
 shows it. Every task write records events (`task.created`, `task.updated`, `task.status_changed`,
 `task.done_confirmed`, `task.merged`, `item.linked`, `item.unlinked`) and recomputes the epics it
-touches.
+touches. A `task.updated` event (and an ingest's `item.updated`) records each changed field as
+`{"from": old, "to": new}`; events written before that hold only the new value.
 
 ### POST /api/projects/{project_key}/tasks
 
@@ -636,7 +983,8 @@ of `a-z 0-9 -`, 1-32 characters each; duplicates are merged), "owner" (max 100),
 "answer_how"? (max 200), "reply_code"? (max 80, the exact text the Copy button copies), "ask_kind"?
 (decide|review|release|confirm, default decide when a question is set), "not_before"? (epoch
 seconds; the ask shows under Later until then), "work_kind"? (code|other: what review needs, a pull
-request or an artifact; see [Evidence](#get-apievidence))}`. Strings are stripped; a blank
+request or an artifact; see [Evidence](#get-apievidence)), "change_type"? (enhancement|bug|tech-debt|chore|security,
+stored as `manual`; see [Filing format](#get-apiformat))}`. Strings are stripped; a blank
 required field is 422; a blank ask field counts as missing. A task whose `waiting_on` is
 `human:…` needs `question` and `answer_how`: 422
 `A task waiting on a human needs a question and how to answer.` Tasks made by ingest or filing
@@ -644,13 +992,22 @@ are exempt; Needs you gives them a standard question. `epic_key` must be an epic
 `item_id` the item is linked to the new task. The status starts at `todo`; the reporter is the
 caller. 201, 404 unknown project or item, 409 if a concurrent create took the key.
 
+Agents filing a task write `goal`, `description` and `done_when` in the writing standard
+(docs/design-writing-standard.md): a one-sentence goal on the outcome, a description of the problem, who it
+is for and what changes in 2 to 5 short plain sentences (specifics after a `Details:` line, at most 6 short
+lines, each fact once), and a done when of 1 to 5 `- ` outcomes that ends with the one check at the end as
+its last line, `Check: ...`. Text off the standard is stored as sent and flagged in
+[Filing format](#get-apiformat).
+
 ### PATCH /api/tasks/{key}
 
 Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key,
-work_kind` (`null` clears it) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
+work_kind` (`null` clears it), `change_type` (stored as `manual`; `null` clears it and hands it back to the
+rules and the AI) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
 task with both (422 with the message above); other patches to older tasks still work. `goal: null`
-clears the goal. `labels` replaces the task's whole label set (labels are per project and created on
+clears the goal. A change of `goal`, `description` or `done_when` stops the task following its source's
+text ([design-source-text.md](design-source-text.md)). `labels` replaces the task's whole label set (labels are per project and created on
 first use); omit it to leave the set unchanged, `[]` empties it, null is 422. A label change writes a
 `task.updated` event carrying `labels`. Null is 422 for fields that cannot be null; `waiting_on` cannot be null while the task is open; an empty body is 422.
 200, 404 unknown task or epic.
@@ -665,8 +1022,10 @@ an agent's leaves the task in review awaiting confirmation. A merged task stays 
 ### POST /api/tasks/{key}/confirm-done
 
 No body, `Content-Type: application/json` required (415 otherwise). A human confirms a task an
-agent moved to done. 200, 403 for an agent, 404 unknown task, 422 if the task is not awaiting
-confirmation.
+agent moved to done. A linked task (one whose status follows its links) can be confirmed too, for example after
+its agent validated it: it becomes `done` (reason "Confirmed done by a human") whatever its links say from then
+on; the `task.done_confirmed` event carries `over_links: true`. 200, 403 for an agent, 404 unknown task, 422 if an
+unlinked task is not awaiting confirmation or a linked task is already done, canceled or merged.
 
 ### POST /api/tasks/{key}/merge
 
@@ -687,6 +1046,57 @@ canceled task.
 
 No body. The item goes back to Unfiled (`filing` `unfiled`, no task or epic). Returns the item
 row. 200, 404 unknown item.
+
+Moving an item off a task (unlink, ignore, or a link to another task) and moving a task out of an
+epic record that subject and old target in [Filing suggestions](#filing-suggestions) (`dismissed`, or
+`moved` for an auto-filing), so the auto-filer never files it straight back.
+
+## Filing suggestions
+
+The auto-filing run ([design](design-auto-filing.md)) runs in the 15-minute cron when the Worker
+variable `AUTO_FILING` is `suggest` or `auto` (unset or `off`: nothing). It matches unfiled items to
+the tasks of their own project and open tasks without an epic to the epics of their own project.
+With `auto`, sure matches are filed (at most 100 per run): actor `auto-file`, via `auto`, an
+`item.linked` or `task.updated` event whose payload carries `"auto": true`, the `score` and the
+`reasons`; the rest are stored as suggestions (at most 3 per subject). With `suggest`, nothing is
+filed and sure matches are suggestions with `sure: true`. A subject with an `auto`, `undone` or
+`moved` record is never filed automatically again, and a `dismissed`, `undone` or `moved` target is
+never suggested again for it.
+
+### GET /api/filing-suggestions
+
+Scope `read`. `?project=KEY` limits every list to one project. Returns `{"items": [...], "tasks":
+[...], "auto": [...]}`:
+
+- `items`: open suggestions for items still `unfiled`, newest item first, then by `rank`:
+  `{id, item_id, project_key, target_key, target_title, target_epic_key, score, rank, sure, reasons}`.
+- `tasks`: open suggestions for tasks still without an epic: `{id, task_key, task_summary,
+  project_key, target_key, target_title, score, rank, sure, reasons}`.
+- `auto`: auto-filings of the last 14 days still in state `auto`, newest first: `{id, subject_type,
+  score, reasons, filed_at, item_id, title, url, task_key, project_key, target_key, target_title}`
+  (`item_id`/`url` for items, `task_key` for tasks; `title` is the item title or the task summary).
+
+`score` is 0..1, `rank` 1..3, `reasons` a list of short strings. 200.
+
+### POST /api/filing-suggestions/{suggestion_id}/accept
+
+Scope `write`, no body (`Content-Type: application/json`, else 415). Files the subject to the target
+of an open suggestion: the item is linked to the task as
+[POST /api/items/{item_id}/link](#post-apiitemsitem_idlink) does, or the task moves into the epic.
+The record becomes `accepted` (with `decided_by`) and the subject's other open suggestions are
+removed. Returns the record. 200, 404 unknown suggestion, 409 not open, or the subject is already
+filed.
+
+### POST /api/filing-suggestions/{suggestion_id}/dismiss
+
+Scope `write`, no body. "Not this": the open suggestion becomes `dismissed` and is never made again.
+Returns the record. 200, 404, 409 not open.
+
+### POST /api/filing-suggestions/{suggestion_id}/undo
+
+Scope `write`, no body. Undoes an auto-filing: the item goes back to Unfiled, or the task back to No
+epic; the record becomes `undone`. 409 when the record is not `auto`, or when the subject was moved
+since (the record then reads `moved`). Returns the record. 200, 404.
 
 ## Doc links (scope `docs`)
 
@@ -710,3 +1120,140 @@ duplicated. A merged-away task key writes to the task it was merged into. Record
 Returns `{"subject": "<key>", "links": [{kind, ref, title, role, added_by, added_at}]}`, this
 writer's links. 200, 404 unknown task or epic, 422 bad body. Not part of `/api/ingest`.
 
+## Old keys of moved work
+
+Epics and tasks moved to another project (`worker/scripts/move_project.py`, see
+[design-project-moves.md](design-project-moves.md)) keep their rows and get the target project's next keys;
+each old key is stored in `key_redirects` (migration 0013). Then:
+
+- `GET /api/tasks/{key}` and `GET /api/epics/{key}` with an old key answer as for the current key, plus
+  `redirected_from`; the task and epic writes (`PATCH`, status, confirm-done, merge) accept an old key too and
+  act on the moved row. The runner queue and the decision routes take current keys only.
+- Ingest resolves an old `task_key` or `epic_key` (a title prefix) to the moved task or epic.
+- A project never hands out a key it gave away: new task and epic keys count the moved keys' numbers.
+
+## Runner queue
+
+One outbound queue per runner (`hermes`, `orca`): the owner's answers, send-backs, revision requests and
+cancels wait here for the runner that owns the task. The runner pulls them (nothing reaches into the runner's
+machine), acts on its own record and acknowledges twice: `delivered` (it reached the runner's agent) and
+`acted` (the runner reopened, revised or canceled its own record). Loopboard never writes into a runner's own
+system. Design: [design-runner-queue.md](design-runner-queue.md).
+
+Who owns a task comes from its links. The task's origin item decides first, then its newest open link:
+
+| link source | runner | `target` (what the runner acts on) |
+| --- | --- | --- |
+| `kanban` (a card) | `hermes` | `kanban:<card id>` |
+| `hermes-asks` (an ask) | `hermes` | `hermes-ask:<reply code>` |
+| `orca` (an item, or one of its workers) | `orca` | `orca:<bot>#<n>` (a worker is addressed by its item) |
+| `paperclip` | none: tracked only, answered at its source | |
+
+A task with a Paperclip origin, or only Paperclip links, is tracked only: it has no queue and shows its
+source link instead. A task with none of these links has no runner.
+
+Reviews: a task waiting on a human (`waiting_on` `human:*`) with an open PR waiting on his review (a `github` link
+in `review`, not merged, whose own `waiting_on` is `human:*`: the PR the task page tags "Your review") gets review
+actions, with or without a decision: `merge`, `send_back` and `close`, each about that PR. With several such PRs the
+task's origin PR comes first, then the newest activity. A PR whose checks are running (`source:CI`), whose checks
+failed (back with its agent) or that is a draft takes no review actions, so a task with only such PRs has no
+`review`: `merge` and `close` answer 409 `no_review`, and its own actions (below) stay.
+A review goes to the runner whose open record (an open Kanban card or Orca item, origin first) owns the work, with
+that record as `target`. A PR that no open runner record owns, such as a Paperclip agent's PR or one with no runner
+link, goes to `hermes` with the PR itself as `target` (`github:<owner>/<repo>#<n>`); when the task has a Paperclip
+link, `relay` names it (`paperclip:<issue>`) and Hermes relays the message there, since Paperclip is tracked only.
+Merging stays the owner's act and is only queued: the runner merges, Loopboard never does.
+
+Validation: `validate` asks the task's agent to check each done-when outcome and the one check at the end (met, not met or
+can't tell, with evidence) and reply. It goes to the task's runner; a task no runner owns but with a review goes where the review
+goes (validating only reads). The runner sends the agent's reply with its `acted` ack, and the message view carries
+it as `reply`.
+
+Nudge: `comment` is a short note from the owner to the agent that owns the task (the task page's nudge box). It
+needs text and goes to the task's runner like `revise`, never to a review's runner, also when no agent is working
+(the runner reopens its own record). The runner delivers it as one turn to that agent and sends the agent's reply
+with its `acted` ack. It ships switched off: until the Worker var `NUDGE_ENABLED` is `true`, a `comment` answers
+409 `nudge_off`, because a runner that does not know the kind would read it as a send-back.
+
+Bump box (GitHub issue #30): a nudge for an open task that has no runner record (no Kanban card, Hermes ask or
+Orca item). It is off unless the private Worker var `BUMP_AGENTS` holds a JSON object of agent name to runner, for
+example `{"<agent>": "hermes", "<other agent>": "paperclip"}` (names compared without case; a string holding the
+JSON or a JSON object both work; absent, blank or invalid is off). The runner comes from the task's `waiting_on`
+agent (`agent:<name>`), never from `owner`. A name mapped to `hermes` or `orca` goes to the Hermes runner with the
+task itself as target, `task:<KEY>` (Orca can only reach an existing item), and only as a `comment`; a name mapped
+to `paperclip`, or one missing from the map, gets no runner (409 `no_runner`, as before). A message whose target is
+`task:<KEY>` also carries the brief the runner needs without a read token: `task_goal`, `task_description` (cut to
+1,500 characters), `task_url` (the task's page) and `task_notes` (the task's doc links as `{"kind", "ref", "title",
+"role"}`, never the notes' text). No other message carries these keys.
+
+A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
+"decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
+"acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
+`validate` or `comment`; `pr`, `pr_url` and `relay` are set on review messages only; `reply` is the agent's reply (null until it
+sends one); `task_criteria` lists the task's done-when outcomes, then its one check at the end as `Check: ...` (what a validation checks; empty when none); `state` is `queued`, `delivered` or `acted`.
+
+Answers: an Access answer ([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)) to a
+decision from the `hermes-asks` source also queues one `answer` message for `hermes` (target
+`hermes-ask:<code>`, text the stored answer). Its delivery follows the decision's own events
+([POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)): `decision.delivered` or
+`decision.too_late` mark it delivered, `decision.picked_up`, `decision.done` or `decision.failed` mark it acted
+on, so the Hermes runner keeps delivering answers the way it already does and does not ack them here.
+A relay (Telegram) answer queues nothing: it reached the asking thread already.
+
+The runner routes take a token whose scopes are exactly `runner:<name>` (made with
+`make_token.py --scopes runner:orca`). A signed-in Access session holds no runner scope (403). When the site
+sits behind Cloudflare Access, `/api/runners/` needs its own path-scoped Access app with a `bypass` policy (a
+copy of the `/api/ingest` one), so a runner's bearer token reaches the Worker; the token is the gate there.
+
+### GET /api/tasks/{key}/messages
+
+Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_url", "review", "can_send",
+"messages"}`. `review` is `{"pr", "url", "runner", "target", "relay"}` when the task offers review actions (see
+[Runner queue](#runner-queue)), else null.
+`runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
+link) for a Paperclip task. `can_send` says whether this caller may queue (a human: an Access session or a
+`human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
+While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
+- an open task with no runner record that waits on a mapped agent: `runner` `hermes`, `target` `task:<KEY>`, plus
+  `"unlinked": true` and `"agent"` (the name from `waiting_on`);
+- one that waits on an agent mapped to `paperclip` or not in the map: `"no_runner": "paperclip" | "unknown"`,
+  `"agent"`, and `"source_status"`; `source_url` is then the record's link;
+- a Paperclip task (`tracked_only`): `"agent"` (null when it waits on no agent) and `"source_status"`.
+
+`source_status` is where the task stands at its source, from the record the board already holds (no call out):
+its Paperclip issue, else its GitHub PR or issue (origin first, then newest), as `{"source", "ref", "url",
+"status", "category", "synced_at"}` (`status` the source's own word, `synced_at` when the sync last brought a change
+of it), or null when it has neither.
+
+### POST /api/tasks/{key}/messages
+
+Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
+`{"kind": "send_back" | "revise" | "cancel" | "merge" | "close" | "validate" | "comment", "text"?}`. `text` is trimmed
+(inner spaces folded), at most 500 characters; `send_back`, `revise` and `comment` need it (422 without), the others
+may go without. On a
+task with a review, `send_back`, `merge` and `close` are about its PR and go where the review goes (a Paperclip
+task included); every other message goes to the task's runner (a `validate` on a task with no runner but a review
+goes where the review goes). Queues one message and records one
+`task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
+message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review), `no_runner` (no runner link),
+`no_review` (`merge` or `close` with no open PR waiting on a human), `merged` (a merged-away task) or `nudge_off` (a
+`comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
+
+### GET /api/runners/{runner}/messages
+
+Runner token (`runner:<runner>`) only. The runner's messages not yet delivered, oldest first:
+`{"messages": [view]}`, at most `limit` (1-50, default 50). A delivered message leaves the pull; the runner
+still acks it `acted` later. 404 unknown runner; 403 another runner's token, any other token, or an Access
+session.
+
+### POST /api/runners/{runner}/messages/{mid}/ack
+
+Runner token (`runner:<runner>`) only. Body `{"state": "delivered" | "acted", "evidence", "reply"?}`; `evidence`
+(1-300 characters, trimmed) says how (`turn queued in <session>`, `orca item 7 reopened`). `reply` (at most 4000
+characters, line breaks kept, ends trimmed) is the agent's answer, such as a validation's per-criterion result; it
+comes with `acted` only (422 with `delivered`) and is stored with the first `acted` ack. `delivered` sets
+`delivered_at` once; `acted` sets `acted_at` once and `delivered_at` too when it was not set. A repeated ack
+changes nothing and returns 200 with the current view (the first evidence stands). Each first ack writes one
+task event, `task.message_delivered` or `task.message_acted` (`{message, evidence}`, plus `reply` when sent).
+Returns the message view.
+404 unknown message, or a message of another runner; 422 bad body.

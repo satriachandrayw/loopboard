@@ -3,9 +3,11 @@ import type { MouseEvent } from 'react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
+import AskedIn from '../components/AskedIn'
 import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
+import { useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { setProject, useHash, useProjects, useRoute } from '../project'
 
@@ -86,7 +88,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
       </div>
       <div className="meta">
         {r.kind === 'release' ? (
-          <><span className="src">{r.project_key}</span>{` ${n} ${n === 1 ? 'change' : 'changes'} merged, not live`}</>
+          <><span className="src">{r.project_key}</span>{` ${n} merged, waiting for the release`}</>
         ) : (
           <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
         )}
@@ -95,6 +97,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <ControlsHere.Provider value={live}>
           <Question ask={r}>
             {r.context && <p className="ctx">{r.context}</p>}
+            {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
             <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
               onAnswered={() => onAnswered(r)} onLive={setLive} />
           </Question>
@@ -133,7 +136,7 @@ function Detail({ row }: { row: NeedsYouRow }) {
         <AnswerBox ask={row} controls={false} />
         {row.kind === 'release' ? (
           <section className="card box">
-            <h2 className="bh">Merged, not live</h2>
+            <h2 className="bh">Merged, waiting for the release</h2>
             <ReleaseItems row={row} />
           </section>
         ) : (
@@ -209,6 +212,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     window.addEventListener(REFRESH_EVENT, onChange)
     return () => window.removeEventListener(REFRESH_EVENT, onChange)
   }, [load])
+  // Back on the tab: the same quiet reload (#35).
+  useLiveRefresh(load)
   // An answered row leaves at once (the server hides answered decisions); the reload then confirms it.
   const answered = (r: NeedsYouRow) => {
     setData((d) => d && {

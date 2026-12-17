@@ -1,0 +1,133 @@
+// One activity row as one line (task page F; the owner, 14 Dec 2026: "make the activity to be one-liner as possible").
+// `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
+// `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
+// `wrap`: an answer the owner gave is never cut, so its row may wrap.
+import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
+import { isNudge } from './nudge'
+import { QUEUE, targetName } from './runnerQueueCopy'
+import type { ActivityRow, TaskLink } from './types'
+
+export interface RowLine {
+  line: string
+  detail: string[]
+  tag: string | null
+  wrap: boolean
+  href?: string
+  // What the link in the opened row is called (`PR #5`), when there is one.
+  name?: string
+}
+
+const SHORT: Record<string, string> = {
+  github: 'PR', 'github-issues': 'Issue', kanban: 'Card', orca: 'Orca', paperclip: 'Paperclip', 'hermes-asks': 'Ask',
+  asks: 'Ask', 'hermes-threads': 'Thread',
+}
+const NUMBERED = new Set(['github', 'github-issues'])
+const REPO_NUM = /^(.+)#(\d+)$/
+
+// How many repositories the task's pull requests come from: the row names the repository only when it is more than one.
+export function prRepos(links: TaskLink[]): number {
+  return new Set(links.filter((l) => l.source === 'github').map((l) => REPO_NUM.exec(l.external_id)?.[1] ?? l.external_id)).size
+}
+
+// An Orca item's id is `<bot>#<n>`, a worker's `<bot>#<n>/<dispatch>`: named in plain words by the item's number.
+const ORCA_ID = /^(?:[^#/]+#)?(\d+)(\/.+)?$/
+
+function shortName(source: string, externalId: string | null | undefined, repos: number): string {
+  const kind = SHORT[source] ?? source
+  if (!externalId) return kind
+  const o = source === 'orca' ? ORCA_ID.exec(externalId) : null
+  if (o) return `Orca item ${o[1]}${o[2] ? ', worker' : ''}`
+  const m = NUMBERED.has(source) ? REPO_NUM.exec(externalId) : null
+  return `${kind} ${m && repos <= 1 ? `#${m[2]}` : externalId}`
+}
+
+const toValue = (v: unknown) => (v && typeof v === 'object' && 'to' in v ? (v as { to: unknown }).to : v)
+const join = (parts: (string | null | undefined)[]) => parts.filter((p) => p && p.trim()).join(' · ')
+
+function tagOf(actor: string | null | undefined): string | null {
+  if (!actor) return null
+  if (actor.includes('@') || actor.startsWith('human:')) return 'You'
+  if (actor.startsWith('agent:')) return personName(actor)
+  return null
+}
+
+const DECISION_VERB: Record<string, string> = {
+  open: 'asked', answered: 'answered', picked_up: 'picked up', done: 'done', failed: 'failed', moot: 'closed as moot',
+  canceled: 'canceled', expired: 'expired',
+}
+
+const PROGRESS_KIND: Record<string, string> = { comment: 'Comment', report: 'Report', result: 'Result', blocked: 'Blocked' }
+
+// A nudge (a runner-queue `comment`) is three one-line rows: `You` and its text, then `Delivered to <agent>`, then
+// the agent's row `Acted · <reply>`. `agent` names the agent the task's links name; without it, the runner.
+function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string | undefined): RowLine {
+  const m = row.message!
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const text = m.text?.trim() ?? ''
+  const runner = QUEUE.runner[m.runner ?? ''] ?? m.runner ?? 'the agent'
+  const who = agent || runner
+  const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  if (row.kind === 'task.message_delivered') {
+    return { line: join([`Delivered to ${who}`, said(p.evidence)]), detail: [`Nudge: ${text}`], tag: null, wrap: false }
+  }
+  if (row.kind === 'task.message_acted') {
+    const reply = said(p.reply)
+    return { line: join(['Acted', reply ?? said(p.evidence)]), detail: [reply, `Nudge: ${text}`].filter((d): d is string => !!d),
+      tag: who, wrap: false }
+  }
+  // Only a human may send one, so the queued row is always the owner's. Opened, it says where it went and, until the
+  // agent acted, what it waits for (the delivered and acted rows follow it in the log).
+  // A task with no agent record is nudged as itself (`task:<KEY>`): Hermes opens a card for it, so it reads "new card".
+  const goes = said(p.target) ? `Goes to ${runner} (${targetName(String(p.target))})` : null
+  const waits = m.acted_at ? null : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
+  return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
+}
+
+export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
+  if (row.type === 'progress') {
+    // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
+    const name = shortName(row.source, row.external_id, repos)
+    const where = `${PROGRESS_KIND[row.kind] ?? 'Line'} on ${join([name, row.item?.title])}`
+    return { line: row.text, detail: [where], tag: runnerName(row.by), wrap: false, href: row.item?.url ?? undefined, name }
+  }
+  if (row.type === 'decision') {
+    const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
+    const answer = row.answer?.trim()
+    const yours = actorName(row.answered_by) === 'you' || (!row.answered_by && !!row.answered_via && !!answer)
+    const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
+      row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
+    return {
+      line: join([`${row.reply_code} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
+      detail, tag: yours ? 'You' : null, wrap: !!answer,
+    }
+  }
+  if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
+  // A rewrite's row says so; opened, it shows the original text of each field it changed.
+  const rewrite = row.kind === 'task.updated' ? rewriteOf(row.payload as Record<string, unknown> | null) : null
+  if (rewrite) return { line: rewrite.line, detail: rewrite.detail, tag: null, wrap: false }
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const d = describeActivity(row)
+  const texts = d.texts.map((t) => (t.label ? `${t.label}: ${t.body}` : t.body))
+  const tag = tagOf(row.actor)
+  const it = row.item
+  if (it && row.kind.startsWith('item.')) {
+    const name = shortName(it.source, it.external_id, repos)
+    const opened = NUMBERED.has(it.source) ? 'opened' : 'added'
+    let head: string
+    switch (row.kind) {
+      case 'item.created': head = `${name} ${opened}`; break
+      case 'item.linked': head = `${name} linked`; break
+      case 'item.unlinked': head = `${name} unlinked`; break
+      case 'item.filed': head = `${name} ${p.filing === 'ignored' ? 'ignored' : 'filed'}`; break
+      case 'item.deployed': head = `${name} went live`; break
+      default:
+        head = toValue(p.live_at) ? `${name} went live` : toValue(p.merged_at) ? `${name} merged` : join([name, d.changes[0]])
+    }
+    const extra = row.kind === 'item.updated' && !toValue(p.live_at) && !toValue(p.merged_at) ? d.changes.slice(1) : d.changes
+    return {
+      line: join([head, it.title]), detail: [...extra.filter((c) => !c.startsWith('Merged:') && !c.startsWith('Live:')), ...texts],
+      tag, wrap: false, href: it.url ?? undefined, name,
+    }
+  }
+  return { line: join([d.what, ...d.changes, d.texts[0]?.body]), detail: texts, tag, wrap: false, href: d.href }
+}

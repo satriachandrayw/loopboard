@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EpicDetail from './EpicDetail'
 import { clearToken } from '../token'
 import { resetAnswerFlag } from '../answerFlag'
+import { resetNoteConfig } from '../noteLinks'
 import { board, epicCard, posts, PROJECTS, stubApi, taskView } from '../test/api'
 import phoneCss from './taskDetail.css?raw'
 
@@ -22,7 +23,7 @@ function detail(flags: string[] = []) {
     ],
   }
 }
-beforeEach(() => { clearToken(); resetAnswerFlag() })
+beforeEach(() => { clearToken(); resetAnswerFlag(); resetNoteConfig() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('test_epic_detail_lists_tasks_and_add_task', async () => {
@@ -155,7 +156,7 @@ it('test_epic_page_mirrors_task_page_layout', async () => {
   expect(container.querySelector('.td-head .td-title')!.textContent).toBe('Epic')
   const side = container.querySelector('aside.td-side')!
   expect(side.getAttribute('aria-label')).toBe('Properties')
-  expect([...side.querySelectorAll('.prop dt')].map((d) => d.textContent)).toEqual(['Stage', 'Progress', 'Owner', 'Waiting on', 'Project', 'Links'])
+  expect([...side.querySelectorAll('.prop dt')].map((d) => d.textContent)).toEqual(['Stage', 'Progress', 'Change type', 'Format', 'Owner', 'Waiting on', 'Project', 'Links'])
   expect(side.querySelector('.td-main')).toBeNull()
 })
 
@@ -263,4 +264,96 @@ it('test_done_epic_keeps_stage_chip_and_docs_links_are_underlined', async () => 
   await screen.findByText('T-todo')
   expect(container.querySelector('.td-top .lbl')!.textContent).toBe('done')
   expect(phoneCss).toContain('.td-docs a { color: var(--acc); text-decoration: underline; }')
+})
+
+const EPIC_NOTE = { kind: 'note', ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design", role: 'design', added_by: 'hermes', added_at: 1 }
+const EPIC_URL = { kind: 'url', ref: 'https://docs.test/plan', title: 'Rollout plan', role: 'plan', added_by: 'hermes', added_at: 2 }
+const docsSection = () => screen.getByRole('heading', { name: 'Docs' }).closest('section')!
+
+it('test_epic_doc_links_show_and_notes_open_in_obsidian_when_a_vault_is_set', async () => {
+  stubApi({
+    '/api/health': { principal: 'me', obsidian_vault: 'team-notes', obsidian_prefix: 'wiki/' },
+    '/api/epics/DEMO-E1': { ...detail(), docs: [EPIC_NOTE, EPIC_URL] }, '/api/projects': PROJECTS,
+  })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
+  const note = await within(list).findByRole('link', { name: "Ann's Board - Design" })
+  expect(note.getAttribute('href')).toBe('obsidian://open?vault=team-notes&file=wiki%2Fdesigns%2FAnn%27s%20Board%20-%20Design')
+  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
+  const url = within(list).getByRole('link', { name: 'Rollout plan' })
+  expect(url.getAttribute('href')).toBe(EPIC_URL.ref)
+  expect(url.getAttribute('target')).toBe('_blank')
+  expect(within(list).getAllByRole('listitem').map((li) => li.querySelector('.ev-role')!.textContent)).toEqual(['Design', 'Plan'])
+  expect(within(docsSection()).queryByText('No docs linked.')).toBeNull()
+})
+
+it('test_epic_note_links_stay_plain_text_without_a_vault', async () => {
+  stubApi({ '/api/health': { principal: 'me' }, '/api/epics/DEMO-E1': { ...detail(), docs: [EPIC_NOTE] }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
+  expect(within(list).getByText(EPIC_NOTE.title).tagName).toBe('SPAN')
+  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
+  expect(document.querySelector('a[href^="obsidian:"]')).toBeNull()
+})
+
+it('test_epic_without_doc_links_still_says_no_docs', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), docs: [] }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(within(docsSection()).getByText('No docs linked.')).toBeTruthy()
+  expect(within(docsSection()).queryByRole('list', { name: 'Doc links' })).toBeNull()
+})
+
+it('test_epic_page_label_lists_the_asking_task_and_where_to_answer', async () => {
+  const d = detail(['blocked_needs_input'])
+  const ask = { task_key: 'DEMO-4', kind: 'pr', text: 'PR #238 waiting for your review', source: 'github', ref: 'owner/app#238', url: 'https://github.com/owner/app/pull/238' }
+  stubApi({ '/api/epics/DEMO-E1': { ...d, epic: { ...d.epic, needs_input: [ask] } }, '/api/projects': PROJECTS })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  const list = await screen.findByRole('list', { name: 'Needs your input' })
+  expect(list.textContent).toContain('PR #238 waiting for your review')
+  expect(list.querySelector('a[href="#/task/DEMO-4"]')).not.toBeNull()
+  expect(list.querySelector('a[href="https://github.com/owner/app/pull/238"]')!.textContent).toBe('Review app#238')
+})
+
+it('test_next_step_is_worked_out_from_the_tasks_and_links_where_to_act', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Start-when decision only.',
+    next_up: { kind: 'ask', task_key: 'DEMO-4', title: 'Approve the copy',
+      ask: { kind: 'question', text: 'Ship the new copy?', url: null, ref: null, source: null } } } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const line = document.querySelector('.td-next')!
+  expect(line.textContent).toBe('Next step Answer DEMO-4: Ship the new copy?')
+  expect(line.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-4')
+  expect(screen.queryByText(/Start-when decision only/)).toBeNull()
+})
+
+it('test_no_next_step_line_when_there_is_nothing_to_say_even_with_a_stored_line', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Start-when decision only.',
+    next_up: null } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(document.querySelector('.td-next')).toBeNull()
+  expect(screen.queryByText(/Next step/)).toBeNull()
+  expect(screen.queryByText(/Start-when decision only/)).toBeNull()
+})
+
+it('test_next_step_from_an_older_server_without_next_up_shows_no_line', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Hand-written.' } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  expect(document.querySelector('.td-next')).toBeNull()
+})
+
+it('test_next_step_line_is_one_line_wide_two_on_the_phone_with_the_whole_text_on_hover', async () => {
+  stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic,
+    next_up: { kind: 'in_progress', task_key: 'DEMO-2', title: 'Build the form', ask: null } } } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByText('T-todo')
+  const a = document.querySelector('.td-next a')!
+  expect(a.getAttribute('title')).toBe('DEMO-2 in progress: Build the form')
+  // One line on a wide page, two on the phone; the whole line is the link's title and the task page it opens.
+  expect(phoneCss).toMatch(/\.td-next\s*\{[^}]*-webkit-line-clamp:\s*1;/)
+  expect(phoneCss).toMatch(/@media \(max-width: 640px\) \{\s*\/\*[^*]*\*\/\s*\.td-next \{ -webkit-line-clamp: 2;/)
 })

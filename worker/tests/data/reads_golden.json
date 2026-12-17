@@ -92,9 +92,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 50,
@@ -269,9 +271,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 122,
@@ -577,7 +581,7 @@
    "kind": "release",
    "id": 2,
    "ref": "release:SAMPLE",
-   "title": "Sample app: 1 change merged, not live",
+   "title": "Sample app: 1 merged, waiting for the release",
    "project_key": "SAMPLE",
    "epic_key": null,
    "url": null,
@@ -607,7 +611,7 @@
    "kind": "release",
    "id": 3,
    "ref": "release:EMPTY",
-   "title": "No epics: 1 change merged, not live",
+   "title": "No epics: 1 merged, waiting for the release",
    "project_key": "EMPTY",
    "epic_key": null,
    "url": null,
@@ -637,7 +641,7 @@
    "kind": "release",
    "id": 1,
    "ref": "release:DEMO",
-   "title": "Demo app: 2 changes merged, not live",
+   "title": "Demo app: 2 merged, waiting for the release",
    "project_key": "DEMO",
    "epic_key": null,
    "url": null,
@@ -735,9 +739,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [],
     "seq": 3
    }
@@ -810,9 +816,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 122,
@@ -1161,9 +1169,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 50,
@@ -1321,7 +1331,7 @@
    "kind": "release",
    "id": 1,
    "ref": "release:DEMO",
-   "title": "Demo app: 2 changes merged, not live",
+   "title": "Demo app: 2 merged, waiting for the release",
    "project_key": "DEMO",
    "epic_key": null,
    "url": null,
@@ -1357,7 +1367,7 @@
    "kind": "release",
    "id": 3,
    "ref": "release:EMPTY",
-   "title": "No epics: 1 change merged, not live",
+   "title": "No epics: 1 merged, waiting for the release",
    "project_key": "EMPTY",
    "epic_key": null,
    "url": null,
@@ -1387,7 +1397,7 @@
    "kind": "release",
    "id": 2,
    "ref": "release:SAMPLE",
-   "title": "Sample app: 1 change merged, not live",
+   "title": "Sample app: 1 merged, waiting for the release",
    "project_key": "SAMPLE",
    "epic_key": null,
    "url": null,
@@ -1479,9 +1489,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [],
     "seq": 3
    }
@@ -1580,9 +1592,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 50,
@@ -1733,9 +1747,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [
      {
       "at": 122,
@@ -2018,7 +2034,7 @@
    "kind": "release",
    "id": 1,
    "ref": "release:DEMO",
-   "title": "Demo app: 2 changes merged, not live",
+   "title": "Demo app: 2 merged, waiting for the release",
    "project_key": "DEMO",
    "epic_key": null,
    "url": null,
@@ -2116,9 +2132,11 @@
     "context_source": null,
     "context_drafted": false,
     "asked_at": 10,
+    "asked_in": null,
     "delivered_at": null,
     "too_late_at": null,
     "answer_at": null,
+    "answer_posted_to": null,
     "events": [],
     "seq": 3
    }
@@ -2129,7 +2147,7 @@
    "kind": "release",
    "id": 2,
    "ref": "release:SAMPLE",
-   "title": "Sample app: 1 change merged, not live",
+   "title": "Sample app: 1 merged, waiting for the release",
    "project_key": "SAMPLE",
    "epic_key": null,
    "url": null,
@@ -2208,7 +2226,7 @@
    "kind": "release",
    "id": 3,
    "ref": "release:EMPTY",
-   "title": "No epics: 1 change merged, not live",
+   "title": "No epics: 1 merged, waiting for the release",
    "project_key": "EMPTY",
    "epic_key": null,
    "url": null,
@@ -2336,9 +2354,11 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "asked_in": null,
      "delivered_at": null,
      "too_late_at": null,
      "answer_at": null,
+     "answer_posted_to": null,
      "events": [
       {
        "at": 50,
@@ -2527,9 +2547,11 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "asked_in": null,
      "delivered_at": null,
      "too_late_at": null,
      "answer_at": null,
+     "answer_posted_to": null,
      "events": [
       {
        "at": 50,
@@ -2704,9 +2726,11 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "asked_in": null,
      "delivered_at": null,
      "too_late_at": null,
      "answer_at": null,
+     "answer_posted_to": null,
      "events": [
       {
        "at": 122,
@@ -3012,7 +3036,7 @@
     "kind": "release",
     "id": 2,
     "ref": "release:SAMPLE",
-    "title": "Sample app: 1 change merged, not live",
+    "title": "Sample app: 1 merged, waiting for the release",
     "project_key": "SAMPLE",
     "epic_key": null,
     "url": null,
@@ -3042,7 +3066,7 @@
     "kind": "release",
     "id": 3,
     "ref": "release:EMPTY",
-    "title": "No epics: 1 change merged, not live",
+    "title": "No epics: 1 merged, waiting for the release",
     "project_key": "EMPTY",
     "epic_key": null,
     "url": null,
@@ -3072,7 +3096,7 @@
     "kind": "release",
     "id": 1,
     "ref": "release:DEMO",
-    "title": "Demo app: 2 changes merged, not live",
+    "title": "Demo app: 2 merged, waiting for the release",
     "project_key": "DEMO",
     "epic_key": null,
     "url": null,
@@ -3170,9 +3194,11 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "asked_in": null,
      "delivered_at": null,
      "too_late_at": null,
      "answer_at": null,
+     "answer_posted_to": null,
      "events": [],
      "seq": 3
     }
@@ -3249,9 +3275,11 @@
      "context_source": null,
      "context_drafted": false,
      "asked_at": 10,
+     "asked_in": null,
      "delivered_at": null,
      "too_late_at": null,
      "answer_at": null,
+     "answer_posted_to": null,
      "events": [
       {
        "at": 122,
@@ -3548,28 +3576,6 @@
  "/api/stalled": [
   {
    "kind": "task",
-   "id": 17,
-   "ref": "DEMO-17",
-   "title": "planned",
-   "waiting_on": "agent:a",
-   "waiting_group": "agent",
-   "waiting_since": 1799136000,
-   "stalled_for_hours": 240.0,
-   "epic_key": "DEMO-E2"
-  },
-  {
-   "kind": "task",
-   "id": 28,
-   "ref": "DEMO-27",
-   "title": "old human",
-   "waiting_on": "human:owner",
-   "waiting_group": "human",
-   "waiting_since": 1799136000,
-   "stalled_for_hours": 240.0,
-   "epic_key": null
-  },
-  {
-   "kind": "task",
    "id": 29,
    "ref": "EMPTY-2",
    "title": "stale pr",
@@ -3591,6 +3597,18 @@
    "epic_key": "SAMPLE-E1"
   },
   {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
+  },
+  {
    "kind": "epic",
    "id": 9,
    "ref": "SAMPLE-E1",
@@ -3604,17 +3622,6 @@
  "/api/stalled?waiting_on=human": [
   {
    "kind": "task",
-   "id": 28,
-   "ref": "DEMO-27",
-   "title": "old human",
-   "waiting_on": "human:owner",
-   "waiting_group": "human",
-   "waiting_since": 1799136000,
-   "stalled_for_hours": 240.0,
-   "epic_key": null
-  },
-  {
-   "kind": "task",
    "id": 29,
    "ref": "EMPTY-2",
    "title": "stale pr",
@@ -3623,6 +3630,18 @@
    "waiting_since": 1799740800,
    "stalled_for_hours": 72.0,
    "epic_key": null
+  },
+  {
+   "kind": "task",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
+   "waiting_on": "human:owner",
+   "waiting_group": "human",
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
   },
   {
    "kind": "epic",
@@ -3638,25 +3657,15 @@
  "/api/stalled?project=DEMO": [
   {
    "kind": "task",
-   "id": 17,
-   "ref": "DEMO-17",
-   "title": "planned",
-   "waiting_on": "agent:a",
-   "waiting_group": "agent",
-   "waiting_since": 1799136000,
-   "stalled_for_hours": 240.0,
-   "epic_key": "DEMO-E2"
-  },
-  {
-   "kind": "task",
-   "id": 28,
-   "ref": "DEMO-27",
-   "title": "old human",
+   "id": 6,
+   "ref": "DEMO-6",
+   "title": "t",
    "waiting_on": "human:owner",
    "waiting_group": "human",
-   "waiting_since": 1799136000,
-   "stalled_for_hours": 240.0,
-   "epic_key": null
+   "waiting_since": 1799946000,
+   "stalled_for_hours": 15.0,
+   "epic_key": "DEMO-E1",
+   "no_question": true
   }
  ],
  "/api/stalled?project=EMPTY": [
@@ -3697,8 +3706,30 @@
       "waiting_on": "human:owner",
       "waiting_since": 1799222400,
       "stalled": false,
-      "flags": [],
-      "review_owner": null
+      "flags": [
+       "blocked_needs_input"
+      ],
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-16",
+        "kind": "question",
+        "text": "Parked?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ]
      }
     ]
    },
@@ -3725,7 +3756,17 @@
       "waiting_since": 1799989200,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3753,11 +3794,53 @@
       "stalled": false,
       "flags": [
        "awaiting_confirmation",
-       "blocked",
        "blocked_needs_input",
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-2",
+        "kind": "question",
+        "text": "Which plan?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-3",
+        "kind": "question",
+        "text": "Later?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-4",
+        "kind": "pr",
+        "text": "PR #7 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#7",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-5",
+        "kind": "input",
+        "text": "What should card t_blocked do next?",
+        "source": "kanban",
+        "ref": "t_blocked",
+        "url": null
+       }
+      ],
       "decisions_open": 3
      },
      {
@@ -3777,7 +3860,17 @@
       "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      },
      {
       "id": 9,
@@ -3799,6 +3892,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]
@@ -3826,9 +3929,38 @@
       "waiting_since": 1799999910,
       "stalled": false,
       "flags": [
-       "merged_not_live"
+       "merged_not_live",
+       "blocked_needs_input"
       ],
-      "review_owner": "human"
+      "review_owner": "human",
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-9",
+        "kind": "pr",
+        "text": "PR #3 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#3",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-11",
+        "kind": "question",
+        "text": "Ignored?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ]
      }
     ]
    },
@@ -3855,7 +3987,12 @@
       "waiting_since": 1800000000,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": []
      }
     ]
    }
@@ -3885,8 +4022,30 @@
       "waiting_on": "human:owner",
       "waiting_since": 1799222400,
       "stalled": false,
-      "flags": [],
-      "review_owner": null
+      "flags": [
+       "blocked_needs_input"
+      ],
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-16",
+        "kind": "question",
+        "text": "Parked?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ]
      }
     ]
    },
@@ -3913,7 +4072,17 @@
       "waiting_since": 1799989200,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      }
     ]
    },
@@ -3941,11 +4110,53 @@
       "stalled": false,
       "flags": [
        "awaiting_confirmation",
-       "blocked",
        "blocked_needs_input",
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-2",
+        "kind": "question",
+        "text": "Which plan?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-3",
+        "kind": "question",
+        "text": "Later?",
+        "source": null,
+        "ref": null,
+        "url": null
+       },
+       {
+        "task_key": "DEMO-4",
+        "kind": "pr",
+        "text": "PR #7 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#7",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-5",
+        "kind": "input",
+        "text": "What should card t_blocked do next?",
+        "source": "kanban",
+        "ref": "t_blocked",
+        "url": null
+       }
+      ],
       "decisions_open": 3
      },
      {
@@ -3965,7 +4176,17 @@
       "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ]
      },
      {
       "id": 9,
@@ -3987,6 +4208,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]
@@ -4021,7 +4252,12 @@
       "waiting_since": 1800000000,
       "stalled": false,
       "flags": [],
-      "review_owner": null
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": []
      }
     ]
    }
@@ -4069,6 +4305,16 @@
        "merged_not_live"
       ],
       "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
       "decisions_open": 1
      }
     ]

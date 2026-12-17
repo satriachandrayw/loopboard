@@ -72,3 +72,16 @@ it('test_stalled_task_row_links_to_task', async () => {
   expect(row.querySelector('.src')!.textContent).toBe('task')
   expect(row.textContent).toContain('DEMO-3')
 })
+
+it('test_stalled_marks_a_stale_waiter_as_waiting_on_you_no_question', async () => {
+  stubApi({ '/api/stalled': [
+    { kind: 'task', id: 1, ref: 'DEMO-1', title: 'Umbrella', waiting_on: 'human:owner', waiting_group: 'human', waiting_since: 1, stalled_for_hours: 1, epic_key: 'DEMO-E1', no_question: true },
+    { kind: 'task', id: 2, ref: 'DEMO-2', title: 'Slow', waiting_on: 'agent:a', waiting_group: 'agent', waiting_since: 1, stalled_for_hours: 30, epic_key: 'DEMO-E1' },
+  ] })
+  render(<Stalled />)
+  await screen.findByText('Umbrella')
+  const row = screen.getByText('Umbrella').closest('li')!
+  expect(row.querySelector('.flag.nq')!.textContent).toBe('waiting on you, no question')
+  expect(screen.getByText('Slow').closest('li')!.querySelector('.flag.nq')).toBeNull()
+  expect(document.querySelector('.top .s')!.textContent).toBe('No activity past the stall threshold, or waiting on you with no question · 2 items')
+})

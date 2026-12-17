@@ -1,228 +1,243 @@
-import { useState } from 'react'
-import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { apiPost, ApiError, AuthError } from '../api'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Ellipsis, User } from 'lucide-react'
+import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
-import DecisionRow from '../components/DecisionRow'
-import EvidenceBlock from '../components/EvidenceBlock'
-import EvidenceForm from '../components/EvidenceForm'
-import Menu from '../components/Menu'
-import Prop from '../components/Prop'
+import NudgeBox from '../components/NudgeBox'
+import Panel from '../components/Panel'
+import PrList from '../components/PrList'
+import { QueueBody, QueueForm } from '../components/RunnerQueue'
 import TaskActivity from '../components/TaskActivity'
-import { EpicChip, LabelPills } from '../components/TaskChips'
+import TaskBrief from '../components/TaskBrief'
+import { EpicChip, shortEpicKey } from '../components/TaskChips'
+import TaskDetails from '../components/TaskDetails'
+import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
-import { DECISIONS_HEADING } from '../decisionCopy'
-import { announceChange, epicHref, FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
+import { Sheet, SheetContent, SheetTitle } from '../components/ui/sheet'
+import { prRepos } from '../activityRow'
+import { agentMarker, shortTime } from '../brief'
+import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
+import { useNoteConfig } from '../noteLinks'
+import { agentName, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
+import { useBumpOn, useNudgeOn } from '../nudgeFlag'
+import { actionsShown, menuShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
+import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { useApi } from '../useApi'
-import type { ActivityRow, EpicDetailResponse, TaskDetailResponse, TaskLink } from '../types'
+import { useWideRoot } from '../useWideRoot'
+import type { ActivityRow, EpicDetailResponse, TaskDetailResponse } from '../types'
 import './taskDetail.css'
 
-const SOURCE: Record<string, [string, string]> = {
-  kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'], 'github-issues': ['◉', 'Issue'],
-  paperclip: ['📎', 'Paperclip'],
-}
-
-// The link's own state as the mockup words it: merged PRs say whether they are live yet.
-function linkState(l: TaskLink): [string, string] {
-  if (l.merged_at) return l.live_at ? ['live', 'done'] : ['merged, not live', 'review']
-  return [l.category.replaceAll('_', ' '), l.category]
-}
-
-function LinkRows({ links }: { links: TaskLink[] }) {
-  return (
-    <table className="t">
-      <tbody>
-        {links.map((l) => {
-          const [icon, word] = SOURCE[l.source] ?? ['', l.source]
-          const [state, cat] = linkState(l)
-          const label = `${icon ? `${icon} ` : ''}${word} "${l.title}"`
-          return (
-            <tr key={l.id}>
-              <td>{l.url ? <a href={l.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</td>
-              <td className="st"><span className={`status st-${cat}`}>{state}</span></td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
-  )
-}
-
-const NO_GOAL = 'No goal yet — Hermes fills this when it files the work.'
-const NO_CRITERIA = 'No acceptance criteria yet — Hermes fills these when it files the work.'
-const NO_DECISIONS = 'No decisions linked.'
 const PAGE = 10
+const CLOSED = new Set(['done', 'canceled'])
 
-const TYPE_ICON: Record<string, LucideIcon> = { task: CheckSquare, bug: Bug }
-const PRIORITY_ICON: Record<string, LucideIcon> = { high: ChevronsUp, low: ChevronDown }
-const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
-
-// The epic as a chip with its title, fetched from the epic; the key stands in until it arrives.
-function DetailEpicChip({ epicKey, color }: { epicKey: string; color: string }) {
-  const { data } = useApi<EpicDetailResponse>(`/api/epics/${encodeURIComponent(epicKey)}`, 'Could not load the epic.')
-  return <a className="td-epic" href={epicHref(epicKey)}><EpicChip epicKey={epicKey} title={data?.epic?.title ?? epicKey} color={color} /></a>
+// The epic's title and goal (breadcrumb, Epic panel): one read per epic.
+function useEpic(key: string | null) {
+  const [epic, setEpic] = useState<EpicDetailResponse['epic'] | null>(null)
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    apiGet<EpicDetailResponse>(`/api/epics/${encodeURIComponent(key)}`)
+      .then((d) => { if (live) setEpic(d?.epic ?? null) })
+      .catch(() => { if (live) setEpic(null) })
+    return () => { live = false }
+  }, [key])
+  return key ? epic : null
 }
 
-// `embedded`: inside the Needs you desktop split, so a <section> rather than a second <main>.
+const rowKey = (r: ActivityRow) => `${r.type}${r.id}`
+
+// The task page in design F (docs/design-task-page-f.md): the brief, the question, the actions, the pull requests
+// and the activity, with Decisions, Epic and Notes beside them when the page is wide (as rows when narrow), and every
+// other property behind the `…` menu. `embedded`: inside the Needs you split, so a <section> and always one column.
 export default function TaskDetail({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const k = encodeURIComponent(taskKey)
-  const [offset, setOffset] = useState(0)
-  const { data, needsAuth, setNeedsAuth, error, setError, load } =
-    useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${offset}`, 'Could not load the task.')
-  const [asking, setAsking] = useState(false)
+  const [root, setRoot] = useState<HTMLElement | null>(null)
+  const wide = useWideRoot(root) && !embedded
+  // Sync changes (waiting_on flips, runner status changes, text changes at the source, filing clean-up) fold by
+  // default; the activity's foot line shows them.
+  const [sync, setSync] = useState(false)
+  const changes = sync ? '&changes=all' : ''
+  const firstPage = `/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=0${changes}`
+  const { data, setData, needsAuth, setNeedsAuth, error, setError, load } =
+    useApi<TaskDetailResponse>(firstPage, 'Could not load the task.')
+  const [earlier, setEarlier] = useState<ActivityRow[]>([])
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [details, setDetails] = useState(false)
+  const notes = useNoteConfig()
+  const epic = useEpic(data?.epic_key ?? null)
+  // The bump box (issue #30): while BUMP_AGENTS is on, every open task that waits on an agent loads its queue, record
+  // or not; switched off, only a task with a runner, Paperclip or GitHub link does, as before.
+  const agentTask = !!data && !CLOSED.has(data.status) && !!data.waiting_on?.startsWith('agent:')
+  const bumpOn = useBumpOn(agentTask)
+  const queue = useQueue(taskKey, !!data && (data.links.some((l) => QUEUE_SOURCES.has(l.source)) || bumpOn))
+  // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
+  const nudgeOn = useNudgeOn(!!queue.q?.can_send)
 
+  // A quiet re-read of the first page (GitHub issue #35): the data is swapped in place, never cleared, so the scroll,
+  // an opened row and typed text stay; rows that newer ones push off the first page stay with the earlier rows.
+  const page0Now = useRef<ActivityRow[]>([])
+  useLayoutEffect(() => { page0Now.current = data?.activity ?? [] }, [data])
+  const reread = useCallback(async () => {
+    try {
+      const d = await apiGet<TaskDetailResponse>(firstPage)
+      setEarlier((prev) => keepShown(page0Now.current, d?.activity ?? [], prev))
+      setData(d)
+      setError(null)
+    } catch (e) {
+      if (e instanceof AuthError) setNeedsAuth(true)
+    }
+  }, [firstPage, setData, setError, setNeedsAuth])
+  const queueLoad = queue.load
+  const refresh = useCallback(async () => { await reread(); announceChange() }, [reread])
+  // Re-read when the tab shows again, and every LIVE_REFRESH_MS while something can still change by itself.
+  useLiveRefresh(async () => { await reread(); await queueLoad() }, liveTask(data, queue.q))
   const act = async (path: string, body: unknown, failure: string) => {
     setBusy(true)
     try {
       await apiPost(`/api/tasks/${k}/${path}`, body)
       setError(null)
-      await load()
+      await reread()
       announceChange()
     } catch (e) {
       if (e instanceof AuthError) setNeedsAuth(true)
       else setError(e instanceof ApiError && e.status === 403 ? 'Only a human can confirm a task is done.' : failure)
     } finally {
       setBusy(false)
-      setAsking(false)
     }
   }
+  const sent = async () => { await queue.load(); await refresh() }
 
-  if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
+  if (needsAuth || queue.needsAuth) return <TokenPrompt onSaved={() => { queue.setNeedsAuth(false); void load() }} />
   const t = data
-  const linked = t ? Object.keys(t.links_summary ?? {}).length > 0 : false
-  const kind = waitKind(t?.waiting_on)
+  const Root = embedded ? 'section' : 'main'
+  const badge = t ? projectBadgeColor(t.project_key) : ''
+  // Up from a task opened by a link: its epic, else its project's board.
+  const parent = t ? (t.epic_key ? epicHref(t.epic_key) : navHref({ screen: 'board', project: t.project_key }))
+    : error ? navHref({ screen: 'board' }) : null
+  const page0: ActivityRow[] = t?.activity ?? (t?.events ?? []).map((e) => ({ type: 'event' as const, ...e }))
+  const seen = new Set(page0.map(rowKey))
+  const rows = [...page0, ...earlier.filter((r) => !seen.has(rowKey(r)))]
+  const total = t?.activity_total ?? rows.length
+  const loadEarlier = async () => {
+    setLoadingEarlier(true)
+    try {
+      const older = await apiGet<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=${rows.length}${changes}`)
+      setEarlier((prev) => [...prev, ...(older.activity ?? [])])
+    } catch (e) {
+      if (e instanceof AuthError) setNeedsAuth(true)
+    } finally {
+      setLoadingEarlier(false)
+    }
+  }
   const awaiting = !!t && t.status !== 'canceled' && t.flags.includes('awaiting_confirmation')
   const confirmBtn = (
     <button type="button" className="btn" disabled={busy}
       onClick={() => void act('confirm-done', undefined, 'Confirm failed.')}>Confirm done</button>
   )
-  const Root = embedded ? 'section' : 'main'
-  const badge = t ? projectBadgeColor(t.project_key) : ''
-  const TypeIcon = (t && TYPE_ICON[t.type]) || Zap
-  const PriIcon = t ? PRIORITY_ICON[t.priority] : undefined
-  const goal = t?.goal?.trim() ?? ''
-  const created = t?.description.startsWith('Created from') ?? false
-  const labels = t?.labels ?? []
-  const criteria = t?.acceptance_criteria ?? []
-  const rows: ActivityRow[] = t?.activity ?? (t?.events ?? []).map((e) => ({ type: 'event' as const, ...e }))
-  const total = t?.activity_total ?? rows.length
-  // Up from a task opened by a link: its epic, else its project's board.
-  const parent = t ? (t.epic_key ? epicHref(t.epic_key) : navHref({ screen: 'board', project: t.project_key }))
-    : error ? navHref({ screen: 'board' }) : null
+  const ask = t?.ask && t.ask.ask_kind !== 'release' ? t.ask : null
+  const askedAt = ask?.decision?.asked_at ?? null
+  const q = queueShown(queue.q) ? queue.q : null
+  const review = q?.review && q.can_send ? {
+    pr: q.review.pr,
+    actions: (
+      <>
+        <QueueForm taskKey={taskKey} kinds={REVIEW_KINDS} label="Review actions" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+        <p className="td-none pr-goes">{QUEUE.reviewGoesTo(q.review)}</p>
+      </>
+    ),
+  } : null
+  const sidebar = t && <TaskSidebar task={t} epic={epic} notes={notes} layout={wide ? 'side' : 'rows'} />
+  // The nudge (slice 3), only while the Worker switch is on: its box replaces the actions panel (Send back and Ask for
+  // revision), and the task's other actions (Ask to validate, Cancel) move into the Details sheet. Switched off, the
+  // page is the one before the nudge.
+  // A bump-box state (no record, or no runner) shows only on an open task, whatever the Worker read says.
+  const nudge = nudgeShown(nudgeOn, q) && (agentTask || !(q.unlinked || q.no_runner)) ? q : null
+  const marker = t ? agentMarker(t.links, t.agent_state) : null
+  const agent = nudge ? nudgeAgent(marker, nudge) : ''
+
   return (
-    <Root className="screen task-detail">
-      {!embedded && <BackLink parent={parent} />}
-      {error && <p className="error" role="alert">{error}</p>}
+    <Root className="screen task-detail task-page" ref={setRoot}>
+      <header className="td-head tp-bar">
+        {!embedded && <BackLink parent={parent} compact />}
+        {t && (
+          <nav className="tp-crumbs" aria-label="Breadcrumb">
+            <span className="tp-proj">{t.project_key}</span>
+            {t.epic_key && (
+              <>
+                <span className="tp-sep" aria-hidden="true">/</span>
+                <a className="td-epic" href={epicHref(t.epic_key)}>
+                  <span className="ekey">{shortEpicKey(t.epic_key)}</span>
+                  {epic?.title && <span className="etitle">{epic.title}</span>}
+                </a>
+              </>
+            )}
+            <span className="tp-sep" aria-hidden="true">/</span>
+            <span className="tp-key">{t.key}</span>
+          </nav>
+        )}
+        {t && (
+          <button type="button" className="tp-more" aria-label="Details" aria-haspopup="dialog" onClick={() => setDetails(true)}>
+            <Ellipsis aria-hidden="true" />
+          </button>
+        )}
+      </header>
+      {error && <p className="error tp-error" role="alert">{error}</p>}
       {t && (
-        <>
-          <header className="td-head">
-            <div className="td-top">
-              <span className="key">{t.key}</span>
-              <span className={`typ${t.type === 'bug' ? ' bug' : ''}`}>{t.type}</span>
-              <span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>
-              {PriIcon && <span className={`picon ${t.priority}`} role="img" aria-label={`${t.priority} priority`}><PriIcon aria-hidden="true" /></span>}
-              <span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span>
-              {t.epic_key && <DetailEpicChip epicKey={t.epic_key} color={badge} />}
-              <LabelPills labels={labels} />
-            </div>
+        <div className={`tp-cols${wide ? ' wide' : ''}`}>
+          <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
-          </header>
-          <div className="td-cols">
-            <div className="td-main">
-              {t.ask && <AnswerBox ask={t.ask} action={awaiting && confirmBtn} controls={!embedded} />}
-              <section className="td-sec">
-                <h2 className="td-h">Goal</h2>
-                {goal ? <p className="td-text">{goal}</p> : <p className="td-none">{NO_GOAL}</p>}
-              </section>
-              <section className="td-sec">
-                <h2 className="td-h">Description</h2>
-                <p className={`td-text${created ? ' td-muted' : ''}`}>{t.description}</p>
-              </section>
-              <section className="td-sec">
-                <h2 className="td-h">Acceptance criteria</h2>
-                {criteria.length ? (
-                  <ul className="td-crit">
-                    {criteria.map((c, i) => <li key={i}><span className="td-box" aria-hidden="true" />{c}</li>)}
-                  </ul>
-                ) : <p className="td-none">{NO_CRITERIA}</p>}
-              </section>
-              <p className="note reason">{t.reason}</p>
-              {(t.flags.length > 0 || t.stalled) && (
-                <div className="foot">
-                  {t.stalled && <span className="flag flag-red">stalled</span>}
-                  {t.flags.map((f) => (
-                    <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f.replaceAll('_', ' ')}</span>
-                  ))}
+            <TaskBrief task={t} narrow={!wide} />
+            {ask && (
+              <AnswerBox ask={ask} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
+                <><User aria-hidden="true" />{['Waiting on you', ask.reply_code, askedAt ? shortTime(askedAt) : null]
+                  .filter(Boolean).join(' · ')}</>
+              } />
+            )}
+            {nudge && (
+              <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent, t.links)} compact={!!ask}
+                offerContinue={bumpOn && t.stalled} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+            )}
+            {!nudge && actionsShown(q) && (
+              <Panel title={QUEUE.heading} className="td-actions">
+                <div className="panel-body runner-queue">
+                  <QueueBody taskKey={taskKey} q={q} part="task" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
                 </div>
-              )}
-              {t.status !== 'canceled' && (
-                <div className="btns">
-                  {awaiting && !t.ask && confirmBtn}
-                  {!linked && (
-                    <Menu label="Move ▾" disabled={busy}
-                      items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
-                        label, onSelect: () => void act('status', { status: s }, 'Move failed.'),
-                      }))} />
-                  )}
-                  {asking ? (
-                    <>
-                      <button type="button" className="btn danger" disabled={busy}
-                        onClick={() => void act('status', { status: 'canceled' }, 'Cancel failed.')}>{`Yes, cancel ${t.key}`}</button>
-                      <button type="button" className="btn g" onClick={() => setAsking(false)}>Keep it</button>
-                    </>
-                  ) : (
-                    <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
-                  )}
-                </div>
-              )}
-              <section className="td-sec decisions">
-                <h2 className="td-h">{DECISIONS_HEADING}</h2>
-                {(t.decisions ?? []).length > 0
-                  ? t.decisions!.map((d) => <DecisionRow key={d.id} decision={d} />)
-                  : <p className="td-none">{NO_DECISIONS}</p>}
-              </section>
-              <TaskActivity rows={rows} total={total} offset={offset} limit={PAGE} onPage={setOffset} />
-            </div>
-            <aside className="td-side" aria-label="Properties">
-              <h2 className="td-h">Properties</h2>
-              <dl className="props">
-                <Prop name="Status"><span className={`status st-${t.status}`}>{STATUS_TEXT[t.status] ?? t.status}</span></Prop>
-                <Prop name="Type"><span className={`ticon${t.type === 'bug' ? ' bug' : ''}`} aria-hidden="true"><TypeIcon /></span>{` ${cap(t.type)}`}</Prop>
-                <Prop name="Priority">
-                  {PriIcon && <span className={`picon ${t.priority}`} aria-hidden="true"><PriIcon /></span>}
-                  {` ${cap(t.priority)}`}
-                </Prop>
-                <Prop name="Owner">{t.owner || '—'}</Prop>
-                <Prop name="Waiting on">
-                  {t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : '—'}
-                </Prop>
-                <Prop name="Project"><span className="pbadge" style={{ background: badge }} aria-hidden="true">{t.project_key.slice(0, 1)}</span>{` ${t.project_key}`}</Prop>
-                <Prop name="Epic">{t.epic_key ? <DetailEpicChip epicKey={t.epic_key} color={badge} /> : 'No epic'}</Prop>
-                <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
-                <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
-                {t.evidence && (
-                  <Prop name="Evidence">
-                    <EvidenceBlock evidence={t.evidence} />
-                    <EvidenceForm taskKey={t.key} owner={t.owner ?? ''} evidence={t.evidence} docs={t.docs ?? []}
-                      onChanged={async () => { await load(); announceChange() }} />
-                  </Prop>
-                )}
-                <Prop name="Links">
-                  {t.links.length ? <LinkRows links={t.links} /> : (linksText(t.links_summary ?? {}) || 'No links yet. Status moves by hand.')}
-                </Prop>
-                <Prop name="Created">{fmtWib(t.created_at)}</Prop>
-                <Prop name="Updated">{fmtWib(t.updated_at)}</Prop>
-              </dl>
-              {t.epic_key && t.epic_next_step && (
-                <p className="td-next"><b>{`Epic ${t.epic_key} · next step`}</b>{` ${t.epic_next_step}`}</p>
-              )}
-            </aside>
+              </Panel>
+            )}
+            <PrList links={t.links} review={review} />
+            {!wide && sidebar}
+            <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} agent={agentName(marker)}
+              loading={loadingEarlier} onEarlier={() => void loadEarlier()}
+              syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
+              ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
-        </>
+          {wide && <aside className="tp-side" aria-label="Decisions, epic and notes">{sidebar}</aside>}
+        </div>
+      )}
+      {t && (
+        <Sheet open={details} onOpenChange={setDetails}>
+          <SheetContent side="right" className="td-sheet td-details-sheet task-detail w-full sm:max-w-[480px]" aria-describedby={undefined}>
+            <SheetTitle className="sr-only">Details</SheetTitle>
+            <TaskDetails task={t} badge={badge} notes={notes} busy={busy} act={act} onChanged={refresh}
+              onAuth={() => setNeedsAuth(true)} confirmBtn={confirmBtn}
+              epicChip={t.epic_key && (
+                <a className="td-epic" href={epicHref(t.epic_key)}>
+                  <EpicChip epicKey={t.epic_key} title={epic?.title ?? t.epic_key} color={badge} />
+                </a>
+              )} />
+            {nudge && menuShown(nudge) && (
+              <Panel title={QUEUE.heading} className="td-actions td-menu-queue">
+                <div className="panel-body runner-queue">
+                  <QueueBody taskKey={taskKey} q={nudge} part="menu" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+                </div>
+              </Panel>
+            )}
+          </SheetContent>
+        </Sheet>
       )}
     </Root>
   )

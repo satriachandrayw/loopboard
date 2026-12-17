@@ -45,6 +45,28 @@ Set the Worker vars `ACCESS_TEAM_DOMAIN` (`<your-team>.cloudflareaccess.com`) an
   Loopboard bearer tokens instead.
 - Bearer tokens keep working either way, so connectors do not need Access.
 
+## Wiki note links (Obsidian)
+
+Doc links of kind `note` and evidence notes are wiki-relative paths such as `designs/Checkout - Design.md`.
+Set two Worker vars to open them in Obsidian:
+
+- `OBSIDIAN_VAULT`: the Obsidian vault name, e.g. `my-vault`.
+- `OBSIDIAN_PREFIX`: the notes' folder inside that vault, e.g. `wiki/` (blank when the notes sit at the
+  vault root).
+
+With a vault set, every note link on a task page, an epic page and in a task's evidence opens
+`obsidian://open?vault=<vault>&file=<prefix + path without .md>` (both URL-encoded); the path stays
+visible as text to copy. The link works only on a device where Obsidian has that vault. Both unset
+(the default): note links show as plain text.
+
+## Auto-filing
+
+The Worker var `AUTO_FILING` turns on the matcher in the 15-minute cron
+([design](design-auto-filing.md)): `off` (the default) does nothing, `suggest` stores suggestions
+for Unfiled only, `auto` also files sure matches (each with an Undo). Start with `suggest` for a
+week, then switch to `auto`. Set `[github] filing_hints = true` in the connector config once the
+Worker that accepts `branch` and `closes` is live.
+
 ## Home-screen app
 
 The web app ships a manifest (`web/public/manifest.webmanifest`) and icons, so phones and tablets

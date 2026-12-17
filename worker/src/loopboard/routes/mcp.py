@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from loopboard import reads
-from loopboard.app import get_evidence_since, get_now, get_repo
+from loopboard.app import get_evidence_since, get_format_since, get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES
 
@@ -106,7 +106,7 @@ TOOLS = [
           _schema({"project": _PROJECT})),
     _tool("get_stalled", "Work that has gone quiet, optionally for one project or one waiting-on group.",
           _schema({"project": _PROJECT, "waiting_on": _WAITING})),
-    _tool("get_unfiled", "Linked items that are not filed under any epic or task yet.",
+    _tool("get_unfiled", "Open linked items that are not filed under any epic or task yet.",
           _schema({"project": _PROJECT})),
     _tool("get_epic", "One epic with its tasks, links and status, by key.", _schema({"key": _KEY}, ["key"])),
     _tool("get_task", "One task with its links, ask and status, by key.", _schema({"key": _KEY}, ["key"])),
@@ -176,22 +176,22 @@ def _tool_result(data):
     }
 
 
-async def _run(name, a, repo, now, since=None):
+async def _run(name, a, repo, now, since=None, fsince=None):
     if name == "list_projects":
         return _tool_result(await reads.projects(repo))
     if name == "get_board":
-        return _tool_result(await reads.board(repo, now=now, project_key=a.project, waiting_on=a.waiting_on))
+        return _tool_result(await reads.board(repo, now=now, project_key=a.project, waiting_on=a.waiting_on, fsince=fsince))
     if name == "get_needs_you":
         return _tool_result(await reads.needs_you(repo, now=now, project_key=a.project))
     if name == "get_stalled":
         return _tool_result(await reads.stalled(repo, now=now, waiting_on=a.waiting_on, project_key=a.project))
     if name == "get_unfiled":
-        return _tool_result(await reads.unfiled(repo, now=now, project_key=a.project))
+        return _tool_result(await reads.unfiled(repo, now=now, project_key=a.project, fsince=fsince))
     if name == "get_epic":
-        out = await reads.epic_detail(repo, key=a.key, now=now, since=since)
+        out = await reads.epic_detail(repo, key=a.key, now=now, since=since, fsince=fsince)
         return _tool_result(out) if out is not None else _tool_error(f"epic {a.key} not found")
     if name == "get_task":
-        out = await reads.task_detail(repo, key=a.key, now=now, since=since)
+        out = await reads.task_detail(repo, key=a.key, now=now, since=since, fsince=fsince)
         return _tool_result(out) if out is not None else _tool_error(f"task {a.key} not found")
     if name == "list_decisions":
         out = await reads.decision_log(repo, project_key=a.project, task_key=a.task, status=a.status, q=a.q,
@@ -202,13 +202,14 @@ async def _run(name, a, repo, now, since=None):
     if name == "get_evidence_gaps":
         return _tool_result(await reads.evidence(repo, now=now, since=since, project_key=a.project, stage=a.stage,
                                                  fixer=a.fixer))
-    out = await reads.tasks_board(repo, project_key=a.project, now=now, since=since)
+    out = await reads.tasks_board(repo, project_key=a.project, now=now, since=since, fsince=fsince)
     return _tool_result(out) if out is not None else _tool_error(f"project {a.project} not found")
 
 
 @router.post("/api/mcp")
 async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get_repo),
-              now: int = Depends(get_now), since: int | None = Depends(get_evidence_since)):
+              now: int = Depends(get_now), since: int | None = Depends(get_evidence_since),
+              fsince: int | None = Depends(get_format_since)):
     try:
         msg = json.loads(await request.body())
     except (ValueError, RecursionError):  # ValueError includes bad UTF-8; RecursionError is deep nesting
@@ -262,5 +263,5 @@ async def mcp(request: Request, p: Principal = require("read"), repo=Depends(get
             return _err(id_, -32602, f"invalid arguments: {loc + ': ' if loc else ''}{first['msg']}")
         except ValueError as e:
             return _err(id_, -32602, f"invalid arguments: {e}")
-        return _ok(id_, await _run(name, args, repo, now, since))
+        return _ok(id_, await _run(name, args, repo, now, since, fsince))
     return _err(id_, -32601, f"method not found: {method}")

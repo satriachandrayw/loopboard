@@ -1,0 +1,73 @@
+{
+ "id": "r-1",
+ "ok": true,
+ "result": {
+  "item": {
+   "number": 2
+  },
+  "events": [
+   {
+    "id": "e10",
+    "kind": "made",
+    "actor": {
+     "kind": "bot",
+     "botId": "b-1",
+     "chatId": "c-1"
+    },
+    "data": {},
+    "at": 1799991000000
+   },
+   {
+    "id": "e11",
+    "kind": "commented",
+    "actor": {
+     "kind": "bot",
+     "botId": "b-1",
+     "chatId": "c-1"
+    },
+    "data": {
+     "text": "Started the landing page draft.\n\nWorker ctx_aaa1 is on it."
+    },
+    "at": 1799991100000
+   },
+   {
+    "id": "e12",
+    "kind": "commented",
+    "actor": {
+     "kind": "owner"
+    },
+    "data": {
+     "text": "Keep the old header."
+    },
+    "at": 1799991200000
+   },
+   {
+    "id": "e13",
+    "kind": "status",
+    "actor": {
+     "kind": "bot",
+     "botId": "b-1",
+     "chatId": "c-1"
+    },
+    "data": {
+     "from": "planned",
+     "to": "in_progress"
+    },
+    "at": 1799991300000
+   },
+   {
+    "id": "e14",
+    "kind": "commented",
+    "actor": {
+     "kind": "bot",
+     "botId": "b-1",
+     "chatId": "c-1"
+    },
+    "data": {
+     "text": "**The landing page draft is ready for your review.** Preview: https://x.test/p/2"
+    },
+    "at": 1799991900000
+   }
+  ]
+ }
+}

@@ -13,8 +13,9 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from . import routing
 from .client import USER_AGENT
-from .contract import Item, SourceError, split_key_prefix
+from .contract import Item, SourceError, clean_labels, split_key_prefix
 
 API = "https://api.github.com"
 TITLE_MAX = 300
@@ -23,6 +24,22 @@ NOT_CONTAINED_HTTP = {404, 422}  # e.g. a deleted base branch
 FAILING = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 # A Kanban worktree branch names its card: the PR claims that card (and joins its task once filed).
 CARD_BRANCH = re.compile(r"wt/(t_[0-9a-f]{8})")
+# Filing hints (docs/design-auto-filing.md): "closes #12", "fixes owner/app#13", "resolved #14" in the PR
+# body. Only the numbers are sent, never the body.
+CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+([\w.-]+/[\w.-]+)?#(\d{1,6})\b", re.I)
+BRANCH_MAX = 200
+CLOSES_MAX = 20
+
+
+def closed_issues(body: str | None, repo: str) -> list[int] | None:
+    """Issue numbers of this repo the body closes, in order of first mention (at most 20); None for none."""
+    out: list[int] = []
+    for other, n in CLOSES.findall(body or ""):
+        if other and other.lower() != repo.lower():
+            continue
+        if int(n) >= 1 and int(n) not in out:
+            out.append(int(n))
+    return out[:CLOSES_MAX] or None
 
 
 class GitHubHTTPError(SourceError):
@@ -51,7 +68,7 @@ def _changes_requested(reviews) -> bool:
 
 
 def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[str, str],
-           live_branches: list[str]) -> Item:
+           live_branches: list[str], filing_hints: bool = False, send_labels: bool = False) -> Item:
     repo_number = f"{pr['number']}"
     login = (pr.get("user") or {}).get("login")
     agent = agent_logins.get(login)
@@ -81,14 +98,21 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
     html = pr.get("html_url") or ""
     repo = pr.get("_repo") or _repo_from_url(html)
     epic_key, task_key, title = split_key_prefix(pr.get("title") or "")
-    card = CARD_BRANCH.fullmatch((pr.get("head") or {}).get("ref") or "")
+    head = (pr.get("head") or {}).get("ref") or ""
+    card = CARD_BRANCH.fullmatch(head)
+    branch = closes = None
+    if filing_hints:
+        branch = head if 0 < len(head) <= BRANCH_MAX else None
+        closes = closed_issues(pr.get("body"), repo)
     return Item(source="github", external_id=f"{repo}#{repo_number}",
                 title=title[:TITLE_MAX], url=html or None,
                 status_category=cat, raw_status=raw, owner=agent_tag, waiting_on=waiting,
                 blocked_reason=None, next_step=None, project_key=project_key, epic_key=epic_key,
                 task_key=task_key,
                 last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at,
-                claims=[f"kanban:{card.group(1)}"] if card else None)
+                claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes,
+                labels=clean_labels(x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict))
+                if send_labels else None)
 
 
 def _repo_from_url(html: str) -> str:
@@ -101,7 +125,10 @@ def _epoch(ts: str) -> float:
 
 
 def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, agent_logins: dict[str, str],
-            live_branches: dict[str, list[str]], lookback_days: int, now: int) -> list[Item]:
+            live_branches: dict[str, list[str]], lookback_days: int, now: int,
+            filing_hints: bool = False, send_labels: bool = False,
+            route: routing.Route = routing.identity) -> list[Item]:
+    """`route` may move a PR to another project by its title, head branch and labels (routing rules)."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
@@ -119,8 +146,11 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
                     reviews = _fetch_reviews(
                         fetch_json, f"{API}/repos/{repo}/pulls/{pr['number']}/reviews?per_page=100")
                 pr = dict(pr, _repo=repo)
-                items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=project, human=human,
-                                    agent_logins=agent_logins, live_branches=live_branches.get(repo, [])))
+                labels = [x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict)]
+                key = route(project, texts=[pr.get("title"), (pr.get("head") or {}).get("ref"), *labels])
+                items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=key, human=human,
+                                    agent_logins=agent_logins, live_branches=live_branches.get(repo, []),
+                                    filing_hints=filing_hints, send_labels=send_labels))
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise SourceError("unexpected GitHub response") from None
     try:

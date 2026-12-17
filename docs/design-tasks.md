@@ -32,7 +32,7 @@ Sub-tasks, sprints, story points, estimates, due dates, custom workflows, commen
 | type | yes, default `task` | `task` or `bug`. |
 | summary | yes | 1-300 characters. |
 | description | yes | What the task is. Non-blank, max 2000. |
-| done_when | yes | The acceptance criteria, one line. Non-blank, max 300. |
+| done_when | yes | Done when: the outcomes that must be true, one per line, then an optional `Check: ...` last line (the one check at the end). Non-blank, max 300. |
 | epic | no | Parent epic in the same project. A task without an epic shows in a **No epic** swimlane (this replaces the old "standalone" filing). |
 | owner | yes | Who does it (the assignee), free text up to 100, e.g. `coder` or `owner`. |
 | waiting_on | yes while open | `agent:<name>`, `human:<name>` or `source:<name>`, as for epics and items. |
@@ -54,7 +54,11 @@ A task's **live links** are its linked items that are not `ignored` and whose ca
    - else every link `done` → **Done**;
    - else any link `blocked` → **In progress** with the blocked flag;
    - else → **Todo**.
-   - Any blocked link sets `blocked`; one blocked with reason `needs_input` also sets `blocked_needs_input`.
+   - Any blocked link sets `blocked`.
+   - An open task sets `blocked_needs_input` only when it asks the human something he can answer: a stored
+     question, a link blocked on his input (Orca Needs-you item, Kanban card), or an open PR waiting on him
+     (docs/api.md, `needs_input`). A task waiting on him with none of these is a stale waiter: no label, and
+     it lists in Stalled as "waiting on you, no question".
 3. **Without live links:** the manual status. A manual `done` that no human has confirmed shows as **Review** with flag `awaiting_confirmation` until a human confirms it. A human's own move to `done` confirms it at once.
 
 Who is a human: a request signed in through Cloudflare Access, or an API token with the new `human` scope. Every other token is an agent.

@@ -16,6 +16,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import routing
 from .contract import Item, SourceError
 
 STATUSES = ("open", "answered", "resolved", "expired", "dropped")
@@ -23,7 +24,7 @@ DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "d
 DECISION_VIAS = ("loopboard", "telegram")
 DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer", "answered_by",
                  "answered_via", "answered_at", "outcome_evidence", "context", "context_source",
-                 "context_drafted")
+                 "context_drafted", "asked_in")
 TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
 TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
 PICK_LETTER = re.compile(r"^[a-z]{1,2}$")
@@ -35,6 +36,10 @@ ANSWER_HOW = "Reply to your agent in chat with the code and your answer."
 TEXT_MAX = 300
 CONTEXT_MAX = 1000
 CONTEXT_SOURCE_MAX = 200
+# Where it was asked (`asked_in`): the kinds of place the Worker stores, and how long its name and reference may be.
+ASKED_KINDS = ("orca_chat", "orca_worker", "telegram", "job")
+ASKED_NAME_MAX = 120
+ASKED_REF_MAX = 100
 CODE_MAX = 40
 URL_MAX = 500
 _STRIP = re.compile(r"[\s_-]+")
@@ -167,6 +172,9 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
             d["context_source"] = " ".join(source.split())
         if drafted is not None:
             d["context_drafted"] = drafted
+    asked = _asked_in(ask.get("asked_in"), drop)
+    if asked is not None:
+        d["asked_in"] = asked
     for k in ("created_at", "closed_at"):  # the ask's own times; not decision keys (no decision for an open ask)
         v = ask.get(k)
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
@@ -174,8 +182,32 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
     return d
 
 
+def _asked_in(raw, drop) -> dict | None:
+    """`{kind, name?, ref?}`: an object with a known kind, its name one line cut to ASKED_NAME_MAX and its
+    reference cut to ASKED_REF_MAX (each cut, a value that is not a string or an unknown kind is one drop)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in ASKED_KINDS:
+        drop()
+        return None
+    out = {"kind": raw["kind"]}
+    for key, limit in (("name", ASKED_NAME_MAX), ("ref", ASKED_REF_MAX)):
+        v = raw.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, str) or not v.strip():
+            drop()
+            continue
+        v = " ".join(v.split())
+        if len(v) > limit:
+            drop()
+            v = v[:limit]
+        out[key] = v
+    return out
+
+
 def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None) -> Item:
+            stats: dict | None = None, route: routing.Route = routing.identity) -> Item:
     if not isinstance(ask, dict):
         raise SourceError("ask must be an object")
     code = _text(ask, "code")
@@ -203,6 +235,9 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
     # files its decision Unsorted. An open ask keeps the default project, because its Needs you task needs one.
     closed = not is_open and decision is not None and decision["status"] != "open"
     key = names.get(normalise(project or "")) or (None if closed else default_project)
+    # Routing rules read the question, its context and its task key (one project name, two products).
+    key = route(key, texts=[question, ask.get("context") if isinstance(ask.get("context"), str) else None],
+                keys=[ask.get("task") if isinstance(ask.get("task"), str) else None])
     return Item(
         source=source, external_id=code, title=question, url=url,
         status_category="todo" if is_open else "done", raw_status=status, owner=None,
@@ -226,10 +261,10 @@ def load(path) -> list:
 
 
 def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None) -> list[Item]:
+            stats: dict | None = None, route: routing.Route = routing.identity) -> list[Item]:
     stats = {} if stats is None else stats
     items = [map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
-                     stats=stats)
+                     stats=stats, route=route)
              for a in load(path)]
     if stats.get("decision_fields_dropped"):
         print(f"decision_fields_dropped: {stats['decision_fields_dropped']}", file=sys.stderr)

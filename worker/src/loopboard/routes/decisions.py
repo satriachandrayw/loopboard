@@ -5,10 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import reads
+from loopboard import ask_tasks, reads
+from loopboard import runner_queue as rq
 from loopboard.app import get_answer_enabled, get_now, get_repo
 from loopboard.auth import Principal, require
-from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, option_index, transition
+from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
+from loopboard.recompute import recompute_epics
 from loopboard.model import EPIC_KEY, TASK_KEY
 
 router = APIRouter()
@@ -84,7 +86,8 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         via, who = "telegram", body.answered_by
     else:
         raise HTTPException(403, "answering needs a signed-in session or the answer:relay token")
-    d = await repo.first("select id, status, options, seq, target from decisions where reply_code = ?", (reply_code,))
+    d = await repo.first("select id, status, options, seq, target, source from decisions where reply_code = ?",
+                         (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
 
@@ -94,9 +97,11 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
 
     if d["status"] != "open":
         return _conflict("already_answered", await view())
-    # A decision owned by its source (a Kanban card, Paperclip issue, GitHub PR) is answered there: nothing carries
-    # an owner's Loopboard answer to it. The relay's Telegram answer goes to the asking thread at once, so it stays.
-    if p.kind == "access" and reads.answer_at(d["target"], None) is not None:
+    # A decision owned by its target (a Kanban card, Paperclip issue, GitHub PR whose own connector sent it) is
+    # answered there: nothing carries an owner's Loopboard answer to it. A Hermes ask's target is only where Hermes
+    # posts the answer afterwards, so it is answered here. The relay's Telegram answer goes to the asking thread at
+    # once, so it stays.
+    if p.kind == "access" and reads.owned_by_target(d["target"], d["source"]):
         return _conflict("answer_at_source", await view())
     options = json.loads(d["options"] or "[]")
     refusal = answer_refusal(d["status"], body.option, body.text, options)
@@ -104,21 +109,28 @@ async def answer(reply_code: str, body: DecisionAnswerIn, _gate=Depends(answer_g
         raise HTTPException(422, refusal)
     if body.expected_seq is not None and d["seq"] != body.expected_seq:
         return JSONResponse({"error": "stale_seq", "seq": d["seq"], "decision": await view()}, status_code=409)
-    i = option_index(body.option, options)
-    pick = body.option if i is not None else None
+    # pick stays the agent's recommendation: his choice is the answer (and the event's option).
     value = answer_value(body.option, body.text, options)
     seq_guard, seq_args = ("and seq = ?", (body.expected_seq,)) if body.expected_seq is not None else ("", ())
     payload = {"option": body.option, "text": body.text, "expected_seq": body.expected_seq,
                "who": who.removeprefix("human:")}
     res = await repo.batch([
-        ("update decisions set status = 'answered', answer = ?, pick = ?, answered_by = ?, answered_via = ?, "
+        ("update decisions set status = 'answered', answer = ?, answered_by = ?, answered_via = ?, "
          "answered_at = ?, status_at = ?, updated_at = ?, seq = (select coalesce(max(seq), 0) + 1 from decisions) "
          f"where id = ? and status = 'open' {seq_guard}",
-         (value, pick, who, via, now, now, now, d["id"], *seq_args)),
+         (value, who, via, now, now, now, d["id"], *seq_args)),
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, ?, 'decision.answered', ? where changes() > 0",
          (d["id"], now, p.name, via, json.dumps(payload, sort_keys=True))),
+        # A Loopboard answer to a Hermes ask waits in the Hermes runner's queue (a Telegram answer reached the
+        # asking thread already). Right after the event insert: it reads that insert's change count.
+        *([rq.answer_stmt(d["id"], who=who, now=now)] if via == "loopboard" else []),
+        # The ask's own task closes done (it follows the stored status, so a lost race moves nothing wrong).
+        *ask_tasks.task_stmts(reply_code, actor=p.name, via=via, now=now),
     ])
+    mirror = await repo.first(f"select {ask_tasks.MIRROR_EPIC} from decisions d where d.id = ?", (d["id"],))
+    if mirror and mirror["mirror_epic_id"]:
+        await recompute_epics(repo, {mirror["mirror_epic_id"]}, actor=p.name, via=via, now=now)
     out = await view()
     if res and res[0] is not None:
         won = res[0] == 1
@@ -199,6 +211,8 @@ async def decision_event(reply_code: str, body: DecisionEventIn, p: Principal = 
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
          "select ?, ?, ?, 'api', ?, ? where changes() > 0",
          (d["id"], now, p.name, body.kind, payload)),
+        # The decision's queued answer (runner queue) follows: delivered, then acted on.
+        *([q] if (q := rq.decision_report_stmt(d["id"], body.kind, body.evidence, now)) else []),
     ])
     cur = await repo.first("select seq, status from decisions where id = ?", (d["id"],))
     if res and res[0] is not None:

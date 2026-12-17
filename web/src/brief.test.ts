@@ -1,0 +1,242 @@
+import { expect, it } from 'vitest'
+import { BEAT_FRESH_SECONDS, agentMarker, beatAge, beatWords, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
+import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
+
+const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
+  id, ref: `${source}:${id}`, source, external_id: `acme/app#${id}`, title: `Link ${id}`, url: null, status_category: 'review',
+  category: 'review', owner: null, waiting_on: null, last_activity_at: 100, merged_at: null, live_at: null, stalled: false,
+  next_step: null, ...extra,
+})
+
+const task = (extra: Partial<TaskDetailResponse> = {}) => ({
+  goal: null, description: 'What it is.', reason: 'In progress: a linked item is running', waiting_on: null, flags: [],
+  ask: null, ...extra,
+}) as unknown as TaskDetailResponse
+
+it('test_stage_words', () => {
+  expect(stageWord('todo', [])).toBe('Todo')
+  expect(stageWord('in_progress', [])).toBe('In progress')
+  expect(stageWord('blocked', [])).toBe('In progress')
+  expect(stageWord('review', [])).toBe('Review')
+  expect(stageWord('review', ['merged_not_live'])).toBe('Review · waits for release')
+  expect(stageWord('done', [])).toBe('Done')
+  expect(stageWord('canceled', [])).toBe('Canceled')
+})
+
+it('test_pr_tags_first_match_wins', () => {
+  expect(prTag(link(1, 'github', { merged_at: 5, live_at: 6, waiting_on: 'human:owner' }))).toEqual({ word: 'Live', tone: 'live' })
+  expect(prTag(link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }))).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  expect(prTag(link(3, 'github', { category: 'in_progress', waiting_on: 'agent:bot' }))).toEqual({ word: 'Draft', tone: 'draft' })
+  expect(prTag(link(4, 'github', { waiting_on: 'human:owner' }))).toEqual({ word: 'Your review', tone: 'you' })
+  expect(prTag(link(5, 'github', { waiting_on: 'source:CI' }))).toEqual({ word: 'Checks', tone: 'checks' })
+  expect(prTag(link(6, 'github', { waiting_on: 'agent:bot' }))).toEqual({ word: 'Agent fixing', tone: 'agent' })
+  // An open PR nobody waits on gets a plain grey word, never a made-up owner.
+  expect(prTag(link(7, 'github', { waiting_on: null }))).toEqual({ word: 'Open', tone: 'draft' })
+  // Only PRs get tags.
+  expect(prTag(link(8, 'kanban', { waiting_on: 'human:owner' }))).toBeNull()
+  expect(prTag(link(9, 'github-issues', { waiting_on: 'human:owner' }))).toBeNull()
+})
+
+it('test_closed_pr_is_not_listed', () => {
+  expect(prTag(link(1, 'github', { category: 'canceled', status_category: 'canceled' }))).toBeNull()
+  expect(prBar([link(1, 'github', { category: 'canceled' })])).toBeNull()
+})
+
+it('test_pr_bar_labels_open_and_all_merged', () => {
+  expect(prBar([])).toBeNull()
+  expect(prBar([link(1, 'kanban')])).toBeNull()
+  const open = [
+    link(1, 'github', { waiting_on: 'agent:bot' }), link(2, 'github', { merged_at: 5, live_at: 6 }),
+    link(3, 'github', { waiting_on: 'human:owner' }), link(4, 'github', { merged_at: 5, live_at: 6 }),
+    link(5, 'github', { waiting_on: 'source:CI' }), link(6, 'github', { category: 'canceled' }),
+  ]
+  expect(prBar(open)).toEqual({ segments: ['live', 'live', 'you', 'checks', 'agent'], label: '2 of 5 PRs live' })
+  const merged = [link(1, 'github', { merged_at: 5 }), link(2, 'github', { merged_at: 5, live_at: 6 }), link(3, 'github', { merged_at: 5 })]
+  expect(prBar(merged)).toEqual({ segments: ['live', 'merged', 'merged'], label: '3 of 3 merged · 1 live' })
+})
+
+it('test_what_skips_created_from_stub', () => {
+  expect(whatOf(task({ goal: '  Ship the reader. ', description: 'Long text.' }))).toBe('Ship the reader.')
+  expect(whatOf(task({ goal: null, description: 'The reader reads PDFs.' }))).toBe('The reader reads PDFs.')
+  expect(whatOf(task({ goal: '', description: 'Created from a Kanban card.' }))).toBeNull()
+  expect(whatOf(task({ goal: null, description: 'Migrated from item 12.' }))).toBeNull()
+  expect(whatOf(task({ goal: null, description: '  ' }))).toBeNull()
+})
+
+it('test_now_prefers_agent_next_step_then_reason', () => {
+  const t = task({ reason: 'In progress: a linked item is running' })
+  expect(nowOf(t, [])).toBe('In progress: a linked item is running')
+  const links = [
+    link(1, 'orca', { category: 'in_progress', next_step: 'Older words', last_activity_at: 100 }),
+    link(2, 'kanban', { category: 'in_progress', next_step: 'Newest words', last_activity_at: 300 }),
+    link(3, 'kanban', { category: 'done', next_step: 'A done card', last_activity_at: 900 }),
+    link(4, 'github', { category: 'review', next_step: 'Not an agent', last_activity_at: 999 }),
+    link(5, 'orca', { category: 'in_progress', next_step: '  ', last_activity_at: 950 }),
+  ]
+  expect(nowOf(t, links)).toBe('Newest words')
+  expect(nowOf(t, [links[2], links[3]])).toBe('In progress: a linked item is running')
+})
+
+it('test_next_order', () => {
+  const ask = (extra: Record<string, unknown>) => ({ ask_kind: 'decide', question: 'Ship it?', answer_how: null, reply_code: null,
+    auto: false, missing_question: false, ...extra })
+  const running = [link(1, 'orca', { category: 'in_progress', next_step: 'finish the walk', last_activity_at: 50 })]
+  // 1. an open question with a reply code
+  expect(nextOf(task({ ask: ask({ reply_code: 'D-7' }) as never, waiting_on: 'human:owner' }), running))
+    .toEqual({ who: 'you', name: 'You', text: 'answer D-7 below' })
+  // 2. another human ask: its question
+  expect(nextOf(task({ ask: ask({}) as never, waiting_on: 'human:owner' }), [])).toEqual({ who: 'you', name: 'You', text: 'Ship it?' })
+  // 3. the release, by its ask or by the flag; never amber
+  expect(nextOf(task({ ask: ask({ ask_kind: 'release', reply_code: 'D-8' }) as never }), []))
+    .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
+  expect(nextOf(task({ flags: ['merged_not_live'], waiting_on: 'human:owner' }), []))
+    .toEqual({ who: 'release', name: 'Waits for the release', text: '' })
+  // 4. an agent: the running link's next step, else a plain line that claims no work the links don't show
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), running)).toEqual({ who: 'agent', name: 'bot', text: 'finish the walk' })
+  const quiet = [link(1, 'orca', { category: 'in_progress', next_step: null })]
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), quiet)).toEqual({ who: 'agent', name: 'bot', text: 'is working on it' })
+  expect(nextOf(task({ waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'holds the next step' })
+  // 5. a source
+  expect(nextOf(task({ waiting_on: 'source:CI' }), [])).toEqual({ who: 'source', name: 'CI', text: 'Waiting on CI' })
+  // A stored human waiter with nothing to answer is grey: amber needs a question of its own.
+  expect(nextOf(task({ waiting_on: 'human:owner' }), [])).toEqual({ who: 'owner', name: 'You', text: 'nothing to answer' })
+  // 6. nobody
+  expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
+})
+
+// Issue #29: Last is the row the Worker picked (the newest that says where the work stands), in the activity's own
+// one-line wording; when that row only says the work opened or stalled, or there is none, Last says so plainly.
+it('test_last_uses_activity_wording', () => {
+  const status = { type: 'event', id: 2, at: 300, actor: 'owner', via: 'api', kind: 'task.status_changed',
+    payload: { from: 'todo', to: 'review' } } as ActivityRow
+  expect(lastOf(status, 1, 1)).toEqual({ at: 300, text: 'Status: todo → review', plain: false })
+  const item = { type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
+    payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } } as ActivityRow
+  // The same one-line wording as the activity rows.
+  expect(lastOf(item, 1)!.text).toBe('PR #5 merged · Reader v2')
+  expect(lastOf(item, 1, 2)!.text).toBe('PR acme/app#5 merged · Reader v2')
+  const line = { type: 'progress', id: 1, at: 150, item_id: 3, ref: 'e1', by: 'bot', kind: 'comment', text: 'Tests pass.',
+    source: 'orca', external_id: '7', item: null } as ActivityRow
+  expect(lastOf(line, 1)).toEqual({ at: 150, text: 'Bot: Tests pass.', plain: false })
+})
+
+it('test_last_says_plainly_when_nothing_moved', () => {
+  const now = Date.UTC(2026, 11, 15, 10, 0) / 1000  // 15 Dec, 17:00 WIB
+  const day = 86400
+  const opened = (at: number) => ({ type: 'event', id: 5, at, actor: 'github-issues-sync-1', via: 'ingest', kind: 'item.created',
+    payload: {}, item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } }) as ActivityRow
+  expect(lastOf(opened(now - 3 * day - 600), 1, 1, undefined, now)).toEqual(
+    { at: now - 3 * day - 600, text: 'No progress since it opened, 3 days ago', plain: true })
+  expect(lastOf(opened(now - day), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 1 day ago')
+  expect(lastOf(opened(now - 5 * 3600), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 5 hours ago')
+  expect(lastOf(opened(now - 60), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 1 minute ago')
+  expect(lastOf(opened(now - 20), 1, 1, undefined, now)!.text).toBe('No progress since it opened, just now')
+  const stalled = (at: number) => ({ type: 'event', id: 6, at, actor: 'cron', via: 'cron', kind: 'stall.started',
+    payload: { stalled_since: at } }) as ActivityRow
+  expect(lastOf(stalled(Date.UTC(2026, 10, 20, 4, 0) / 1000), 1, 1, undefined, now)).toEqual(
+    { at: Date.UTC(2026, 10, 20, 4, 0) / 1000, text: 'Stalled since 20 Nov', plain: true })
+  expect(lastOf(stalled(now - 3600), 1, 1, undefined, now)!.text).toBe('Stalled since 16:00')
+  // No row that says where the work stands: the task's own age, or no age when the task has none.
+  expect(lastOf(null, now - 2 * day, 1, undefined, now)).toEqual(
+    { at: null, text: 'No progress since it was created, 2 days ago', plain: true })
+  expect(lastOf(undefined, null, 1, undefined, now)).toEqual({ at: null, text: 'No progress yet', plain: true })
+})
+
+it('test_short_time_today_and_older', () => {
+  const now = Date.UTC(2026, 11, 14, 10, 0) / 1000  // 17:00 WIB
+  expect(shortTime(now - 3600, now)).toBe('16:00')
+  expect(shortTime(now - 3 * 86400, now)).toBe('11 Dec')
+})
+
+it('test_agent_marker_running_not_running_none', () => {
+  expect(agentMarker([link(1, 'github'), link(2, 'github-issues'), link(3, 'paperclip', { category: 'in_progress' })])).toBeNull()
+  expect(agentMarker([link(1, 'orca', { category: 'in_progress', owner: 'agent:bot', last_activity_at: 70 }), link(2, 'kanban', { category: 'done' })]))
+    .toEqual({ state: 'running', agent: 'bot', at: 70 })
+  expect(agentMarker([link(1, 'kanban', { category: 'done', waiting_on: null, owner: 'agent:coder', last_activity_at: 40 }),
+    link(2, 'orca', { category: 'todo', owner: null, last_activity_at: 90 })]))
+    .toEqual({ state: 'not_running', agent: 'coder', at: 90 })
+  expect(agentMarker([link(1, 'kanban', { category: 'todo', owner: null, waiting_on: null, last_activity_at: 40 })]))
+    .toEqual({ state: 'not_running', agent: null, at: 40 })
+})
+
+// Slice 4: the Worker's agent_state, when the task's agent links carry a beat, wins over the links-only rule.
+it('test_agent_marker_reads_agent_state', () => {
+  const links = [link(1, 'kanban', { category: 'in_progress', waiting_on: 'agent:bot', last_activity_at: 70 })]
+  const now = 10_000
+  expect(agentMarker(links, { state: 'working', agent: 'bot', beat_at: now - 120, note: 'gates running' }, now))
+    .toEqual({ state: 'working', agent: 'bot', at: now - 120, note: 'gates running' })
+  expect(agentMarker(links, { state: 'quiet', agent: 'bot', beat_at: now - 7200 }, now))
+    .toEqual({ state: 'quiet', agent: 'bot', at: now - 7200, note: null })
+  expect(agentMarker(links, { state: 'quiet', agent: 'bot', beat_at: null }, now))
+    .toEqual({ state: 'quiet', agent: 'bot', at: null, note: null })
+  expect(agentMarker(links, { state: 'not_working', agent: 'bot', beat_at: 40 }, now))
+    .toEqual({ state: 'not_working', agent: 'bot', at: 40, note: null })
+  // #27: an idle run says so; a stopped one carries no idle key
+  expect(agentMarker(links, { state: 'not_working', agent: 'bot', beat_at: 40, idle: true }, now))
+    .toEqual({ state: 'not_working', agent: 'bot', at: 40, note: null, idle: true })
+  // absent (no beat stored, send_beat off): exactly the slice-1 rule
+  expect(agentMarker(links, undefined, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })
+  expect(agentMarker(links, null, now)).toEqual({ state: 'running', agent: 'bot', at: 70 })
+})
+
+it('test_working_turns_quiet_on_a_page_left_open', () => {
+  const s = { state: 'working' as const, agent: 'bot', beat_at: 1000, note: 'x' }
+  expect(agentMarker([], s, 1000 + BEAT_FRESH_SECONDS)!.state).toBe('working')
+  expect(agentMarker([], s, 1001 + BEAT_FRESH_SECONDS)).toEqual({ state: 'quiet', agent: 'bot', at: 1000, note: null })
+})
+
+it('test_now_and_next_follow_the_marker_when_idle_or_quiet', () => {
+  // #28: on a task that waits on its agent, an idle or quiet marker words Now and Next; anything else keeps today's.
+  const now = 20_000
+  const agentNext = { who: 'agent' as const, name: 'coder', text: 'is working on it' }
+  const idle = { state: 'not_working' as const, agent: 'coder', at: now - 7200, note: null, idle: true }
+  expect(beatWords(idle, agentNext, now))
+    .toEqual({ now: 'coder is idle, waiting for its next instruction', next: 'is idle until its next instruction' })
+  expect(beatWords({ ...idle, agent: null }, agentNext, now)!.now).toBe('The agent is idle, waiting for its next instruction')
+  const quiet = { state: 'quiet' as const, agent: 'coder', at: now - 7200, note: null }
+  expect(beatWords(quiet, agentNext, now))
+    .toEqual({ now: 'coder has been silent for 2 h', next: 'may be stuck: no beat for 2 h' })
+  expect(beatWords({ ...quiet, at: now - 6000 }, agentNext, now)!.now).toBe('coder has been silent for 1 h 40 m')
+  expect(beatWords({ ...quiet, agent: null }, agentNext, now)!.now).toBe('The agent has been silent for 2 h')
+  // a run that never beat: silent with no beat yet
+  expect(beatWords({ ...quiet, at: null }, agentNext, now))
+    .toEqual({ now: 'coder has sent no beat yet', next: 'may be stuck: no beat yet' })
+  // working, stopped, the links-only markers and no marker at all: today's words
+  expect(beatWords({ state: 'working', agent: 'coder', at: now - 60, note: 'x' }, agentNext, now)).toBeNull()
+  expect(beatWords({ ...idle, idle: undefined }, agentNext, now)).toBeNull()
+  expect(beatWords({ state: 'running', agent: 'coder', at: now - 60 }, agentNext, now)).toBeNull()
+  expect(beatWords(null, agentNext, now)).toBeNull()
+  // the marker never overrides a question for the owner, the release or a source wait
+  for (const next of [{ who: 'you' as const, name: 'You', text: 'answer D-12 below' },
+    { who: 'release' as const, name: 'Waits for the release', text: '' },
+    { who: 'source' as const, name: 'orca', text: 'Waiting on orca' }, { who: 'owner' as const, name: 'You', text: 'nothing to answer' }]) {
+    expect(beatWords(idle, next, now)).toBeNull()
+    expect(beatWords(quiet, next, now)).toBeNull()
+  }
+})
+
+it('test_beat_age_words', () => {
+  expect(beatAge(30)).toBe('now')
+  expect(beatAge(120)).toBe('2 min')
+  expect(beatAge(7200)).toBe('2 h')
+  expect(beatAge(6000)).toBe('1 h 40 m')
+  expect(beatAge(3 * 86400)).toBe('3 d')
+})
+
+it('test_last_is_newest_progress_line', () => {
+  const line = { type: 'progress', id: 2, at: 300, item_id: 3, ref: 'e2', by: 'helper', kind: 'comment',
+    text: 'Reel scheduled for Thursday 20:00.', source: 'orca', external_id: '188', item: null } as ActivityRow
+  // `<who>: <text>`, the runner's first sentence as written. Sync and clean-up rows never get here: the Worker only
+  // picks a row that says where the work stands (worker/tests/test_last.py).
+  expect(lastOf(line, null)).toEqual({ at: 300, text: 'Helper: Reel scheduled for Thursday 20:00.', plain: false })
+})
+
+it('test_last_names_who_wrote_a_nudge_row', () => {
+  const msg = { kind: 'comment', text: 'Use the short copy.', runner: 'orca', delivered_at: 200, acted_at: 300, reply: 'Done.' }
+  const sent = { type: 'event', id: 1, at: 100, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',
+    payload: { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' }, message: msg } as ActivityRow
+  const acted = { ...sent, id: 3, at: 300, actor: 'orca-runner', kind: 'task.message_acted',
+    payload: { message: 9, evidence: 'replied', reply: 'Done.' } } as ActivityRow
+  expect(lastOf(sent, null).text).toBe('You: Nudge · Use the short copy.')
+  expect(lastOf(acted, null, 1, 'Bot')).toEqual({ at: 300, text: 'Bot: Acted · Done.', plain: false })
+})

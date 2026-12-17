@@ -48,6 +48,7 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
   const [open, setOpen] = useState(false)
   const allWork = route.screen === 'board' && !route.project && !route.epic
   const inProject = (route.screen === 'board' && Boolean(route.project || route.epic)) || route.screen === 'epic'
+    || route.screen === 'status'
   return (
     <>
       <nav aria-label="Bottom navigation" className="bottom-nav border-t border-border bg-card">

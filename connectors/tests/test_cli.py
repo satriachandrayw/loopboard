@@ -436,3 +436,22 @@ def test_example_config_parses_for_orca(tmp_path, capsys):
             return json.dumps({"ok": True, "result": {"workspace": ""}})
     code = cli.main(["sync", "orca", "--config", str(example), "--dry-run"], env={}, run_cli=run_cli, now=ORCA_NOW)
     assert code == 0, capsys.readouterr().out
+
+
+# --- send_progress (docs/design-task-page-f.md, Part A) ---
+
+def test_orca_send_progress_switch(tmp_path, capsys):
+    post = Poster()
+    code, out, _ = run_orca(tmp_path, capsys, "--closed-days", "0", post=post)
+    assert code == 0 and not any("progress" in i for i in post.calls[0][1]["items"])
+    assert "progress_lines" not in summary(out)
+    post = Poster()
+    code, out, _ = run_orca(tmp_path, capsys, "--closed-days", "0", post=post, cfg_extra="send_progress = true\n")
+    assert code == 0
+    two = next(i for i in post.calls[0][1]["items"] if i["external_id"] == "helper#2")
+    assert [ln["ref"] for ln in two["progress"]] == ["e14", "e11"]
+    five = next(i for i in post.calls[0][1]["items"] if i["external_id"] == "helper#5/ctx_bbb2")
+    assert five["progress"][0]["kind"] == "report" and five["progress"][0]["text"] == "x"
+    assert summary(out)["progress_lines"] == 3
+    code, out, _ = run_orca(tmp_path, capsys, "--dry-run", cfg_extra='send_progress = "yes"\n')
+    assert code == 2 and summary(out)["error"] == "[orca] send_progress must be true or false"

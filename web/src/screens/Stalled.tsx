@@ -1,9 +1,10 @@
 import Breadcrumb from '../components/Breadcrumb'
 import TokenPrompt from '../components/TokenPrompt'
-import { epicHref, formatAge, taskHref, who } from '../format'
+import { epicHref, formatAge, nowSeconds, taskHref, who } from '../format'
 import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
 import type { StalledRow, WaitingGroup } from '../types'
+import { wakeWhen } from '../waitLabel'
 
 const GROUPS: [WaitingGroup, string][] = [
   ['agent', 'Waiting on agent'],
@@ -23,7 +24,7 @@ export default function Stalled() {
     <main className="screen list">
       <div className="top">
         <h1 className="t">Stalled</h1>
-        <p className="s">{`No activity past the stall threshold · ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`}</p>
+        <p className="s">{`No activity past the stall threshold${rows.some((r) => r.no_question) ? ', or waiting on you with no question' : ''} · ${rows.length} ${rows.length === 1 ? 'item' : 'items'}`}</p>
       </div>
       <Breadcrumb screen="stalled" project={project} projects={projects} />
       <div className="body">
@@ -58,6 +59,10 @@ export default function Stalled() {
                         <span className="src">{r.kind === 'item' ? (r.source ?? r.ref.split(':')[0]) : r.kind}</span>
                         {` ${r.kind === 'item' ? (r.external_id ?? r.ref) : r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
                       </div>
+                      {r.no_question && <span className="flag nq">waiting on you, no question</span>}
+                      {r.check_due_at != null && (
+                        <span className="flag check-due">{`check was due ${wakeWhen(r.check_due_at, nowSeconds())}`}</span>
+                      )}
                     </li>
                   )
                 })}

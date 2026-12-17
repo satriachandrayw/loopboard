@@ -153,7 +153,7 @@ async def test_waiting_on_needs_prefix_is_422(make_app, client_for):
 
 async def test_unknown_field_is_422(make_app, client_for):
     app, repo, t = await setup(make_app, client_for)
-    assert (await post(client_for, app, t, [item(body="secret")])).status_code == 422
+    assert (await post(client_for, app, t, [item(comments="secret")])).status_code == 422
 
 
 async def test_token_bound_to_other_source_is_403(make_app, client_for):
@@ -831,3 +831,158 @@ async def test_ingest_budget_with_doc_links(client_for):
     calls_docs, docs = await run(True)
     assert calls_docs <= 10 and calls_docs == calls_plain
     assert docs == plain
+
+
+# --- runner progress lines (docs/design-task-page-f.md, Part A) ---
+
+def line(ref="e1", text="Reel scheduled for Thursday.", **over):
+    d = dict(ref=ref, at="2026-11-12T09:30:00+07:00", by="bot", kind="comment", text=text)
+    d.update(over)
+    return d
+
+
+async def lines(repo):
+    return await repo.query("select p.*, i.external_id from progress p join items i on i.id = p.item_id "
+                            "order by p.item_id, p.at, p.ref")
+
+
+async def test_ingest_stores_progress_lines(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for, source="orca")
+    r = await post(client_for, app, t, [item(progress=[
+        line("e2", "Post queued for Friday.", at="2026-11-12T09:40:00+07:00"),
+        line("e1", "  Reel scheduled for Thursday.  ", kind="report", by="worker-1")])], source="orca")
+    assert r.status_code == 200, r.text
+    got = [(x["external_id"], x["ref"], x["at"], x["by"], x["kind"], x["text"], x["created_at"])
+           for x in await lines(repo)]
+    assert got == [("a", "e1", parse_ts("2026-11-12T09:30:00+07:00"), "worker-1", "report",
+                    "Reel scheduled for Thursday.", NOW),
+                   ("a", "e2", parse_ts("2026-11-12T09:40:00+07:00"), "bot", "comment",
+                    "Post queued for Friday.", NOW)]
+    # The line is the record: no event row per line.
+    assert [e["kind"] for e in await events(repo)] == ["item.created"]
+
+
+async def test_ingest_stores_a_line_once(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    payload = [item(progress=[line("e1"), line("e2", "Second.")])]
+    await post(client_for, app, t, payload)
+    r = await post(client_for, app, t, payload)
+    assert r.status_code == 200 and (r.json()["created"], r.json()["updated"]) == (0, 0)
+    # A newer item state re-sending the same refs (even with other text) keeps the first copy.
+    await post(client_for, app, t, [item(last_activity_at=T2, progress=[line("e1", "Edited."), line("e3", "Third.")])])
+    assert [(x["ref"], x["text"]) for x in await lines(repo)] == [
+        ("e1", "Reel scheduled for Thursday."), ("e2", "Second."), ("e3", "Third.")]
+
+
+async def test_ingest_stores_lines_of_an_item_skipped_as_older(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await post(client_for, app, t, [item(last_activity_at=T2)])
+    r = await post(client_for, app, t, [item(progress=[line()])])
+    assert r.json()["skipped_older"] == 1
+    assert len(await lines(repo)) == 1
+
+
+@pytest.mark.parametrize("bad", [
+    {"text": "x" * 301}, {"text": "   "}, {"kind": "chat"}, {"ref": ""}, {"ref": "r" * 81},
+    {"by": ""}, {"by": "b" * 65}, {"at": "2026-11-12T09:30:00"}, {"extra": 1}])
+async def test_progress_text_capped_and_kind_checked(make_app, client_for, bad):
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [item(progress=[line(**bad)])])
+    assert r.status_code == 422, (bad, r.text)
+    assert await repo.query("select * from items") == []
+
+
+async def test_progress_far_future_line_rejects_request(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [item(progress=[line(at="2027-12-12T09:30:00+07:00")])])
+    assert r.status_code == 422
+    assert await repo.query("select * from items") == []
+
+
+async def test_progress_at_most_ten_lines(make_app, client_for):
+    """The runner's newest 5 and, with the Orca connector's `send_own_comments`, the owner's newest 5 (issue #9)."""
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [item(progress=[line(f"e{n}") for n in range(11)])])
+    assert r.status_code == 422
+    r = await post(client_for, app, t, [item(progress=[line(f"e{n}") for n in range(10)])])
+    assert r.status_code == 200
+    assert len(await lines(repo)) == 10
+
+
+async def test_progress_text_of_300_is_kept(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    r = await post(client_for, app, t, [item(progress=[line(text="y" * 300)])])
+    assert r.status_code == 200
+    assert (await lines(repo))[0]["text"] == "y" * 300
+
+
+async def test_progress_on_new_item_in_same_request(make_app, client_for):
+    app, repo, t = await setup(make_app, client_for)
+    await mk_epic(repo)
+    r = await post(client_for, app, t, [
+        item(external_id="new", epic_key="DEMO-E1", progress=[line("c1", "Started.")]),
+        item(external_id="other", progress=[line("c1", "Same ref, other item.")])])
+    assert r.status_code == 200 and r.json()["created"] == 2
+    assert [(x["external_id"], x["ref"]) for x in await lines(repo)] == [("new", "c1"), ("other", "c1")]
+
+
+async def test_progress_lines_stay_with_their_source(make_app, client_for):
+    """Two sources with the same external_id: each line joins its own source's item."""
+    app, repo, t = await setup(make_app, client_for, source="orca")
+    t2 = await add_token(repo, name="kb", scopes="ingest", source="kanban")
+    await post(client_for, app, t2, [item()], source="kanban")
+    await post(client_for, app, t, [item(progress=[line()])], source="orca")
+    (x,) = await lines(repo)
+    src = await repo.first("select source from items where id = ?", (x["item_id"],))
+    assert src["source"] == "orca"
+
+
+async def test_payload_without_progress_adds_no_statement(client_for):
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+
+    db = FakeD1()
+    db.apply_migrations()
+    repo = Repo(db)
+    app = build_app(db=db, clock=lambda: NOW)
+    t = await add_token(repo, name="bot", scopes="ingest", source="kanban")
+    sent: list[str] = []
+    real = db.batch
+
+    async def spy(stmts):
+        sent.extend(s.sql for s in stmts)
+        return await real(stmts)
+
+    db.batch = spy
+    await post(client_for, app, t, [item()])
+    await post(client_for, app, t, [item(last_activity_at=T2, title="B")])
+    assert sent and not any("progress" in s for s in sent)
+    await post(client_for, app, t, [item(last_activity_at=T2, title="B", progress=[line()])])
+    assert sum("into progress" in s for s in sent) == 1
+
+
+async def test_ingest_budget_with_progress(client_for):
+    from loopboard.app import build_app
+    from loopboard.db import Repo
+    from tests.fakes.d1 import FakeD1
+
+    db = FakeD1()
+    db.apply_migrations()
+    repo = Repo(db)
+    app = build_app(db=db, clock=lambda: NOW)
+    t = await add_token(repo, name="bot", scopes="ingest", source="kanban")
+    await mk_epic(repo)
+    items = [item(external_id=f"i{n}", project_key="DEMO", **({"epic_key": "DEMO-E1"} if n % 3 == 0 else {}),
+                  progress=[line(f"c{n}-{k}", f"Line {k} of item {n}.") for k in range(5)])
+             for n in range(100)]
+    counter = CountingD1(db)
+    r = await post(client_for, app, t, items)
+    assert r.status_code == 200 and r.json()["created"] == 100
+    assert counter.calls <= 10, counter.calls
+    assert len(await lines(repo)) == 500
+
+    counter.calls = 0
+    r = await post(client_for, app, t, items)
+    assert counter.calls <= 10, counter.calls
+    assert len(await lines(repo)) == 500

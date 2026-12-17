@@ -1,0 +1,272 @@
+// Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
+// Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
+import { rowLine } from './activityRow'
+import { isNudge } from './nudge'
+import { formatAge, nowSeconds } from './format'
+import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskWait } from './types'
+import { waitBooked, waitTail } from './waitLabel'
+
+const STAGE: Record<string, string> = {
+  todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
+}
+
+// The stage word on the brief's header line, from the derived status.
+export function stageWord(status: string, flags: string[]): string {
+  if (status === 'review' && flags.includes('merged_not_live')) return 'Review · waits for release'
+  return STAGE[status] ?? status.replaceAll('_', ' ')
+}
+
+export type PrTone = 'live' | 'merged' | 'you' | 'checks' | 'agent' | 'draft'
+export interface PrTag { word: string; tone: PrTone }
+
+// The bar's and the list's order.
+export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', 'draft']
+
+// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge.
+export function prTag(l: TaskLink): PrTag | null {
+  if (l.source !== 'github' || l.category === 'canceled') return null
+  if (l.merged_at && l.live_at) return { word: 'Live', tone: 'live' }
+  if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
+  if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
+  const w = l.waiting_on ?? ''
+  if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }
+  if (w === 'source:CI') return { word: 'Checks', tone: 'checks' }
+  if (w.startsWith('agent:')) return { word: 'Agent fixing', tone: 'agent' }
+  // An open PR the source names no waiter for: a plain word, never a guessed owner.
+  return { word: 'Open', tone: 'draft' }
+}
+
+export interface PrBar { segments: PrTone[]; label: string }
+
+// One segment per listed PR in tag order, and the count on its right; null without PRs.
+export function prBar(links: TaskLink[]): PrBar | null {
+  const tones = links.map(prTag).filter((t): t is PrTag => t !== null).map((t) => t.tone)
+  if (!tones.length) return null
+  const segments = [...tones].sort((a, b) => PR_TONES.indexOf(a) - PR_TONES.indexOf(b))
+  const n = tones.length
+  const live = tones.filter((t) => t === 'live').length
+  const open = tones.some((t) => t !== 'live' && t !== 'merged')
+  return { segments, label: open ? `${live} of ${n} PRs live` : `${n} of ${n} merged · ${live} live` }
+}
+
+const STUB = /^(Created|Migrated) from\b/
+
+// What the task is: its goal, else a description that is not the auto stub, else null (muted "No goal yet").
+export function whatOf(t: Pick<TaskDetailResponse, 'goal' | 'description'>): string | null {
+  const goal = t.goal?.trim()
+  if (goal) return goal
+  const d = t.description?.trim()
+  return d && !STUB.test(d) ? d : null
+}
+
+const AGENT_SOURCES = new Set(['orca', 'kanban'])
+const CLOSED = new Set(['done', 'canceled'])
+const newestFirst = (a: TaskLink, b: TaskLink) => b.last_activity_at - a.last_activity_at
+const isAgentLink = (l: TaskLink) => AGENT_SOURCES.has(l.source)
+const isOpen = (l: TaskLink) => !CLOSED.has(l.category) && !l.live_at
+
+// The agent's own words for now: the newest open Orca or Kanban link's next step, else the derived reason.
+export function nowOf(t: Pick<TaskDetailResponse, 'reason'>, links: TaskLink[]): string {
+  const own = links.filter((l) => isAgentLink(l) && isOpen(l) && l.next_step?.trim()).sort(newestFirst)[0]
+  return own ? own.next_step!.trim() : t.reason
+}
+
+export type NextWho = 'you' | 'owner' | 'agent' | 'source' | 'release' | 'nobody'
+export interface Next { who: NextWho; name: string; text: string }
+
+const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
+
+// Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[]): Next {
+  const ask = t.ask
+  if (ask && ask.ask_kind !== 'release') {
+    if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${ask.reply_code} below` }
+    return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
+  }
+  if (ask?.ask_kind === 'release' || t.flags.includes('merged_not_live')) {
+    return { who: 'release', name: 'Waits for the release', text: '' }
+  }
+  const w = t.waiting_on ?? ''
+  if (w.startsWith('agent:')) {
+    // "is working on it" only when a link shows a run; with none, it claims no work.
+    const runs = links.filter((l) => isAgentLink(l) && l.category === 'in_progress').sort(newestFirst)
+    const said = runs.find((l) => l.next_step?.trim())
+    const text = said ? said.next_step!.trim() : runs.length ? 'is working on it' : 'holds the next step'
+    return { who: 'agent', name: afterColon(w), text }
+  }
+  if (w.startsWith('source:')) return { who: 'source', name: afterColon(w), text: `Waiting on ${afterColon(w)}` }
+  // A stored human waiter with no question of its own: grey, the board's own words (format.ts quietWait).
+  if (w.startsWith('human:')) return { who: 'owner', name: 'You', text: 'nothing to answer' }
+  return { who: 'nobody', name: 'Nobody', text: '' }
+}
+
+// How long ago, in words a person reads: `just now`, `1 minute ago`, `5 hours ago`, `3 days ago`.
+export function agoWords(seconds: number): string {
+  const s = Math.max(0, seconds)
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'} ago`
+  if (s < 60) return 'just now'
+  if (s < 3600) return n(Math.floor(s / 60), 'minute')
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour')
+  return n(Math.floor(s / 86400), 'day')
+}
+
+export interface LastLine { at: number | null; text: string; plain: boolean }
+
+// The brief's Last (issue #29): the row the Worker picked as the newest that says where the work stands (`last` in
+// the task read; worker/src/loopboard/reads.py `_says_where_it_stands`), in the activity's own one-line wording.
+// When that row only says the work opened or stalled, or there is none, Last says so plainly (`plain`), with its age.
+export function lastOf(last: ActivityRow | null | undefined, createdAt: number | null | undefined, repos = 1,
+  agent?: string, now = nowSeconds()): LastLine {
+  if (!last) {
+    return { at: null, text: createdAt ? `No progress since it was created, ${agoWords(now - createdAt)}` : 'No progress yet',
+      plain: true }
+  }
+  if (last.type === 'event' && last.kind === 'item.created') {
+    return { at: last.at, text: `No progress since it opened, ${agoWords(now - last.at)}`, plain: true }
+  }
+  if (last.type === 'event' && last.kind === 'stall.started') {
+    return { at: last.at, text: `Stalled since ${shortTime(last.at, now)}`, plain: true }
+  }
+  const r = rowLine(last, { repos, agent })
+  // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
+  const who = last.type === 'progress' || (isNudge(last) && r.tag)
+  return { at: last.at, text: who ? `${r.tag}: ${r.line}` : r.line, plain: false }
+}
+
+const WIB_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })
+const WIB_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false })
+const WIB_DM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' })
+
+// A log time in WIB: `HH:MM` today, `D Mon` on another day.
+export function shortTime(at: number, now = Math.floor(Date.now() / 1000)): string {
+  const d = new Date(at * 1000)
+  return WIB_DAY.format(d) === WIB_DAY.format(new Date(now * 1000)) ? WIB_HM.format(d) : WIB_DM.format(d)
+}
+
+// The links-only marker (slice 1: `running`, `not_running`; `at` is the link's last activity) or the heartbeat's
+// (slice 4: `working`, `quiet`, `not_working`; `at` is the newest beat, null for a quiet run that never beat).
+export type Marker =
+  | { state: 'running'; agent: string | null; at: number }
+  | { state: 'not_running'; agent: string | null; at: number }
+  | { state: 'working'; agent: string | null; at: number | null; note: string | null }
+  | { state: 'quiet'; agent: string | null; at: number | null; note: string | null }
+  | { state: 'not_working'; agent: string | null; at: number | null; note: string | null; idle?: boolean }
+  // A scheduled wait (#7): a check is booked or just due, so the task waits rather than having stopped.
+  | { state: 'waiting'; agent: string | null; at: number | null }
+
+// A run whose newest beat is at most this old is working. Mirrors BEAT_FRESH_SECONDS in
+// worker/src/loopboard/heartbeat.py (worker/tests/test_heartbeat.py::test_web_and_worker_share_the_threshold).
+export const BEAT_FRESH_SECONDS = 3600
+
+const agentOf = (l: TaskLink): string | null => {
+  for (const w of [l.waiting_on, l.owner]) if (w?.startsWith('agent:')) return afterColon(w)
+  return null
+}
+
+// The Worker's heartbeat state when the task's agent links carry a beat (a working beat that ages past the threshold
+// on a page left open reads quiet); without it, the links-only rule: Running when an Orca or Kanban link is in
+// progress, Not running when such links exist but none runs, null when the task has none.
+export function agentMarker(links: TaskLink[], state?: AgentState | null, now = nowSeconds()): Marker | null {
+  if (state) {
+    if (state.state === 'working' && now - state.beat_at > BEAT_FRESH_SECONDS) {
+      return { state: 'quiet', agent: state.agent, at: state.beat_at, note: null }
+    }
+    if (state.state === 'not_working' && state.idle) {
+      return { state: 'not_working', agent: state.agent, at: state.beat_at, note: null, idle: true }
+    }
+    return { state: state.state, agent: state.agent, at: state.beat_at, note: state.state === 'working' ? state.note : null }
+  }
+  const agents = links.filter(isAgentLink).sort(newestFirst)
+  if (!agents.length) return null
+  const running = agents.find((l) => l.category === 'in_progress')
+  if (running) return { state: 'running', agent: agentOf(running) ?? agents.map(agentOf).find(Boolean) ?? null, at: running.last_activity_at }
+  return { state: 'not_running', agent: agents.map(agentOf).find(Boolean) ?? null, at: agents[0].last_activity_at }
+}
+
+// A beat's age as the mockups write it: `now`, `2 min`, `2 h`, `1 h 40 m`, `3 d`.
+export function beatAge(seconds: number): string {
+  const s = Math.max(0, seconds)
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)} min`
+  if (s < 48 * 3600) {
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    return m ? `${h} h ${m} m` : `${h} h`
+  }
+  return `${Math.floor(s / 86400)} d`
+}
+
+// The marker's word: Running / Not running (links only), or Working / Quiet <age> / Not working (the heartbeat).
+export function markerWord(marker: Marker, now = nowSeconds()): string {
+  switch (marker.state) {
+    case 'running': return 'Running'
+    case 'not_running': return 'Not running'
+    case 'working': return 'Working'
+    case 'quiet': return `Quiet ${marker.at === null ? 'no beat' : beatAge(now - marker.at)}`
+    case 'not_working': return 'Not working'
+    case 'waiting': return 'Waiting'
+  }
+}
+
+// Now and Next when the heartbeat says the agent is idle or quiet (GitHub issue #28, the owner's pick: "Now and Next
+// follow the marker"), else null and the brief keeps its usual words. Only while the task waits on its agent (Next
+// names it): a question for the owner, the release or a source wait keep their own words.
+export function beatWords(marker: Marker | null, next: Next, now = nowSeconds()): { now: string; next: string } | null {
+  if (!marker || next.who !== 'agent') return null
+  const agent = marker.agent ?? 'The agent'
+  if (marker.state === 'not_working' && marker.idle) {
+    return { now: `${agent} is idle, waiting for its next instruction`, next: 'is idle until its next instruction' }
+  }
+  if (marker.state !== 'quiet') return null
+  if (marker.at === null) return { now: `${agent} has sent no beat yet`, next: 'may be stuck: no beat yet' }
+  const age = beatAge(now - marker.at)
+  return { now: `${agent} has been silent for ${age}`, next: `may be stuck: no beat for ${age}` }
+}
+
+const who = (agent: string | null, text: string) => (agent ? `${agent} · ${text}` : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
+
+// The small line under the PR bar: `<agent> · last activity <age> ago`, or `<agent> stopped · last activity <time>`;
+// with the heartbeat, `<agent> · beat 2 min ago · "<note>"`, `<agent> · last beat 2 h ago`, or
+// `<agent> stopped · last beat <time>`, or `<agent> idle · last beat <time>` for a run waiting at its prompt (#27).
+export function markerNote(marker: Marker | null, now = nowSeconds()): string | null {
+  if (!marker || marker.state === 'waiting') return null
+  if (marker.state === 'working' || marker.state === 'quiet' || marker.state === 'not_working') {
+    if (marker.at === null) return who(marker.agent, 'no beat yet')
+    if (marker.state === 'not_working') {
+      const when = `last beat ${shortTime(marker.at, now)}`
+      const word = marker.idle ? 'idle' : 'stopped'
+      return marker.agent ? `${marker.agent} ${word} · ${when}` : `${word.charAt(0).toUpperCase()}${word.slice(1)} · ${when}`
+    }
+    const age = beatAge(now - marker.at)
+    const ago = age === 'now' ? 'just now' : `${age} ago`
+    if (marker.state === 'quiet') return who(marker.agent, `last beat ${ago}`)
+    return who(marker.agent, `beat ${ago}`) + (marker.note ? ` · \u201c${marker.note}\u201d` : '')
+  }
+  if (marker.state === 'running') {
+    const age = formatAge(now - marker.at)
+    const when = `last activity ${age === 'now' ? 'just now' : `${age} ago`}`
+    return marker.agent ? `${marker.agent} · ${when}` : `${when.charAt(0).toUpperCase()}${when.slice(1)}`
+  }
+  const when = `last activity ${shortTime(marker.at, now)}`
+  return marker.agent ? `${marker.agent} stopped · ${when}` : `Stopped · ${when}`
+}
+
+// The marker while a check is booked or just due (#7): Waiting stands in for Not working or the links-only Running /
+// Not running, since the task waits on its source rather than having stopped. A working or quiet run keeps its own.
+// A task with a wait has no active run (the Worker drops the wait while one runs), so the links-only Running there
+// is the waiting item itself: with no check booked it reads Not running.
+export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | null, now = nowSeconds()): Marker | null {
+  if (!wait) return marker
+  const linksOnly = marker?.state === 'running' || marker?.state === 'not_running'
+  if (!waitBooked(wait, now)) {
+    return marker?.state === 'running' ? { state: 'not_running', agent: marker.agent, at: marker.at } : marker
+  }
+  if (marker && !linksOnly && marker.state !== 'not_working') return marker
+  return { state: 'waiting', agent: marker?.agent ?? null, at: wait.until ?? null }
+}
+
+// Next for a source wait (#7): when the next check is, with what it waits on unless Now already says it.
+export function waitNext(wait: TaskWait, nowText: string, now = nowSeconds()): string {
+  const tail = waitTail(wait, now)
+  return wait.what === nowText ? tail : `${wait.what} · ${tail}`
+}

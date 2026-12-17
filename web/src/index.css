@@ -82,7 +82,7 @@
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'DM Sans Variable', 'DM Sans', -apple-system, 'Segoe UI', Roboto, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -139,7 +139,7 @@
   --tint-green: color-mix(in oklab, var(--green) 14%, transparent);
   --tint-acc: color-mix(in oklab, var(--primary) 10%, transparent);
   --code-bg: color-mix(in oklab, var(--foreground) 5%, var(--background));
-  font: 13px/1.4 'Geist Variable', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 13px/1.4 'DM Sans Variable', 'DM Sans', -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -195,7 +195,7 @@ html, body, .app { touch-action: manipulation; }
 .filters { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); background: transparent; cursor: pointer; }
-.chip.on { color: var(--text); background: var(--chip-on); border-color: var(--chip-on-line); }
+.chip.on, .chip.backlog-toggle[aria-expanded="true"] { color: var(--text); background: var(--chip-on); border-color: var(--chip-on-line); }
 .chip.select { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; cursor: default; }
 .chip.select select { background: transparent; border: 0; color: var(--text); padding: 0; cursor: pointer; }
 .chip.select option { background: var(--panel); }
@@ -232,12 +232,26 @@ html, body, .app { touch-action: manipulation; }
 .w { font-size: 11px; display: flex; justify-content: space-between; color: var(--mute); gap: 6px; }
 .wait-human { color: var(--you); font-weight: 600; }
 .wait-agent { color: var(--agent); }
-.wait-source, .wait-parked, .wait-done { color: var(--mute); }
+.wait-source, .wait-parked, .wait-done, .wait-quiet { color: var(--mute); }
 .stl { color: var(--red); }
+/* A scheduled wait (#7): "Waiting: <what>" cut to one line, then the when on its own line, never cut. */
+.wait-sched { flex: 1; min-width: 0; color: var(--mute); text-align: left; display: flex; flex-direction: column; }
+.wait-what { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wait-sep { display: none; }
+.wait-when { overflow-wrap: anywhere; }
+.wait-when.stl { color: var(--red); }
 .foot { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .flag { font-size: 10px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--you-line); color: var(--you); margin-top: 5px; display: inline-block; }
 .flag.flag-red { border-color: var(--red-line); color: var(--red); }
 .flag.flag-review_owner { border-color: var(--line); color: var(--mute); }
+/* What "blocked: needs your input" stands for: each asking task, its question or PR, and where to answer. */
+.needs-input { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; font-size: 12px; line-height: 1.35; }
+.needs-input li { padding-left: 8px; border-left: 2px solid var(--line); min-width: 0; } /* his turn, not stuck (#35) */
+.needs-input .ni-q { margin: 0; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.needs-input .key { font: 11px ui-monospace, monospace; color: var(--mute); }
+.needs-input a.key { color: var(--acc); }
+.needs-input .ni-where { display: inline-block; margin-top: 2px; font-size: 11.5px; color: var(--acc); background: transparent; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.needs-input span.ni-where { color: var(--mute); cursor: default; }
 
 /* Epics | Tasks switch */
 .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-right: 10px; flex: 0 0 auto; }
@@ -263,6 +277,12 @@ html, body, .app { touch-action: manipulation; }
 .typ.bug { background: var(--tint-red); color: var(--red); }
 .task-card .links { font-size: 10.5px; color: var(--mute); margin-top: 2px; }
 .task-card .ti { margin-bottom: 2px; }
+/* The decision a task waits on the owner for (#35): the code and the count on one line, the question cut at two. */
+.task-card .dec-ask { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin: 4px 0 0; font-size: 12px; line-height: 1.35; }
+.task-card .dec-code { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.task-card .dec-more { font-size: 11px; color: var(--mute); }
+.task-card .dec-q { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Tasks board card: key, coloured type and priority icons, 2-line title, goal, epic chip,
    soft label pills, owner and the flags that are set. Amber is only ever the `On you` flag. */
@@ -279,8 +299,11 @@ html, body, .app { touch-action: manipulation; }
 .task-card .pbadge, .task-detail .pbadge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
   margin-left: auto; border-radius: 4px; color: #fff; font-size: 10px; font-weight: 700; }
 .task-card .ti { font-size: 14px; font-weight: 500; line-height: 1.35; } .task-card .ti a { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.task-card .goal { color: var(--mute); font-size: 12.5px; line-height: 1.35; margin-top: 3px;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.task-card .goal { color: var(--mute); font-size: 12.5px; line-height: 1.35; margin-top: 3px; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  -webkit-touch-callout: none; }
+/* A long press opens the whole goal in place (CardGoal); hover shows it as the tooltip. */
+.task-card .goal.open { -webkit-line-clamp: unset; line-clamp: none; display: block; }
 .task-card .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .task-card .echip, .task-detail .echip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 7px;
   border-radius: 999px; font-size: 11px; color: color-mix(in oklab, var(--pb) 30%, var(--text));
@@ -302,7 +325,6 @@ html, body, .app { touch-action: manipulation; }
 .task-card .wait-human, .task-card .text-you { color: var(--mute); font-weight: 400; }
 /* Epic card: the project colour is the left edge (--pb is set inline); a stalled epic keeps the red edge. */
 .task-card.epic-card { border-left: 3px solid var(--pb); }
-.task-card.epic-card .goal { -webkit-line-clamp: 1; line-clamp: 1; }
 .task-card.epic-card.stalled { border-left-color: var(--red); }
 .dark .task-card .ticon, .dark .task-detail .ticon { color: #60a5fa; }
 .dark .task-card .picon.low, .dark .task-detail .picon.low { color: #60a5fa; }
@@ -343,6 +365,17 @@ html, body, .app { touch-action: manipulation; }
 .check { display: inline-flex; gap: 6px; align-items: center; color: var(--mute); font-size: 12px; cursor: pointer; }
 input[type='checkbox'] { accent-color: var(--acc); margin: 0; }
 .progress { color: var(--mute); font-size: 12px; margin: 4px 6px; }
+
+/* Unfiled: filing suggestions and auto-filings (docs/design-auto-filing.md). Quiet: amber stays for "waiting on you". */
+.sugg { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.sugg-line { font-size: 12.5px; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.sugg .sugg-line { margin-top: 0; }
+.sugg-label { color: var(--mute); }
+.sugg-score { color: var(--mute); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pill.sure { color: var(--agent); border-color: var(--agent-line); font-size: 10.5px; padding: 0 6px; }
+.sugg-group { margin-top: 20px; }
+.sugg-group h2 { font-size: 13px; margin: 0 0 8px; }
+.urow .h .key { flex: none; font-size: 12px; }
 .error { color: var(--red); font-size: 12px; margin: 6px; }
 
 /* Empty board */
@@ -406,6 +439,7 @@ table.t a { color: var(--text); }
 .task-detail .top .s a { color: var(--acc); }
 .btn.danger { background: var(--tint-red); border-color: var(--red-line); color: var(--red); }
 .add-task { margin-left: 6px; }
+.add.backlog-toggle { color: var(--mute); }
 .dialog.wide { max-width: 560px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field .req { color: var(--red); font-style: normal; }
@@ -433,6 +467,7 @@ table.t a { color: var(--text); }
 .more { display: inline-block; font-size: 12px; color: var(--acc); margin-top: 7px; background: transparent; border: 0; padding: 0; cursor: pointer; }
 .src-link { display: block; width: fit-content; font-size: 12px; color: var(--acc); margin-top: 7px; }
 .flag.nq { display: inline-block; margin-top: 7px; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; color: var(--you); border: 1px solid var(--you-line); }
+.flag.check-due { display: inline-block; margin-top: 7px; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; color: var(--red); border: 1px solid var(--red-line); }
 .collapsed { display: block; width: 100%; text-align: left; color: var(--mute); font-size: 12px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 10px; margin: 4px 0 8px; background: transparent; cursor: pointer; }
 .rel-items { margin-top: 6px; }
 .lnk { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 4px 0; }
@@ -449,6 +484,7 @@ table.t a { color: var(--text); }
 .dctx-body li { margin: 2px 0; overflow-wrap: anywhere; }
 .dctx-body code { font: 12px ui-monospace, monospace; background: var(--code-bg); border-radius: 4px; padding: 0 4px; }
 .dctx-src { margin: 4px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.src-line { overflow-wrap: anywhere; }
 .dctx-none { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
 .bh { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); font-weight: 600; }
 .ans .bh { color: var(--you); }
@@ -528,6 +564,12 @@ table.t a { color: var(--text); }
 .answer-text { display: flex; flex-direction: column; gap: 4px; }
 .answer-text textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--chip-on-line); border-radius: 6px; background: transparent; color: var(--text); }
 .answer-count { align-self: flex-end; font-size: 11px; color: var(--mute); }
+/* The agent's pick: a word on that option, not a colour (neutral; amber stays for "waiting on you"). */
+.rec-tag, .ans-tag { display: inline-block; flex: none; font-size: 10.5px; font-weight: 500; line-height: 1.5; padding: 0 6px;
+  border-radius: 5px; border: 1px solid var(--chip-on-line); background: var(--chip-on); color: var(--text);
+  white-space: nowrap; vertical-align: 1px; }
+/* His own choice: the same shape, outlined only, so the two tags tell apart without colour. */
+.ans-tag { background: transparent; border-color: var(--mute); }
 .answer-done, .answer-stale { margin-top: 10px; }
 .answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 
@@ -546,6 +588,10 @@ table.t a { color: var(--text); }
 .ev-row .ev-rule { color: var(--mute); }
 .ev-row.missing .ev-ref { color: var(--text); }
 .ev-row.exempt .ev-ref, .ev-row .ev-from { color: var(--mute); }
+/* Opens an evidence note in Obsidian; the path beside it stays plain text to copy. */
+.ev-row .ev-open { display: inline-flex; vertical-align: -4px; padding: 4px; margin: -4px -4px -4px 0; color: var(--mute); }
+.ev-row .ev-open:hover { color: var(--text); }
+.ev-row .ev-open svg { width: 12px; height: 12px; }
 .ev-group h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 8px; }
 .ev-group:first-child h2 { margin-top: 4px; }
 .erow .h .ti { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
@@ -558,6 +604,8 @@ table.t a { color: var(--text); }
 .ev-role { display: inline-block; margin-right: 6px; font-size: 10.5px; line-height: 1.4; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }
 .ev-doc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .ev-doc-ref, .ev-doc-by { color: var(--mute); font-size: 11px; }
+/* A note title that opens in Obsidian (only with a vault set) and the epic page's doc links read as links. */
+.ev-doc a.ev-doc-title, .td-doclinks .ev-doc-head a { color: var(--acc); text-decoration: underline; }
 .ev-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: -3px;
   border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--mute); cursor: pointer; }
 .ev-x:hover { border-color: var(--line); color: var(--text); }
@@ -572,3 +620,23 @@ table.t a { color: var(--text); }
 .ev-link { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
 .ev-missing { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .ev-gap { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--mute); }
+
+/* Change type and the filing format (docs/design-filing-format.md). The class is the tone: Initiative a soft
+   blue, Operational neutral; never amber (waiting on the owner) and never the stalled red. An AI value below
+   the cut has a dashed edge. The format chip is muted, like the evidence chip. */
+.ct { font-size: 10px; line-height: 1.4; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line);
+  white-space: nowrap; color: var(--mute); background: var(--col); }
+.ct-initiative { color: oklch(0.45 0.13 255); border-color: color-mix(in oklab, oklch(0.6 0.15 255) 45%, transparent);
+  background: color-mix(in oklab, oklch(0.6 0.15 255) 10%, transparent); }
+.dark .ct-initiative { color: oklch(0.82 0.09 255); }
+.ct-unsure { border-style: dashed; }
+.fmt-chip { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px dashed var(--line); color: var(--mute); white-space: nowrap; }
+.fmt-gaps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+  line-height: 1.4; overflow-wrap: anywhere; }
+.fmt-gaps li::before { content: "○ "; color: var(--mute); }
+.fmt-ok { font-size: 12px; color: var(--mute); }
+.ct-edit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ct-edit select { min-height: 32px; max-width: 200px; font: inherit; font-size: 13px; padding: 0 6px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.ct-src { font-size: 11px; color: var(--mute); overflow-wrap: anywhere; }
+@media (pointer: coarse) { .ct-edit select { min-height: 44px; font-size: 16px; } }

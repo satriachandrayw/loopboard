@@ -1,21 +1,16 @@
 import {
-  ANSWER_DELIVERY, DECISION_EVIDENCE_LABEL, DECISION_PICK_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL,
-  DECISION_VIA_LABEL,
+  ANSWER_DELIVERY, DECISION_EVIDENCE_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
 } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
+import AskedIn from './AskedIn'
 import DecisionContext from './DecisionContext'
+import DecisionOptions from './DecisionOptions'
 import { fmtWib, formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
 
 interface Props {
   decision: Decision
   compact?: boolean
-}
-
-// An option is picked when the pick is its text or its leading letter ("a" for "a) yes").
-function isPicked(option: string, pick: string | null): boolean {
-  if (!pick) return false
-  return option === pick || option.toLowerCase().startsWith(`${pick.toLowerCase()})`)
 }
 
 // An answer given in Loopboard still owed to the agent that asked: delivered (and when), too late (its ask had
@@ -40,18 +35,10 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
       </div>
       <p className="goal">{d.question}</p>
       {/* An open decision always says what context it has (or that it has none); a closed one only when it has some. */}
-      {!compact && (d.status === 'open' || d.context?.trim()) && <DecisionContext decision={d} />}
-      {(d.options ?? []).length > 0 && (
-        <ul className="options">
-          {(d.options ?? []).map((o) => (
-            <li key={o} className={isPicked(o, d.pick) ? 'picked' : undefined}>
-              {isPicked(o, d.pick) ? `${DECISION_PICK_LABEL}: ${o}` : o}
-            </li>
-          ))}
-        </ul>
-      )}
+      {!compact && (d.status === 'open' || d.context?.trim()) ? <DecisionContext decision={d} />
+        : <AskedIn decision={d} className="s src-line" />}
+      <DecisionOptions decision={d} />
       {!compact && d.status === 'open' && <AnswerControls code={d.reply_code} />}
-      {d.pick && (d.options ?? []).length === 0 && <p className="s">{`${DECISION_PICK_LABEL}: ${d.pick}`}</p>}
       {d.answer && <p className="s answer">{d.answer}</p>}
       {(d.answered_via || d.answered_by) && (
         <p className="s">

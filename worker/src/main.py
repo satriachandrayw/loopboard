@@ -2,7 +2,7 @@ import time
 
 from workers import asgi
 
-from loopboard import cron
+from loopboard import autofile, cron, filing_format, worktype
 from loopboard.app import build_app
 from loopboard.db import Repo
 
@@ -14,4 +14,28 @@ class Default(asgi.entrypoint(app)):
     # bindings. `env`/`ctx` are accepted too in case a caller passes them.
     async def scheduled(self, controller=None, env=None, ctx=None):
         env = env if env is not None else self.env
-        await cron.run_stall_transitions(Repo(env.DB), now=int(time.time()))
+        repo = Repo(env.DB)
+        await cron.run_stall_transitions(repo, now=int(time.time()))
+        # Off unless AUTO_FILING is `suggest` or `auto` (docs/design-auto-filing.md).
+        await autofile.run(repo, now=int(time.time()), mode=getattr(env, "AUTO_FILING", "") or "")
+        # Change types (docs/design-filing-format.md): the label and commit-prefix rules every run; the AI
+        # pass only when WORK_TYPE_AI is `on` and the Workers AI binding `AI` is configured.
+        await worktype.run(repo, now=int(time.time()), ai=clef_caller(env))
+        await filing_format.run(repo, now=int(time.time()))
+
+
+def clef_caller(env):
+    """An async callable that sends a Clef body to Workers AI and returns the reply as Python data, or None
+    when the AI pass is off (WORK_TYPE_AI is not `on`, or no `AI` binding)."""
+    binding = getattr(env, "AI", None)
+    if (getattr(env, "WORK_TYPE_AI", "") or "") != "on" or binding is None:
+        return None
+
+    async def call(body):
+        import js
+        from pyodide.ffi import to_js
+
+        res = await binding.run(worktype.MODEL_ID, to_js(body, dict_converter=js.Object.fromEntries))
+        return res.to_py() if hasattr(res, "to_py") else res
+
+    return call

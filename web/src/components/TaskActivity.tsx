@@ -1,53 +1,104 @@
-import { activityText, fmtWib } from '../format'
+import { useState } from 'react'
+import { ArrowRight, ChevronUp, CircleHelp, GitPullRequest, Link2 } from 'lucide-react'
+import { rowLine } from '../activityRow'
+import { shortTime } from '../brief'
+import { fmtWib, nowSeconds } from '../format'
 import type { ActivityRow } from '../types'
-import DecisionRow from './DecisionRow'
+import Panel from './Panel'
 
 interface Props {
+  // Every loaded row, newest first (the API's paging order); shown oldest first.
   rows: ActivityRow[]
+  // Every row the task has.
   total: number
-  offset: number
-  limit: number
-  // Called with the new `activity_offset`.
-  onPage: (offset: number) => void
+  // Loads the next older page.
+  onEarlier?: () => void
+  loading?: boolean
+  // The phone and the Needs you split: the newest 4 rows, and the whole log one tap away.
+  narrow?: boolean
+  // An open question: one system row after the newest, pointing at the answer box above.
+  ask?: { code: string; at: number | null } | null
+  // How many repositories the task's PRs come from (a row names the repository only when it is more than one).
+  repos?: number
+  // The agent the task's links name: a nudge's rows name it (`Delivered to Bot`, the `Bot` tag on its reply).
+  agent?: string
+  // Sync changes (waiting_on flips, runner status changes) left out of `rows`; a line at the foot shows them.
+  syncHidden?: number
+  showingSync?: boolean
+  onSyncChanges?: (show: boolean) => void
+  now?: number
 }
 
-// An event row, or a decision row seen as one: the decision's own status is its kind.
-function asEvent(row: ActivityRow) {
-  if (row.type === 'event') return row
-  return { kind: 'decision.updated', at: row.at, actor: row.answered_by ?? row.task_key ?? 'decision', payload: null }
+const NARROW_ROWS = 4
+const rowKey = (row: ActivityRow) => `${row.type === 'event' ? 'e' : row.type === 'progress' ? 'p' : 'd'}${row.id}`
+
+function Icon({ row }: { row: ActivityRow }) {
+  const I = row.type === 'decision' ? CircleHelp
+    : row.kind.startsWith('item.') ? (row.item?.source === 'github' ? GitPullRequest : Link2) : ArrowRight
+  return <I className="act-icon" aria-hidden="true" />
 }
 
-// One page of a task's activity, newest first: what happened, who did it, when (WIB).
-export default function TaskActivity({ rows, total, offset, limit, onPage }: Props) {
-  const first = total === 0 ? 0 : offset + 1
-  const last = Math.min(offset + rows.length, total)
+// One row, one line: time, a name tag (a person or an agent wrote it) or an icon, then the text cut with an
+// ellipsis. A tap opens the row in full (and the link to its item); the full text is also the pointer's title.
+// An answer the owner gave wraps instead of being cut.
+function Row({ row, repos, agent, now }: { row: ActivityRow; repos: number; agent?: string; now: number }) {
+  const [open, setOpen] = useState(false)
+  const r = rowLine(row, { repos, agent })
+  const cls = ['act-row', open ? 'open' : r.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
   return (
-    <section className="td-activity">
-      <h2 className="td-h">Activity</h2>
-      {rows.length === 0 ? <p className="td-none">No activity yet.</p> : (
-        <ol className="td-log">
-          {rows.map((row, i) => {
-            const r = asEvent(row)
-            return (
-              <li key={row.type === 'event' ? `e${row.id}` : `d${row.id}-${i}`}>
-                <span className="td-what">{row.type === 'decision' ? 'Decision' : activityText(r.kind, r.payload)}</span>
-                <span className="td-by">{` · ${r.actor} · `}</span>
-                <time dateTime={new Date(r.at * 1000).toISOString()}>{fmtWib(r.at)}</time>
-                {row.type === 'decision' && <DecisionRow decision={row} compact />}
-              </li>
-            )
-          })}
-        </ol>
-      )}
-      {total > 0 && (
-        <div className="td-pager">
-          <span>{`Showing ${first}–${last} of ${total}`}</span>
-          <button type="button" className="btn g" disabled={offset <= 0}
-            onClick={() => onPage(Math.max(0, offset - limit))}>Newer</button>
-          <button type="button" className="btn g" disabled={offset + limit >= total}
-            onClick={() => onPage(offset + limit)}>Older</button>
+    <li className={cls} data-id={rowKey(row)}>
+      <time className="act-time" dateTime={new Date(row.at * 1000).toISOString()} title={fmtWib(row.at)}>{shortTime(row.at, now)}</time>
+      {r.tag ? <span className={`act-tag${r.tag === 'You' ? ' act-you' : ''}`}>{r.tag}</span> : <Icon row={row} />}
+      <button type="button" className="act-line" aria-expanded={open} title={[r.line, ...r.detail].join('\n')}
+        onClick={() => setOpen(!open)}>{r.line}</button>
+      {open && (r.detail.length > 0 || r.href) && (
+        <div className="act-detail">
+          {r.detail.map((d, i) => <p key={i}>{d}</p>)}
+          {r.href && <a href={r.href} target="_blank" rel="noreferrer">{`Open ${r.name ?? 'link'}`}</a>}
         </div>
       )}
-    </section>
+    </li>
+  )
+}
+
+// A task's activity (design F): a timestamped log, oldest first, one line per row. Earlier pages load above.
+export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1, agent,
+  syncHidden = 0, showingSync = false, onSyncChanges, now = nowSeconds() }: Props) {
+  const [all, setAll] = useState(false)
+  const folded = narrow && !all
+  const shown = folded ? rows.slice(0, NARROW_ROWS) : rows
+  const earlier = Math.max(0, total - shown.length)
+  const more = () => {
+    if (folded) setAll(true)
+    else onEarlier?.()
+  }
+  const aside = folded && total > shown.length
+    ? <button type="button" className="panel-link" onClick={() => setAll(true)}>{`All ${total} updates`}</button>
+    : 'oldest first'
+  return (
+    <Panel title="Activity" aside={aside} className="td-activity">
+      {earlier > 0 && (folded || onEarlier) && (
+        <button type="button" className="act-earlier" disabled={loading} onClick={more}>
+          <ChevronUp aria-hidden="true" />{`${earlier} earlier update${earlier === 1 ? '' : 's'}`}
+        </button>
+      )}
+      {rows.length === 0 && !ask ? <p className="panel-body td-none">No activity yet.</p> : (
+        <ol className="td-log act-log">
+          {[...shown].reverse().map((row) => <Row key={rowKey(row)} row={row} repos={repos} agent={agent} now={now} />)}
+          {ask && (
+            <li className="act-row act-ask">
+              <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
+              <CircleHelp className="act-icon" aria-hidden="true" />
+              <span className="act-line act-static">{`Asked ${ask.code} (answer box above)`}</span>
+            </li>
+          )}
+        </ol>
+      )}
+      {onSyncChanges && syncHidden > 0 && (
+        <button type="button" className="act-sync" disabled={loading} onClick={() => onSyncChanges(!showingSync)}>
+          {showingSync ? 'Hide sync changes' : `Show sync changes (${syncHidden} hidden)`}
+        </button>
+      )}
+    </Panel>
   )
 }

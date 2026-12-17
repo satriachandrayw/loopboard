@@ -3,14 +3,17 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from loopboard import reads
-from loopboard.app import get_evidence_since, get_now, get_repo
+from loopboard.app import get_evidence_since, get_format_since, get_now, get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
 Group = Literal["agent", "human", "source"]
 Stage = Literal["backlog", "ready", "in_progress", "review"]
 Fixer = Literal["agent", "human"]
+Changes = Literal["default", "all"]  # the task page's activity: sync changes folded, or all
 Since = Depends(get_evidence_since)
+FSince = Depends(get_format_since)
+FormatKind = Literal["task", "epic", "pr"]
 
 
 @router.get("/api/projects")
@@ -20,8 +23,9 @@ async def projects(p: Principal = require("read"), repo=Depends(get_repo)):
 
 @router.get("/api/board")
 async def board(project: str | None = None, waiting_on: Group | None = None,
-                p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
-    return await reads.board(repo, now=now, project_key=project, waiting_on=waiting_on)
+                p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
+                fsince: int | None = FSince):
+    return await reads.board(repo, now=now, project_key=project, waiting_on=waiting_on, fsince=fsince)
 
 
 @router.get("/api/needs-you")
@@ -40,15 +44,16 @@ async def stalled(waiting_on: Group | None = None, project: str | None = None, p
 
 
 @router.get("/api/unfiled")
-async def unfiled(project: str | None = None, p: Principal = require("read"), repo=Depends(get_repo),
-                  now: int = Depends(get_now)):
-    return await reads.unfiled(repo, now=now, project_key=project)
+async def unfiled(project: str | None = None, state: Literal["open", "all"] = "open",
+                  p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
+                  fsince: int | None = FSince):
+    return await reads.unfiled(repo, now=now, project_key=project, state=state, fsince=fsince)
 
 
 @router.get("/api/epics/{key}")
 async def epic_detail(key: str, p: Principal = require("read"), repo=Depends(get_repo),
-                      now: int = Depends(get_now), since: int | None = Since):
-    out = await reads.epic_detail(repo, key=key, now=now, since=since)
+                      now: int = Depends(get_now), since: int | None = Since, fsince: int | None = FSince):
+    out = await reads.epic_detail(repo, key=key, now=now, since=since, fsince=fsince)
     if out is None:
         raise HTTPException(404, f"epic {key} not found")
     return out
@@ -56,8 +61,17 @@ async def epic_detail(key: str, p: Principal = require("read"), repo=Depends(get
 
 @router.get("/api/projects/{project_key}/tasks")
 async def tasks_board(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
-                      now: int = Depends(get_now), since: int | None = Since):
-    out = await reads.tasks_board(repo, project_key=project_key, now=now, since=since)
+                      now: int = Depends(get_now), since: int | None = Since, fsince: int | None = FSince):
+    out = await reads.tasks_board(repo, project_key=project_key, now=now, since=since, fsince=fsince)
+    if out is None:
+        raise HTTPException(404, f"project {project_key} not found")
+    return out
+
+
+@router.get("/api/projects/{project_key}/status")
+async def project_status(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
+                         now: int = Depends(get_now)):
+    out = await reads.project_status(repo, project_key=project_key, now=now)
     if out is None:
         raise HTTPException(404, f"project {project_key} not found")
     return out
@@ -65,10 +79,11 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
 
 @router.get("/api/tasks/{key}")
 async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
-                      activity_offset: int = Query(0, ge=0), p: Principal = require("read"),
-                      repo=Depends(get_repo), now: int = Depends(get_now), since: int | None = Since):
+                      activity_offset: int = Query(0, ge=0), changes: Changes = "default",
+                      p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
+                      since: int | None = Since, fsince: int | None = FSince):
     out = await reads.task_detail(repo, key=key, now=now, activity_limit=activity_limit,
-                                  activity_offset=activity_offset, since=since)
+                                  activity_offset=activity_offset, since=since, fsince=fsince, changes=changes)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
     return out
@@ -79,3 +94,9 @@ async def evidence(project: str | None = None, stage: Stage | None = None, fixer
                    p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
                    since: int | None = Since):
     return await reads.evidence(repo, now=now, since=since, project_key=project, stage=stage, fixer=fixer)
+
+
+@router.get("/api/format")
+async def format_gaps(project: str | None = None, kind: FormatKind | None = None, p: Principal = require("read"),
+                      repo=Depends(get_repo), now: int = Depends(get_now), fsince: int | None = FSince):
+    return await reads.format_gaps(repo, now=now, fsince=fsince, project_key=project, kind=kind)

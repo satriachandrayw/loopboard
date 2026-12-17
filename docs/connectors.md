@@ -16,8 +16,103 @@ A connector reads one external source and pushes its items to Loopboard through
   or an offset. Ingest skips a payload older than the stored value.
 - Upsert-only: a listing never cancels, unfiles or deletes an item that is absent from it.
   A non-zero exit or unparseable output posts nothing.
-- Free text (bodies, comments, summaries, block reasons) is never read or sent. The one exception
-  is the asks file, whose question text is the point of the connector.
+- Free text (comments, summaries, results, block reasons) is never read or sent. The exceptions: the
+  asks file, whose question text is the point of the connector; Orca item descriptions and done-means;
+  with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
+  task's goal, description and done when ([design-source-text.md](design-source-text.md)); and, with
+  `send_progress = true`, the runner's progress lines (below); with `send_beat = true`, the short note of an
+  agent run's heartbeat (below).
+
+### Progress lines (`send_progress`)
+
+With `[orca] send_progress = true` or `[kanban] send_progress = true` (default `false`), an item carries
+`progress`: the runner's newest 5 lines on its own record, newest first, each `{ref, at, by, kind, text}`
+([design-task-page-f.md](design-task-page-f.md) § Part A; ingest field in [api.md](api.md#post-apiingest)).
+A Worker older than the progress release refuses the key (422 on the whole request), so switch it on only
+once that Worker is live. With the switch off the payloads are byte-for-byte what they were.
+
+Every text goes through the plain-line rule (`plainline.plain_line`): the first paragraph with markdown
+emphasis and leading `#`, `>` and `-` dropped and its lines joined; links (with their brackets), ` as <hash>`, ` at <hash>`,
+bare hex hashes of 7 to 40 characters with a digit, `ctx_<hex>`-style tokens and `<hh:mm> UTC` times removed;
+the first sentence kept (up to `. `, `! ` or `? `; a full stop after `e.g`, `i.e`, `etc`, `vs`, `approx`, `cf` or a
+single capital letter, as in an initial, does not end it); cut to 140 characters at a word boundary with `…`. A line
+left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
+
+Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
+
+#### The owner's own lines (`[orca] send_own_comments`)
+
+With `[orca] send_own_comments = true` as well (default `false`; it needs `send_progress`; GitHub issue #9), the
+owner's own comments and answers on an Orca item ride beside the bot's lines, as his lines: `by` is
+`human:<general.human>`, `kind` `comment`, newest 5 of his beside the bot's newest 5 (so an item sends at most 10).
+A comment goes through the plain-line rule as written. An answer to a question (an owner comment whose event
+`answers` a bot question) reads as the answer he gave, not as Orca's `<question> (D-12) → <answer>` wrapper: one
+line per question it answers, his words through the plain-line rule, then the code it answers in brackets
+(`Push now (D-12)`), with `ref` `answer:<event id>` (`answer:<event id>:<code>` when one answer covers several
+questions). An answer with no such wrapper is one line naming the codes of the question it answers (the cache
+keeps the codes of each item's newest 20 questions, so an answer read on a later sync still names them). The
+Worker hides an answer line whose codes all have an answered decision on the same task, since the decision row
+already shows it.
+
+A Worker older than this release refuses more than 5 lines per item (422): switch it on only once that Worker is
+live. On the first sync with the switch on, each item's history is read once again (lines already stored are
+stored once); after that a quiet sync reads nothing. With the switch off, the payloads and the cache are
+byte-for-byte what they were.
+
+### Heartbeats (`send_beat`)
+
+With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
+`beat_at`, the run's newest sign of life, and `beat_note`, the short note it carried (at most 120 characters)
+([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker; ingest fields in
+[api.md](api.md#post-apiingest)). The task page reads them into one marker: `Working` (a beat under an hour old),
+`Quiet <age>` (a run still active with no beat for over an hour) or `Not working`. Loopboard only reads beats the
+runners' own records already hold; it never starts or pings a run. A Worker older than the heartbeat release
+refuses the keys (422 on the whole request), so switch it on only once that Worker is live. With the switch off
+the payloads are byte-for-byte what they were. The summary line adds `beats`, the number of items that carry one.
+
+- **Kanban:** a card's newest `heartbeat` event is its beat (every card that ever beat sends it, so a stopped one
+  says when it last beat). A running card also sends the newest heartbeat note of its current run (the run
+  starts at its newest `claimed` event), through the plain-line rule and cut to 120 characters. With `events_db`
+  the same one read-only query also selects the heartbeats' payload (only their `note` is kept).
+- **Orca:** each working dispatch (its newest follow-up, `latest`) is read with `orca orchestration worker-show
+  --dispatch <ref> --json` on every sync; a settled one is never read for it, and one read per dispatch per run
+  serves both its repo and its beat. A live worker (`liveness` `live`) beats at its `lastActivity` (`just now`,
+  `<n>m ago`, `<n>h ago`, `<n>d ago`), or at the collection time while it waits on its own background command.
+  Orca reports an idle terminal as live, so liveness alone is never a beat. A worker that is not live sends no
+  beat (the Worker keeps the last one, so the run turns Quiet). The note is the dispatch title, cut to 120
+  characters; the worker's own progress note is never read. A settled dispatch beats at its `settledAt` (already
+  in the item list, so no read) with no note, so a stopped run says when it stopped. The Orca item carries the
+  newest beat of its dispatches.
+- **Orca idle at its prompt** (GitHub issue #26): a live worker whose `activity` is `idle` has ended its turn and
+  waits for input from its coordinator or the owner. It still beats at its `lastActivity`, so `last beat <time>`
+  stays true, and also sends `beat_idle = true`, so the task reads `Not working · last beat <time>` instead of
+  turning `Quiet` after an hour. Mid-step (`working`, or `working, but ...`), waiting on its own background
+  command, or not live: no `beat_idle`, so a gone or silent mid-step worker still turns `Quiet`. The Orca item is
+  idle only when every working dispatch of it is. Same `worker-show` read, no extra call. A Worker older than the
+  idle release refuses `beat_idle` (422 on the whole request), so switch `[orca] send_beat` on only once that
+  Worker is live.
+
+### Scheduled waits (`send_wait`)
+
+With `[orca] send_wait = true` or `[kanban] send_wait = true` (default `false`), an item that waits on its source
+carries `wait: {"until", "event"}`, its next wake and what can wake it sooner (GitHub issue #7,
+[design-waiting-label.md](design-waiting-label.md); ingest field in [api.md](api.md#post-apiingest)). The board
+then shows `Waiting: <what> · next check <when>` and keeps the stalled flag off while a check is booked. Nothing
+booked is an empty wait (`{"until": null, "event": null}`). A Worker older than the wait release (migration 0020)
+refuses `wait` (422 on the whole request), so switch it on only once that Worker is live. With the switch off the
+payloads are byte-for-byte what they were. The summary line adds `waits`, the number of items that carry one.
+
+- **Orca:** only when an item is Waiting, `orca automations list --json` is read once per run. Each Waiting item
+  (one with no project too: filed by hand, it still has a task) joins its active automation links (`{kind: "automation", ref, active: true}`) to that list by id:
+  the nearest future due time (a one-time wait's `once.by`, else a repeating one's `nextRunAt`; disabled ones left
+  out) is `until`, and that automation's event trigger is `event` as a short phrase (`checks of #459`, `review of
+  #12`, `merge of #12`, `a comment on #12`). With only past due times (an automation that has not run yet) the
+  newest one is sent, so the Worker can call it overdue. An automation's `prompt` and `name` are never sent. The
+  item's `next_step` becomes its wait note cut to a short line: parenthetical parts dropped, cut at the first `;`,
+  `Automation 'X' runs …` read as X, through the plain-line rule, without a closing full stop, at most 90
+  characters.
+- **Kanban:** a `scheduled` card sends its `scheduled_until` (already in `hermes kanban list`, no extra read) as
+  `until`; other cards send no wait.
 
 ## Ingest payload
 
@@ -69,7 +164,8 @@ Ingest links a new or still `unfiled` item, in this order:
    → a task key links that open task, an epic key makes a task under that open epic as in step 4.
    Zero or several keys, or an unknown or canceled one, → no match.
 4. Else `epic_key` names an open epic → a new task is made under it from the item (summary = title,
-   description `Created from <url or source:external_id>`, done when `The linked work is live.`,
+   goal, description and done when from the item's source text when it sent some, else no goal,
+   description `Created from <url or source:external_id>` and done when `The linked work is live.`;
    owner = the item's owner or the source) and the item is linked to it.
 5. Else the item stays Unfiled.
 
@@ -102,6 +198,15 @@ The title is truncated to 300 characters. An assignee that does not match the wo
 pattern (`[A-Za-z0-9._-]{1,64}`) is treated as unassigned: `owner` is null and `waiting_on` falls
 back to `source:kanban` where it would have been the agent.
 
+With `send_progress = true` (it needs `events_db`; without it the run stops with exit 2,
+`[kanban] send_progress needs events_db`), the same one read-only query also returns the cards'
+`task_comments` (`id`, `author`, `body`, `created_at`), the `summary` of `completed` and `review_requested`
+events and the `reason` of `blocked` events. Each card sends its newest 5 of: comments (`ref`
+`comment:<id>`, `by` the author, the `default` profile as `hermes`, `kind` `comment`), summaries (`ref`
+`event:<id>`, `by` the assignee, `kind` `result`) and block reasons (`ref` `event:<id>`, `kind` `blocked`; a
+reason that is a bare code such as `initial_status` is skipped). The `result` column and every other payload
+are never read; heartbeat notes only with `send_beat` ([Heartbeats](#heartbeats-send_beat)).
+
 Known limitation (parked): items are keyed by `(kanban, task id)`, so syncing two Kanban boards
 whose task ids overlap makes them collide and overwrite each other. Sync one board per Loopboard
 instance until board-qualified ids are added.
@@ -126,12 +231,30 @@ Lists the pull requests of each repo in `[github.repos]`, most recently updated 
 | merged elsewhere, and a `live_branches` branch contains the merge commit (D23a) | Done (`live_at` = the release PR's `merged_at`) | `human:<human>` |
 | closed, not merged | Canceled | none |
 
+Every merged PR is sent with `status_category = review` and `raw_status = merged`; the Done rows above
+are what the Worker derives (D19/D23): a `review` item with both `merged_at` and `live_at` counts as
+done everywhere (board, progress, Unfiled), and deploy evidence posted later (`POST
+/api/items/{id}/deployed`) only sets `live_at`. So the stored `status_category` alone does not say
+whether a PR is open: count the `category` field of `GET /api/unfiled` (which lists only open items by
+default), not raw D1 `status_category`.
+
 Card claim: a PR whose head branch is exactly `wt/t_<8 hex>` (the worktree branch of a Hermes Kanban
 card) sends `claims = ["kanban:t_<8 hex>"]`; any other branch sends no `claims` key. Ingest then
 joins the PR to the card's task once the card is filed, and a PR filed by its title key files its
-still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). The branch is the only
-link: the PR body, branch words and the author are never read for filing, and a PR with no
-deterministic link stays Unfiled.
+still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). At ingest the branch is
+the only link: a PR with no deterministic link stays Unfiled until the auto-filing run matches it.
+
+Filing hints: with `[github] filing_hints = true` each PR also sends `branch` (its head branch, when at
+most 200 characters) and `closes` (the issue numbers of the same repo its body closes: `closes #12`,
+`fixes owner/app#12`, `resolved #12`; at most 20). The body is read only for those numbers and never
+sent. The auto-filing run uses them ([design-auto-filing.md](design-auto-filing.md)). Default off:
+turn it on only once the Worker that accepts the fields is live (an older Worker refuses them, 422).
+
+Labels: with `[github] labels = true` each PR (from the pulls listing, no extra request) and, in the
+`github-issues` leg that reads the same config, each issue also sends `labels` (its label names,
+stripped, at most 20 of at most 50 characters; a PR with none sends `[]`). The Worker's change type
+rules read them ([design-filing-format.md](design-filing-format.md)). Default off: turn it on only once
+the Worker that accepts `labels` is live (an older Worker refuses it, 422).
 
 Failing checks win over pending, pending over changes requested. Reviews decide only the changes-requested rule, using each reviewer's latest non-comment review. A merge into a branch not listed stays in Review until a live branch contains it or the item is marked deployed.
 
@@ -159,8 +282,8 @@ most recently updated first, until a page ends before `now - lookback_days` (def
 issue is sent only when it closed within that window. Pages hold 100 issues; a repo that needs more
 than 20 pages of either kind (2,000 issues) fails the run, which posts nothing. Fields read: number,
 title, url, state and state reason, update and close times, author, the first 20 labels, the first
-5 assignees and the first 10 pull requests that close the issue. The issue body and comments are
-never read. A GraphQL error fails the run (exit 1) and posts nothing.
+5 assignees and the first 10 pull requests that close the issue, and the body only with
+`[github.issues] send_body = true`. Comments are never read. A GraphQL error fails the run (exit 1) and posts nothing.
 
 Each issue is one item, `external_id` `<owner/repo>#<n>` (the repo as written in `[github.repos]`),
 its title (a leading `[KEY-n]`/`[KEY-En]` files it), its URL, `owner` the first assignee (`agent:`
@@ -172,16 +295,30 @@ Labels match ignoring case; the first matching row sets the status:
 | closed as completed | Done | none | |
 | closed otherwise, or open with label `wontfix` | Canceled | none | |
 | label `blocked` | Blocked | `source:github` | `other` |
-| label `needs-info` | Blocked (needs input) | the author (`agent:` or `human:`), else `human:<human>` | `needs_input` |
+| label `needs-info` | Blocked (needs input) | an outside reporter: `source:github`; an agent, `<human>` or no author: `needs_info_waiting_on` | `needs_input` |
 | label `ready-for-agent` | To do | the first assignee that is an agent, else `source:github` | |
 | label `ready-for-human` | To do | the first human assignee, else `human:<human>` | |
 | open with an assignee | To do | the first assignee | |
-| otherwise (`needs-triage` or no triage label) | Backlog | `[github.issues] triage_waiting_on` | |
+| otherwise (`needs-triage` or no triage label) | Backlog | the project's triage waiter (`triage_by_project`, else `triage_waiting_on`) | |
+
+Only `ready-for-human` (and a human assignee) puts an issue on the owner. A `needs-info` issue waits
+on whoever owes the info: an outside reporter answers on the issue, so it waits on `source:github`
+(any `human:` waiter reads as the owner on the board). Agents file issues under the owner's login,
+and the owner cannot owe himself information, so the owner's own report, an agent's report and an
+issue with no known author go to `needs_info_waiting_on`. A question only the owner can answer is
+asked as a real question on the task, not implied by a label.
+
+The issue's task takes this waiter when the task is made and again only when the issue's status row,
+first assignee or waiter changes. A sync that finds the same labels and assignee leaves the task's
+waiter alone, so a task moved off the human on Loopboard stays there until the issue itself changes
+what it asks for (a label such as `bug` that changes no row does not count). An untriaged issue sends
+no `own_task`, so a task made for it by hand does not follow it until the issue is triaged.
 
 **Triaged issues get a task.** An issue is triaged when it has a label among `blocked`,
 `needs-info`, `ready-for-agent` and `ready-for-human`, an assignee, or at least one pull request
 that closes it. A triaged issue sends `own_task` with `task_description` `Created from <url>` (the
-done-when is the automatic default) and claims each closing pull request in a watched repo
+done-when is the automatic default; with `[github.issues] send_body = true` it also sends the issue
+`body`, and the task's goal, description and done when come from it) and claims each closing pull request in a watched repo
 (`github:<owner/repo>#<n>`). Ingest then files the issue and its pull requests to one task: the
 issue joins the task its claimed pull requests are already on, or gets its own task and files its
 still-unfiled pull requests there (see [api.md](api.md#post-apiingest), `own_task` and `claims`).
@@ -235,6 +372,7 @@ when `decision_status` is present; the key is omitted otherwise. Other decision 
 | `context` | `context` | why it is asked, what the options mean, where it came from; plain text or light Markdown, trimmed at the ends (line breaks kept), cut to 1000 characters |
 | `context_source` | `context_source` | one line, whitespace collapsed, cut to 200 characters; sent only with a `context` |
 | `context_drafted` | `context_drafted` | a boolean (true: drafted afterwards from the chat, not by the asker); otherwise dropped; sent only with a `context` |
+| `asked_in` | `asked_in` | where it was asked, `{kind, name, ref}`: `kind` one of `orca_chat`, `orca_worker`, `telegram`, `job` (otherwise the whole value is dropped); `name` one line cut to 120 characters, `ref` cut to 100; sent with or without a `context` |
 
 Content is lenient so one old row never stalls a sync: every dropped or cut value is counted, and the
 connector prints `decision_fields_dropped: <n>` on stderr. History files from the asks writer
@@ -265,6 +403,13 @@ See `POST /api/ingest` in [api.md](api.md). Bind the ingest token to the asks so
 Loopboard token comes from the variable named by `[loopboard] token_env` and is never printed;
 listings over 100 asks are posted in batches of 100.
 
+Sending one ask at once (issue #35): the asks writer may also post a single new ask the moment it is
+registered, with the same token and the same item the connector would build, as `POST /api/ingest`
+`{"source": <[asks] source>, "items": [<that item>]}`. Ingest never closes what a request leaves out, so one item
+touches no other ask, and the next full sync changes nothing for it when the item is the same (tested in
+`worker/tests/test_ask_direct_call.py`). Send only an ask the file will also list: the full sync is what later
+carries its close, so an ask sent alone that the file never lists stays open on the board.
+
 Deploy the Worker first: a Worker that predates the ask fields refuses them (`extra="forbid"`), so
 the run exits 3 with ingest rejected (HTTP 422).
 
@@ -280,7 +425,21 @@ Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all -
 [--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
 worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
-comments, events and close notes are never read.
+comments, events and close notes are never read, except with `send_progress` (below; the owner's own comments
+only with `send_own_comments` too). With `send_beat`, the
+`worker-show` of each working dispatch is read on every sync ([Heartbeats](#heartbeats-send_beat)). With
+`send_wait`, `automations list --json` is read once per run when an item is Waiting; automation prompts are never
+sent ([Scheduled waits](#scheduled-waits-send_wait)).
+
+With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
+<event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
+open, or closed but read before (its closing comment), and only when its `lastActivityAt` moved since the
+last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`, `asked`), so a
+quiet sync reads nothing new and each item re-sends its newest 5 lines. Lines are the bot's own `commented`
+events (`ref` the event id, `by` the item owner's bot name, `kind` `comment`); each settled worker item
+sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the worker's agent, `kind`
+`report`, `at` its settle time; the subject is already in the item list, so no extra read). The owner's
+comments, report bodies, attachments and event data other than a comment's text are never read.
 
 Each Orca item is one item (`<prefix>#<number>`, `owner` `agent:<prefix>`) that asks for its own
 task (`own_task`), with the description and done-means as the task text, and claims its PRs
@@ -299,7 +458,16 @@ task (`own_task`), with the description and done-means as the task text, and cla
 Any other status fails the run (exit 1). A worker that is `working` is In progress, `completed` is
 Done, `failed` or `stopped` is Canceled, any other state is Done with its raw state kept. The item
 never sends `question`: Orca questions arrive as decision asks with their own Needs you row; the
-item sends the `D-<n>` codes in its question and description as `decision_codes` instead.
+item sends the `D-<n>` codes in its question and description as `decision_codes` instead. With
+`send_progress`, it also sends the codes in the bot's own comments over the item's whole history as
+`asked_codes`, each with the Orca chat that posted it (`{code, chat}`, newest first, at most 20; kept in the
+`progress` map as `asked`, so a quiet sync reads nothing). An answered ask leaves the open question, often
+before its decision reaches Loopboard, so the item keeps naming it, and the next sync after the decision
+arrives links it, but only to a decision the asks export says was asked in that same chat (`asked_in`, see
+the asks table): a code an agent copied from elsewhere links nothing. A code that an item with a project
+names in its open question or description now is never sent from any item's history. A `progress` entry
+written before `asked` existed is read again from its first event once. Worker items need nothing new: the
+Worker links an Orca worker's own asks to its item's task by the dispatch id in the worker's external id.
 
 Project, first match: the repos of its PR links, then GitHub URL links, then the repo most of its
 workers ran in (a tie goes to the newest worker), each through the repo map. Otherwise the item has
@@ -380,6 +548,46 @@ to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `ac
 `approvals.json`, `agents.json` and `issue-<id>.json` in DIR (one company), still through the
 allowlist, and needs no key.
 
+## Routing rules
+
+One repo, Kanban tenant or ask project can hold two products: the repo map sends everything from it to
+one project, and a routing rule sends the items that belong to the second product to that product's
+project instead. A rule applies only to items its `from` project would get, and moves an item to `to`
+when:
+
+- it names a key of the `to` project (`NEW-12`, `NEW-E3`), as its title prefix or anywhere in a text
+  below, or (asks) as its `task`; or
+- one of the rule's `words` appears in one of its texts, ignoring case, spaces, `-` and `_`
+  (`"Tool App"`, `tool-app` and `toolapp` are one word).
+
+| Connector | Texts read |
+| --- | --- |
+| `github` | PR title, head branch, label names (the branch is read even with `filing_hints` off; it is still only sent with them on) |
+| `github-issues` | issue title, label names |
+| `kanban` | card title |
+| `orca` | item title, description, done-means, worker titles (the item's workers go with it) |
+| `asks` | question, context, `task` key |
+
+The first matching rule wins; an item no rule matches keeps its project. Nothing else changes: the item
+then files, links and waits exactly as any item of the `to` project. A rule only decides the project an
+item is sent with; ingest never moves an item already filed to an epic or task, so moving existing work
+is a separate step (`worker/scripts/move_project.py`, docs/design-project-moves.md). Connectors never
+see changed file paths, so a path cannot be a signal; a word in the title or branch is the way to say
+which product a change is for.
+
+```toml
+# routing.toml, shared by the connector configs that name it in [general] routing_file
+[[routing]]
+from = "SITE"
+to = "TOOL"
+words = ["acme tool", "toolapp"]
+```
+
+`[[routing]]` tables can also sit in a connector config itself; that config's own rules come first, then
+the shared file's. The Orca connector uses the rules of its `repos_from` file when its own config has
+none. A rule with another key, a `from` equal to `to`, a key that is not a project key, or an empty or
+missing `words` list is a config error (exit 2, nothing posted).
+
 ## CLI
 
 ```
@@ -413,6 +621,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[loopboard] url`: base URL; posts go to `<url>/api/ingest`. Must be `https://`; plain `http://` is accepted only for `localhost` and `127.0.0.1` (otherwise exit 2).
 - `[loopboard] token_env`: name of the environment variable holding the bearer token.
 - `[general] human`: name used in `human:<human>` (for example `owner`).
+- `[general] routing_file`: a TOML file of `[[routing]]` rules (see [Routing rules](#routing-rules));
+  a relative path is relative to the config file. `[[routing]]`: rules in the config itself, each
+  `from`, `to` and `words`.
 - `[kanban] board`: optional Hermes board slug.
 - `[kanban] events_db`: optional absolute path of the Hermes Kanban SQLite file, for example
   `events_db = "/srv/hermes/kanban.db"`. When set, the connector still runs `hermes kanban list --archived --json`
@@ -423,10 +634,32 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
   file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
+- `[kanban] send_progress`, `[orca] send_progress`: `true` sends the runner's progress lines (see
+  [Progress lines](#progress-lines-send_progress); default `false`). The Kanban one needs `events_db`. A
+  Worker older than the progress release refuses `progress` (422): switch it on only once that Worker is live.
+- `[orca] send_own_comments`: `true` also sends the owner's own comments and answers as his lines (see
+  [The owner's own lines](#the-owners-own-lines-orca-send_own_comments); default `false`). Needs
+  `send_progress = true` (else the run stops with a config error) and a Worker that takes 10 lines per item.
+- `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
+  [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
+  `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends
+  `beat_idle`, which only the idle release (migration 0018) accepts.
+- `[kanban] send_wait`, `[orca] send_wait`: `true` sends each waiting item's next wake (see
+  [Scheduled waits](#scheduled-waits-send_wait); default `false`). A Worker older than the wait release
+  (migration 0020) refuses `wait` (422): switch it on only once that Worker is live.
+- `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
+  16000 characters; a longer Kanban card first moves its review rounds and other run notes after its own
+  text, so the cut keeps the brief) as the item's `body` (default `false`). A Worker older than the source-text
+  release refuses `body` (422): switch it on only once that Worker is live
+  ([design-source-text.md](design-source-text.md)).
 - `[github.issues] token_env`: name of the variable holding the `github-issues` ingest token
   (required unless `--dry-run`). `[github.issues] lookback_days`: closed issues are sent this many
   days after closing (default 14; `--lookback-days N` overrides it for one run). `[github.issues]
   triage_waiting_on`: who untriaged issues wait on (default `human:<human>`).
+  `[github.issues.triage_by_project]`: a project key's own triage waiter, for a project whose
+  triage runs elsewhere (for example `DEMO = "agent:triager"`); other projects use
+  `triage_waiting_on`. `[github.issues] needs_info_waiting_on`: who a `needs-info` issue waits on
+  when an agent, the owner or nobody known reported it (default: the project's triage waiter).
 - `[asks] file`: path of the asks file; a relative path is relative to the config file.
 - `[asks] source`: ingest source name (default `asks`).
 - `[asks] default_project`: project key for open asks whose project is empty or unmapped, and for closed asks with no decision keys (required). A closed decision with an unmapped project is sent with no project (Unsorted).

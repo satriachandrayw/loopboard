@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip
+from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing
 from .client import COUNTS, IngestClient
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -33,6 +33,13 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             args.events_db or cfg.get("kanban", {}).get("events_db") or None)
         if events_db is not None and not isinstance(events_db, str):
             raise ConfigError("[kanban] events_db must be a path string")
+        route = routing.router(routing.load_rules(cfg, args.config))
+        send_body = body_flag(cfg.get("kanban", {}), "kanban")
+        send_progress = progress_flag(cfg.get("kanban", {}), "kanban")
+        send_beat = beat_flag(cfg.get("kanban", {}), "kanban")
+        send_wait = wait_flag(cfg.get("kanban", {}), "kanban")
+        if send_progress and events_db is None:
+            raise ConfigError("[kanban] send_progress needs events_db")
     except ConfigError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 2
@@ -50,7 +57,8 @@ def _sync_kanban(args, env, post, run_cli) -> int:
     try:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
-                               events_db=events_db)
+                               events_db=events_db, route=route, send_body=send_body,
+                               send_progress=send_progress, send_beat=send_beat, send_wait=send_wait)
     except SourceError as e:
         _emit({"connector": "kanban", "error": str(e)})
         return 1
@@ -65,7 +73,9 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             return 3
         posts = client.posts
     _emit({"connector": "kanban", "collected": len(items), **totals, "posts": posts,
-           "dry_run": bool(args.dry_run)})
+           "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {}),
+           **({"beats": beat_count(items)} if send_beat else {}),
+           **({"waits": wait_count(items)} if send_wait else {})})
     return 0
 
 
@@ -105,6 +115,11 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         lookback = gcfg.get("lookback_days", 14)
         if not isinstance(lookback, int) or isinstance(lookback, bool) or lookback < 1:
             raise ConfigError("[github] lookback_days must be a positive integer")
+        hints = gcfg.get("filing_hints", False)
+        if not isinstance(hints, bool):
+            raise ConfigError("[github] filing_hints must be true or false")
+        send_labels = labels_flag(gcfg)
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
@@ -114,7 +129,8 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     try:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
-                               now=int(time.time()) if now is None else now)
+                               now=int(time.time()) if now is None else now, filing_hints=hints,
+                               send_labels=send_labels, route=route)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -131,6 +147,65 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
+
+
+def labels_flag(gcfg: dict) -> bool:
+    """`[github] labels`: send the source's labels (docs/design-filing-format.md). Off by default; switch it on
+    only once the Worker that accepts `labels` is live (it refuses unknown item fields)."""
+    v = gcfg.get("labels", False)
+    if not isinstance(v, bool):
+        raise ConfigError("[github] labels must be true or false")
+    return v
+
+
+def body_flag(section: dict, name: str) -> bool:
+    """`send_body` in a connector's section (`[kanban]`, `[github.issues]`): send the source's body
+    (docs/design-source-text.md). Off by default; switch it on only once the Worker that accepts `body` is
+    live (it refuses unknown item fields)."""
+    return switch(section, name, "send_body")
+
+
+def progress_count(items) -> int:
+    return sum(len(i.progress or ()) for i in items)
+
+
+def progress_flag(section: dict, name: str) -> bool:
+    """`send_progress` in `[orca]` or `[kanban]`: send the runner's progress lines (docs/design-task-page-f.md,
+    Part A). Off by default; switch it on only once the Worker that accepts `progress` is live."""
+    return switch(section, name, "send_progress")
+
+
+def beat_count(items) -> int:
+    return sum(1 for i in items if i.beat_at)
+
+
+def beat_flag(section: dict, name: str) -> bool:
+    """`send_beat` in `[orca]` or `[kanban]`: send each agent run's heartbeat (docs/design-task-page-f.md § The
+    heartbeat marker). Off by default; switch it on only once the Worker that accepts `beat_at` is live."""
+    return switch(section, name, "send_beat")
+
+
+def wait_count(items) -> int:
+    return sum(1 for i in items if i.wait is not None)
+
+
+def wait_flag(section: dict, name: str) -> bool:
+    """`send_wait` in `[orca]` or `[kanban]`: send each waiting item's next wake (GitHub issue #7,
+    docs/design-waiting-label.md). Off by default; switch it on only once the Worker that accepts `wait` is live."""
+    return switch(section, name, "send_wait")
+
+
+def own_flag(section: dict) -> bool:
+    """`[orca] send_own_comments`: also send the owner's own comments and answers on an item as his lines (GitHub
+    issue #9). Off by default; it needs `send_progress`, and the Worker that takes 10 lines per item."""
+    return switch(section, "orca", "send_own_comments")
+
+
+def switch(section: dict, name: str, key: str) -> bool:
+    v = section.get(key, False)
+    if not isinstance(v, bool):
+        raise ConfigError(f"[{name}] {key} must be true or false")
+    return v
 
 
 _WAITING = re.compile(r"^(agent|human|source):[A-Za-z0-9._-]{1,64}$")
@@ -176,6 +251,18 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
         if not isinstance(waiting, str) or not _WAITING.match(waiting):
             raise ConfigError("[github.issues] triage_waiting_on must look like human:<name>, agent:<name> "
                               "or source:<name>")
+        needs_info = icfg.get("needs_info_waiting_on")
+        if needs_info is not None and (not isinstance(needs_info, str) or not _WAITING.match(needs_info)):
+            raise ConfigError("[github.issues] needs_info_waiting_on must look like human:<name>, agent:<name> "
+                              "or source:<name>")
+        by_project = icfg.get("triage_by_project", {})
+        if not isinstance(by_project, dict) or not all(
+                isinstance(v, str) and _WAITING.match(v) for v in by_project.values()):
+            raise ConfigError("[github.issues.triage_by_project] values must look like human:<name>, "
+                              "agent:<name> or source:<name>")
+        send_labels = labels_flag(gcfg)
+        send_body = body_flag(icfg, "github.issues")
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": name, "error": str(e)})
         return 2
@@ -184,7 +271,9 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
     try:
         items = github_issues.collect(graphql, repos=repos, human=human, agent_logins=agents,
                                       lookback_days=lookback, triage_waiting_on=waiting,
-                                      now=int(time.time()) if now is None else now)
+                                      triage_by_project=by_project, needs_info_waiting_on=needs_info,
+                                      now=int(time.time()) if now is None else now, send_labels=send_labels,
+                                      route=route, send_body=send_body)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -240,12 +329,14 @@ def _sync_asks(args, env, post) -> int:
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
         path, source, projects, default = _asks_config(cfg, args.config)
+        route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "asks", "error": str(e)})
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        items = asks.collect(path, source=source, human=human, projects=projects, default_project=default)
+        items = asks.collect(path, source=source, human=human, projects=projects, default_project=default,
+                             route=route)
     except SourceError as e:
         _emit({"connector": "asks", "error": str(e)})
         return 1
@@ -287,6 +378,10 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
         return p if p.is_absolute() else Path(config_path).parent / p
     # The repo map: [github.repos] of the repos_from file, else of this file; then [orca.repos].
     base = load_config(path(ocfg["repos_from"])) if ocfg.get("repos_from") else cfg
+    # Routing rules: this file's own, else those of the repos_from file (it owns the repo map).
+    rules = routing.load_rules(cfg, config_path)
+    if not rules and base is not cfg:
+        rules = routing.load_rules(base, path(ocfg["repos_from"]))
     repos: dict = dict(base.get("github", {}).get("repos", {}))
     repos.update(ocfg.get("repos", {}))
     if not all(isinstance(k, str) and _REPO.match(k) and isinstance(v, str) and _PROJECT.match(v)
@@ -297,8 +392,14 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
                for k, v in aliases.items()):
         raise ConfigError("[orca.repo_aliases] must map owner/repo to owner/repo")
     cache = ocfg.get("cache")
+    progress = progress_flag(ocfg, "orca")
+    own = own_flag(ocfg)
+    if own and not progress:
+        raise ConfigError("[orca] send_own_comments needs send_progress = true")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
-            "aliases": aliases, "cache": path(cache) if cache else None}
+            "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
+            "progress": progress, "beat": beat_flag(ocfg, "orca"),
+            "wait": wait_flag(ocfg, "orca"), "own": own}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -324,13 +425,20 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     try:
         items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
-                             closed_days=o["closed_days"], now=int(time.time()) if now is None else now)
+                             closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
+                             route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
+                             own=o["own"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1
     own = [i for i in items if i.own_task]
     extra = {"items": len(own), "workers": len(items) - len(own),
-             "unfiled": [i.external_id for i in own if i.project_key is None]}
+             "unfiled": [i.external_id for i in own if i.project_key is None],
+             **({"progress_lines": progress_count(items)} if o["progress"] else {}),
+             **({"beats": beat_count(items)} if o["beat"] else {}),
+             **({"waits": wait_count(items)} if o["wait"] else {}),
+             **({"own_lines": sum(1 for i in items for ln in i.progress or () if ln["by"].startswith("human:"))}
+                if o["own"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:

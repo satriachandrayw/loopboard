@@ -5,7 +5,7 @@ import AnswerBox from './AnswerBox'
 import AnswerControls from './AnswerControls'
 import DecisionRow from './DecisionRow'
 import { resetAnswerFlag } from '../answerFlag'
-import { ANSWER_AT } from '../decisionCopy'
+import { ANSWER_AT, ANSWER_POSTED_TO } from '../decisionCopy'
 import { json, posts, stubApi, urls } from '../test/api'
 import type { Decision } from '../types'
 
@@ -221,7 +221,66 @@ it('test_decision_row_shows_the_typed_answer_and_marks_no_option', () => {
   const { container } = render(<DecisionRow decision={dec({ status: 'answered', answer: words, pick: null,
     answered_by: 'human:owner', answered_via: 'loopboard', answered_at: 1 })} />)
   expect(container.querySelector('.answer')!.textContent).toBe(words)
-  expect(container.querySelector('.options .picked')).toBeNull()
+  expect(container.querySelector('.options .rec-tag')).toBeNull()
+})
+
+// The agent's pick is tagged on its own choice, in words; nothing is chosen for him.
+const optionLabels = (form: HTMLElement) =>
+  Array.from(form.querySelectorAll('.answer-option')).map((l) => ({
+    text: l.textContent, tagged: l.querySelector('.rec-tag')?.textContent ?? null,
+    checked: (l.querySelector('input') as HTMLInputElement).checked,
+  }))
+
+it('test_the_agents_pick_shows_a_recommended_tag_on_that_choice_only', async () => {
+  stub({}, dec({ options: ['a) CSV', 'b) JSON', 'c) Both'], pick: 'b' }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await screen.findByRole('radio', { name: 'b) JSON Recommended' })
+  expect(optionLabels(container.querySelector('form')!)).toEqual([
+    { text: 'a) CSV', tagged: null, checked: false },
+    { text: 'b) JSON Recommended', tagged: 'Recommended', checked: false },
+    { text: 'c) Both', tagged: null, checked: false },
+    { text: OTHER, tagged: null, checked: false },
+  ])
+  expect((send() as HTMLButtonElement).disabled).toBe(true) // not preselected: he still taps to choose
+})
+
+it('test_a_text_pick_tags_the_option_with_that_text', async () => {
+  stub({}, dec({ pick: 'a) CSV' }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await screen.findByRole('radio', { name: 'a) CSV Recommended' })
+  expect(container.querySelectorAll('.rec-tag')).toHaveLength(1)
+})
+
+it('test_no_tag_when_there_is_no_pick_or_it_names_nothing', async () => {
+  for (const pick of [null, 'd', 'maybe']) {
+    stub({}, dec({ pick }))
+    const { container } = render(<AnswerControls code="D-1" />)
+    await screen.findByLabelText('a) CSV')
+    expect(container.querySelector('.rec-tag')).toBeNull()
+    cleanup()
+    resetAnswerFlag()
+  }
+})
+
+it('test_decision_row_tags_the_pick_on_the_open_and_the_answered_row_alike', async () => {
+  const opts = { options: ['a) CSV', 'b) JSON', 'c) Both'], pick: 'b' }
+  const tagged = (c: HTMLElement) => Array.from(c.querySelectorAll('.options li')).map((li) =>
+    li.querySelector('.rec-tag') ? li.textContent : null)
+  const done = render(<DecisionRow decision={dec({ ...opts, status: 'answered', answer: 'JSON',
+    answered_by: 'human:owner', answered_via: 'telegram', answered_at: 1 })} />)
+  expect(tagged(done.container)).toEqual([null, 'b) JSON Recommended', null])
+  expect(done.container.textContent).not.toContain('picked')
+  cleanup()
+  stub({}, dec(opts))
+  const open = render(<DecisionRow decision={dec(opts)} />)
+  await screen.findByRole('radio', { name: 'b) JSON Recommended' })
+  expect(tagged(open.container)).toEqual([null, 'b) JSON Recommended', null])
+})
+
+it('test_decision_row_says_a_text_only_pick_is_recommended', () => {
+  const { container } = render(<DecisionRow decision={dec({ options: [], pick: 'ship it Friday', status: 'answered',
+    answer: 'ok', answered_at: 1 })} />)
+  expect(container.querySelector('.rec-text')!.textContent).toBe('Recommended: ship it Friday')
 })
 
 it('the task and epic Decisions rows get the same controls when the decision is open', async () => {
@@ -270,6 +329,33 @@ it('test_source_owned_decision_links_out_instead_of_a_form', async () => {
   expect(container.querySelector('form')).toBeNull()
   expect(onLive).not.toHaveBeenCalledWith(true) // the plain how line (reply in Telegram) stays
   expect(posts(f)).toHaveLength(0)
+})
+
+// A Hermes ask's target only says where Hermes posts the answer afterwards: the form stays, with a plain line.
+it('test_hermes_ask_with_a_target_keeps_the_form_and_names_where_the_answer_is_posted', async () => {
+  const d = dec({ target: 'github:o/r#1', answer_at: null,
+    answer_posted_to: { source: 'github', ref: 'o/r#1', url: 'https://github.com/o/r/issues/1' } })
+  const f = stub({}, d)
+  const onLive = vi.fn()
+  const { container } = render(<AnswerControls code="D-1" onLive={onLive} />)
+  await userEvent.click(await screen.findByLabelText('b) JSON'))
+  const line = container.querySelector('.answer-posted-to')!
+  expect(line.textContent).toBe(`${ANSWER_POSTED_TO.lead} GitHub o/r#1 ↗`)
+  const link = within(line as HTMLElement).getByRole('link', { name: 'GitHub o/r#1 ↗' })
+  expect(link.getAttribute('href')).toBe('https://github.com/o/r/issues/1')
+  expect(container.querySelector('.answer-at')).toBeNull()
+  expect(onLive).toHaveBeenCalledWith(true)
+  await userEvent.click(send())
+  await screen.findByRole('status')
+  expect(posts(f)).toHaveLength(1)
+})
+
+it('test_posted_to_target_without_a_url_is_plain_text', async () => {
+  stub({}, dec({ target: 'paperclip:ACME-12', answer_posted_to: { source: 'paperclip', ref: 'ACME-12', url: null } }))
+  const { container } = render(<AnswerControls code="D-1" />)
+  await screen.findByLabelText('b) JSON')
+  expect(container.querySelector('.answer-posted-to')!.textContent).toBe(`${ANSWER_POSTED_TO.lead} Paperclip ACME-12`)
+  expect(container.querySelector('.answer-posted-to a')).toBeNull()
 })
 
 it('test_source_owned_decision_without_a_url_names_the_source', async () => {

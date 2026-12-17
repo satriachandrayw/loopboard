@@ -75,10 +75,13 @@ mk_token acceptance-github ingest github; LB_GITHUB_TOKEN="$TOKEN_OUT"
 mk_token acceptance-orca ingest orca; LB_ORCA_TOKEN="$TOKEN_OUT"
 mk_token acceptance-issues ingest github-issues; LB_ISSUES_TOKEN="$TOKEN_OUT"
 mk_token acceptance-paperclip ingest paperclip; LB_PAPERCLIP_TOKEN="$TOKEN_OUT"
+mk_token acceptance-human read,write,human; LB_HUMAN_TOKEN="$TOKEN_OUT"
+mk_token acceptance-runner-orca runner:orca; LB_RUNNER_ORCA_TOKEN="$TOKEN_OUT"
+mk_token acceptance-runner-hermes runner:hermes; LB_RUNNER_HERMES_TOKEN="$TOKEN_OUT"
 ok "tokens created"
 
 echo "== dev server"
-setsid uv run --python 3.13 pywrangler dev --port "$PORT" --test-scheduled --persist-to "$STATE" \
+setsid uv run --python 3.13 pywrangler dev --port "$PORT" --test-scheduled --persist-to "$STATE" --var AUTO_FILING:auto \
   >"$TMP/dev.log" 2>&1 &
 DEV_PID=$!
 code=000
@@ -135,12 +138,17 @@ r="$(api POST /api/projects/DEMO/epics '{"title":"Acceptance epic","goal":"Accep
 [ "${r##*$'\n'}" = 201 ] || fail "6 create epic -> ${r##*$'\n'}"
 EPIC="$(printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null || echo "")"
 if [ "$EPIC" != "DEMO-E1" ]; then fail "6 epic key is '$EPIC', expected DEMO-E1"; fi
-IDS="$(api GET /api/unfiled | sed '$d' | jget "' '.join(str(i['id']) for i in d)")" \
-  || { fail "6 GET /api/unfiled"; IDS=""; }
+IDS="$(api GET '/api/unfiled?state=all' | sed '$d' | jget "' '.join(str(i['id']) for i in d)")" \
+  || { fail "6 GET /api/unfiled?state=all"; IDS=""; }
 WANT_UNFILED="$(jget "d['unfiled']" <"$EXPECTED")"
 N_UNFILED="$(echo $IDS | wc -w)"
-[ "$N_UNFILED" = "$WANT_UNFILED" ] && ok "6 /api/unfiled count $N_UNFILED matches expected-board.json" \
-  || fail "6 /api/unfiled count $N_UNFILED, expected $WANT_UNFILED"
+[ "$N_UNFILED" = "$WANT_UNFILED" ] && ok "6 /api/unfiled?state=all count $N_UNFILED matches expected-board.json" \
+  || fail "6 /api/unfiled?state=all count $N_UNFILED, expected $WANT_UNFILED"
+# The default lists open items only: the done card is left out.
+WANT_OPEN="$(jget "d['unfiled'] - d['categories']['done']" <"$EXPECTED")"
+N_OPEN="$(api GET /api/unfiled | sed '$d' | jget "len(d)" 2>/dev/null || echo "")"
+[ "$N_OPEN" = "$WANT_OPEN" ] && ok "6 /api/unfiled lists $N_OPEN open items" \
+  || fail "6 /api/unfiled lists '$N_OPEN' items, expected $WANT_OPEN open"
 for id in $IDS; do
   r="$(api POST "/api/items/$id/filing" "{\"filing\":\"epic\",\"epic_key\":\"DEMO-E1\"}")"
   [ "${r##*$'\n'}" = 200 ] || fail "6 file item $id -> ${r##*$'\n'}"
@@ -379,6 +387,17 @@ tasks = json.load(open(sys.argv[1]))["tasks"]
 assert tasks and all(t["parked"] is True and t["stalled"] is False for t in tasks), tasks
 PY
 [ $? = 0 ] && ok "11 backlog epic task has parked true, stalled false" || fail "11 parked task flags"
+# 11b: quiet board (#16): the control epic's new todo auto-task has no goal, so it sits in the Backlog and waits on
+# nobody's answer; the epic still stalls (above) while the task stays out of Stalled.
+api GET "/api/epics/$CONTROL_KEY" | sed '$d' >"$TMP/control11.json"
+python3 - "$TMP/control11.json" "$TMP/stalled11.json" <<'PY'
+import json, sys
+tasks = json.load(open(sys.argv[1]))["tasks"]
+assert tasks and all(t["status"] == "todo" and t["in_backlog"] is True and t["waits_on_you"] is False for t in tasks), tasks
+stalled = {r["ref"] for r in json.load(open(sys.argv[2])) if r["kind"] == "task"}
+assert not stalled & {t["key"] for t in tasks}, stalled
+PY
+[ $? = 0 ] && ok "11b goal-less todo task is in_backlog and out of Stalled" || fail "11b quiet board backlog flags"
 
 # 12: an Orca item gets its own task and files its PR and its worker into it.
 ing12() { # ing12 <token> <source> <items json> -> ingest response
@@ -405,6 +424,420 @@ r="$(ing12 "$LB_PAPERCLIP_TOKEN" paperclip "[{\"external_id\":\"OPS-14\",\"title
 r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#14\",\"title\":\"fix(OPS-14): acceptance\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\"}]")"
 [ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 1)" ] \
   && ok "14 PR naming OPS-14 files to the Paperclip issue's task" || fail "14 PR by ref -> $r"
+
+# 15: auto-filing (run by the scheduled handler below, AUTO_FILING=auto): a PR whose branch names an
+# epic-less task stays unfiled at ingest and is filed to that task by the cron run.
+r="$(api POST /api/projects/DEMO/tasks '{"summary":"Acceptance auto-file target","description":"d","done_when":"w","owner":"agent:helper","waiting_on":"agent:helper"}')"
+AF_KEY="$(printf '%s' "${r%$'\n'*}" | jget "d['key']" 2>/dev/null)"
+AF_BRANCH="feat/$(printf '%s' "$AF_KEY" | tr 'A-Z' 'a-z')-acceptance"
+r="$(ing12 "$LB_GITHUB_TOKEN" github "[{\"external_id\":\"acme/app#15\",\"title\":\"Unrelated words only\",\"status_category\":\"review\",\"waiting_on\":\"human:owner\",\"project_key\":\"DEMO\",\"last_activity_at\":\"$T12\",\"branch\":\"$AF_BRANCH\",\"closes\":[15]}]")"
+[ "$(printf '%s' "$r" | jget "(d['created'], d['linked_task'])" 2>/dev/null)" = "(1, 0)" ] \
+  && ok "15 PR with a branch hint ingested unfiled" || fail "15 PR with hints -> $r"
+
+# 16: runner queue. The owner sends the Orca item's task back; the Orca runner pulls it once, acks it
+# delivered (twice: the first stands) and acted on; the task shows it acted on. A Paperclip task has no queue.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" \
+  LB_RUNNER_HERMES="$LB_RUNNER_HERMES_TOKEN" LB_PAPERCLIP="$LB_PAPERCLIP_TOKEN" python3 - <<'PY'
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca, paper = key["Acceptance Orca item"], key["Acceptance Paperclip issue"]
+st, m = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "send_back", "text": "Redo it"})
+assert st == 201 and (m["runner"], m["target"], m["state"]) == ("orca", "orca:helper#12", "queued"), (st, m)
+st, page = call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])
+assert st == 200 and [x["id"] for x in page["messages"]] == [m["id"]], (st, page)
+for ev in ("turn queued", "again"):
+    st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+                 {"state": "delivered", "evidence": ev})
+    assert st == 200 and d["delivered_evidence"] == "turn queued", (st, d)
+assert call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])[1] == {"messages": []}
+st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+             {"state": "acted", "evidence": "item reopened"})
+assert st == 200 and d["state"] == "acted", (st, d)
+st, q = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])
+assert [x["state"] for x in q["messages"]] == ["acted"], q
+st, q = call("GET", f"/api/tasks/{paper}/messages", os.environ["LB_RW"])
+assert q["tracked_only"] is True and q["runner"] is None, q
+st, r = call("POST", f"/api/tasks/{paper}/messages", os.environ["LB_HUMAN"], {"kind": "send_back", "text": "x"})
+assert st == 409 and r["detail"] == "tracked_only", (st, r)
+# Once the Paperclip task waits on the owner, its open PR (acme/app#14, linked by its branch) gets review actions
+# with no decision: a merge is queued to Hermes, which acts on the PR and relays to the Paperclip issue.
+st, out = call("POST", "/api/ingest", os.environ["LB_PAPERCLIP"], {"source": "paperclip", "items": [
+    {"external_id": "OPS-14", "title": "Acceptance Paperclip issue", "status_category": "review",
+     "waiting_on": "human:owner", "project_key": "DEMO",
+     "last_activity_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+     "own_task": True, "task_refs": ["OPS-14"]}]})
+assert st == 200, (st, out)
+st, q = call("GET", f"/api/tasks/{paper}/messages", os.environ["LB_RW"])
+assert q["review"] is not None and (q["review"]["runner"], q["review"]["target"], q["review"]["relay"]) == (
+    "hermes", "github:acme/app#14", "paperclip:OPS-14"), q
+st, m = call("POST", f"/api/tasks/{paper}/messages", os.environ["LB_HUMAN"], {"kind": "merge"})
+assert st == 201 and (m["runner"], m["kind"], m["pr"]) == ("hermes", "merge", "github:acme/app#14"), (st, m)
+st, page = call("GET", "/api/runners/hermes/messages", os.environ["LB_RUNNER_HERMES"])
+assert [x["id"] for x in page["messages"]] == [m["id"]], page
+PY
+[ $? = 0 ] && ok "16 runner queue: send-back pulled once, acked once, acted on; Paperclip tracked only; PR review merge queued to Hermes" \
+  || fail "16 runner queue"
+
+# 17: Ask to validate and Confirm done on a linked task (GitHub issue #6). The owner asks the Orca item's agent to
+# validate its task (no text); the Orca runner pulls it and acks it acted with the agent's reply, which the task's
+# queue shows. The task follows its in-progress Orca item until the owner confirms it done, then stays done.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY'
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca = key["Acceptance Orca item"]
+st, m = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "validate"})
+assert st == 201 and (m["kind"], m["runner"], m["target"], m["text"]) == ("validate", "orca", "orca:helper#12", None), (st, m)
+st, page = call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])
+assert [x["kind"] for x in page["messages"]] == ["validate"], page
+reply = "1. The PR is merged: not met (acme/app#12 is open).\n2. Tests: met (CI green)."
+st, d = call("POST", f"/api/runners/orca/messages/{m['id']}/ack", os.environ["LB_RUNNER"],
+             {"state": "acted", "evidence": "validation posted", "reply": reply})
+assert st == 200 and (d["state"], d["reply"]) == ("acted", reply), (st, d)
+st, q = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])
+assert q["messages"][0]["reply"] == reply, q
+st, t = call("GET", f"/api/tasks/{orca}", os.environ["LB_RW"])
+assert t["status"] == "in_progress", t
+assert call("POST", f"/api/tasks/{orca}/confirm-done", os.environ["LB_RW"], {})[0] == 403  # an agent token
+st, t = call("POST", f"/api/tasks/{orca}/confirm-done", os.environ["LB_HUMAN"], {})
+assert st == 200 and (t["status"], t["reason"]) == ("done", "Confirmed done by a human"), (st, t)
+PY
+[ $? = 0 ] && ok "17 validate: queued with no text, acked acted with the agent's reply shown on the task; linked task confirmed done" \
+  || fail "17 validate and confirm done"
+
+# 18: routing rules. One repo, two products: the GitHub connector sends a PR whose title has the rule's
+# word to the second project, any other PR to the repo's own project. Unknown and old keys read
+# key_redirects on real D1 (an unknown title-prefix key, a 404 task).
+api POST /api/projects '{"key":"SITE","name":"Site"}' >/dev/null
+api POST /api/projects '{"key":"TOOL","name":"Tool"}' >/dev/null
+cat >"$TMP/routing.toml" <<CFG
+[[routing]]
+from = "SITE"
+to = "TOOL"
+words = ["toolapp"]
+CFG
+cat >"$TMP/github.toml" <<CFG
+[loopboard]
+url = "$BASE"
+token_env = "LB_GITHUB_TOKEN"
+
+[general]
+human = "owner"
+routing_file = "routing.toml"
+
+[github]
+token_env = "GH_FAKE_TOKEN"
+
+[github.repos]
+"acme/site" = "SITE"
+CFG
+SUMMARY="$(cd "$ROOT/connectors" && LB_GITHUB_TOKEN="$LB_GITHUB_TOKEN" uv run --python 3.13 python - "$TMP/github.toml" <<'PY'
+import os, sys, time
+from loopboard_connectors import cli
+now = int(time.time())
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))
+def pr(n, title, head):
+    return {"number": n, "title": title, "state": "open", "draft": True, "user": {"login": "someone"},
+            "html_url": f"https://github.com/acme/site/pull/{n}", "updated_at": ts,
+            "head": {"ref": head, "sha": f"s{n}"}, "base": {"ref": "main"}, "labels": []}
+prs = [pr(901, "toolapp: add the order page", "feat/orders"), pr(902, "blog: new article", "blog/new"),
+       pr(903, "[SITE-999] fix the footer", "fix/footer")]
+sys.exit(cli.main(["sync", "github", "--config", sys.argv[1]],
+                  env={"LB_GITHUB_TOKEN": os.environ["LB_GITHUB_TOKEN"], "GH_FAKE_TOKEN": "x"},
+                  fetch_json=lambda url: prs if "/pulls?" in url else [], now=now))
+PY
+)"
+printf '%s' "$SUMMARY" | tail -1 | jget "d['created'] == 3 and d['unknown_task'] == 1" 2>/dev/null | grep -qx True \
+  && ok "18 sync github with a routing rule -> 3 created, unknown key counted" || fail "18 sync github routing -> $SUMMARY"
+r="$(api GET '/api/unfiled?project=TOOL&state=all')"
+r2="$(api GET '/api/unfiled?project=SITE&state=all')"
+case "$r" in *acme/site#901*) case "$r" in *acme/site#902*) T=bad;; *) T=ok;; esac;; *) T=bad;; esac
+case "$r2" in *acme/site#902*) S=ok;; *) S=bad;; esac
+[ "$T$S" = okok ] && ok "18 'toolapp: ...' PR lands in TOOL, 'blog: ...' PR stays in SITE" \
+  || fail "18 routing: TOOL=$r SITE=$r2"
+r="$(api GET /api/tasks/SITE-999)"
+[ "${r##*$'\n'}" = 404 ] && ok "18 unknown task key (no redirect) -> 404" || fail "18 unknown task key -> $r"
+
+# 19: source text (GitHub issue #8). The issues leg with send_body sends a triaged issue's body; its task takes
+# goal, description and acceptance criteria from it and follows an edit of the body, until a person edits the
+# task: the next sync keeps the person's words.
+api POST /api/projects '{"key":"TEXT","name":"Text"}' >/dev/null
+cat >"$TMP/issues.toml" <<CFG
+[loopboard]
+url = "$BASE"
+
+[general]
+human = "owner"
+
+[github]
+token_env = "GH_FAKE_TOKEN"
+
+[github.repos]
+"acme/text" = "TEXT"
+
+[github.issues]
+token_env = "LB_ISSUES_TOKEN"
+send_body = true
+CFG
+sync_issue() { # sync_issue <seconds ago> <body> -> the connector's summary line
+  (cd "$ROOT/connectors" && LB_ISSUES_TOKEN="$LB_ISSUES_TOKEN" uv run --python 3.13 python - "$TMP/issues.toml" "$1" "$2" <<'PY'
+import os, sys, time
+from loopboard_connectors import cli
+now = int(time.time())
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - int(sys.argv[2])))
+node = {"number": 19, "title": "Cards carry their text", "url": "https://github.com/acme/text/issues/19",
+        "state": "OPEN", "updatedAt": ts, "author": {"login": "owner"}, "body": sys.argv[3],
+        "labels": {"nodes": [{"name": "ready-for-agent"}]}, "assignees": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": []}}
+def graphql(query, variables):
+    nodes = [node] if variables["states"] == ["OPEN"] and " body" in query else []
+    return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}}
+sys.exit(cli.main(["sync", "github-issues", "--config", sys.argv[1]],
+                  env={"LB_ISSUES_TOKEN": os.environ["LB_ISSUES_TOKEN"], "GH_FAKE_TOKEN": "x"}, graphql=graphql, now=now))
+PY
+  ) | tail -1
+}
+SUMMARY="$(sync_issue 300 $'Owner, 14 Dec 2026: "cards are empty".\n\nA card shows its goal. It reads the issue.\n\nDone when:\n- the goal shows\n- the criteria show')"
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['goal'], d['acceptance_criteria'], d['description'].startswith('Owner, 14 Dec'))" 2>/dev/null)" \
+  = "('A card shows its goal.', ['the goal shows', 'the criteria show'], True)" ] \
+  && ok "19 issue body -> TEXT-1 goal, description and acceptance criteria" || fail "19 issue text -> $SUMMARY $r"
+sync_issue 200 $'A card shows its text.\n\nDone when: it shows.' >/dev/null
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['goal'], d['acceptance_criteria'])" 2>/dev/null)" = "('A card shows its text.', ['it shows.'])" ] \
+  && ok "19 an edited issue body moves the task's text" || fail "19 text follows the source -> $r"
+r="$(curl -s -X PATCH -H "Authorization: Bearer $LB_HUMAN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"description":"The owner wrote this."}' -w '\n%{http_code}' "$BASE/api/tasks/TEXT-1")"
+[ "${r##*$'\n'}" = 200 ] && ok "19 the owner edits TEXT-1's description" || fail "19 owner edit -> $r"
+sync_issue 100 $'Rewritten by the source.\n\nDone when: never.' >/dev/null
+r="$(api GET /api/tasks/TEXT-1)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "(d['description'], d['goal'], d['acceptance_criteria'])" 2>/dev/null)" \
+  = "('The owner wrote this.', 'A card shows its text.', ['it shows.'])" ] \
+  && ok "19 after the owner's edit a sync keeps the owner's text" || fail "19 person wins -> $r"
+
+# 20: runner progress (docs/design-task-page-f.md, Part A). An Orca item with two progress lines is sent twice
+# (each line stored once), then its waiter flips twice: the task's activity shows both lines and folds the flips.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" python3 - <<'PY' && ok "20 progress lines stored once, shown, waiter flips folded" || fail "20 runner progress"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+iso = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+lines = [{"ref": "e2", "at": iso(100), "by": "helper", "kind": "comment", "text": "Reel scheduled for Thursday."},
+         {"ref": "report:ctx_p", "at": iso(200), "by": "builder", "kind": "report", "text": "Draft ready for review."}]
+def item(ago, waiting):
+    return {"external_id": "helper#20", "title": "Acceptance progress item", "status_category": "in_progress",
+            "waiting_on": waiting, "project_key": "DEMO", "last_activity_at": iso(ago), "own_task": True,
+            "progress": lines}
+for ago, waiting in ((300, "agent:helper"), (300, "agent:helper"), (250, "human:owner"), (240, "agent:helper")):
+    st, out = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item(ago, waiting)]})
+    assert st == 200, (st, out)
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}[
+    "Acceptance progress item"]
+st, d = call("GET", f"/api/tasks/{key}?activity_limit=50", os.environ["LB_RW"])
+assert st == 200, (st, d)
+got = [(r["ref"], r["text"]) for r in d["activity"] if r["type"] == "progress"]
+assert got == [("e2", "Reel scheduled for Thursday."), ("report:ctx_p", "Draft ready for review.")], got
+assert d["sync_hidden"] >= 2, d["sync_hidden"]
+assert not [r for r in d["activity"] if r["type"] == "event" and r["kind"] == "task.updated"
+            and set(r["payload"]) == {"waiting_on"}], d["activity"]
+st, a = call("GET", f"/api/tasks/{key}?activity_limit=50&changes=all", os.environ["LB_RW"])
+assert a["activity_total"] == d["activity_total"] + d["sync_hidden"], (a["activity_total"], d["activity_total"])
+PY
+
+# 21: the project status page (docs/design-task-page-f.md, Part B). The moving Orca task of step 20 shows in the
+# week's update with its newest runner line as written; an unknown project is a 404.
+LB_BASE="$BASE" LB_RW="$RW" python3 - <<'PY' && ok "21 GET /api/projects/DEMO/status shows the runner line" || fail "21 project status"
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + os.environ["LB_RW"],
+                                                       "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, None
+st, s = get("/api/projects/DEMO/status")
+assert st == 200, st
+assert s["project"]["key"] == "DEMO" and s["forget_days"] == 7, s["project"]
+assert ("Reel scheduled for Thursday.", "helper") in [(u["text"], u["by"]) for u in s["update"]], s["update"]
+assert s["headline"]["moving"] >= 1, s["headline"]
+assert get("/api/projects/NOPE/status")[0] == 404
+PY
+
+# 22: the nudge ships switched off (docs/design-task-page-f.md § The nudge). This Worker runs without
+# NUDGE_ENABLED: the owner's `comment` is refused with 409 nudge_off and nothing is queued (step 16 shows the other
+# kinds still queue), and /api/health carries no nudge_enabled key.
+LB_BASE="$BASE" LB_RW="$RW" LB_HUMAN="$LB_HUMAN_TOKEN" LB_RUNNER="$LB_RUNNER_ORCA_TOKEN" python3 - <<'PY' \
+  && ok "22 nudge switched off: comment -> 409 nudge_off, health without nudge_enabled" || fail "22 nudge switched off"
+import json, os, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+orca = key["Acceptance Orca item"]
+before = call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])[1]["messages"]
+st, r = call("POST", f"/api/tasks/{orca}/messages", os.environ["LB_HUMAN"], {"kind": "comment", "text": "Use the short copy."})
+assert (st, r["detail"]) == (409, "nudge_off"), (st, r)
+assert call("GET", f"/api/tasks/{orca}/messages", os.environ["LB_RW"])[1]["messages"] == before
+assert [m for m in call("GET", "/api/runners/orca/messages", os.environ["LB_RUNNER"])[1]["messages"]
+        if m["kind"] == "comment"] == []
+st, h = call("GET", "/api/health", os.environ["LB_HUMAN"])
+assert st == 200 and "nudge_enabled" not in h, h
+PY
+
+# 23: the heartbeat. With no beat stored the Orca item's task carries no agent_state (the page keeps its links-only
+# marker); a beat from the Orca connector makes it Working with its note, and adds no activity row.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" T12="$T12" python3 - <<'PY' \
+  && ok "23 heartbeat: no beat -> no agent_state; a beat -> working with its note, no event" || fail "23 heartbeat"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+cards = {t["summary"]: t for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+card = cards["Acceptance Orca item"]
+assert "agent_state" not in card and all("agent_state" not in t for t in cards.values()), card
+before = call("GET", f"/api/tasks/{card['key']}?changes=all", os.environ["LB_RW"])[1]
+assert "agent_state" not in before
+beat = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 120))
+item = {"external_id": "helper#12", "title": "Acceptance Orca item", "status_category": "in_progress",
+        "waiting_on": "agent:helper", "project_key": "DEMO", "last_activity_at": os.environ["T12"],
+        "beat_at": beat, "beat_note": "Rendering run A"}
+st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item]})
+assert st == 200 and r["updated"] == 1, (st, r)
+after = call("GET", f"/api/tasks/{card['key']}?changes=all", os.environ["LB_RW"])[1]
+assert after["agent_state"]["state"] == "working" and after["agent_state"]["note"] == "Rendering run A", after
+assert after["agent_state"]["agent"] == "helper", after["agent_state"]
+assert after["activity_total"] == before["activity_total"], (before["activity_total"], after["activity_total"])
+PY
+
+# 24: an Orca worker idle at its prompt (#26). The same beat sent with beat_idle reads Not working with that last
+# beat and `idle: true` (#27, the note says idle), on migration 0018 in a real D1; the next payload without it reads
+# Working again. No activity row either way.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" T12="$T12" python3 - <<'PY' \
+  && ok "24 idle worker: beat_idle -> not working with its last beat; without it -> working, no event" \
+  || fail "24 idle worker"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+task = key["Acceptance Orca item"]
+before = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+working = before["agent_state"]
+assert working["state"] == "working", working
+item = {"external_id": "helper#12", "title": "Acceptance Orca item", "status_category": "in_progress",
+        "waiting_on": "agent:helper", "project_key": "DEMO", "last_activity_at": os.environ["T12"]}
+beat = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(working["beat_at"]))
+st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"],
+             {"source": "orca", "items": [dict(item, beat_at=beat, beat_idle=True)]})
+assert st == 200, (st, r)
+idle = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert idle["agent_state"] == {"state": "not_working", "agent": "helper", "beat_at": working["beat_at"],
+                               "idle": True}, idle  # #27: the note says idle, not stopped
+st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [item]})
+assert st == 200, (st, r)
+again = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert again["agent_state"]["state"] == "working", again["agent_state"]
+assert again["activity_total"] == before["activity_total"], (before["activity_total"], again["activity_total"])
+PY
+
+# 25: a scheduled wait (#7). An Orca item set to Waiting with a check booked later reads `wait` booked and is not
+# stalled (migration 0020 on a real D1); the same check 3 h past with nothing moved since is overdue and stalled,
+# with `check_due_at` on its Stalled row; a new booking clears it. No activity row for any of it.
+LB_BASE="$BASE" LB_RW="$RW" LB_ORCA="$LB_ORCA_TOKEN" python3 - <<'PY' \
+  && ok "25 scheduled wait: booked -> not stalled; 3 h overdue -> stalled with check_due_at; rebooked -> clear" \
+  || fail "25 scheduled wait"
+import json, os, time, urllib.error, urllib.request
+base = os.environ["LB_BASE"]
+def call(method, path, token, body=None):
+    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                          "User-Agent": "loopboard-acceptance/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+now = int(time.time())
+item = {"external_id": "waiter#13", "title": "Acceptance waiting item", "status_category": "in_progress",
+        "waiting_on": "source:orca", "owner": "agent:helper", "project_key": "DEMO", "own_task": True,
+        "next_step": "The weekly readout", "last_activity_at": iso(now - 4 * 3600)}
+def wait(until):
+    st, r = call("POST", "/api/ingest", os.environ["LB_ORCA"], {"source": "orca", "items": [dict(item, wait={"until": iso(until)})]})
+    assert st == 200, (st, r)
+wait(now + 2 * 3600)
+_, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
+key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
+task = key["Acceptance waiting item"]
+booked = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert booked["wait"] == {"what": "The weekly readout", "until": now + 2 * 3600, "event": None, "state": "booked"}, booked["wait"]
+assert booked["stalled"] is False, booked["stalled"]
+wait(now - 3 * 3600)
+overdue = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert overdue["wait"]["state"] == "overdue" and overdue["stalled"] is True, (overdue["wait"], overdue["stalled"])
+_, rows = call("GET", "/api/stalled", os.environ["LB_RW"])
+assert [r.get("check_due_at") for r in rows if r["ref"] == task] == [now - 3 * 3600], rows
+wait(now + 3600)
+again = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
+assert again["wait"]["state"] == "booked" and again["stalled"] is False, (again["wait"], again["stalled"])
+assert again["activity_total"] == booked["activity_total"], (booked["activity_total"], again["activity_total"])
+PY
 set -e
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
@@ -412,6 +845,15 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/board")"
 
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*")"
 [ "$code" = 200 ] && ok "7 scheduled handler -> 200" || fail "7 scheduled handler -> $code"
+
+set +e
+r="$(api GET /api/filing-suggestions)"
+[ "$(printf '%s' "${r%$'\n'*}" | jget "('Unrelated words only', '$AF_KEY') in [(a['title'], a['target_key']) for a in d['auto']]" 2>/dev/null)" \
+  = True ] && ok "15 cron auto-filed the PR to $AF_KEY" || fail "15 auto-filing -> $r"
+AF_ID="$(printf '%s' "${r%$'\n'*}" | jget "[a['id'] for a in d['auto'] if a['title'] == 'Unrelated words only'][0]" 2>/dev/null)"
+r="$(api POST "/api/filing-suggestions/$AF_ID/undo")"
+[ "${r##*$'\n'}" = 200 ] && ok "15 undo the auto-filing -> 200" || fail "15 undo -> $r"
+set -e
 
 r="$(curl -s -X POST -H "Authorization: Bearer $RW" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_board","arguments":{}}}' "$BASE/api/mcp" || true)"

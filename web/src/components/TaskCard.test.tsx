@@ -72,3 +72,12 @@ it('test_task_card_evidence_chip', () => {
   cleanup()
   expect(show({}).container.querySelector('.ev-chip')).toBeNull()
 })
+
+it('test_task_card_label_says_what_is_asked_and_where', () => {
+  show({ flags: ['blocked_needs_input'], needs_input: [{ task_key: 'DEMO-7', kind: 'pr', text: 'PR #238 waiting for your review',
+    source: 'github', ref: 'owner/app#238', url: 'https://github.com/owner/app/pull/238' }] })
+  const list = screen.getByRole('list', { name: 'Needs your input' })
+  expect(list.textContent).toContain('PR #238 waiting for your review')
+  expect(list.querySelector('.key')).toBeNull()
+  expect(list.querySelector('a')!.getAttribute('href')).toBe('https://github.com/owner/app/pull/238')
+})

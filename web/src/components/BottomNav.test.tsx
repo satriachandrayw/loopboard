@@ -7,7 +7,7 @@ import html from '../../index.html?raw'
 import { nowSeconds } from '../format'
 import type { Route } from '../nav'
 import { clearToken } from '../token'
-import { board, epicCard, mockWidth, PROJECTS, stubApi } from '../test/api'
+import { board, epicCard, mockWidth, projectStatus, PROJECTS, stubApi } from '../test/api'
 import type { Nav } from '../useNav'
 import BottomNav from './BottomNav'
 
@@ -25,7 +25,7 @@ const routes = {
 }
 
 const NAV: Nav = {
-  needs: 2, unfiled: 1, inbox: 3, evidence: 99, stalled: 4,
+  needs: 2, unfiled: 1, inbox: 3, evidence: 99, format: 98, stalled: 4,
   projects: [{ key: 'DEMO', name: 'Demo', open: 1, parked: 0, done: 0, epics: [{ key: 'DEMO-E1', title: 'Epic 1', column: 'todo' }] }],
 }
 const route = (r: Partial<Route> = {}): Route => ({ screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null, ...r })
@@ -112,7 +112,22 @@ it('test_projects_sheet_lists_projects_epics_and_theme_then_closes_on_navigation
   expect(within(sheet).getByRole('link', { name: 'DEMO-E1 Epic 1' })).toBeTruthy()
   await userEvent.click(within(sheet).getByRole('link', { name: /^Demo/ }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(window.location.hash).toBe('#/board?project=DEMO')
+  expect(window.location.hash).toBe('#/status?project=DEMO')
+})
+
+it('test_projects_sheet_opens_status', async () => {
+  mockWidth(390)
+  stubApi({ ...routes, '/api/projects/DEMO/status': projectStatus() })
+  render(<App />)
+  await userEvent.click(within(bar()).getByRole('button', { name: 'Projects' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Projects' })
+  const link = within(sheet).getByRole('link', { name: /^Demo/ })
+  expect(link.getAttribute('href')).toBe('#/status?project=DEMO')
+  await userEvent.click(link)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await screen.findByTestId('status-headline')).toBeTruthy()
+  // The Projects tab reads as current on a project's status page.
+  expect(within(bar()).getByRole('button', { name: 'Projects' }).getAttribute('data-current')).toBe('true')
 })
 
 it('test_projects_sheet_closes_on_escape_and_close_button', async () => {

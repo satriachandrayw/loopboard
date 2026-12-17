@@ -1,6 +1,27 @@
 export type WaitingGroup = 'agent' | 'human' | 'source'
 export type ColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
 
+// One task behind the "needs you" label (flag blocked_needs_input): its question, the open PR waiting on you, or the
+// ask of an item blocked on you (an Orca Needs-you item, a Kanban card), and where to answer it.
+export interface NeedsInputAsk {
+  task_key: string
+  kind: 'question' | 'input' | 'pr'
+  text: string
+  source: string | null
+  ref: string | null
+  url: string | null
+}
+
+// An epic's next step as the Worker works it out from its tasks (issue #10): the oldest ask waiting on you, else the
+// task in progress that moved last, else the first task to do. `title` is the task's goal, else its summary; `ask`
+// is set for kind `ask` only (its text is null when the item asking has no words of its own).
+export interface NextUp {
+  kind: 'ask' | 'in_progress' | 'todo'
+  task_key: string
+  title: string
+  ask: { kind: 'question' | 'input' | 'pr'; text: string | null; url: string | null; ref: string | null; source: string | null } | null
+}
+
 export interface Card {
   id: number
   key: string
@@ -17,6 +38,15 @@ export interface Card {
   flags: string[]
   review_owner: 'human' | 'agent' | null
   decisions_open?: number
+  // Change type (docs/design-filing-format.md): not `type`. Absent from older servers.
+  change_type?: string | null
+  change_class?: 'initiative' | 'operational' | null
+  change_type_source?: 'label' | 'commit_prefix' | 'ai' | 'manual' | null
+  change_type_confidence?: number | null
+  // The filing template parts it misses (GET /api/format rules).
+  format_missing?: string[]
+  // What its "needs you" label stands for; absent when nothing is asked.
+  needs_input?: NeedsInputAsk[]
 }
 
 export interface ColumnData {
@@ -96,6 +126,10 @@ export interface StalledRow {
   stalled_for_hours: number
   source?: string
   external_id?: string
+  // A task waiting on you with nothing to answer: listed at once, as "waiting on you, no question".
+  no_question?: boolean
+  // A task whose booked check is overdue (GitHub issue #7): when the check was due.
+  check_due_at?: number
 }
 
 export interface UnfiledRow {
@@ -112,6 +146,56 @@ export interface UnfiledRow {
   category: string
   merged_at: number | null
   live_at: number | null
+  // ['key'] for an open PR that names no key and closes no issue. Absent from older servers.
+  format_missing?: string[]
+}
+
+// GET /api/filing-suggestions (docs/design-auto-filing.md).
+export interface ItemSuggestion {
+  id: number
+  item_id: number
+  project_key: string
+  target_key: string
+  target_title: string
+  target_epic_key: string | null
+  score: number
+  rank: number
+  sure: boolean
+  reasons: string[]
+}
+
+export interface TaskSuggestion {
+  id: number
+  task_key: string
+  task_summary: string
+  project_key: string
+  target_key: string
+  target_title: string
+  score: number
+  rank: number
+  sure: boolean
+  reasons: string[]
+}
+
+export interface AutoFiling {
+  id: number
+  subject_type: 'item' | 'task'
+  score: number
+  reasons: string[]
+  filed_at: number
+  item_id: number | null
+  title: string
+  url: string | null
+  task_key: string | null
+  project_key: string
+  target_key: string
+  target_title: string
+}
+
+export interface FilingSuggestions {
+  items: ItemSuggestion[]
+  tasks: TaskSuggestion[]
+  auto: AutoFiling[]
 }
 
 export interface Project {
@@ -141,7 +225,8 @@ export interface Relation {
 
 export interface EpicDetailResponse {
   epic: Card & {
-    next_step: string | null
+    next_step: string | null  // the hand-written line agents write; the page shows next_up instead
+    next_up?: NextUp | null  // absent from older servers: no line then
     home_url?: string | null
     spec_url?: string | null
     plan_url?: string | null
@@ -150,13 +235,16 @@ export interface EpicDetailResponse {
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]
+  docs?: DocLink[]  // the epic's own doc links
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
 
 export interface LinkSummary {
   count: number
-  state: string
+  state: string  // the most advanced state of the source's links
+  // Set when the links are in more than one state: each state with its count, open ones first (#7).
+  states?: { state: string; count: number }[]
 }
 
 // A task as the Tasks board and epic detail show it.
@@ -168,7 +256,8 @@ export interface TaskView {
   description: string
   goal: string | null
   labels: string[]
-  acceptance_criteria: string[]
+  acceptance_criteria: string[]  // the done when outcomes (the name stays for API readers)
+  end_check?: string | null  // one check at the end: the `Check:` last line of done_when
   done_when: string
   project_key: string
   epic_key: string | null
@@ -185,8 +274,67 @@ export interface TaskView {
   links_summary: Record<string, LinkSummary>
   // The evidence rules the task fails at its stage, in rule order (docs/api.md, GET /api/evidence).
   evidence_missing?: string[]
+  // Change type (docs/design-filing-format.md): not `type`. Absent from older servers.
+  change_type?: string | null
+  change_class?: 'initiative' | 'operational' | null
+  change_type_source?: 'label' | 'commit_prefix' | 'ai' | 'manual' | null
+  change_type_confidence?: number | null
+  // The filing template parts it misses (GET /api/format rules).
+  format_missing?: string[]
+  // The standing task this per-revision task repeats (key), or null.
+  likely_duplicate_of?: string | null
   last_activity_at: number
   decisions_open?: number
+  needs_input?: NeedsInputAsk[]
+  // Quiet board (docs/design-quiet-board.md). `in_backlog`: an open todo task the default views keep behind
+  // "Backlog (n)" (no question for you, and no epic or no goal). `waits_on_you`: it has a question of its own on
+  // Needs you; a stored human waiter without one is not "on you". Both absent from older servers.
+  in_backlog?: boolean
+  waits_on_you?: boolean
+  // An open decision for the owner linked to the open task (GitHub issue #35): the newest one and how many are open.
+  // It makes the task wait on him (`waits_on_you`) whatever its stored waiter; absent without one.
+  decision_ask?: DecisionAsk
+  // The heartbeat (design F § The heartbeat marker): present once a Kanban or Orca link of the task carries a beat
+  // (connectors' `send_beat`); absent, the page keeps the links-only Running / Not running marker.
+  agent_state?: AgentState
+  // A scheduled wait (GitHub issue #7): present once an open link waits on its source and its connector reported
+  // the wait (`send_wait`); absent, the card reads as before.
+  wait?: TaskWait
+}
+
+// What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just
+// past), `overdue` (past the grace with nothing moved: the task is stalled) or `none` (nothing booked).
+export interface TaskWait {
+  what: string
+  until: number | null
+  event: string | null
+  state: 'booked' | 'due' | 'overdue' | 'none'
+}
+
+export type AgentState =
+  | { state: 'working'; agent: string | null; beat_at: number; note: string | null }
+  | { state: 'quiet'; agent: string | null; beat_at: number | null }
+  // `idle` (#27): the newest run waits at its prompt, so the note says idle, not stopped; absent when it ended.
+  | { state: 'not_working'; agent: string | null; beat_at: number; idle?: boolean }
+
+// One row of GET /api/format.
+export interface FormatRow {
+  kind: 'task' | 'epic' | 'pr'
+  ref: string
+  title: string
+  project_key: string | null
+  epic_key: string | null
+  task_key: string | null
+  owner: string | null
+  url: string | null
+  missing: string[]
+  labels: string[]
+  created_at: number | null
+}
+
+export interface FormatResponse {
+  counts: Record<FormatRow['kind'], number>
+  rows: FormatRow[]
 }
 
 // One evidence rule at the task's stage: ok with what satisfies it (`ref`; `from` for doc rules), or missing.
@@ -241,6 +389,11 @@ export interface DecisionTrailEntry {
 }
 
 // A decision as the API shows it (read-only here).
+export interface AskedInPlace {
+  kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job'
+  name: string | null
+}
+
 export interface Decision {
   id: number
   reply_code: string
@@ -264,15 +417,21 @@ export interface Decision {
   delivered_at?: number | null
   // When the router reported that the agent's ask had closed before the answer came (first decision.too_late).
   too_late_at?: number | null
-  // Where a decision owned by its source (Kanban card, Paperclip issue, GitHub PR) is answered; null for a thread
-  // decision. A Loopboard answer reaches none of them.
+  // Where a decision owned by its target (Kanban card, Paperclip issue, GitHub PR whose own connector sent it) is
+  // answered; null when it is answered in Loopboard. A Loopboard answer reaches none of them.
   answer_at?: AnswerAt | null
+  // Where the answer of a decision answered in Loopboard is also posted afterwards (a Hermes ask's on_answer
+  // target); null when none. Absent from older servers.
+  answer_posted_to?: AnswerAt | null
   outcome_evidence: string | null
   // Why it is asked, what the options mean, where it came from (plain text or light Markdown); null when none.
   context?: string | null
   context_source?: string | null
   // True when the context was drafted afterwards from the chat message that asked.
   context_drafted?: boolean
+  // Where it was asked (an Orca chat or worker, a Telegram topic, a job), null when not known. Absent from older
+  // servers.
+  asked_in?: AskedInPlace | null
   link_note?: string | null
   trail?: DecisionTrailEntry[]
   updated_at?: number
@@ -304,14 +463,60 @@ export interface TaskLink {
   merged_at: number | null
   live_at: number | null
   stalled: boolean
+  format_missing?: string[]
+  // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.
+  next_step?: string | null
 }
 
 // One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.
+// What a task's activity row of a linked item or a runner message needs to say what happened.
+export interface ActivityItem {
+  source: string
+  title: string | null
+  url: string | null
+  external_id: string | null
+}
+
 export type ActivityRow =
-  | ({ type: 'event' } & EpicEvent)
+  | ({
+      type: 'event'
+      subject_type?: string
+      item?: ActivityItem
+      // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
+      message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
+        reply?: string | null }
+      // Set on a sync change only while the read shows them (`changes=all`).
+      sync?: boolean
+    } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
+  | ProgressRow
+
+// One line a runner wrote on its own record (an Orca comment or report, a Kanban comment, result or block reason),
+// shown as the runner wrote it (docs/design-task-page-f.md, Part A).
+export interface ProgressRow {
+  type: 'progress'
+  id: number
+  at: number
+  item_id: number
+  ref: string
+  by: string
+  kind: 'comment' | 'report' | 'result' | 'blocked'
+  text: string
+  source: string
+  external_id: string
+  item?: ActivityItem | null
+}
+
+// A task whose text followed its source and no longer does: a person's edit or the rewrite tool (issue #13).
+export interface SourceStop {
+  by: 'edit' | 'rewrite'
+  at: number
+  item: { source: string; external_id: string | null; title: string | null; url: string | null }
+}
 
 export interface TaskDetailResponse extends TaskView {
+  // Only on such a task.
+  stopped_following_source?: SourceStop
   merged_into: string | null
   done_confirmed_at: number | null
   created_at: number
@@ -320,12 +525,19 @@ export interface TaskDetailResponse extends TaskView {
   events: EpicEvent[]
   activity?: ActivityRow[]
   activity_total?: number
+  // Sync changes (waiting_on flips, runner status changes, text changes at the source, filing clean-up, activity-time
+  // bumps) the default activity leaves out.
+  sync_hidden?: number
+  // The brief's Last (issue #29): the newest row of the whole history that says where the work stands, null when no
+  // row does. Absent from older servers.
+  last?: ActivityRow | null
   question?: string | null
   answer_how?: string | null
   reply_code?: string | null
   ask_kind?: string | null
   not_before?: number | null
   epic_next_step?: string | null
+  epic_next_up?: NextUp | null  // the epic's next step by the epic page's rule; null with none or no epic
   ask?: Ask | null
   decisions?: Decision[]
   work_kind?: 'code' | 'other' | null
@@ -333,4 +545,116 @@ export interface TaskDetailResponse extends TaskView {
   epic_docs?: DocLink[]
   // null for a decision task and a done or canceled one.
   evidence?: TaskEvidence | null
+}
+
+// The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
+export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close' | 'validate' | 'comment'
+
+export interface DecisionAsk {
+  reply_code: string
+  question: string
+  asked_at: number
+  open: number
+}
+
+export interface RunnerMessage {
+  id: number
+  runner: 'hermes' | 'orca'
+  kind: RunnerMessageKind
+  target: string
+  pr: string | null
+  pr_url: string | null
+  relay: string | null
+  task_key: string | null
+  task_summary: string | null
+  decision_code: string | null
+  text: string | null
+  created_by: string
+  created_at: number
+  delivered_at: number | null
+  delivered_evidence: string | null
+  acted_at: number | null
+  acted_evidence: string | null
+  reply?: string | null  // the agent's reply, sent with its acted ack (a validation's per-criterion result)
+  task_criteria?: string[]  // the task's done when outcomes and its `Check:` line, what a validation checks
+  state: 'queued' | 'delivered' | 'acted'
+}
+
+export interface TaskMessagesResponse {
+  runner: 'hermes' | 'orca' | null
+  target: string | null
+  tracked_only: boolean
+  source_url: string | null
+  // An open PR on a task waiting on the owner: Merge, Send back and Close go to `runner`.
+  review: TaskReview | null
+  can_send: boolean
+  messages: RunnerMessage[]
+  // The bump box (issue #30), only while BUMP_AGENTS is on: a task with no runner record that goes to Hermes as
+  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why.
+  unlinked?: boolean
+  no_runner?: 'paperclip' | 'unknown'
+  agent?: string | null
+  // Where the work stands at its source (Paperclip issue, else GitHub PR or issue), from the board's own record.
+  source_status?: SourceStatus | null
+}
+
+export interface SourceStatus {
+  source: string
+  ref: string
+  url: string | null
+  status: string
+  category: string
+  synced_at: number | null
+}
+
+export interface TaskReview {
+  pr: string
+  url: string | null
+  runner: 'hermes' | 'orca'
+  target: string
+  relay: string | null
+}
+
+// GET /api/projects/{key}/status (docs/design-task-page-f.md, Part B).
+export interface StatusEpic { key: string; title: string }
+
+export interface StatusHeadline {
+  moving: number
+  waits_on_you: number
+  forgotten: number
+  // The epic with the most forgotten tasks; key and title null for the tasks with no epic.
+  top_epic: { key: string | null; title: string | null; count: number } | null
+}
+
+export interface StatusNeed {
+  key: string
+  kind: 'you' | 'nothing_running'
+  text: string
+  summary: string
+  epic: StatusEpic | null
+  at: number
+  button: 'Review' | 'Answer' | 'Open'
+  url: string | null
+}
+
+export interface StatusUpdate { key: string; text: string; at: number; by: string | null }
+
+export interface StatusForgotten {
+  epic: StatusEpic | null
+  count: number
+  oldest_at: number
+  tasks: { key: string; summary: string; last_at: number }[]
+}
+
+export interface ProjectStatusResponse {
+  project: { key: string; name: string }
+  forget_days: number
+  headline: StatusHeadline
+  needs: StatusNeed[]
+  update: StatusUpdate[]
+  more_moved: number
+  forgotten: StatusForgotten[]
+  not_started: { key: string; summary: string }[]
+  release: number
+  parked_epics: number
 }

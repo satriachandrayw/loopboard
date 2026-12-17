@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import AskedIn from './AskedIn'
 import { CONTEXT_DRAFTED, CONTEXT_HEADING, CONTEXT_NONE, CONTEXT_SOURCE_LABEL } from '../decisionCopy'
 import type { Decision } from '../types'
 
@@ -42,7 +43,7 @@ function LightText({ text }: { text: string }) {
 
 // A decision's context, shown above its answer controls: why it is asked, what each option means and where it
 // came from. A context drafted afterwards from the chat carries a visible mark and its source line. No context
-// says so; nothing is ever made up here.
+// says so; nothing is ever made up here. Where the decision was asked shows as the source line when known.
 export default function DecisionContext({ decision: d }: { decision: Decision }) {
   const text = d.context?.trim() ?? ''
   return (
@@ -52,7 +53,9 @@ export default function DecisionContext({ decision: d }: { decision: Decision })
         {text && d.context_drafted && <span className="dctx-mark">{CONTEXT_DRAFTED}</span>}
       </div>
       {text ? <div className="dctx-body"><LightText text={text} /></div> : <p className="dctx-none">{CONTEXT_NONE}</p>}
-      {text && d.context_source && <p className="dctx-src">{`${CONTEXT_SOURCE_LABEL}: ${d.context_source}`}</p>}
+      {/* Where it was asked, when known, replaces the source line the context carried (a chat's title, often stale). */}
+      {d.asked_in ? <AskedIn decision={d} />
+        : text && d.context_source && <p className="dctx-src">{`${CONTEXT_SOURCE_LABEL}: ${d.context_source}`}</p>}
     </section>
   )
 }

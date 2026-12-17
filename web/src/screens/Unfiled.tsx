@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
+import { FormatChip } from '../components/ChangeType'
 import DecisionFile from '../components/DecisionFile'
+import { AutoFilings, ItemSuggestionLine, TasksWithoutEpic } from '../components/FilingSuggestions'
+import { useAct, useFilingSuggestions } from '../filingSuggestions'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
 import TokenPrompt from '../components/TokenPrompt'
 import { ageSince, announceChange, isOpenItem, nowSeconds, UNFILED_WINDOW } from '../format'
 import { useProjects, useRoute, withProject } from '../project'
 import { useApi } from '../useApi'
-import type { BoardResponse, Card, Decision, Project, UnfiledRow } from '../types'
+import type { BoardResponse, Card, Decision, ItemSuggestion, Project, UnfiledRow } from '../types'
 
 // One write per row, always to POST /api/items/{id}/filing.
 type Body = Record<string, string>
@@ -132,6 +135,17 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
   const onAuth = useCallback(() => setNeedsAuth(true), [setNeedsAuth])
   const decisions = useUnsortedDecisions(onAuth)
   const decisionTotal = decisions.total
+  const sugg = useFilingSuggestions(withProject('/api/filing-suggestions', project), onAuth)
+  const act = useAct(onAuth, setError)
+  const byItem = useMemo(() => {
+    const m = new Map<number, ItemSuggestion[]>()
+    for (const s of [...sugg.data.items].sort((a, b) => a.rank - b.rank)) m.set(s.item_id, [...(m.get(s.item_id) ?? []), s])
+    return m
+  }, [sugg.data.items])
+  const dropItem = (id: number) => setData((d) => (Array.isArray(d) ? d.filter((r) => r.id !== id) : d))
+  const dropSuggestions = (ids: number[]) => sugg.setData((d) => ({
+    ...d, items: d.items.filter((s) => !ids.includes(s.id)), tasks: d.tasks.filter((s) => !ids.includes(s.id)),
+  }))
 
   const all = useMemo(() => (Array.isArray(data) ? data : []), [data])
   // Open items only, newest first; the API's own order is oldest first.
@@ -236,11 +250,17 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
                 <span className="src">{r.source}</span>
                 {` ${r.external_id} · ${r.category.replaceAll('_', ' ')} · ${ageSince(r.last_activity_at) ?? ''}`}
                 {r.project_key && <span className="proj">{r.project_key}</span>}
+                {' '}<FormatChip missing={r.format_missing} />
               </div>
+              <ItemSuggestionLine rows={byItem.get(r.id) ?? []} busy={busy} act={act}
+                onFiled={() => dropItem(r.id)} onDismissed={(id) => dropSuggestions([id])} />
               <Actions rows={[r]} {...actionProps} />
             </li>
           ))}
         </ul>
+        <TasksWithoutEpic rows={sugg.data.tasks} busy={busy} act={act} onGone={dropSuggestions} />
+        <AutoFilings rows={sugg.data.auto} busy={busy} act={act}
+          onGone={(id) => sugg.setData((d) => ({ ...d, auto: d.auto.filter((a) => a.id !== id) }))} />
         {decisionTotal > 0 && (
           <section className="decisions-group" aria-label="Decisions to file">
             <h2>{`Decisions to file · ${decisionTotal}`}</h2>

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from loopboard.reads import acceptance_criteria
+from loopboard.reads import acceptance_criteria, end_check
 from tests.test_task_writes import TASK, mk_task, task_row, world
 from tests.test_writes import NOW, req
 
@@ -121,7 +121,7 @@ async def test_label_change_writes_event_with_labels(make_app, client_for):
     await mk_task(client_for, app, h, labels=["a"])
     await patch(client_for, app, h, "DEMO-1", {"labels": ["b", "a"]})
     ev = (await repo.query("select payload from events where kind = 'task.updated' order by id"))[-1]
-    assert json.loads(ev["payload"]) == {"labels": ["a", "b"]}
+    assert json.loads(ev["payload"]) == {"labels": {"from": ["a"], "to": ["a", "b"]}}
     n = len(await repo.query("select id from events"))
     await patch(client_for, app, h, "DEMO-1", {"labels": ["a", "b"]})  # same set: no write
     assert len(await repo.query("select id from events")) == n
@@ -147,6 +147,7 @@ async def test_task_views_carry_new_fields(make_app, client_for):
     assert t["done_when"] == "- first\n* second\n\nthird"
     d = (await get(client_for, app, h, "/api/tasks/DEMO-1")).json()
     assert d["labels"] == ["alpha", "zeta"] and d["acceptance_criteria"] == t["acceptance_criteria"]
+    assert t["end_check"] is None and d["end_check"] is None
 
 
 def test_acceptance_criteria_split_and_boilerplate():
@@ -155,6 +156,13 @@ def test_acceptance_criteria_split_and_boilerplate():
     assert acceptance_criteria("One line") == ["One line"]
     assert acceptance_criteria("- a\n  * b  \r\n\n   \n-c\n- ") == ["a", "b", "-c"]
     assert acceptance_criteria("") == []
+
+
+def test_the_check_line_is_not_a_done_when_outcome():
+    # "One check at the end" lives as the labelled last line of done_when; the card shows it as its own row
+    assert acceptance_criteria("- a\n- b\nCheck: run the tests") == ["a", "b"]
+    assert end_check("- a\n- b\nCheck: run the tests") == "run the tests"
+    assert end_check("- a") is None and end_check(None) is None
 
 
 async def test_activity_paging_and_total(make_app, client_for):

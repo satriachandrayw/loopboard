@@ -1,3 +1,5 @@
+import type { LinkSummary } from './types'
+
 const OPEN = new Set(['backlog', 'todo', 'in_progress', 'blocked', 'review'])
 
 // Ages as the mockups show them: now, 25m, 26h, 3d.
@@ -47,6 +49,15 @@ export function waitKind(waitingOn: string | null | undefined): 'human' | 'agent
   return null
 }
 
+// "Waiting on you" on a task: it has a question of its own on Needs you (`waits_on_you`, quiet board). A server
+// without the field falls back to the stored waiter.
+export function onYou(t: { waiting_on: string | null; waits_on_you?: boolean }): boolean {
+  return t.waits_on_you ?? waitKind(t.waiting_on) === 'human'
+}
+
+// What a task card says instead of "you" when it waits on the owner with no question of its own.
+export const quietWait = (flags: string[]) => (flags.includes('merged_not_live') ? 'waiting for the release' : 'nothing to answer')
+
 // An unfiled item is open unless done (or merged and live) or canceled.
 export function isOpenItem(r: { category?: string; status_category?: string; live_at?: number | null }): boolean {
   const cat = r.category ?? r.status_category ?? 'todo'
@@ -60,12 +71,13 @@ export const announceChange = () => window.dispatchEvent(new Event(REFRESH_EVENT
 export const FLAG_TEXT: Record<string, string> = {
   awaiting_approval: 'awaiting your approval',
   awaiting_confirmation: 'awaiting your confirmation',
-  blocked_needs_input: 'blocked: needs your input',
+  // Waiting on his input (issue #35): his turn, not stuck. The Worker drops `blocked` when this is the only block.
+  blocked_needs_input: 'needs you',
   blocked: 'blocked',
   merged_not_live: 'merged, not live',
 }
-// Blocked flags are red; the rest are neutral (amber is reserved for the On you tag).
-export const RED_FLAGS = new Set(['blocked', 'blocked_needs_input'])
+// Blocked is red; the rest are neutral (amber is reserved for the On you tag).
+export const RED_FLAGS = new Set(['blocked'])
 
 export const epicHref = (key: string) => `#/epic/${encodeURIComponent(key)}`
 
@@ -93,12 +105,25 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
   paperclip: ['📎', 'Paperclip item', 'Paperclip items'],
 }
 
-// `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name.
-export function linksText(summary: Record<string, { count: number; state: string }>): string {
+// `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
+// (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
+// A source with an open link comes before a source whose links are all finished; each group keeps its order.
+// A blocked link that waits on the owner comes as `needs_you` in `states` and reads "needs you"; a source with one
+// leads the whole line, as the one thing on the card that is his turn.
+const FINISHED = new Set(['merged', 'live', 'done', 'canceled'])
+const lead = (s: LinkSummary) => s.states?.[0]?.state ?? s.state
+const rank = (s: LinkSummary) => (lead(s) === 'needs_you' ? 0 : FINISHED.has(lead(s)) ? 2 : 1)
+const word = (state: string) => (state === 'needs_you' ? 'needs you' : state)
+
+export function linksText(summary: Record<string, LinkSummary>): string {
   return Object.entries(summary)
-    .map(([src, { count, state }]) => {
+    .map((e, n) => [e, n] as const)
+    .sort(([[, a], i], [[, b], j]) => rank(a) - rank(b) || i - j)
+    .map(([[src, { count, state, states }]]) => {
       const w = LINK_WORDS[src]
-      return w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]} ${state}` : `${count} ${src} ${state}`
+      const what = w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]}` : `${count} ${src}`
+      if (states && states.length > 1) return `${what}: ${states.map((s) => `${s.count} ${word(s.state)}`).join(' · ')}`
+      return `${what} ${word(states?.length === 1 ? states[0].state : state)}`
     })
     .join(' · ')
 }
@@ -108,7 +133,7 @@ export const STATUS_TEXT: Record<string, string> = {
 }
 
 // One chip per source: `🗂 1 card done`, `⑂ 2 PRs merged`.
-export function linkChips(summary: Record<string, { count: number; state: string }>): string[] {
+export function linkChips(summary: Record<string, LinkSummary>): string[] {
   return Object.entries(summary).map(([src, s]) => linksText({ [src]: s }))
 }
 
@@ -121,6 +146,12 @@ export const fmtWib = (seconds: number): string => `${WIB.format(new Date(second
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
+const QUEUED_WORDS: Record<string, string> = {
+  send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel', merge: 'Asked to merge', close: 'Asked to close',
+  validate: 'Asked to validate',
+}
+const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca' }
+
 // Human wording for an activity event kind (`task.status_changed` -> `Moved to Review`).
 export function activityText(kind: string, payload?: Record<string, unknown> | null): string {
   const p = payload ?? {}
@@ -128,7 +159,9 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'task.created': return 'Task created'
     case 'task.status_changed': {
       const to = str(p.to)
-      return to ? `Moved to ${STATUS_TEXT[to] ?? to.replaceAll('_', ' ')}` : 'Status changed'
+      const moved = to ? `Moved to ${STATUS_TEXT[to] ?? to.replaceAll('_', ' ')}` : 'Status changed'
+      const reason = str(p.reason) // set when its decision moved the task (`Decision D-12 answered`)
+      return reason ? `${moved}: ${reason}` : moved
     }
     case 'task.done_confirmed': return 'Confirmed done'
     case 'task.updated': return 'Task updated'
@@ -141,6 +174,13 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'decision.linked': return 'Decision linked'
     case 'decision.created': return 'Decision asked'
     case 'decision.answered': return 'Decision answered'
+    case 'task.message_queued': {
+      const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
+      const runner = str(p.runner)
+      return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
+    }
+    case 'task.message_delivered': return 'Delivered to the agent'
+    case 'task.message_acted': return str(p.reply) ? 'Agent replied' : 'Agent acted on it'
     default: {
       const w = kind.replace('.', ' ').replaceAll('_', ' ')
       return w.charAt(0).toUpperCase() + w.slice(1)
