@@ -5,7 +5,8 @@ progress line. A runner writes one plain sentence for the owner first; this rule
    and `-`, and join its lines with a space;
 2. remove links with the brackets around them, ` as <hash>` and ` at <hash>`, whole UUIDs (never a piece of one), bare
    hex hashes (7 to 40 characters with a digit), `ctx_<hex>`-style tokens, and `<hh:mm> UTC` times;
-3. keep the first sentence (up to `. `, `! ` or `? `);
+3. keep the first sentence (up to `. `, `! ` or `? `; a full stop after `e.g`, `i.e`, `etc`, `vs`, `approx`, `cf` or
+   a single capital letter, as in an initial, does not end it);
 4. cut it to 140 characters at a word boundary with `…`.
 
 A line that follows the contract passes through unchanged; None when nothing is left.
@@ -32,6 +33,25 @@ _UTC = re.compile(r"(?:\s+at)?\s*\b\d{1,2}:\d{2}(?::\d{2})?\s*UTC\b")
 _EMPTY_BRACKETS = re.compile(r"\s*(?:\(\s*\)|\[\s*\])")
 _SPACE_BEFORE = re.compile(r"\s+([,.;:!?)])")
 _SENTENCE = re.compile(r"[.!?](?=\s)")
+# A full stop after one of these words, or after a single capital letter (an initial, `J. Doe`), does not end the
+# sentence. A short fixed list; `?` and `!` always end it.
+_ABBREVIATIONS = ("e.g", "i.e", "etc", "vs", "approx", "cf")
+_WORD_BEFORE = re.compile(r"[^\s(\[\"']*$")
+
+
+def _not_an_end(before: str) -> bool:
+    m = _WORD_BEFORE.search(before)  # always matches (it may match nothing)
+    word = m.group() if m else ""
+    return word.lower() in _ABBREVIATIONS or (len(word) == 1 and word.isupper())
+
+
+def _sentence_end(s: str) -> int | None:
+    """Where the first sentence ends (just after its `.`, `!` or `?`), or None when it runs to the end."""
+    for m in _SENTENCE.finditer(s):
+        if m.group() == "." and _not_an_end(s[:m.start()]):
+            continue
+        return m.end()
+    return None
 
 
 def _first_paragraph(text: str) -> str:
@@ -50,9 +70,9 @@ def plain_line(text) -> str | None:
     s = _EMPTY_BRACKETS.sub("", s)
     s = _SPACE_BEFORE.sub(r"\1", re.sub(r"\s+", " ", s)).strip()
     s = re.sub(r"^[,;:.\s]+", "", s)
-    m = _SENTENCE.search(s)
-    if m:
-        s = s[:m.end()]
+    end = _sentence_end(s)
+    if end is not None:
+        s = s[:end]
     if len(s) > MAX:
         cut = s[:MAX].rsplit(" ", 1)[0] if " " in s[:MAX] else s[:MAX]
         s = cut.rstrip(" ,;:-") + "…"

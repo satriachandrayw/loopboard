@@ -36,6 +36,30 @@ def test_plain_line_first_sentence_cut_to_140():
     assert long.startswith(out[:-1])
 
 
+@pytest.mark.parametrize("s,want", [
+    ('Yes: what is still open leads, e.g. "1 waiting · 10 done". Then ship.',
+     'Yes: what is still open leads, e.g. "1 waiting · 10 done".'),
+    ("Keep one source, i.e. the Orca item. Drop the rest.", "Keep one source, i.e. the Orca item."),
+    ("Trim logs, caches, etc. before the backup. Then rotate.", "Trim logs, caches, etc. before the backup."),
+    ("Compare plan A vs. plan B on cost. Pick one.", "Compare plan A vs. plan B on cost."),
+    ("It takes approx. 20 minutes per run. Fine.", "It takes approx. 20 minutes per run."),
+    ("Ask J. Doe for the key first. Then deploy.", "Ask J. Doe for the key first."),
+    ("Same call (E.G. the old one) as before. Next.", "Same call (E.G. the old one) as before."),
+    # a sentence that ends on the abbreviation still ends at the next one; `?` and `!` are never an abbreviation
+    ("Logs, caches, etc. Then rotate. Done.", "Logs, caches, etc. Then rotate."),
+    ("Is it approx? Yes.", "Is it approx?"),
+    # a real end is still an end
+    ("The shop is live. Payments next.", "The shop is live."),
+])
+def test_plain_line_abbreviations_do_not_end_the_sentence(s, want):
+    assert plain_line(s) == want
+
+
+def test_plain_line_abbreviation_keeps_the_cut():
+    out = plain_line("Keep the cards short, e.g. " + "one line each and " * 12 + "no more. Then ship.")
+    assert len(out) <= MAX + 1 and out.endswith("…")
+
+
 @pytest.mark.parametrize("s", [None, "", "   ", "(https://x.test/a)", "ctx_ab12cd34", "b4866d8", "**  **", 42])
 def test_plain_line_empty_is_none(s):
     assert plain_line(s) is None

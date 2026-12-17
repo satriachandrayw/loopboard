@@ -34,7 +34,8 @@ once that Worker is live. With the switch off the payloads are byte-for-byte wha
 Every text goes through the plain-line rule (`plainline.plain_line`): the first paragraph with markdown
 emphasis and leading `#`, `>` and `-` dropped and its lines joined; links (with their brackets), ` as <hash>`, ` at <hash>`,
 bare hex hashes of 7 to 40 characters with a digit, `ctx_<hex>`-style tokens and `<hh:mm> UTC` times removed;
-the first sentence kept (up to `. `, `! ` or `? `); cut to 140 characters at a word boundary with `…`. A line
+the first sentence kept (up to `. `, `! ` or `? `; a full stop after `e.g`, `i.e`, `etc`, `vs`, `approx`, `cf` or a
+single capital letter, as in an initial, does not end it); cut to 140 characters at a word boundary with `…`. A line
 left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
 
 Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
