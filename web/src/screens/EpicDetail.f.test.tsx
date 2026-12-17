@@ -322,7 +322,7 @@ it('test_confirm_done_names_every_task_waiting_for_it', async () => {
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByRole('heading', { level: 1, name: 'Demo rollout' })
   expect(brief().querySelector('.eb-confirm-q')!.textContent).toBe('The agents say tasks 6, 11 are done. Are they?')
-  await userEvent.click(within(brief()).getByRole('button', { name: 'Confirm done' }))
+  await userEvent.click(within(brief()).getByRole('button', { name: 'Confirm 2 tasks done' }))
   await waitFor(() => expect(f.mock.calls.filter((c) => String(c[0]).endsWith('/confirm-done')).map((c) => c[0]))
     .toEqual(['/api/tasks/DEMO-6/confirm-done', '/api/tasks/DEMO-11/confirm-done']))
 })
@@ -331,4 +331,32 @@ it('test_no_confirm_line_or_button_without_the_flag', async () => {
   await open()
   expect(brief().querySelector('.eb-confirm-q')).toBeNull()
   expect(within(brief()).queryByRole('button', { name: 'Confirm done' })).toBeNull()
+})
+
+it('test_the_confirm_button_says_how_many_tasks_it_confirms', async () => {
+  const tasks = [...busy(), taskView(11, 'review', { summary: 'Also done', flags: ['awaiting_confirmation'] })]
+  await open(detail({ tasks }, { flags: ['awaiting_confirmation'] }))
+  expect(within(brief()).getByRole('button', { name: 'Confirm 2 tasks done' })).toBeTruthy()
+  expect(within(brief()).queryByRole('button', { name: 'Confirm done' })).toBeNull()
+})
+
+it('test_a_failed_confirm_reloads_and_names_the_task_that_failed', async () => {
+  // task 6 confirms, task 11 does not: after the reload 6 no longer waits, and the page names 11
+  let confirmed = false
+  const waiting = () => [...busy().filter((t) => t.key !== 'DEMO-6' || !confirmed),
+    ...(confirmed ? [taskView(6, 'done', { summary: 'Done, to confirm' })] : []),
+    taskView(11, 'review', { summary: 'Also done', flags: ['awaiting_confirmation'] })]
+  const f = stubApi({
+    '/api/epics/DEMO-E1': () => detail({ tasks: waiting() }, { flags: ['awaiting_confirmation'] }),
+    '/api/projects': PROJECTS,
+    'POST /api/tasks/DEMO-6/confirm-done': () => { confirmed = true; return taskView(6, 'done') },
+    'POST /api/tasks/DEMO-11/confirm-done': () => new Response(JSON.stringify({ detail: 'no' }), { status: 422 }),
+  })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByRole('heading', { level: 1, name: 'Demo rollout' })
+  await userEvent.click(within(brief()).getByRole('button', { name: 'Confirm 2 tasks done' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not confirm task 11. Try again on its own page.')
+  // reloaded: only 11 still waits
+  expect(brief().querySelector('.eb-confirm-q')!.textContent).toBe('The agent says task 11 is done. Is it?')
+  expect(f.mock.calls.filter((c) => c[0] === '/api/epics/DEMO-E1').length).toBe(2)
 })

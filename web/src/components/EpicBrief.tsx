@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react'
 import { Bot, CircleAlert, User } from 'lucide-react'
 import { rowLine } from '../activityRow'
 import { lastOf, shortTime } from '../brief'
-import { awaitingConfirm, COLUMN_WORD, confirmWords, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
+import { awaitingConfirm, COLUMN_WORD, confirmButtonWords, confirmWords, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
   shortKey, stalledTasks, stalledWords, statusCounts, waitingOnYou, waitsWords } from '../epicPage'
 import { FLAG_TEXT, nowSeconds, RED_FLAGS, taskHref } from '../format'
 import { nextUpLine } from '../nextUp'
@@ -139,7 +139,7 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
       {confirm.length > 0 && (
         <div className="panel-body eb-action">
           <p className="eb-confirm-q">{before}<Keys tasks={confirm} />{after}</p>
-          <button type="button" className="btn" onClick={() => onConfirm?.(confirm.map((t) => t.key))}>Confirm done</button>
+          <button type="button" className="btn" onClick={() => onConfirm?.(confirm.map((t) => t.key))}>{confirmButtonWords(confirm.length)}</button>
         </div>
       )}
     </Panel>

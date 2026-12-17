@@ -4,6 +4,7 @@ import { apiPost, AuthError } from '../api'
 import BackLink from '../components/BackLink'
 import { ChangeTypeSelect, ChangeTypeTag, FormatGaps } from '../components/ChangeType'
 import EpicBrief from '../components/EpicBrief'
+import { confirmFailedWords } from '../epicPage'
 import EpicTasks from '../components/EpicTasks'
 import NewTaskForm from '../components/NewTaskForm'
 import Panel from '../components/Panel'
@@ -84,15 +85,21 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
   // Confirms the tasks an agent marked done, one by one, through the route the task page uses: the flag on the epic
   // comes from them, and the epic's own confirm-done only counts for an epic with no tasks (#40).
+  // A failed confirm does not stop the others; the page reloads either way, so a task that did confirm no longer
+  // shows as waiting, and then says which ones failed.
   const confirm = async (keys: string[]) => {
-    try {
-      for (const key of keys) await apiPost(`/api/tasks/${encodeURIComponent(key)}/confirm-done`)
-      await load()
-      announceChange()
-    } catch (e) {
-      if (e instanceof AuthError) setNeedsAuth(true)
-      else setError('Confirm failed.')
+    const failed: string[] = []
+    for (const key of keys) {
+      try {
+        await apiPost(`/api/tasks/${encodeURIComponent(key)}/confirm-done`)
+      } catch (e) {
+        if (e instanceof AuthError) { setNeedsAuth(true); return }
+        failed.push(key)
+      }
     }
+    await load()
+    if (failed.length < keys.length) announceChange()
+    if (failed.length) setError(confirmFailedWords(failed))
   }
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
   const epic = data?.epic

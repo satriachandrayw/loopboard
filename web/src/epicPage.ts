@@ -49,6 +49,13 @@ export const awaitingConfirm = (tasks: EpicTask[]) =>
 export const confirmWords = (n: number) =>
   n === 1 ? ['The agent says task ', ' is done. Is it?'] : ['The agents say tasks ', ' are done. Are they?']
 
+// The button under that line: it says how many tasks it confirms when there are several.
+export const confirmButtonWords = (n: number) => (n > 1 ? `Confirm ${n} tasks done` : 'Confirm done')
+
+// After a confirm, the tasks that could not be confirmed (the others did).
+export const confirmFailedWords = (keys: string[]) =>
+  `Could not confirm ${keys.length === 1 ? 'task' : 'tasks'} ${keys.map(shortKey).join(', ')}. Try again on ${keys.length === 1 ? 'its' : 'their'} own page.`
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export const waitsWords = (n: number) => (n ? `${plural(n, 'task waits', 'tasks wait')} on you` : 'Nothing waits on you')
