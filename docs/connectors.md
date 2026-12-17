@@ -403,6 +403,13 @@ See `POST /api/ingest` in [api.md](api.md). Bind the ingest token to the asks so
 Loopboard token comes from the variable named by `[loopboard] token_env` and is never printed;
 listings over 100 asks are posted in batches of 100.
 
+Sending one ask at once (issue #35): the asks writer may also post a single new ask the moment it is
+registered, with the same token and the same item the connector would build, as `POST /api/ingest`
+`{"source": <[asks] source>, "items": [<that item>]}`. Ingest never closes what a request leaves out, so one item
+touches no other ask, and the next full sync changes nothing for it when the item is the same (tested in
+`worker/tests/test_ask_direct_call.py`). Send only an ask the file will also list: the full sync is what later
+carries its close, so an ask sent alone that the file never lists stays open on the board.
+
 Deploy the Worker first: a Worker that predates the ask fields refuses them (`extra="forbid"`), so
 the run exits 3 with ingest rejected (HTTP 422).
 
