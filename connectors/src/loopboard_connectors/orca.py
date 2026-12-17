@@ -12,8 +12,11 @@ working dispatch's `worker-show` liveness and last activity, read on every sync,
 beat, with the dispatch title as its note, and `beat_idle` when the worker sits idle at its prompt; a settled
 dispatch's beat is its settle time (no read, no note). With `send_wait` (GitHub issue #7, docs/design-waiting-label.md),
 each Waiting item's next wake from its active automation links (an automation's due time and event triggers, never
-its prompt) and its wait note cut to a short line. The owner's comments, report bodies, a worker's progress note,
-event data other than a comment's text, attachments, close notes and automation prompts are never read.
+its prompt) and its wait note cut to a short line. With `send_own_comments` too (GitHub issue #9), the owner's own
+comments and answers, each one plain line (an answer as the answer he gave, with the codes it answers). Without it
+the owner's comments are never read; report bodies, a worker's progress note, event data other than a comment's
+text (and, for his answers, which question it answers and whether a bot comment is a question), attachments, close
+notes and automation prompts never are.
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ from pathlib import Path
 
 from . import routing
 from .contract import BEAT_NOTE_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
-from .plainline import plain_line
+from .plainline import MAX as PLAIN_MAX, plain_line
 
 # Orca status -> (status_category, who it waits on)
 STATUS = {
@@ -357,9 +360,84 @@ def _load_progress(path) -> dict:
     return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
 
 
-def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None) -> dict:
+# An owner's answer names each question it answers: `<prompt> (D-12) → <his answer>`, one line per question.
+_ANSWER_LINE = re.compile(r"^(?P<q>.*?[(\[](?P<code>D-[0-9]{1,6})[)\]][^→]*?)\s*→\s*(?P<a>.*)$")
+QUESTIONS_KEPT = 20  # the newest questions whose codes the cache keeps, for an answer read on a later sync
+
+
+def answer_parts(text, codes) -> list[tuple[str, str | None]]:
+    """An owner's answer as he gave it, one part per question it answers: the option he picked or his own words,
+    not the `<prompt> (D-12) → ` wrapper, through the plain-line rule, then the code it answers in brackets, so the
+    page can tell it from the decision row and the Worker can leave out the ones a decision row already shows.
+    Each part is `(text, code)`; an answer with no `→` lines is one part naming `codes` (the question's), code None
+    when it names several or none. Empty when nothing is left."""
+    if not isinstance(text, str):
+        return []
+    answers: list[list] = []  # [words, code]
+    for ln in (x.strip() for x in text.splitlines()):
+        if not ln:
+            continue
+        m = _ANSWER_LINE.match(ln)
+        if m:
+            answers.append([m["a"], m["code"]])
+        elif answers:
+            answers[-1][0] += "\n" + ln  # more of his words for the same answer
+        else:
+            answers.append([ln, None])
+    if len(answers) == 1 and answers[0][1] is None:
+        names = list(dict.fromkeys(codes or ()))
+        answers[0][1] = names[0] if len(names) == 1 else None
+        tail = f" ({', '.join(names)})" if names else ""
+    else:
+        tail = None
+    out = []
+    for words, code in answers:
+        body = plain_line(words)
+        if not body:
+            continue
+        end = tail if tail is not None else (f" ({code})" if code else "")
+        out.append((f"{cut(body, PLAIN_MAX - len(end))}{end}", code))
+    return out
+
+
+def _questions(state: dict, events: list[dict]) -> dict:
+    """The codes of the newest bot questions (`{event id: [codes]}`), the kept ones and this read's."""
+    out = dict(state.get("questions") or {})
+    for e in events:
+        actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("kind") == "commented" and actor.get("kind") == "bot" and data.get("ask") and e.get("id"):
+            out[str(e["id"])] = list(dict.fromkeys(DCODE.findall(data.get("text") or "")))
+    newest = sorted(out, key=lambda k: int(k[1:]) if k[1:].isdigit() else 0)[-QUESTIONS_KEPT:]
+    return {k: out[k] for k in newest}
+
+
+def own_lines(events: list[dict], *, human: str, questions: dict) -> list[dict]:
+    """The owner's comments and answers in `events`, each one plain line by `human:<owner>`. An answer (`answers`
+    names the question's event) is one line per question it answers (`answer_parts`), under ref
+    `answer:<event id>`, or `answer:<event id>:<code>` when it answers several."""
+    out = []
+    for e in events:
+        actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("kind") != "commented" or actor.get("kind") != "owner" or not e.get("id") or not e.get("at"):
+            continue
+        if data.get("answers"):
+            parts = answer_parts(data.get("text"), questions.get(str(data["answers"])) or [])
+            for n, (text, code) in enumerate(parts):
+                ref = f"answer:{e['id']}" if len(parts) == 1 else f"answer:{e['id']}:{code or n}"
+                out.append(progress_line(ref, _iso(e["at"]), f"human:{human}", "comment", text))
+        else:
+            out.append(progress_line(str(e["id"]), _iso(e["at"]), f"human:{human}", "comment",
+                                     plain_line(data.get("text"))))
+    return out
+
+
+def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, own: bool = False,
+               human: str = "owner") -> dict:
     """The item's progress state after reading the events that came after `state`'s last event: the bot's own
-    comments, each cut to one plain line, merged with the lines kept so far (newest 5)."""
+    comments, each cut to one plain line, merged with the lines kept so far (newest 5). With `own`, also the
+    owner's comments and answers (`own_lines`, newest 5 of their own) and the codes of the newest questions."""
     state = dict(state or {})
     cursor, events = state.get("last_event"), []
     for _ in range(MAX_SHOW_PAGES):
@@ -394,9 +472,26 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None) ->
         if code not in seen:
             seen.add(code)
             asked.append([code, chat])
-    return {"last_activity": raw.get("lastActivityAt"), "last_event": last,
-            "lines": newest_lines([*reversed(new), *(state.get("lines") or [])]),
-            "asked": asked[:MAX_CODES]}
+    out = {"last_activity": raw.get("lastActivityAt"), "last_event": last,
+           "lines": newest_lines([*reversed(new), *(state.get("lines") or [])]),
+           "asked": asked[:MAX_CODES]}
+    if own:
+        qs = _questions(state, events)
+        mine = own_lines(events, human=human, questions=qs)
+        out.update(own=newest_lines([*reversed(mine), *(state.get("own") or [])]), questions=qs)
+    return out
+
+
+def item_progress(st: dict, own: bool) -> list[dict] | None:
+    """The lines an item sends: its newest 5, and with `own` the owner's newest 5 beside them, newest first."""
+    lines = list(st.get("lines") or [])
+    if own:
+        # Times are to the second; at a tie the later event (its id `e<n>`) comes first.
+        def seq(ln):
+            m = re.match(r"(?:answer:)?e([0-9]+)(?::|$)", ln["ref"])
+            return int(m.group(1)) if m else 0
+        lines = sorted(lines + list(st.get("own") or []), key=lambda ln: (ln["at"], seq(ln)), reverse=True)
+    return lines or None
 
 
 def asked_codes(asked, *, skip) -> list[dict] | None:
@@ -409,7 +504,7 @@ def asked_codes(asked, *, skip) -> list[dict] | None:
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
             route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
-            wait: bool = False) -> list[Item]:
+            wait: bool = False, own: bool = False) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
@@ -422,7 +517,10 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     and its beat.
 
     With `wait`, `automations list` is read once, and only when an item is Waiting; each Waiting item (one with no
-    project too: filed by hand, it has a task) sends its next wake (`item_wait`) and its wait note cut short (`wait_what`) as its next step."""
+    project too: filed by hand, it has a task) sends its next wake (`item_wait`) and its wait note cut short (`wait_what`) as its next step.
+
+    With `own` (and `progress`; GitHub issue #9), the owner's comments and answers ride beside the bot's lines
+    (`own_lines`, newest 5 of their own). A cache kept without them reads each item's history again once."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -524,14 +622,15 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             num = str(r["number"])
             if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
                 st = prog.get(num)
-                if st is not None and "asked" not in st:
-                    # Read before asked codes were kept: read the whole history again once (lines dedupe).
+                if st is not None and ("asked" not in st or (own and "own" not in st)):
+                    # Read before asked codes (or the owner's lines) were kept: read the whole history again once
+                    # (lines dedupe).
                     st = {k: v for k, v in st.items() if k != "last_event"}
                     st["last_activity"] = None
                 if st is None or st.get("last_activity") != r.get("lastActivityAt"):
-                    st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st)
+                    st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st, own=own, human=human)
                 kept[num] = st
-                it.progress = st["lines"] or None
+                it.progress = item_progress(st, own)
                 asked[it.external_id] = st.get("asked") or []
             items.append(it)
         # A code an item's open question or description names now goes with that item only, never from another

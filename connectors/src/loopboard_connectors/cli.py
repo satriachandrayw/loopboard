@@ -195,6 +195,12 @@ def wait_flag(section: dict, name: str) -> bool:
     return switch(section, name, "send_wait")
 
 
+def own_flag(section: dict) -> bool:
+    """`[orca] send_own_comments`: also send the owner's own comments and answers on an item as his lines (GitHub
+    issue #9). Off by default; it needs `send_progress`, and the Worker that takes 10 lines per item."""
+    return switch(section, "orca", "send_own_comments")
+
+
 def switch(section: dict, name: str, key: str) -> bool:
     v = section.get(key, False)
     if not isinstance(v, bool):
@@ -386,10 +392,14 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
                for k, v in aliases.items()):
         raise ConfigError("[orca.repo_aliases] must map owner/repo to owner/repo")
     cache = ocfg.get("cache")
+    progress = progress_flag(ocfg, "orca")
+    own = own_flag(ocfg)
+    if own and not progress:
+        raise ConfigError("[orca] send_own_comments needs send_progress = true")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
-            "progress": progress_flag(ocfg, "orca"), "beat": beat_flag(ocfg, "orca"),
-            "wait": wait_flag(ocfg, "orca")}
+            "progress": progress, "beat": beat_flag(ocfg, "orca"),
+            "wait": wait_flag(ocfg, "orca"), "own": own}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -416,7 +426,8 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
         items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
-                             route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"])
+                             route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
+                             own=o["own"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1
@@ -425,7 +436,9 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
              "unfiled": [i.external_id for i in own if i.project_key is None],
              **({"progress_lines": progress_count(items)} if o["progress"] else {}),
              **({"beats": beat_count(items)} if o["beat"] else {}),
-             **({"waits": wait_count(items)} if o["wait"] else {})}
+             **({"waits": wait_count(items)} if o["wait"] else {}),
+             **({"own_lines": sum(1 for i in items for ln in i.progress or () if ln["by"].startswith("human:"))}
+                if o["own"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:

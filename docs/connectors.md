@@ -39,6 +39,25 @@ left empty is skipped. A runner that writes one plain sentence first passes thro
 
 Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
 
+#### The owner's own lines (`[orca] send_own_comments`)
+
+With `[orca] send_own_comments = true` as well (default `false`; it needs `send_progress`; GitHub issue #9), the
+owner's own comments and answers on an Orca item ride beside the bot's lines, as his lines: `by` is
+`human:<general.human>`, `kind` `comment`, newest 5 of his beside the bot's newest 5 (so an item sends at most 10).
+A comment goes through the plain-line rule as written. An answer to a question (an owner comment whose event
+`answers` a bot question) reads as the answer he gave, not as Orca's `<question> (D-12) → <answer>` wrapper: one
+line per question it answers, his words through the plain-line rule, then the code it answers in brackets
+(`Push now (D-12)`), with `ref` `answer:<event id>` (`answer:<event id>:<code>` when one answer covers several
+questions). An answer with no such wrapper is one line naming the codes of the question it answers (the cache
+keeps the codes of each item's newest 20 questions, so an answer read on a later sync still names them). The
+Worker hides an answer line whose codes all have an answered decision on the same task, since the decision row
+already shows it.
+
+A Worker older than this release refuses more than 5 lines per item (422): switch it on only once that Worker is
+live. On the first sync with the switch on, each item's history is read once again (lines already stored are
+stored once); after that a quiet sync reads nothing. With the switch off, the payloads and the cache are
+byte-for-byte what they were.
+
 ### Heartbeats (`send_beat`)
 
 With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
@@ -398,7 +417,8 @@ Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all -
 [--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
 worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
-comments, events and close notes are never read, except with `send_progress` (below). With `send_beat`, the
+comments, events and close notes are never read, except with `send_progress` (below; the owner's own comments
+only with `send_own_comments` too). With `send_beat`, the
 `worker-show` of each working dispatch is read on every sync ([Heartbeats](#heartbeats-send_beat)). With
 `send_wait`, `automations list --json` is read once per run when an item is Waiting; automation prompts are never
 sent ([Scheduled waits](#scheduled-waits-send_wait)).
@@ -609,6 +629,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[kanban] send_progress`, `[orca] send_progress`: `true` sends the runner's progress lines (see
   [Progress lines](#progress-lines-send_progress); default `false`). The Kanban one needs `events_db`. A
   Worker older than the progress release refuses `progress` (422): switch it on only once that Worker is live.
+- `[orca] send_own_comments`: `true` also sends the owner's own comments and answers as his lines (see
+  [The owner's own lines](#the-owners-own-lines-orca-send_own_comments); default `false`). Needs
+  `send_progress = true` (else the run stops with a config error) and a Worker that takes 10 lines per item.
 - `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends
