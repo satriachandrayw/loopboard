@@ -163,6 +163,11 @@ class Item:
     # The source's own text (GitHub issue and Kanban card bodies, with `send_body = true`): the Worker reads
     # the task's goal, description and done when from it (docs/design-source-text.md).
     body: str | None = None
+    # Agent follow-ups (hermes-threads, GitHub issue #43): the row is a step an agent owes, placed by the Worker on
+    # the task it is `about` (`<source>:<external_id>` refs), else on the task of the source's `standing` row.
+    follow_up: bool | None = None
+    about: list[str] | None = None
+    standing: bool | None = None
     # The runner's newest progress lines (Orca and Kanban, with `send_progress = true`), newest first, at most 5:
     # `{ref, at, by, kind, text}` (docs/design-task-page-f.md, Part A).
     progress: list[dict] | None = None
@@ -183,7 +188,8 @@ class Item:
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes", "task_refs", "branch",
-                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait"):
+                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
+                  "follow_up", "about", "standing"):
             if d[k] is None:
                 del d[k]
         return d

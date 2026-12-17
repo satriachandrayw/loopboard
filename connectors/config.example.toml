@@ -66,6 +66,8 @@ signals_file = "hermes-signals.json"   # written by the host: {"signals": [...]}
 state_file = "hermes-threads-state.json"  # consecutive-run counts per signal; relative to this file
 project_key = "DEMO"           # Loopboard project the rows are filed under
 # consecutive_runs = 2         # a signal becomes a row after this many runs in a row
+# standing_task = "DEMO-12"     # the task follow-ups that name no task go on; unset, the sync makes one, once
+# standing_title = "Hermes owed follow-ups"   # the title of that standing row (and of the task it makes)
 
 [paperclip]                    # `loopboard sync paperclip`: issues and pending approvals, source paperclip
 url = "https://paperclip.example.test"   # the Paperclip server (https)

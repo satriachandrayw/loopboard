@@ -14,7 +14,7 @@ CHUNK = 100
 INGEST_ATTEMPTS = 3
 COUNTS = ("accepted", "created", "updated", "skipped_older", "unknown_epic", "linked_task", "auto_tasks",
           "unknown_task", "ask_tasks", "own_tasks", "claims_filed", "claims_elsewhere", "decisions_linked",
-          "decision_link_refused", "title_key_links")
+          "decision_link_refused", "title_key_links", "follow_ups_placed", "follow_ups_unplaced", "closed_gone")
 # A real User-Agent: Cloudflare's Browser Integrity Check rejects the default Python-urllib one (error 1010).
 USER_AGENT = f"loopboard-connectors/{__version__} (+https://github.com/satriachandrayw/loopboard)"
 
@@ -56,13 +56,22 @@ class IngestClient:
             self._sleep(2 ** (attempt - 1))
         raise AssertionError("unreachable")
 
-    def send(self, source: str, items) -> dict:
+    def send(self, source: str, items, *, lead=None, still_open: list[str] | None = None) -> dict:
+        """Post items in chunks. `lead` (the hermes-threads standing row, #43) leads every chunk, so each request
+        can place its follow-ups; `still_open` (a full listing) rides on the last chunk only, after every item of
+        the run is stored. With a lead, a run with no other item still posts it."""
         totals = {k: 0 for k in COUNTS}
         items = list(items)
         headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
                    "User-Agent": USER_AGENT}
-        for i in range(0, len(items), CHUNK):
-            body = json.dumps({"source": source, "items": [it.to_payload() for it in items[i:i + CHUNK]]}).encode()
+        size = CHUNK - 1 if lead is not None else CHUNK
+        starts = list(range(0, len(items), size)) or ([0] if lead is not None else [])
+        for n, i in enumerate(starts):
+            chunk = ([lead] if lead is not None else []) + items[i:i + size]
+            payload: dict = {"source": source, "items": [it.to_payload() for it in chunk]}
+            if still_open is not None and n == len(starts) - 1:
+                payload["still_open"] = still_open
+            body = json.dumps(payload).encode()
             res = self._post_with_retry(body, headers)
             self.posts += 1
             for k in COUNTS:

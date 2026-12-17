@@ -478,6 +478,30 @@ the repo's recorded remote identity, its upstream, or its folder's `origin` remo
 A closed item is sent until `closed_days` after it closed; `--closed-days 0` sends every item (the
 first import).
 
+## Hermes thread follow-ups
+
+`loopboard sync hermes-threads` reads a signals file the host writes (`{"signals": [...], "errors": [...],
+"written_at": <epoch>}`) and sends one row per owed follow-up: a lost background check, an idle card review, an
+owed reply or promise, a failing scheduled job. Only `id`, `kind`, `title`, `next_step`, `link`, `seen_at`,
+`about` and `needs_input` leave the host. A signal becomes a row after `consecutive_runs` runs in a row.
+
+These rows are steps an agent owes, not filing work (GitHub issue #43):
+- **Where a row goes.** Every row is a `follow_up`. The Worker puts it on the task its card names (a `card_idle`
+  row is `about` `kanban:<card id>`; the feed may name other items in `about` as `<source>:<external_id>`), else
+  on the **standing task**. No row stays in Unfiled while the standing task exists.
+- **The standing task** is the task of the source's one standing row (`external_id` `standing`), which leads
+  every request. With `standing_task = "<KEY>"` in `[hermes_threads]` the row joins that task; unset, the Worker
+  makes the row a task of its own in `project_key`, once, and keeps using it. Moving the standing row to another
+  task moves where new unnamed rows go.
+- **Whose step.** A row is the agent's (`todo`, owner and waiting on `agent:hermes`), so a task it sits on does not
+  read as waiting on the owner. A signal with `needs_input: true` waits on him (`blocked`, `needs_input`).
+- **Closing.** A feed that lists its source errors, has none, and was written within the last hour is a full
+  listing: the run sends `still_open` (every signal id in the feed, rows below the threshold included, plus
+  `standing`), and the Worker closes (`done`) the source's other open rows. A feed with an error, an old
+  `written_at` or no `errors` list closes nothing; a run whose feed or ingest fails sends nothing.
+- **Housekeeping.** A row the feed still reports is placed again on every run, whatever its filing: an `ignored`
+  set by a housekeeping job lasts until the next sync at most. A row closes only when the feed stops reporting it.
+
 ## Paperclip issues and approvals
 
 ```

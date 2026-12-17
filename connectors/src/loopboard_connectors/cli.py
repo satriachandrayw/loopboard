@@ -530,30 +530,39 @@ def _sync_hermes_threads(args, env, post, now) -> int:
         threshold = hcfg.get("consecutive_runs", 2)
         if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold < 1:
             raise ConfigError("[hermes_threads] consecutive_runs must be a positive integer")
+        # The standing task (#43): the task the follow-ups that name no task go on. Named here, the standing row
+        # joins it; unset, the Worker makes one task of its own for the row, once.
+        standing_task = hcfg.get("standing_task")
+        if standing_task is not None and not (isinstance(standing_task, str)
+                                              and re.fullmatch(r"[A-Z][A-Z0-9]{1,9}-[0-9]+", standing_task)):
+            raise ConfigError("[hermes_threads] standing_task must be a task key")
+        standing_title = hcfg.get("standing_title")
+        if standing_title is not None and not (isinstance(standing_title, str) and standing_title.strip()):
+            raise ConfigError("[hermes_threads] standing_title must be text")
     except ConfigError as e:
         _emit({"connector": "hermes-threads", "error": str(e)})
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        items = hermes_threads.collect(
+        run = hermes_threads.collect_run(
             paths["signals_file"], paths["state_file"], human=human, project_key=project,
             threshold=threshold, now=int(time.time()) if now is None else now,
-            write_state=not args.dry_run)
+            write_state=not args.dry_run, standing_task=standing_task, standing_title=standing_title)
     except SourceError as e:
         _emit({"connector": "hermes-threads", "error": _scrub(str(e), token)})
         return 1
     totals = {k: 0 for k in COUNTS}
     posts = 0
-    if items and not args.dry_run:
+    if not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("hermes-threads", items)
+            totals = client.send("hermes-threads", run.items, lead=run.standing, still_open=run.still_open)
         except IngestRejected as e:
             _emit({"connector": "hermes-threads", "error": f"ingest rejected (HTTP {e.status})"})
             return 3
         posts = client.posts
-    _emit({"connector": "hermes-threads", "collected": len(items), **totals, "posts": posts,
-           "dry_run": bool(args.dry_run)})
+    _emit({"connector": "hermes-threads", "collected": len(run.items), "full_listing": run.still_open is not None,
+           **totals, "posts": posts, "dry_run": bool(args.dry_run)})
     return 0
 
 
