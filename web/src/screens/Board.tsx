@@ -6,6 +6,7 @@ import NewEpicForm from '../components/NewEpicForm'
 import Breadcrumb from '../components/Breadcrumb'
 import TokenPrompt from '../components/TokenPrompt'
 import { announceChange, epicHref, isOpenItem, nowSeconds } from '../format'
+import { useLiveRefresh } from '../liveRefresh'
 import { useProjects, useRoute, withProject } from '../project'
 import TasksBoard from './TasksBoard'
 import { useNarrow } from '../useNarrow'
@@ -74,6 +75,8 @@ function EpicsBoard() {
   useEffect(() => {
     void load()
   }, [load])
+  // Back on the tab: a quiet re-read (#35); the cards stay until it lands.
+  useLiveRefresh(load)
 
   const move = async (key: string, column: string) => {
     try {

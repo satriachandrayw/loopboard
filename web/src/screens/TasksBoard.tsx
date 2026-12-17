@@ -6,6 +6,7 @@ import Breadcrumb from '../components/Breadcrumb'
 import TaskCard from '../components/TaskCard'
 import TokenPrompt from '../components/TokenPrompt'
 import { announceChange, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
+import { useLiveRefresh } from '../liveRefresh'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
@@ -92,6 +93,8 @@ export default function TasksBoard() {
     setData(null)
     void load()
   }, [load])
+  // Back on the tab: a quiet re-read (#35), without clearing the cards first.
+  useLiveRefresh(load)
 
   const toggle = (id: string) => {
     const next = folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id]

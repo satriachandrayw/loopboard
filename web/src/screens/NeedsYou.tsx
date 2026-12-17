@@ -7,6 +7,7 @@ import AskedIn from '../components/AskedIn'
 import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
+import { useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { setProject, useHash, useProjects, useRoute } from '../project'
 
@@ -211,6 +212,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
     window.addEventListener(REFRESH_EVENT, onChange)
     return () => window.removeEventListener(REFRESH_EVENT, onChange)
   }, [load])
+  // Back on the tab: the same quiet reload (#35).
+  useLiveRefresh(load)
   // An answered row leaves at once (the server hides answered decisions); the reload then confirms it.
   const answered = (r: NeedsYouRow) => {
     setData((d) => d && {

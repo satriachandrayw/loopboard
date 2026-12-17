@@ -69,11 +69,15 @@ export function useNav(): Nav {
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const h = () => setTick((t) => t + 1)
+    // Back on the tab (#35): the counts re-read too.
+    const shown = () => { if (document.visibilityState === 'visible') h() }
     window.addEventListener('hashchange', h)
     window.addEventListener(REFRESH_EVENT, h)
+    document.addEventListener('visibilitychange', shown)
     return () => {
       window.removeEventListener('hashchange', h)
       window.removeEventListener(REFRESH_EVENT, h)
+      document.removeEventListener('visibilitychange', shown)
     }
   }, [])
   useEffect(() => {

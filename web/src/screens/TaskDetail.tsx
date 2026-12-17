@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Ellipsis, User } from 'lucide-react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
@@ -18,6 +18,7 @@ import { prRepos } from '../activityRow'
 import { agentMarker, shortTime } from '../brief'
 import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
 import { agentName, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
@@ -59,8 +60,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // default; the activity's foot line shows them.
   const [sync, setSync] = useState(false)
   const changes = sync ? '&changes=all' : ''
-  const { data, needsAuth, setNeedsAuth, error, setError, load } =
-    useApi<TaskDetailResponse>(`/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=0${changes}`, 'Could not load the task.')
+  const firstPage = `/api/tasks/${k}?activity_limit=${PAGE}&activity_offset=0${changes}`
+  const { data, setData, needsAuth, setNeedsAuth, error, setError, load } =
+    useApi<TaskDetailResponse>(firstPage, 'Could not load the task.')
   const [earlier, setEarlier] = useState<ActivityRow[]>([])
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -75,13 +77,30 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
   const nudgeOn = useNudgeOn(!!queue.q?.can_send)
 
-  const refresh = useCallback(async () => { await load(); announceChange() }, [load])
+  // A quiet re-read of the first page (GitHub issue #35): the data is swapped in place, never cleared, so the scroll,
+  // an opened row and typed text stay; rows that newer ones push off the first page stay with the earlier rows.
+  const page0Now = useRef<ActivityRow[]>([])
+  useLayoutEffect(() => { page0Now.current = data?.activity ?? [] }, [data])
+  const reread = useCallback(async () => {
+    try {
+      const d = await apiGet<TaskDetailResponse>(firstPage)
+      setEarlier((prev) => keepShown(page0Now.current, d?.activity ?? [], prev))
+      setData(d)
+      setError(null)
+    } catch (e) {
+      if (e instanceof AuthError) setNeedsAuth(true)
+    }
+  }, [firstPage, setData, setError, setNeedsAuth])
+  const queueLoad = queue.load
+  const refresh = useCallback(async () => { await reread(); announceChange() }, [reread])
+  // Re-read when the tab shows again, and every LIVE_REFRESH_MS while something can still change by itself.
+  useLiveRefresh(async () => { await reread(); await queueLoad() }, liveTask(data, queue.q))
   const act = async (path: string, body: unknown, failure: string) => {
     setBusy(true)
     try {
       await apiPost(`/api/tasks/${k}/${path}`, body)
       setError(null)
-      await load()
+      await reread()
       announceChange()
     } catch (e) {
       if (e instanceof AuthError) setNeedsAuth(true)
