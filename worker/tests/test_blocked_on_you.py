@@ -55,6 +55,35 @@ def test_a_running_link_beside_it_keeps_the_running_reason():
     assert (d.flags, d.reason) == (["blocked_needs_input"], "In progress: a linked item is running")
 
 
+async def _orca_on_him(repo, next_step="Which preset: the fast cut or the slow pan?"):
+    from tests.test_reads import mk_epic, mk_item, mk_task
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e, waiting_on="human:owner")
+    o = await mk_item(repo, "bot#42", e, "blocked", source="orca", waiting_on="human:owner", reason="needs_input",
+                      task_id=t)
+    await repo.execute("update items set next_step = ? where id = ?", (next_step, o))
+
+
+async def test_an_orca_item_on_his_input_is_the_tasks_ask(repo):
+    # The card's waiting line agrees with its "needs you" label: it waits on him, with the item's question,
+    # not "nothing to answer" (the Kanban card already got its own question this way).
+    from loopboard import reads
+    await _orca_on_him(repo)
+    card = await reads.task_card(repo, key="DEMO-1", now=NOW)
+    assert card["flags"] == ["blocked_needs_input"] and card["waits_on_you"] is True
+    page = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    a = page["ask"]
+    assert (a["ask_kind"], a["question"], a["missing_question"]) == ("decide", "Which preset: the fast cut or the slow pan?", False)
+    assert a["answer_how"] == "Answer it in Orca, item bot#42." and a["reply_code"] is None
+
+
+async def test_an_orca_item_with_no_question_still_names_where_to_answer(repo):
+    from loopboard import reads
+    await _orca_on_him(repo, next_step=None)
+    a = (await reads.task_detail(repo, key="DEMO-1", now=NOW))["ask"]
+    assert (a["question"], a["missing_question"]) == ("orca bot#42 needs your input", False)
+
+
 def test_the_epic_follows_its_tasks():
     on_him = derive_task(tk(), [it("blocked", waiting="human:owner", blocked="needs_input")])
     assert derive_epic(ep(), [on_him], NOW).flags == ["blocked_needs_input"]

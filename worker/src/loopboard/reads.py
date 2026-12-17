@@ -768,6 +768,10 @@ def _ask(kind, question, answer_how, reply_code, *, auto=True, missing=False, ur
             "auto": auto, "missing_question": missing, "url": url}
 
 
+# Where an item blocked on his input asks him, in the ask's answer_how (other sources read by their source name).
+SOURCE_NAMES = {"orca": "Orca", "kanban": "Kanban"}
+
+
 def _missing(ref) -> dict:
     return _ask("decide", NO_QUESTION, ASK_AGENT, f"{ref}?", missing=True)
 
@@ -861,10 +865,23 @@ def in_backlog(task: dict, derived, waits: bool) -> bool:
     return derived.status == "todo" and not derived.asks and not waits and not filed
 
 
+def _input_ask(derived):
+    """The ask of a link blocked on his input that has no question of its own on the board (an Orca Needs-you
+    item; a Kanban card already asks its own): the item's question, answered where it asks (GitHub issue #35).
+    It shows on the card and the task page only: Needs you lists the item's decision, if any, as its own row."""
+    i = next((a for a in derived.asks if a["kind"] == "input"), None)
+    if i is None or derived.status not in OPEN_TASK:
+        return None
+    where = SOURCE_NAMES.get(i["source"], i["source"])
+    return _ask("decide", i["text"], f"Answer it in {where}, item {i['ref']}.", None, url=i["url"])
+
+
 def quiet_fields(task: dict, items: list[dict], derived, now: int, *, asked: bool = False) -> dict:
     """`in_backlog` and `waits_on_you` of a task view. `asked`: the open task has an open decision for the owner
-    (decision_ask, GitHub issue #35), so it waits on him whatever its stored waiter."""
-    waits = waits_on_you(task, items, derived, now) or (asked and derived.status in OPEN_TASK)
+    (decision_ask, GitHub issue #35), so it waits on him whatever its stored waiter; so does a task blocked on
+    his input (`_input_ask`), which reads "needs you"."""
+    waits = (waits_on_you(task, items, derived, now) or (asked and derived.status in OPEN_TASK)
+             or _input_ask(derived) is not None)
     return {"in_backlog": in_backlog(task, derived, waits), "waits_on_you": waits}
 
 
@@ -1265,6 +1282,8 @@ async def _detail_ask(repo, row, now, asked=None):
     a = resolve_ask(t, row["items"], d.flags, now) if _task_reasons(t, d) else None
     if (a is None or a["missing_question"]) and asked:
         a = _ask("decide", asked["question"], asked["_answer_how"], asked["reply_code"], auto=False)
+    elif (a is None or a["missing_question"]) and (on := _input_ask(d)):
+        a = on
     if a is None and _merged_links(row["items"]):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])

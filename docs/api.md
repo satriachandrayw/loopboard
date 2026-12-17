@@ -222,6 +222,10 @@ A task whose only blocked links are ones blocked for the owner's input (reason `
 carries `blocked_needs_input` without `blocked` (issue #35): it is his turn, not stuck, so the web shows one
 "needs you" label, not "blocked" beside it, and its `reason` reads `In progress: a linked item waits on you`. A link
 blocked on anything else (or waiting on him with another reason) keeps `blocked`. Epic flags follow from their tasks.
+Such a task also reads `waits_on_you: true`, and when it has no question of its own (an Orca Needs-you item; a
+Kanban card asks its own) nor an open decision, its task page `ask` is the item's: `decide`, the `input` text
+below, `answer_how` `Answer it in Orca, item <ref>.`, no reply code. Needs you is unchanged: it lists the item's
+decision, if any, as its own row, never this ask a second time.
 
 `needs_input` (only when its `flags` hold `blocked_needs_input`) says what that label stands for: one
 `{task_key, kind, text, source, ref, url}` per open task that asks the human something, in task order. A task
