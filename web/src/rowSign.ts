@@ -1,0 +1,94 @@
+// Where a task stands, as one sign (GitHub issue #37): the epic page's task rows and the tasks board's cards show
+// the most urgent one that applies, in the words the board card and the task page already use. A task with nothing
+// going on (a plain Todo, an In progress task no agent works on) shows none, so the signs stand out.
+import { personName } from './activity'
+import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
+import { ageSince, FLAG_TEXT, nowSeconds, onYou } from './format'
+import { QUEUE } from './runnerQueueCopy'
+import type { TaskView } from './types'
+
+// Most urgent first. `confirm` is last: only a done task has it, and nothing else applies to one.
+export const SIGN_ORDER = ['you', 'stalled', 'quiet', 'working', 'note', 'waiting', 'not_working', 'confirm'] as const
+export type SignKind = (typeof SIGN_ORDER)[number]
+
+export interface RowSign {
+  kind: SignKind
+  text: string
+  // The look it borrows: a flag (On you amber, Stalled red, the confirm amber) or the agent marker's dot.
+  look: 'flag-you' | 'flag-red' | 'marker'
+  // The marker class (AgentMarker's: working, quiet, not-working, waiting) or the note's own.
+  tone?: string
+  title?: string
+}
+
+type SignTask = TaskView & { parked?: boolean }
+
+const OPEN = new Set(['todo', 'in_progress', 'review', 'blocked'])
+const AGENT_SOURCES = ['orca', 'kanban']
+
+// The agent marker the row can know without the task's links (a board view carries `links_summary` only): the
+// heartbeat state, else Running / Not running from its Orca and Kanban links, then a booked scheduled wait.
+function rowMarker(t: SignTask, now: number): Marker | null {
+  let m = agentMarker([], t.agent_state, now)
+  if (!m) {
+    const agents = AGENT_SOURCES.map((s) => t.links_summary?.[s]).filter(Boolean)
+    if (agents.length) {
+      // links_summary's word for an agent link in progress (worker reads.link_state) is `running`
+      const running = agents.some((l) => l!.state === 'running' || l!.states?.some((s) => s.state === 'running'))
+      m = { state: running ? 'running' : 'not_running', agent: null, at: t.last_activity_at }
+    }
+  }
+  return waitMarker(m, t.wait, now)
+}
+
+// The agent on the task, as a name: the heartbeat's agent, else the agent the task waits on.
+function agentOf(t: SignTask, m: Marker | null): string | null {
+  if (m?.agent) return personName(`agent:${m.agent}`)
+  return t.waiting_on?.startsWith('agent:') ? personName(t.waiting_on) : null
+}
+
+const named = (word: string, agent: string | null) => (agent ? `${word} · ${agent}` : word)
+
+export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
+  // Done by its agent, waiting for his Confirm done: the task reads Review (no link decides it) or Done. His turn,
+  // in the confirm's own words rather than a bare On you.
+  const confirm: RowSign = { kind: 'confirm', text: FLAG_TEXT.awaiting_confirmation, look: 'flag-you' }
+  if (t.status === 'done' || t.status === 'canceled') {
+    return t.status === 'done' && t.flags.includes('awaiting_confirmation') ? confirm : null
+  }
+  if (!OPEN.has(t.status)) return null
+  const stalled = Boolean(t.stalled && !t.parked)
+  if (t.flags.includes('awaiting_confirmation') && onYou(t)) return confirm
+  if (onYou(t)) {
+    // A stalled task waiting on him keeps its one sign; the word says it is also why the epic is stalled.
+    return { kind: 'you', text: stalled ? 'On you · stalled' : 'On you', look: 'flag-you', title: t.decision_ask?.question }
+  }
+  if (stalled) return { kind: 'stalled', text: 'Stalled', look: 'flag-red' }
+  const m = rowMarker(t, now)
+  const agent = agentOf(t, m)
+  if (m?.state === 'quiet') return { kind: 'quiet', text: named(markerWord(m, now), agent), look: 'marker', tone: 'quiet' }
+  if (m?.state === 'working' || m?.state === 'running') {
+    return { kind: 'working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'working' }
+  }
+  const n = t.note
+  if (n) {
+    const runner = QUEUE.runner[n.runner] ?? n.runner
+    if (n.state === 'queued') {
+      return { kind: 'note', text: `Queued for ${runner}`, look: 'marker', tone: 'note-queued', title: 'Nudge: waiting to be delivered' }
+    }
+    const age = ageSince(n.at, now)
+    return { kind: 'note', text: `Delivered to ${agent ?? runner}${age ? ` · ${age}` : ''}`, look: 'marker', tone: 'note-delivered',
+      title: `Nudge: delivered, waiting for ${agent ?? runner} to act` }
+  }
+  if (m?.state === 'waiting' && t.wait) {
+    return { kind: 'waiting', text: `Waiting: ${t.wait.what}`, look: 'marker', tone: 'waiting' }
+  }
+  if (m?.state === 'not_working' || m?.state === 'not_running') {
+    return { kind: 'not_working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'not-working' }
+  }
+  return null
+}
+
+// The kinds a board card shows as its sign: the others it already says in the same words (the On you and Stalled
+// flags, the confirm flag, the `Waiting:` line), so the card and the epic row agree without saying it twice.
+export const CARD_SIGN = new Set<SignKind>(['quiet', 'working', 'note', 'not_working'])

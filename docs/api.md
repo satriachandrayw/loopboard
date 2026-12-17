@@ -424,6 +424,13 @@ scheduled check`; `state` is `booked` (the nearest future wake; `event` what can
 (the newest wake passed at most 2 hours ago with no activity on its item since), `overdue` (longer ago, nothing
 since: the task is stalled) or `none` (nothing booked, or the item moved after its last wake; `until` null).
 
+Note in flight (GitHub issue #37): the epic page's and the tasks board's task views carry `note` while an open
+task has a nudge (`comment`, [Runner queue](#runner-queue)) its agent has not acted on yet: `{"state", "runner",
+"at"}` for the newest such message, `state` `queued` (no runner has taken it; `at` when it was queued) or
+`delivered` (`at` when it was delivered). Absent otherwise (no message, every one acted on, a done or canceled
+task) and absent on the task page, whose Activity shows each message. It is a column of the same tasks select, so
+neither read costs one more D1 call. Once the agent acts, the row follows the task's links again.
+
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
 the done when outcomes: `done_when` split into lines, one item per non-empty line with a leading `- ` or `* `

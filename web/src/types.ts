@@ -300,6 +300,16 @@ export interface TaskView {
   // A scheduled wait (GitHub issue #7): present once an open link waits on its source and its connector reported
   // the wait (`send_wait`); absent, the card reads as before.
   wait?: TaskWait
+  // A note in flight (GitHub issue #37): the open task's newest nudge its agent has not acted on, on the epic page
+  // and the tasks board only; absent otherwise.
+  note?: TaskNote
+}
+
+// `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
+export interface TaskNote {
+  state: 'queued' | 'delivered'
+  runner: string
+  at: number
 }
 
 // What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just

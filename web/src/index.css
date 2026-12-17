@@ -230,6 +230,13 @@ html, body, .app { touch-action: manipulation; }
 .pb { height: 4px; border-radius: 2px; background: var(--line); margin: 6px 0 5px; overflow: hidden; }
 .pb i { display: block; height: 100%; background: var(--green); }
 .w { font-size: 11px; display: flex; justify-content: space-between; color: var(--mute); gap: 6px; }
+/* Where a task stands (issue #37, rowSign.ts): one sign on the epic page's task row and the board card, a flag or
+   the agent marker's dot and word. A note in flight borrows the accent: queued a dashed ring, delivered a dot. */
+.row-sign.marker, .row-sign.flag { margin-top: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.marker.note-queued .marker-dot { border: 1.5px dashed var(--acc); }
+.marker.note-delivered { color: var(--acc); }
+.marker.note-delivered .marker-dot { background: var(--acc); }
+.task-card .w .marker.row-sign { font-size: 11px; }
 .wait-human { color: var(--you); font-weight: 600; }
 .wait-agent { color: var(--agent); }
 .wait-source, .wait-parked, .wait-done, .wait-quiet { color: var(--mute); }

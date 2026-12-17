@@ -10,6 +10,8 @@ import { waitLabel, waitTail } from '../waitLabel'
 import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import NeedsInput from './NeedsInput'
+import RowSign from './RowSign'
+import { CARD_SIGN, rowSign } from '../rowSign'
 import { EpicChip, LabelPills } from './TaskChips'
 
 // `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
@@ -106,6 +108,9 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
   const onYou = waitsOnYou(task)
   const stalled = Boolean(task.stalled && !task.parked)
   const badge = projectBadgeColor(task.project_key)
+  // The epic row's sign (#37), where the card does not already say it in the same words.
+  const sign = rowSign(task, nowSeconds)
+  const cardSign = sign && CARD_SIGN.has(sign.kind) ? sign : null
   // Missing evidence: one muted chip (never amber, never the stalled red), the rules as its tooltip.
   const missing = task.evidence_missing ?? []
   const evChip = missing.length > 0 && (
@@ -144,7 +149,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
       )}
       <p className="links">{linksLine(task)}</p>
       <div className="w">
-        <span />
+        {cardSign ? <RowSign sign={cardSign} /> : <span />}
         <Waiting task={task} nowSeconds={nowSeconds} />
       </div>
       {task.decision_ask ? <DecisionAsk ask={task.decision_ask} />
