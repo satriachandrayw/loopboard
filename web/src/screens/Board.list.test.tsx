@@ -71,10 +71,75 @@ it('test_phone_group_header_counts_exactly_the_rows_showing_on_you', async () =>
   stubApi({ '/api/board': b })
   render(<Board />)
   await screen.findByText('Epic 2')
-  // the neutral "needs you" pill is not the amber On you sign, so it is not counted
-  expect(group('todo').querySelectorAll('.blist-r .flag-you')).toHaveLength(2)
-  expect(youLine('todo')).toBe('2 waiting on you')
+  // "needs you" means a task inside asks him something: amber and counted, like a human waiter on the epic
+  expect(group('todo').querySelectorAll('.blist-r .flag-you')).toHaveLength(3)
+  expect(youLine('todo')).toBe('3 waiting on you')
   expect(youLine('in_progress')).toBeNull()
+})
+
+// One epic row says once that it waits on him (#52 fix round): the most specific reason in place of On you, never
+// beside it, and no grey chip that also says it is his.
+const signsOf = (title: string) => {
+  const row = screen.getByText(title).closest('.blist-r') as HTMLElement
+  return { you: [...row.querySelectorAll('.flag-you')].map((f) => f.textContent), text: row.querySelector('.blist-m')!.textContent! }
+}
+
+it('test_phone_epic_row_says_waits_on_you_once', async () => {
+  const b = board({
+    todo: [epicCard(2, 'todo', { waiting_on: 'human:owner', stage: 'plan', flags: ['awaiting_approval'] })],
+    in_progress: [epicCard(4, 'in_progress', { waiting_on: 'agent:coder', flags: ['blocked_needs_input'] }),
+      epicCard(8, 'in_progress', { waiting_on: 'agent:coder', flags: ['awaiting_confirmation'] })],
+    review: [epicCard(5, 'review', { waiting_on: 'human:owner', flags: ['blocked_needs_input'], review_owner: 'human' }),
+      epicCard(9, 'review', { waiting_on: 'agent:coder', review_owner: 'agent', flags: ['merged_not_live'] })],
+  })
+  stubApi({ '/api/board': b })
+  render(<Board />)
+  await screen.findByText('Epic 5')
+  const five = signsOf('Epic 5')
+  expect(five.you).toEqual(['Your review'])
+  expect(five.text).not.toMatch(/needs you|review · you|On you/)
+  const two = signsOf('Epic 2')
+  expect(two.you).toEqual(['Your approval'])
+  expect(two.text).not.toMatch(/awaiting your approval|On you/)
+  // something inside the epic asks him: the amber sign, not a grey "needs you"
+  const four = signsOf('Epic 4')
+  expect(four.you).toEqual(['On you'])
+  expect(four.text).not.toMatch(/needs you/)
+  expect(signsOf('Epic 8').you).toEqual(['Confirm done'])
+  // an agent's review and a merged-not-live PR are not his: neutral words, no amber
+  const nine = signsOf('Epic 9')
+  expect(nine.you).toEqual([])
+  expect(nine.text).toMatch(/review · agent/)
+  expect(youLine('in_progress')).toBe('2 waiting on you')
+  expect(youLine('review')).toBe('1 waiting on you')
+  expect(youLine('todo')).toBe('1 waiting on you')
+})
+
+it('test_phone_parked_epic_row_never_says_it_needs_you', async () => {
+  const b = board({ backlog: [epicCard(1, 'backlog', { waiting_on: 'human:owner', flags: ['blocked_needs_input'] })] })
+  stubApi({ '/api/board': b })
+  render(<Board />)
+  await userEvent.click(await screen.findByRole('button', { name: /Backlog/ }))
+  const one = signsOf('Epic 1')
+  expect(one.you).toEqual([])
+  expect(one.text).not.toMatch(/needs you|On you/)
+  expect(youLine('backlog')).toBeNull()
+})
+
+it('test_phone_task_row_awaiting_confirmation_says_it_once', async () => {
+  window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
+  const d = tasksBoard([{ epic: E1, tasks: { review: [taskView(4, 'review', {
+    summary: 'Confirm me', flags: ['awaiting_confirmation'], waiting_on: 'human:owner', waits_on_you: true,
+    waiting_since: NOW - 7200, in_backlog: false })] } }])
+  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': d })
+  render(<Board />)
+  await screen.findByText('Confirm me')
+  const s = signsOf('Confirm me')
+  expect(s.you).toEqual(['Confirm done'])
+  // the waiting line keeps only the age: no second "you"
+  expect(s.text).not.toMatch(/\byou\b/)
+  expect(s.text).toContain('2h')
+  expect(youLine('review')).toBe('1 waiting on you')
 })
 
 it('test_phone_fold_opens_and_is_remembered', async () => {

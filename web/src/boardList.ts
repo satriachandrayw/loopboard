@@ -14,8 +14,26 @@ export const EPIC_MOVES: Record<string, { label: string; column: string }[]> = {
 // Folded until he opens them: parked ideas and finished work.
 const FOLDED_FIRST = ['backlog', 'done']
 
-// The amber On you on an epic card (the board card's own rule): a human waiter on an epic that is neither parked nor done.
-export const epicOnYou = (c: Card) => c.column !== 'backlog' && c.column !== 'done' && waitKind(c.waiting_on) === 'human'
+// Card chips that say an epic is his (fed by the Worker's derive): a task inside asks him something (its question, an
+// input it is blocked on, a PR waiting on his review), the spec or plan waits for his approval, a task waits for his
+// Confirm done, or a task in review waits on him. The list row shows none of them as a grey chip.
+export const YOU_FLAGS = new Set(['blocked_needs_input', 'awaiting_approval', 'awaiting_confirmation'])
+
+// The one amber sign of an epic row: the most specific reason it waits on him, in place of the general On you, never
+// beside it. Parked and finished epics wait on no one. The group header counts exactly the rows with this sign.
+export function epicYouSign(c: Card): string | null {
+  if (c.column === 'backlog' || c.column === 'done') return null
+  if (c.flags.includes('awaiting_confirmation')) return 'Confirm done'
+  if (c.flags.includes('awaiting_approval')) return 'Your approval'
+  if (c.review_owner === 'human') return 'Your review'
+  if (waitKind(c.waiting_on) === 'human' || c.flags.includes('blocked_needs_input')) return 'On you'
+  return null
+}
+
+export const epicOnYou = (c: Card) => epicYouSign(c) !== null
+
+// A task row's Confirm sign in the same words as the epic row's.
+export const CONFIRM_WORDS = 'Confirm done'
 
 // A task row waits on him when its one sign is amber (On you, or awaiting your confirmation): the group header counts
 // exactly these, so the header and the rows never disagree.

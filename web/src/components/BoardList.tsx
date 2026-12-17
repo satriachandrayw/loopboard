@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { EPIC_MOVES, epicOnYou, orderGroups, taskOnYou, useListFold } from '../boardList'
+import { CONFIRM_WORDS, EPIC_MOVES, epicOnYou, epicYouSign, orderGroups, taskOnYou, useListFold, YOU_FLAGS } from '../boardList'
 import { ageSince, epicHref, FLAG_TEXT, onYou, RED_FLAGS, REVIEW_LIMIT, taskHref, waitKind } from '../format'
 import { rowSign } from '../rowSign'
 import type { Card, ColumnData, TaskLane, TaskView } from '../types'
@@ -53,9 +53,13 @@ function Group({ column, label, count, you, folded, onToggle, children }: {
 
 function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number; onMove: (column: string) => void }) {
   const moves = EPIC_MOVES[card.column] ?? []
+  // The chips that say it is his become the one amber sign; what is left is not his (blocked, merged not live, an
+  // agent's review).
+  const you = epicYouSign(card)
   const pills = [
-    ...card.flags.map((f) => ({ id: f, text: FLAG_TEXT[f] ?? f.replaceAll('_', ' '), red: RED_FLAGS.has(f) })),
-    ...(card.review_owner ? [{ id: 'review_owner', text: `review · ${card.review_owner === 'human' ? 'you' : 'agent'}`, red: false }] : []),
+    ...card.flags.filter((f) => !YOU_FLAGS.has(f))
+      .map((f) => ({ id: f, text: FLAG_TEXT[f] ?? f.replaceAll('_', ' '), red: RED_FLAGS.has(f) })),
+    ...(card.review_owner === 'agent' ? [{ id: 'review_owner', text: 'review · agent', red: false }] : []),
   ]
   const { done, total } = card.progress
   return (
@@ -65,10 +69,10 @@ function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number;
         <div className="blist-m">
           <span className="key" title={card.key}>{shortKey(card.key)}</span>
           {total > 0 && <span className="blist-pg">{`${done}/${total}`}</span>}
-          {epicOnYou(card) && <span className="flag flag-you">On you</span>}
+          {you && <span className="flag flag-you">{you}</span>}
           {card.stalled && card.column !== 'backlog' && <span className="flag flag-red">Stalled</span>}
           {pills.map((p) => <span key={p.id} className={`flag flag-${p.id}${p.red ? ' flag-red' : ''}`}>{p.text}</span>)}
-          {epicOnYou(card)
+          {you && waitKind(card.waiting_on) === 'human'
             ? <YouAge since={card.waiting_since} stalled={card.stalled} nowSeconds={nowSeconds} />
             : <EpicWaiting card={card} nowSeconds={nowSeconds} />}
         </div>
@@ -89,8 +93,8 @@ function TaskRow({ task, nowSeconds }: { task: TaskView & { parked?: boolean }; 
         <div className="blist-m">
           <span className="key" title={task.key}>{shortKey(task.key)}</span>
           {/* a scheduled wait's sign repeats the waiting line, which also says when: keep the line */}
-          {sign && !(sign.kind === 'waiting' && task.wait) && <RowSign sign={sign} />}
-          {sign?.kind === 'you' && taskSaysYou(task)
+          {sign && !(sign.kind === 'waiting' && task.wait) && <RowSign sign={sign.kind === 'confirm' ? { ...sign, text: CONFIRM_WORDS } : sign} />}
+          {(sign?.kind === 'you' || sign?.kind === 'confirm') && taskSaysYou(task)
             ? <YouAge since={task.decision_ask ? task.decision_ask.asked_at : task.waiting_since} stalled={!task.decision_ask && task.stalled && !task.parked} nowSeconds={nowSeconds} />
             : <TaskWaiting task={task} nowSeconds={nowSeconds} />}
         </div>
