@@ -267,11 +267,68 @@ class ItemIn(BaseModel):
         return self
 
 
+def is_note_path(ref: str) -> bool:
+    """A path in the owner's notes: relative, ends in `.md`, no `..` segment (doc links and project contexts)."""
+    return ref.endswith(".md") and not ref.startswith("/") and ".." not in ref.replace("\\", "/").split("/")
+
+
+def _note_path(v):
+    if v is not None and not is_note_path(v):
+        raise ValueError("a note path is relative, ends in .md and has no .. segment")
+    return v
+
+
+# A project's read-only context from its wiki hub (issue #42): the hub's summary and its topic list.
+CONTEXT_SUMMARY_MAX = 600
+CONTEXT_LINE_MAX = 300
+CONTEXT_TOPICS_MAX = 30
+
+
+class TopicIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    path: str | None = Field(default=None, min_length=1, max_length=500)
+    line: str | None = Field(default=None, max_length=CONTEXT_LINE_MAX)
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v):
+        return _note_path(v)
+
+    @field_validator("line", mode="before")
+    @classmethod
+    def _line(cls, v):
+        return _ask_text(v)
+
+
+class ProjectContextIn(BaseModel):
+    """One project's context, as the wiki connector reads it (docs/api.md, POST /api/ingest `contexts`)."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    project_key: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    hub: str | None = Field(default=None, min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=CONTEXT_SUMMARY_MAX)
+    topics: list[TopicIn] = Field(default_factory=list, max_length=CONTEXT_TOPICS_MAX)
+
+    @field_validator("hub")
+    @classmethod
+    def _hub(cls, v):
+        return _note_path(v)
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def _summary(cls, v):
+        return _ask_text(v)
+
+
 class IngestIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source: str = Field(pattern=r"^[a-z][a-z0-9_-]{1,31}$")
     items: list[ItemIn] = Field(max_length=100)
+    # Project contexts (issue #42), stored after the items; absent or empty, the request is the one before them.
+    contexts: list[ProjectContextIn] = Field(default_factory=list, max_length=100)
 
 
 # --- write API models ---
@@ -484,8 +541,7 @@ class DocLinkIn(BaseModel):
     def _ref(self):
         if self.kind == "url":
             _http_url(self.ref)
-        elif (not self.ref.endswith(".md") or self.ref.startswith("/")
-              or ".." in self.ref.replace("\\", "/").split("/")):
+        elif not is_note_path(self.ref):
             raise ValueError("a note ref is a relative path ending in .md, with no .. segment")
         return self
 

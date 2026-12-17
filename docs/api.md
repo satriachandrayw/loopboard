@@ -28,7 +28,8 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 ### POST /api/ingest
 
-Body: `{"source": "kanban", "items": [Item, ...]}`, at most 100 items. `source` matches
+Body: `{"source": "kanban", "items": [Item, ...]}`, at most 100 items, plus an optional `contexts` list (see
+[Project contexts](#project-contexts) below). `source` matches
 `^[a-z][a-z0-9_-]{1,31}$`. An `Item` has `external_id`, `title`, `status_category`
 (`backlog|todo|in_progress|blocked|review|done|canceled`), `last_activity_at`, and optionally
 `url` (http:// or https:// only), `raw_status`, `owner`, `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`;
@@ -188,6 +189,18 @@ from epic keys, `title_key_links` the items linked by a key in the title (task o
 `decisions_linked` / `decision_link_refused` the named decisions linked or left (each 0 when none). Ingest is idempotent; a
 payload older than the stored `last_activity_at` is skipped. 403 if the token is bound to another source or is an ingest token bound to no source.
 See [connectors.md](connectors.md).
+
+#### Project contexts
+
+`contexts` (at most 100; the [wiki connector](connectors.md#wiki-hubs) sends it with `items: []`) carries a
+project's read-only context from its wiki hub (GitHub issue #42): `[{"project_key", "hub", "summary", "topics":
+[{"name", "path", "line"}]}]`. `hub` and each topic's `path` are note paths relative to the wiki folder (relative,
+end in `.md`, no `..` segment; the form of a note [doc link](#doc-links-scope-docs)) or null when there is no page;
+`summary` is at most 600 characters, a topic's `name` 1-200 and its `line` at most 300; at most 30 topics. Each
+project's context is replaced whole, with `synced_at` = the request time. An unknown `project_key`, or one key
+twice, is 422 for the whole request (items included); contexts are checked before anything is written and stored
+after the items. The response then also has `contexts` (how many were stored); without `contexts` it is the
+response above, unchanged. Loopboard never edits a context: the wiki is the one place to write it.
 
 ## Reads (scope `read`)
 
@@ -459,6 +472,14 @@ Response:
   Backlog column).
 
 Text goes through the same secret redaction as a task's activity. Six D1 queries whatever the project's size.
+
+### GET /api/projects/{project_key}/context
+
+The project's read-only context, as the last wiki sync sent it ([Project contexts](#project-contexts)). Scope
+`read`. 200, 404 unknown project. `{"project": {"key", "name"}, "context": null | {"hub", "summary", "topics":
+[{"name", "path", "line"}], "source", "synced_at"}}`: `context` is null until a sync sent the project. The
+project page shows it as its Context panel, each note opening in Obsidian like a note doc link; no topics reads
+as "no context yet". Text goes through the same secret redaction as a task's activity. One D1 query.
 
 ### GET /api/tasks/{key}
 

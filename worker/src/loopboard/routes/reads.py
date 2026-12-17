@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from loopboard import reads
+from loopboard import contexts, reads
 from loopboard.app import get_evidence_since, get_format_since, get_now, get_repo
 from loopboard.auth import Principal, require
 
@@ -72,6 +72,14 @@ async def tasks_board(project_key: str, p: Principal = require("read"), repo=Dep
 async def project_status(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
                          now: int = Depends(get_now)):
     out = await reads.project_status(repo, project_key=project_key, now=now)
+    if out is None:
+        raise HTTPException(404, f"project {project_key} not found")
+    return out
+
+
+@router.get("/api/projects/{project_key}/context")
+async def project_context(project_key: str, p: Principal = require("read"), repo=Depends(get_repo)):
+    out = await contexts.project_context(repo, project_key=project_key)
     if out is None:
         raise HTTPException(404, f"project {project_key} not found")
     return out

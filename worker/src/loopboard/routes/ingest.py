@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
+from loopboard import contexts
 from loopboard.app import get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.ingest import ingest_items
@@ -16,7 +17,14 @@ async def ingest(body: IngestIn, p: Principal = require("ingest"),
     if p.source is not None and p.source != body.source:
         raise HTTPException(403, "token is bound to another source")
     try:
-        return await ingest_items(repo, source=body.source, items=body.items,
-                                  actor=p.name, via="ingest", now=now)
+        # Project contexts (issue #42) are checked before anything is written and stored after the items; a
+        # request without them answers exactly as before.
+        projects = await contexts.resolve(repo, body.contexts) if body.contexts else {}
+        out = await ingest_items(repo, source=body.source, items=body.items,
+                                 actor=p.name, via="ingest", now=now)
     except ValidationError as e:
         raise HTTPException(422, str(e)) from None
+    if body.contexts:
+        out["contexts"] = await contexts.store(repo, source=body.source, contexts=body.contexts,
+                                               projects=projects, now=now)
+    return out
