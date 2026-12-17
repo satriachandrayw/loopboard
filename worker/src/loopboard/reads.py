@@ -8,7 +8,8 @@ from . import status as st
 from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
-from .derive import derive_epic, derive_task, effective_category, live_links, open_items
+from . import runner_queue as rq
+from .derive import REASONS, derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -1223,6 +1224,22 @@ def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> 
     return {"by": by, "at": flip["at"], "item": {k: origin.get(k) for k in ITEM_CONTEXT}}
 
 
+def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
+    """Now after a note sent a task that waited for Confirm done back to its agent (GitHub issue #36): it reads In
+    progress with no link deciding it, which derive words "Moved by hand", but no hand moved it. Only while the
+    task's newest status change is that note's (runner_queue.reopen_stmts); a hand's move after it, the agent's next
+    done or a link that decides it brings the usual line back. Reads the task's events the page loads anyway."""
+    if reason != REASONS["manual"]:
+        return None
+    last = next((e for e in events if e["subject_type"] == "task" and e["kind"] == "task.status_changed"), None)
+    p = last.get("payload") if last else None
+    if not isinstance(p, dict) or p.get("reason") != rq.REOPEN_REASON or p.get("to") != t.get("status"):
+        return None
+    name = rq.waiting_agent(t)
+    who = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[\s_-]+", name) if w) if name else "its agent"
+    return f"Sent back to {who} with your note: {who} has it now"
+
+
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
                       changes="default"):
     rows = await load_tasks(repo, keys=[key], with_docs=True)
@@ -1261,6 +1278,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["events"] = events[:50]
     if (note := stopped_following_source(t, row["items"], events)) is not None:  # only then: other reads stay as they were
         out["stopped_following_source"] = note
+    if (why := sent_back_reason(t, out["reason"], events)) is not None:
+        out["reason"] = why
     out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
     # The runner's progress lines (Part A): one query, on the task page only.
     lines = await repo.query(
