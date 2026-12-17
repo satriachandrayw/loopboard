@@ -1,4 +1,5 @@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { withSort } from '../inboxLinks'
 import { navHref } from '../nav'
 import type { InboxTab } from '../nav'
 import { useRoute } from '../project'
@@ -14,7 +15,8 @@ import Unfiled from './Unfiled'
 export default function Inbox({ nav }: { nav: Nav }) {
   const route = useRoute()
   const go = (tab: string) => {
-    window.location.hash = navHref({ screen: 'inbox', tab: tab as InboxTab, project: route.project })
+    // The project and the Needs you sort stay across tabs (#38), so coming back finds the list as he left it.
+    window.location.hash = withSort(navHref({ screen: 'inbox', tab: tab as InboxTab, project: route.project }), window.location.hash)
   }
   const count = (n: number | null) => (n === null ? null : <>{' '}<span className="text-xs tabular-nums text-muted-foreground">{n}</span></>)
   return (

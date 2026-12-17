@@ -8,6 +8,7 @@ import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
+import { selectedHref, sortOf } from '../inboxLinks'
 import { navHref } from '../nav'
 import { useBumpOn, useNudgeOn } from '../nudgeFlag'
 import { NUDGE } from '../runnerQueueCopy'
@@ -21,8 +22,7 @@ const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
 
 // The sort is a URL word (`sort=oldest|newest`, oldest is the default and is left out of the URL); the server
 // reads it as asc|desc. Oldest first is the server default, so only `newest` adds a parameter.
-export type SortName = 'oldest' | 'newest'
-const sortOf = (hash: string): SortName => (new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '').get('sort') === 'newest' ? 'newest' : 'oldest')
+export type { SortName } from '../inboxLinks'
 
 // Sets or clears one query word of the current hash route, keeping the rest of the URL. Empty clears it.
 export function setListParam(name: 'project' | 'sort', value: string): void {
@@ -36,6 +36,7 @@ export function setListParam(name: 'project' | 'sort', value: string): void {
   window.location.hash = qs ? `${path}?${qs}` : path
 }
 
+// A link to one row from elsewhere: the list in its default order, across every project.
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
@@ -84,11 +85,12 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   // Only the standard confirm line changes: a question of his own (a stored decide) keeps its reply line.
   const ask = noAgent && r.ask_kind === 'confirm' ? { ...r, answer_how: NUDGE.confirmNoAgent } : r
   const age = ageSince(r.waiting_since)
-  const href = wide ? needsYouHref(r.ref) : pageHref(r)
+  const hash = useHash()
+  const href = wide ? selectedHref(r.ref, hash) : pageHref(r)
   // Clicks on the answer controls (and any other control) never change the selection.
   const select = (e: MouseEvent) => {
     if (!wide || (e.target as HTMLElement).closest('a, button, input, label, textarea, select, fieldset')) return
-    window.location.hash = needsYouHref(r.ref)
+    window.location.hash = selectedHref(r.ref, window.location.hash)
   }
   const n = r.items?.length ?? 0
   return (
