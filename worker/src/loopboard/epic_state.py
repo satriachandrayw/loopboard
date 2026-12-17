@@ -5,8 +5,11 @@ Stage, for an epic that is not done or canceled and has linked work (the live li
 tasks, except asks and tracker issues that have not started: they say what is wanted, not that it is being built):
 1. build: any piece of work is still being built: running, queued, blocked, or a draft pull request;
 2. else review: any piece is handed over for review (an open pull request, a card in review) or merged but not live;
-3. else ship: every piece of work is live or done, while the epic still has a task open.
-With no linked work, idea, spec and plan (or any stage) stay as set by hand.
+3. else ship: every piece of work is live or done, and so is the work of every open task; an open task with no live
+   work yet (no link, or only a tracker issue nobody started) keeps it at build. A task holding only an ask is a
+   question, not a task to do.
+With no linked work, idea, spec and plan (or any stage) stay as set by hand, except a hand-set ship while an open task
+is still to do, which reads build.
 
 Waiting-on, for an epic that is not done or canceled: whoever holds its next step.
 1. the epic's own question (set by hand, waiting on the owner): the owner;
@@ -26,6 +29,7 @@ ASK_SOURCES = ("asks", "hermes-asks")  # a question to the owner, never work
 TRACKER_SOURCES = ("github-issues",)  # an issue is work once started (or closed); before, it only says what is wanted
 NOT_STARTED = ("backlog", "todo")
 SHUT = ("done", "canceled")
+OPEN_TASK = ("todo", "in_progress", "review")
 BUILDING = ("backlog", "todo", "in_progress", "blocked")
 OWN_WAIT = ("epic", "set")  # a wait that is the epic's own (hand-set), not one taken from its tasks
 
@@ -55,14 +59,27 @@ def _state(i: dict) -> str:
 def epic_stage(epic: dict, rows: list[dict], column: str) -> str:
     """The stage the pages show (module docstring)."""
     work = work_links(rows)
-    if column in SHUT or not work:
+    if column in SHUT:
         return epic["stage"]
+    if not work:  # set by hand, except that ship with a task still to do is not true
+        return "build" if epic["stage"] == "ship" and any(_still_to_do(r) for r in rows) else epic["stage"]
     states = {_state(i) for i in work}
     if states & set(BUILDING):
         return "build"
     if states & {"review", "merged"}:
         return "review"
-    return "ship"
+    return "build" if any(_still_to_do(r) for r in rows) else "ship"
+
+
+def _still_to_do(row: dict) -> bool:
+    """An open task with no live work yet (no link, or only tracker issues nobody started). A task that holds only an
+    ask is a question to the owner, not work to build."""
+    if row["derived"].status not in OPEN_TASK:
+        return False
+    links = live_links(row["items"])
+    if links and all(i["source"] in ASK_SOURCES for i in links):
+        return False
+    return not any(_is_work(i) and _state(i) == "done" for i in links)
 
 
 def holder(row: dict) -> str | None:

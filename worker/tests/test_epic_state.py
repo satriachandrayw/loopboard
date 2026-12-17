@@ -50,9 +50,12 @@ async def test_a_started_or_closed_tracker_issue_is_linked_work(repo):
     e = await mk_epic(repo, key="DEMO-E1", stage="plan")
     await mk_item(repo, "owner/app#20", e, "blocked", source="github-issues", waiting_on="source:github")
     await mk_item(repo, "owner/app#21", e, "review", source="github", merged=NOW - H)
+    # A closed issue is finished work: with a running card beside it, the epic reads build from the card.
     e2 = await mk_epic(repo, key="DEMO-E2", stage="plan")
     await mk_item(repo, "owner/app#22", e2, "done", source="github-issues")
-    await mk_item(repo, "owner/app#23", e2, "backlog", source="github-issues")
+    t = await mk_task(repo, epic_id=e2, summary="live, issue still open")
+    await mk_item(repo, "owner/app#24", None, "review", source="github", merged=NOW - H, live=NOW - 1, task_id=t)
+    await mk_item(repo, "owner/app#25", None, "backlog", source="github-issues", task_id=t)
     assert [await stage(repo, k) for k in ("DEMO-E1", "DEMO-E2")] == ["build", "ship"]
 
 
@@ -88,14 +91,51 @@ async def test_merged_not_live_reads_review(repo):
     assert await stage(repo) == "review"
 
 
-async def test_all_live_reads_ship_while_the_epic_is_open(repo):
-    """Every piece of linked work is live; a task with no work yet keeps the epic open."""
+async def test_all_live_reads_ship_only_when_every_open_tasks_work_is_live(repo):
+    """The open task's PR is live; only its tracker issue is still open, so nothing is left to build."""
     e = await mk_epic(repo, stage="build")
-    await mk_item(repo, "owner/app#10", e, "review", source="github", merged=NOW - H, live=NOW - 1)
     await mk_item(repo, "c4", e, "done")
-    await mk_task(repo, epic_id=e, summary="check it on the phone")
+    t = await mk_task(repo, epic_id=e, summary="export button")
+    await mk_item(repo, "owner/app#10", None, "review", source="github", merged=NOW - H, live=NOW - 1, task_id=t)
+    await mk_item(repo, "owner/app#11", None, "backlog", source="github-issues", task_id=t)
     c = await card(repo)
     assert (c["column"], c["stage"]) == ("todo", "ship")
+
+
+async def test_built_work_all_live_but_a_task_still_to_do_reads_build(repo):
+    """Everything built so far is live, but a task has no live work yet: there is still building to do."""
+    e = await mk_epic(repo, key="DEMO-E1", stage="build")
+    await mk_item(repo, "owner/app#30", e, "review", source="github", merged=NOW - H, live=NOW - 1)
+    await mk_task(repo, epic_id=e, summary="check it on the phone")  # no link at all
+    e2 = await mk_epic(repo, key="DEMO-E2", stage="build")
+    await mk_item(repo, "c30", e2, "done")
+    await mk_item(repo, "owner/app#31", e2, "todo", source="github-issues")  # an issue nobody started
+    c = await card(repo)
+    assert (c["column"], c["stage"], c["stage_set"] if "stage_set" in c else None) == ("todo", "build", None)
+    assert await stage(repo, "DEMO-E2") == "build"
+
+
+async def test_a_hand_set_ship_with_a_task_still_to_do_reads_build(repo):
+    """No linked work yet, so the hand-set stage would hold; but ship with a task still to do is not true."""
+    e = await mk_epic(repo, key="DEMO-E1", stage="ship")
+    await mk_item(repo, "owner/app#33", e, "backlog", source="github-issues")  # not started: not work
+    e2 = await mk_epic(repo, key="DEMO-E2", stage="ship")  # nothing open at all: ship stays
+    e3 = await mk_epic(repo, key="DEMO-E3", stage="spec")  # earlier stages set by hand stay
+    await mk_task(repo, epic_id=e3, summary="write it")
+    c = await card(repo)
+    assert (c["stage"], c["stage_set"]) == ("build", "ship")
+    assert [await stage(repo, k) for k in ("DEMO-E2", "DEMO-E3")] == ["ship", "spec"]
+    assert e2 != e3
+
+
+async def test_an_open_ask_is_not_a_task_still_to_do(repo):
+    """A question to the owner (its task holds only the ask) does not hold the stage at build."""
+    e = await mk_epic(repo, stage="review")
+    await mk_item(repo, "owner/app#32", e, "review", source="github", merged=NOW - H, live=NOW - 1)
+    t = await mk_task(repo, epic_id=e, summary="pick a colour", waiting_on="human:owner")
+    await mk_item(repo, "D-9", None, "todo", source="hermes-asks", waiting_on="human:owner", task_id=t)
+    await mk_task(repo, epic_id=e, summary="finished by hand", status="done", confirmed=NOW - H)
+    assert await stage(repo) == "ship"
 
 
 async def test_done_epic_keeps_the_hand_set_stage(repo):
