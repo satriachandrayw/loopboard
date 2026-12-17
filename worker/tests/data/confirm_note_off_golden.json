@@ -4419,7 +4419,12 @@
           "done_plain"
          ],
          "likely_duplicate_of": null,
-         "last_activity_at": 1800000000
+         "last_activity_at": 1800000000,
+         "note": {
+          "state": "queued",
+          "runner": "hermes",
+          "at": 1800000000
+         }
         },
         {
          "id": 3,
