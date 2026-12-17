@@ -32,12 +32,22 @@ export const waitingOnYou = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t)
 export const stalledTasks = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && t.stalled && !t.parked)
 
 // Open tasks with no real progress for the status page's forgotten window (the read's `no_progress_since`), and the
-// newest of their last moves: none of them has moved since then. Null when there are none.
+// newest of their last moves: none of them has moved since then. A stalled task is left out: the stalled line names
+// it, and a key sits in one red line only. Null when there are none.
 export function noProgress(tasks: EpicTask[]): { since: number; tasks: EpicTask[] } | null {
-  const quiet = tasks.filter((t) => isOpen(t) && typeof t.no_progress_since === 'number')
+  const stalled = new Set(stalledTasks(tasks).map((t) => t.key))
+  const quiet = tasks.filter((t) => isOpen(t) && typeof t.no_progress_since === 'number' && !stalled.has(t.key))
   if (!quiet.length) return null
   return { since: Math.max(...quiet.map((t) => t.no_progress_since!)), tasks: quiet }
 }
+
+// Tasks an agent marked done that wait for him to confirm them: what puts `awaiting_confirmation` on the epic.
+export const awaitingConfirm = (tasks: EpicTask[]) =>
+  tasks.filter((t) => t.status === 'review' && t.flags.includes('awaiting_confirmation'))
+
+// The line above Confirm done, in the task page's voice ("The agent says this is done. Is it?"), before the keys.
+export const confirmWords = (n: number) =>
+  n === 1 ? ['The agent says task ', ' is done. Is it?'] : ['The agents say tasks ', ' are done. Are they?']
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 

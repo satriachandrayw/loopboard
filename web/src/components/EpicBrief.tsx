@@ -1,8 +1,8 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useState } from 'react'
 import { Bot, CircleAlert, User } from 'lucide-react'
 import { rowLine } from '../activityRow'
 import { lastOf, shortTime } from '../brief'
-import { COLUMN_WORD, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
+import { awaitingConfirm, COLUMN_WORD, confirmWords, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
   shortKey, stalledTasks, stalledWords, statusCounts, waitingOnYou, waitsWords } from '../epicPage'
 import { FLAG_TEXT, nowSeconds, RED_FLAGS, taskHref } from '../format'
 import { nextUpLine } from '../nextUp'
@@ -15,7 +15,7 @@ import { BriefRow, What } from './TaskBrief'
 
 type Epic = EpicDetailResponse['epic']
 
-// Flags another line of the brief already says: the asks (the waits line and its list), the confirm (its button).
+// Flags another line of the brief already says: the asks (the waits line and its list), the confirm (its line).
 const SAID = new Set(['blocked_needs_input', 'awaiting_confirmation'])
 // Past this many tasks the bar is one green part and one grey part, not one segment per task.
 const SEGMENTS_MAX = 24
@@ -51,18 +51,25 @@ function TaskBar({ done, total }: { done: number; total: number }) {
 // The epic's brief (design F, issue #40): its column and stage with since when it is stalled on the header line,
 // then What, Now (the tasks per status, what waits on him, what is stalled and which tasks have had no progress),
 // Next (worked out from its tasks) and Last (its newest move). Every line comes from the epic read.
-export default function EpicBrief({ epic, tasks, last, narrow = false, action, now = nowSeconds() }: {
-  epic: Epic; tasks: EpicTask[]; last: EpicDetailResponse['last']; narrow?: boolean; action?: ReactNode; now?: number
+export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm, now = nowSeconds() }: {
+  epic: Epic; tasks: EpicTask[]; last: EpicDetailResponse['last']; narrow?: boolean
+  // Confirms the tasks the line above the button names (their keys).
+  onConfirm?: (keys: string[]) => void; now?: number
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const counts = statusCounts(tasks)
   const you = waitingOnYou(tasks)
   const stalled = stalledTasks(tasks)
   const quiet = noProgress(tasks)
+  // Confirm done shows while the epic carries the flag, and names the tasks that put it there.
+  const confirm = epic.flags.includes('awaiting_confirmation') ? awaitingConfirm(tasks) : []
+  const [before, after] = confirmWords(confirm.length)
+  // The confirm flag shows as a chip only when no task to confirm is in the list (the line says it otherwise).
+  const flags = epic.flags.filter((f) => !SAID.has(f) || (f === 'awaiting_confirmation' && !confirm.length))
   const column = COLUMN_WORD[epic.column] ?? epic.column
   const stage = epic.column === 'done' || epic.column === 'canceled' || !epic.stage ? null
     : epic.stage.charAt(0).toUpperCase() + epic.stage.slice(1)
-  const flags = epic.flags.filter((f) => !SAID.has(f))
+
   const title = <><ColumnIcon column={epic.column} />{[column, stage].filter(Boolean).join(' · ')}</>
   const aside = epic.stalled && (
     <span className="eb-stalled"><CircleAlert aria-hidden="true" />
@@ -129,7 +136,12 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, action, n
             : <span className={lastCls} title={lastText}>{lastText}</span>}
         </BriefRow>
       </dl>
-      {action && <div className="panel-body eb-action">{action}</div>}
+      {confirm.length > 0 && (
+        <div className="panel-body eb-action">
+          <p className="eb-confirm-q">{before}<Keys tasks={confirm} />{after}</p>
+          <button type="button" className="btn" onClick={() => onConfirm?.(confirm.map((t) => t.key))}>Confirm done</button>
+        </div>
+      )}
     </Panel>
   )
 }

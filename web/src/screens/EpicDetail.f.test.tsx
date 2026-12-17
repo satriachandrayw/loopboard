@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EpicDetail from './EpicDetail'
@@ -94,8 +94,8 @@ it('test_the_brief_counts_tasks_per_status_and_names_what_waits_on_him_and_what_
   expect(you.textContent).toBe('2 tasks wait on you: 3, 6')
   expect(you.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-3')
   expect(b.querySelector('.eb-line .eb-red')!.textContent).toBe('1 task is stalled: 2')
-  // the page never says the epic is stalled with no reason: the tasks with no progress, oldest window first
-  expect(b.querySelector('.eb-quiet')!.textContent).toBe('2 tasks with no progress since 3 Jan: 2, 7')
+  // the page never says the epic is stalled with no reason: the other tasks with no progress
+  expect(b.querySelector('.eb-quiet')!.textContent).toBe('1 task with no progress since 26 Dec: 7')
   expect(pageCss).toMatch(/\.eb-you \{ color: var\(--you\);/)
   expect(pageCss).toMatch(/\.eb-red \{ color: var\(--red\);/)
 })
@@ -278,4 +278,57 @@ it('test_an_older_server_without_activity_shows_its_events', async () => {
   const panel = screen.getByRole('region', { name: 'Activity' })
   expect(panel.querySelector('.act-line')!.textContent).toBe('No longer stalled')
   expect(brief().querySelector('.eb-stalled')!.textContent).toBe('Stalled')
+})
+
+// Red keys in the brief, line by line.
+const redKeys = () => [...brief().querySelectorAll('.eb-red')].map((l) => [...l.querySelectorAll('a')].map((a) => a.textContent))
+
+it('test_a_task_key_sits_in_one_red_line_only', async () => {
+  // busy: task 2 is stalled and has no progress; it is named once, in the stalled line
+  await open()
+  expect(redKeys()).toEqual([['2'], ['7']])
+  cleanup()
+  // every task with no progress is stalled: the stalled line alone
+  const tasks = [
+    taskView(9, 'todo', { summary: 'Plain todo', stalled: true, no_progress_since: NOW - 12 * DAY }),
+    taskView(10, 'todo', { summary: 'Other', stalled: true, no_progress_since: NOW - 14 * DAY }),
+  ]
+  await open(detail({ tasks }))
+  expect(brief().querySelector('.eb-line .eb-red')!.textContent).toBe('2 tasks are stalled: 9, 10')
+  expect(brief().querySelector('.eb-quiet')).toBeNull()
+  expect(redKeys()).toEqual([['9', '10']])
+})
+
+it('test_confirm_done_says_which_task_the_agent_calls_done_and_confirms_it', async () => {
+  const f = stubApi({ '/api/epics/DEMO-E1': detail({}, { flags: ['awaiting_confirmation'] }), '/api/projects': PROJECTS,
+    'POST /api/tasks/DEMO-6/confirm-done': taskView(6, 'done') })
+  mockWidth(390)
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByRole('heading', { level: 1, name: 'Demo rollout' })
+  const button = within(brief()).getByRole('button', { name: 'Confirm done' })
+  // the reason sits right above the button, in the task page's voice
+  const line = button.previousElementSibling!
+  expect(line.textContent).toBe('The agent says task 6 is done. Is it?')
+  expect(line.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-6')
+  await userEvent.click(button)
+  await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/tasks/DEMO-6/confirm-done' && c[1]?.method === 'POST')).toBe(true))
+  expect(f.mock.calls.some((c) => String(c[0]).includes('/api/epics/DEMO-E1/confirm-done'))).toBe(false)
+})
+
+it('test_confirm_done_names_every_task_waiting_for_it', async () => {
+  const tasks = [...busy(), taskView(11, 'review', { summary: 'Also done', flags: ['awaiting_confirmation'] })]
+  const f = stubApi({ '/api/epics/DEMO-E1': detail({ tasks }, { flags: ['awaiting_confirmation'] }), '/api/projects': PROJECTS,
+    'POST /api/tasks/DEMO-6/confirm-done': taskView(6, 'done'), 'POST /api/tasks/DEMO-11/confirm-done': taskView(11, 'done') })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  await screen.findByRole('heading', { level: 1, name: 'Demo rollout' })
+  expect(brief().querySelector('.eb-confirm-q')!.textContent).toBe('The agents say tasks 6, 11 are done. Are they?')
+  await userEvent.click(within(brief()).getByRole('button', { name: 'Confirm done' }))
+  await waitFor(() => expect(f.mock.calls.filter((c) => String(c[0]).endsWith('/confirm-done')).map((c) => c[0]))
+    .toEqual(['/api/tasks/DEMO-6/confirm-done', '/api/tasks/DEMO-11/confirm-done']))
+})
+
+it('test_no_confirm_line_or_button_without_the_flag', async () => {
+  await open()
+  expect(brief().querySelector('.eb-confirm-q')).toBeNull()
+  expect(within(brief()).queryByRole('button', { name: 'Confirm done' })).toBeNull()
 })

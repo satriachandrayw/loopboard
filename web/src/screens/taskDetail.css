@@ -355,6 +355,8 @@ section.panel-you { border-color: var(--you); }
 .eb-next a:hover { color: var(--td-blue); text-decoration: underline; }
 .eb-action { border-top: 1px solid var(--line); }
 .eb-action .btn { font-size: 13px; padding: 6px 14px; }
+.eb-confirm-q { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; }
+.eb-confirm-q a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Tasks: a head per status, then one row per task, all of it a link to the task. */
 .et-list { margin: 0; padding: 0; list-style: none; }

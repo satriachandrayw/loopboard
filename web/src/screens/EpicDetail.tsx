@@ -82,10 +82,13 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const [details, setDetails] = useState(false)
   const notes = useNoteConfig()
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
-  const confirm = async () => {
+  // Confirms the tasks an agent marked done, one by one, through the route the task page uses: the flag on the epic
+  // comes from them, and the epic's own confirm-done only counts for an epic with no tasks (#40).
+  const confirm = async (keys: string[]) => {
     try {
-      await apiPost(`/api/epics/${k}/confirm-done`)
+      for (const key of keys) await apiPost(`/api/tasks/${encodeURIComponent(key)}/confirm-done`)
       await load()
+      announceChange()
     } catch (e) {
       if (e instanceof AuthError) setNeedsAuth(true)
       else setError('Confirm failed.')
@@ -145,9 +148,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               <p className="ep-sub">{`${epic.key} · ${projects?.find((p) => p.key === epic.project_key)?.name ?? epic.project_key}`}</p>
             </div>
             <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now}
-              action={epic.flags.includes('awaiting_confirmation') && (
-                <button type="button" className="btn" onClick={() => void confirm()}>Confirm done</button>
-              )} />
+              onConfirm={(keys) => void confirm(keys)} />
             <EpicTasks tasks={tasks} done={epic.progress.done} total={epic.progress.total} narrow={!wide}
               onAdd={() => setAdding(true)} now={now} />
             <TaskActivity rows={activity} total={activity.length} keys={wide ? 'full' : 'short'} newestFirst

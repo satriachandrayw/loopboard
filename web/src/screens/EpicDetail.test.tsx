@@ -15,7 +15,9 @@ function detail(flags: string[] = []) {
     tasks: [
       taskView(1, 'todo', { summary: 'T-todo' }),
       taskView(2, 'in_progress', { summary: 'T-prog', links_summary: { kanban: { count: 1, state: 'running' }, github: { count: 2, state: 'open' } } }),
-      taskView(4, 'review', { summary: 'T-review', waiting_on: 'human:owner', owner: 'owner' }),
+      // the task an agent marked done puts `awaiting_confirmation` on the epic
+      taskView(4, 'review', { summary: 'T-review', waiting_on: 'human:owner', owner: 'owner',
+        flags: flags.filter((f) => f === 'awaiting_confirmation') }),
     ],
     events: [
       { id: 2, at: 200, actor: 'a', via: 'api', kind: 'stall.cleared', payload: {} },
@@ -70,7 +72,9 @@ it('test_confirm_done_only_when_awaiting_confirmation_and_posts', async () => {
   vi.stubGlobal('fetch', f)
   render(<EpicDetail epicKey="DEMO-E1" />)
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm done' }))
-  await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/epics/DEMO-E1/confirm-done' && c[1]?.method === 'POST')).toBe(true))
+  // the task's own confirm (the epic's only counts for an epic with no tasks), never the epic's
+  await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/tasks/DEMO-4/confirm-done' && c[1]?.method === 'POST')).toBe(true))
+  expect(f.mock.calls.some((c) => c[0] === '/api/epics/DEMO-E1/confirm-done')).toBe(false)
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm done' })).toBeNull())
 })
 
