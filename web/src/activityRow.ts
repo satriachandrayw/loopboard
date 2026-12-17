@@ -29,9 +29,14 @@ export function prRepos(links: TaskLink[]): number {
   return new Set(links.filter((l) => l.source === 'github').map((l) => REPO_NUM.exec(l.external_id)?.[1] ?? l.external_id)).size
 }
 
+// An Orca item's id is `<bot>#<n>`, a worker's `<bot>#<n>/<dispatch>`: named in plain words by the item's number.
+const ORCA_ID = /^(?:[^#/]+#)?(\d+)(\/.+)?$/
+
 function shortName(source: string, externalId: string | null | undefined, repos: number): string {
   const kind = SHORT[source] ?? source
   if (!externalId) return kind
+  const o = source === 'orca' ? ORCA_ID.exec(externalId) : null
+  if (o) return `Orca item ${o[1]}${o[2] ? ', worker' : ''}`
   const m = NUMBERED.has(source) ? REPO_NUM.exec(externalId) : null
   return `${kind} ${m && repos <= 1 ? `#${m[2]}` : externalId}`
 }

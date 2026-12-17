@@ -165,6 +165,12 @@ export function rewriteOf(payload: Record<string, unknown> | null | undefined): 
 // What a source's item is called: `kanban` -> Kanban card.
 export const itemKind = (source: string): string => ITEM_KIND[source] ?? `${words(source)} item`
 
+// A task's origin (`<source>:<external id>`): an Orca item reads in plain words (#9), anything else as stored.
+function originName(origin: string): string {
+  const m = /^orca:(?:[^#/]+#)?(\d+)(\/.+)?$/.exec(origin)
+  return m ? `Orca item ${m[1]}${m[2] ? ', worker' : ''}` : origin
+}
+
 function itemName(row: Extract<ActivityRow, { type: 'event' }>): string | null {
   const it = row.item
   if (!it) return null
@@ -197,7 +203,7 @@ export function describeActivity(row: ActivityRow): ActivityLine {
   switch (row.kind) {
     case 'task.created':
       out.what = 'Task created'
-      if (str(p.origin)) out.changes.push(`From ${p.origin}`)
+      if (str(p.origin)) out.changes.push(`From ${originName(String(p.origin))}`)
       break
     case 'task.status_changed': {
       const reason = str(p.reason)

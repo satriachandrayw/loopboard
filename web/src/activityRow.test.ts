@@ -20,9 +20,33 @@ it('test_connector_rows_are_short_and_untagged', () => {
     .toBe('PR #5 · Status: review → done · Store parties as rows')
   // Other sources keep their own id; a card is a card.
   const orca = { source: 'orca', title: 'Night walk', url: null, external_id: 'bot#4' }
-  expect(rowLine(ev('item.created', {}, { item: orca })).line).toBe('Orca bot#4 added · Night walk')
+  expect(rowLine(ev('item.created', {}, { item: orca })).line).toBe('Orca item 4 added · Night walk')
   const card = { source: 'kanban', title: 'Fix export', url: null, external_id: 't_9' }
   expect(rowLine(ev('item.linked', {}, { item: card })).line).toBe('Card t_9 linked · Fix export')
+})
+
+// An Orca item has no web address: its rows name it in plain words, number and title (#9), never the bot's
+// prefix or a dispatch id.
+it('test_orca_rows_name_the_item_in_plain_words', () => {
+  const item = { source: 'orca', title: 'Cards explain themselves', url: null, external_id: 'bot#108' }
+  const worker = { source: 'orca', title: 'Fix the cursor refusal', url: null, external_id: 'bot#108/ctx_0123abcd' }
+  expect(rowLine(ev('item.linked', {}, { item })).line).toBe('Orca item 108 linked · Cards explain themselves')
+  expect(rowLine(ev('item.created', {}, { item: worker })).line).toBe('Orca item 108, worker added · Fix the cursor refusal')
+  const line = (by: string, extra: Record<string, unknown>) => rowLine({
+    type: 'progress', id: 1, at: 100, item_id: 3, ref: 'e1', by, kind: 'comment', text: 'Push now (D-12)',
+    source: 'orca', external_id: 'bot#108', item, ...extra,
+  } as ActivityRow)
+  const his = line('human:owner', { ref: 'answer:e1' })
+  expect(his).toMatchObject({ line: 'Push now (D-12)', tag: 'You', detail: ['Comment on Orca item 108 · Cards explain themselves'] })
+  expect(his.href).toBeUndefined()
+  expect(line('Helper', {}).tag).toBe('Helper')
+  const report = line('coder', { kind: 'report', external_id: 'bot#108/ctx_0123abcd', item: worker })
+  expect(report.detail).toEqual(['Report on Orca item 108, worker · Fix the cursor refusal'])
+  // A task made from an Orca item says so in the same words; other origins read as before.
+  expect(rowLine(ev('task.created', { origin: 'orca:bot#108' })).line).toBe('Task created · From Orca item 108')
+  expect(rowLine(ev('task.created', { origin: 'kanban:t_9' })).line).toBe('Task created · From kanban:t_9')
+  // An id of another shape is kept as it is.
+  expect(rowLine(ev('item.created', {}, { item: { ...item, external_id: 'odd-id' } })).line).toBe('Orca odd-id added · Cards explain themselves')
 })
 
 it('test_repo_named_only_when_prs_span_repos', () => {

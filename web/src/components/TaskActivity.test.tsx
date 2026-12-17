@@ -105,8 +105,22 @@ it('test_progress_row_has_runner_tag', async () => {
   expect(row.querySelector('.act-icon')).toBeNull()
   // Opened: where it was written, and the link to the runner's record.
   await userEvent.click(line(row))
-  expect(row.querySelector('.act-detail')!.textContent).toContain('Comment on Orca 188 · Content plan')
-  expect((screen.getByRole('link', { name: 'Open Orca 188' }) as HTMLAnchorElement).href).toBe('https://x.test/188')
+  expect(row.querySelector('.act-detail')!.textContent).toContain('Comment on Orca item 188 · Content plan')
+  expect((screen.getByRole('link', { name: 'Open Orca item 188' }) as HTMLAnchorElement).href).toBe('https://x.test/188')
+})
+
+// His own lines on the item (#9) sit with the runner's, tagged You like his other rows; no link (no address).
+it('test_his_own_line_is_tagged_you', () => {
+  const { container } = show([
+    progress(2, 200, 'Push now (D-12)', { by: 'human:owner', ref: 'answer:e2', item: { source: 'orca', title: 'Content plan', url: null, external_id: '188' } }),
+    progress(1, 100, 'Queued the push.'),
+  ])
+  const [bot, his] = [...container.querySelectorAll('.act-row')]  // oldest first
+  expect(line(his).textContent).toBe('Push now (D-12)')
+  expect(his.querySelector('.act-tag')!.className).toBe('act-tag act-you')
+  expect(his.querySelector('.act-tag')!.textContent).toBe('You')
+  expect(bot.querySelector('.act-tag')!.textContent).toBe('Helper')
+  expect(his.querySelector('a')).toBeNull()
 })
 
 it('test_progress_row_kinds_read_plainly', async () => {
