@@ -371,7 +371,11 @@ an epic or without a goal; the default views (Tasks board, epic page) keep such 
 "Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
 task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
 (epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
-most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). 200, 404 unknown
+most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). A source whose links are in more than one state also
+carries `states`: `[{state, count}]`, each state once, open ones first (`running, waiting, review, open, blocked,
+todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1 waiting ·
+10 done`, issue #7); a source whose links share one state has no `states` and reads as before. `state` keeps its
+meaning for older readers. 200, 404 unknown
 project.
 
 Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,

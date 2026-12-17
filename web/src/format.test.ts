@@ -23,6 +23,18 @@ describe('linksText', () => {
     expect(linksText({ paperclip: { count: 2, state: 'done' } })).toBe('📎 2 Paperclip items done')
   })
 
+  // A source with links in more than one state leads with what is still open (#7, the owner's pick), so an item that
+  // waits beside its finished workers never reads "11 Orca links done" above the Waiting line.
+  it('leads with what is still open when a source has links in more than one state', () => {
+    const live = { count: 11, state: 'done', states: [{ state: 'waiting', count: 1 }, { state: 'done', count: 10 }] }
+    expect(linksText({ orca: live })).toBe('◎ 11 Orca links: 1 waiting · 10 done')
+    const busy = { count: 3, state: 'done', states: [{ state: 'running', count: 1 }, { state: 'done', count: 2 }] }
+    expect(linksText({ kanban: busy, github: { count: 1, state: 'merged' } }))
+      .toBe('🗂 3 cards: 1 running · 2 done · ⑂ 1 PR merged')
+    // a single state in `states` reads as today
+    expect(linksText({ orca: { count: 2, state: 'done', states: [{ state: 'done', count: 2 }] } })).toBe('◎ 2 Orca links done')
+  })
+
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
       .toBe('⑂ 1 PR merged · 3 other open')

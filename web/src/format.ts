@@ -1,3 +1,5 @@
+import type { LinkSummary } from './types'
+
 const OPEN = new Set(['backlog', 'todo', 'in_progress', 'blocked', 'review'])
 
 // Ages as the mockups show them: now, 25m, 26h, 3d.
@@ -102,12 +104,14 @@ const LINK_WORDS: Record<string, [string, string, string]> = {
   paperclip: ['📎', 'Paperclip item', 'Paperclip items'],
 }
 
-// `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name.
-export function linksText(summary: Record<string, { count: number; state: string }>): string {
+// `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
+// (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
+export function linksText(summary: Record<string, LinkSummary>): string {
   return Object.entries(summary)
-    .map(([src, { count, state }]) => {
+    .map(([src, { count, state, states }]) => {
       const w = LINK_WORDS[src]
-      return w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]} ${state}` : `${count} ${src} ${state}`
+      const what = w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]}` : `${count} ${src}`
+      return states && states.length > 1 ? `${what}: ${states.map((s) => `${s.count} ${s.state}`).join(' · ')}` : `${what} ${state}`
     })
     .join(' · ')
 }
@@ -117,7 +121,7 @@ export const STATUS_TEXT: Record<string, string> = {
 }
 
 // One chip per source: `🗂 1 card done`, `⑂ 2 PRs merged`.
-export function linkChips(summary: Record<string, { count: number; state: string }>): string[] {
+export function linkChips(summary: Record<string, LinkSummary>): string[] {
   return Object.entries(summary).map(([src, s]) => linksText({ [src]: s }))
 }
 

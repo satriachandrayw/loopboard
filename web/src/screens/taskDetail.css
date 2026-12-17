@@ -76,6 +76,8 @@
 .prop dd > table.t { width: 100%; table-layout: auto; }
 .prop dd table.t td, .prop dd table.t a { overflow-wrap: break-word; word-break: normal; white-space: normal; }
 .prop dd table.t td:last-child { width: 1%; white-space: nowrap; }
+/* The links' count line (#7): what is still open first, above the rows. */
+.prop dd .links-count { margin: 0 0 6px; color: var(--mute); }
 
 /* Runner queue: what the owner sent back to the agent, and how far it got. */
 .runner-queue .td-none a { color: var(--acc); text-decoration: underline; }

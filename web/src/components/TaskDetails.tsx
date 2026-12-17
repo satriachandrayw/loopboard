@@ -26,6 +26,16 @@ function linkState(l: TaskLink): [string, string] {
   return [l.category.replaceAll('_', ' '), l.category]
 }
 
+// A source whose links are in more than one state (#7): the count line leads the rows, open states first.
+const mixed = (summary: TaskDetailResponse['links_summary'] | undefined) =>
+  Object.values(summary ?? {}).some((s) => (s.states?.length ?? 0) > 1)
+
+// Open links first, finished ones (done, canceled, merged) after, each group in its own order.
+const openFirst = (links: TaskLink[]) => {
+  const shut = (l: TaskLink) => !!l.merged_at || l.category === 'done' || l.category === 'canceled'
+  return [...links.filter((l) => !shut(l)), ...links.filter(shut)]
+}
+
 function LinkRows({ links }: { links: TaskLink[] }) {
   return (
     <table className="t">
@@ -140,7 +150,12 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
               </Prop>
             )}
             <Prop name="Links">
-              {t.links.length ? <LinkRows links={t.links} /> : (linksText(t.links_summary ?? {}) || 'No links yet. Status moves by hand.')}
+              {t.links.length ? (
+                <>
+                  {mixed(t.links_summary) && <p className="links-count">{linksText(t.links_summary)}</p>}
+                  <LinkRows links={openFirst(t.links)} />
+                </>
+              ) : (linksText(t.links_summary ?? {}) || 'No links yet. Status moves by hand.')}
             </Prop>
             <Prop name="Created">{fmtWib(t.created_at)}</Prop>
             <Prop name="Updated">{fmtWib(t.updated_at)}</Prop>

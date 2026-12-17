@@ -148,7 +148,9 @@ async def test_merge_moves_links_and_aliases_key(make_app, client_for):
     assert r.status_code == 200
     v = r.json()
     assert v["key"] == "DEMO-2" and v["refs"] == ["DEMO-1", "OPS-1"]
-    assert v["links_summary"] == {"kanban": {"count": 2, "state": "done"}}
+    # the review card is still open, so the line leads with it (issue #7); `state` stays the most advanced
+    assert v["links_summary"] == {"kanban": {"count": 2, "state": "done", "states": [
+        {"state": "review", "count": 1}, {"state": "done", "count": 1}]}}
     gone = await task_row(repo, "DEMO-1")
     assert (gone["status"], gone["merged_into"]) == ("canceled", v["id"])
     d = (await req(client_for, app, h, "GET", "/api/tasks/DEMO-1")).json()

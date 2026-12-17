@@ -242,7 +242,9 @@ export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
 
 export interface LinkSummary {
   count: number
-  state: string
+  state: string  // the most advanced state of the source's links
+  // Set when the links are in more than one state: each state with its count, open ones first (#7).
+  states?: { state: string; count: number }[]
 }
 
 // A task as the Tasks board and epic detail show it.

@@ -101,9 +101,10 @@ def test_a_link_with_a_known_wait_reads_waiting_not_running():
     assert links_summary([link(until=NOW + H, known=False)])["orca"]["state"] == "running"
     assert link_words({**link(known=False), "external_id": "bot#7"}) == "Orca item running"
     assert links_summary([link(until=NOW + H, waiting_on="agent:bot")])["orca"]["state"] == "running"
-    # a running worker beside the waiting item: the more advanced state, running, wins
+    # a running worker beside the waiting item: the more advanced state, running, wins, and leads the line
     worker = link(known=False, waiting_on="agent:bot", id_=2)
-    assert links_summary([waiting, worker]) == {"orca": {"count": 2, "state": "running"}}
+    assert links_summary([waiting, worker]) == {"orca": {"count": 2, "state": "running", "states": [
+        {"state": "running", "count": 1}, {"state": "waiting", "count": 1}]}}
     # a closed link never reads waiting
     assert links_summary([link(until=NOW + H, cat="done", waiting_on=None)])["orca"]["state"] == "done"
 
