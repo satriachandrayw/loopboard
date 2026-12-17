@@ -51,6 +51,8 @@
 .td-side .echip .ekey { flex: none; white-space: nowrap; }
 .prop dd > .stage-track { width: 100%; }
 .epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }
+/* A task row's On you and confirm signs stay amber: his turn (issue #37). */
+.epic-detail .flag.row-sign.flag-you { border-color: var(--you-line); color: var(--you); }
 .epic-tasks td.own { overflow-wrap: anywhere; }
 .td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
 .td-docs a { color: var(--acc); text-decoration: underline; }

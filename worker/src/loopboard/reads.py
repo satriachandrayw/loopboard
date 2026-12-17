@@ -56,6 +56,13 @@ DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(
                  "and si.external_id = substr(d.target, instr(d.target, ':') + 1) "
                  "left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
                  "left join epics e on e.id = d.epic_id")
+# A note in flight (GitHub issue #37): the task's newest nudge (`comment`) the agent has not acted on yet, as
+# {state: queued | delivered, runner, at}; `at` is when it was delivered, else when it was queued. A column of the
+# tasks select (load_tasks `with_notes`), so it costs no extra D1 call.
+NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 'queued' else 'delivered' end, "
+            "'runner', m.runner, 'at', coalesce(m.delivered_at, m.created_at)) from runner_messages m "
+            "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
+            "as note_flight")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
@@ -81,14 +88,16 @@ async def thresholds(repo) -> dict:
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
-                     with_epic=False, with_docs=False) -> list[dict]:
+                     with_epic=False, with_docs=False, with_notes=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
     with epic ids or keys, `open_only` (only tasks that may derive open, MAYBE_OPEN), `with_epic` (only
     tasks in an epic). `with_docs` (only for reads that show evidence; the ingest path never sets it) adds
     `docs`, `epic_docs` and `has_repo` to each row: one doc_links select and one select of the projects
-    that have a repo (_attach_docs)."""
+    that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
+    note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call."""
+    tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {NOTE_SQL} from tasks t ", 1) if with_notes else TASKS_SQL
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
         parts = [([f"{col} in ({_qs(len(p))})"], p) for p in chunks(vals)]
@@ -105,7 +114,7 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     parts = [((" where " + " and ".join(c + extra)) if c + extra else "", [*a, *extra_args]) for c, a in parts]
     tasks, items = [], []
     for where, args in parts:
-        tasks += await repo.query(TASKS_SQL + where + " order by t.project_id, t.seq", args)
+        tasks += await repo.query(tasks_sql + where + " order by t.project_id, t.seq", args)
         items += await repo.query(LINKS_SQL + where + " order by i.id", args)
     by_task: dict[int, list[dict]] = {}
     for i in items:
@@ -359,7 +368,17 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         **_needs_input(derived.asks),
         **_agent(items, now),
         **_wait(items, now),
+        **_note(task, derived),
     }, decisions_open)
+
+
+def _note(task, derived) -> dict:
+    """The open task's note in flight (NOTE_SQL, issue #37); absent with none, or when the read did not ask for it,
+    so a task reads as before."""
+    raw = task.get("note_flight")
+    if not raw or derived.status not in OPEN_TASK:
+        return {}
+    return {"note": json.loads(raw) if isinstance(raw, str) else raw}
 
 
 def _agent(items, now) -> dict:
@@ -1147,7 +1166,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     if e is None:
         return None
     th = await thresholds(repo)
-    rows = await load_tasks(repo, epic_ids=[e["id"]])
+    rows = await load_tasks(repo, epic_ids=[e["id"]], with_notes=True)
     epic_docs = await _attach_docs(repo, rows, epic_ids=[e["id"]])
     row = _epic_row(e, rows)
     d = _derive(row, now)
@@ -1321,7 +1340,7 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
         lanes.append(lane_of[eid])
     lane_of[None] = {"epic": None, "tasks": {c: [] for c in TASK_COLUMNS}}
     lanes.append(lane_of[None])
-    for row in await load_tasks(repo, project_id=p["id"], with_docs=True):
+    for row in await load_tasks(repo, project_id=p["id"], with_docs=True, with_notes=True):
         t, d = row["task"], row["derived"]
         lane = lane_of.get(t["epic_id"])
         if lane is None or d.status not in TASK_COLUMNS:

@@ -19,6 +19,8 @@ import { useProjects } from '../project'
 import { useApi } from '../useApi'
 import type { DocLink, EpicDetailResponse, Relation, TaskView } from '../types'
 import './taskDetail.css'
+import RowSign from '../components/RowSign'
+import { rowSign } from '../rowSign'
 
 const LINKS: ['home_url' | 'spec_url' | 'plan_url', string][] = [
   ['home_url', 'Home'],
@@ -88,6 +90,10 @@ function DocLinks({ docs, cfg }: { docs: DocLink[]; cfg: NoteConfig | null }) {
 }
 
 // One task in the epic's list: key, summary with its link chips, status and owner.
+// The epic's stalled flag, with how many of its tasks are stalled (#37); the flag alone when none is (its links
+// or its own activity are what went quiet).
+const stalledText = (n: number) => (n ? `stalled · ${n} ${n === 1 ? 'task' : 'tasks'}` : 'stalled')
+
 function TaskRow({ task }: { task: TaskView }) {
   const chips = linkChips(task.links_summary)
   return (
@@ -97,6 +103,7 @@ function TaskRow({ task }: { task: TaskView }) {
         <a href={taskHref(task.key)}>{task.summary}</a>
         <div className="chips-line">
           {chips.length ? chips.map((c) => <span key={c} className="chip-link">{c}</span>) : <span className="s">no links yet</span>}
+          <RowSign sign={rowSign(task)} />
         </div>
       </td>
       <td className="st"><span className={`status st-${task.status}`}>{STATUS_TEXT[task.status] ?? task.status}</span></td>
@@ -127,6 +134,8 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const tasks = Array.isArray(data?.tasks) ? data.tasks : []
   const backlog = tasks.filter((t) => t.in_backlog)
   const relations = epic && data ? relationLines(epic.id, tasks, data.relations ?? []) : []
+  // Which rows make the epic stalled (#37): the open tasks that are stalled themselves, counted on its flag.
+  const stalledKeys = tasks.filter((t) => t.stalled && !(t as { parked?: boolean }).parked && t.status !== 'done' && t.status !== 'canceled').map((t) => t.key)
   const kind = waitKind(epic?.waiting_on)
   const stageText = epic ? (epic.column === 'done' ? 'done' : epic.stage) : null
   const badge = epic ? projectBadgeColor(epic.project_key) : ''
@@ -159,7 +168,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               </section>
               {(epic.flags.length > 0 || epic.stalled) && (
                 <div className="foot">
-                  {epic.stalled && <span className="flag flag-red">stalled</span>}
+                  {epic.stalled && <span className="flag flag-red" title={stalledKeys.join(', ') || undefined}>{stalledText(stalledKeys.length)}</span>}
                   {epic.flags.map((f) => (
                     <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f}</span>
                   ))}
