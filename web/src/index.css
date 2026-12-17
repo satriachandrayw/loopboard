@@ -277,6 +277,12 @@ html, body, .app { touch-action: manipulation; }
 .typ.bug { background: var(--tint-red); color: var(--red); }
 .task-card .links { font-size: 10.5px; color: var(--mute); margin-top: 2px; }
 .task-card .ti { margin-bottom: 2px; }
+/* The decision a task waits on the owner for (#35): the code and the count on one line, the question cut at two. */
+.task-card .dec-ask { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin: 4px 0 0; font-size: 12px; line-height: 1.35; }
+.task-card .dec-code { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.task-card .dec-more { font-size: 11px; color: var(--mute); }
+.task-card .dec-q { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Tasks board card: key, coloured type and priority icons, 2-line title, goal, epic chip,
    soft label pills, owner and the flags that are set. Amber is only ever the `On you` flag. */

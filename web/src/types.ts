@@ -291,6 +291,9 @@ export interface TaskView {
   // Needs you; a stored human waiter without one is not "on you". Both absent from older servers.
   in_backlog?: boolean
   waits_on_you?: boolean
+  // An open decision for the owner linked to the open task (GitHub issue #35): the newest one and how many are open.
+  // It makes the task wait on him (`waits_on_you`) whatever its stored waiter; absent without one.
+  decision_ask?: DecisionAsk
   // The heartbeat (design F § The heartbeat marker): present once a Kanban or Orca link of the task carries a beat
   // (connectors' `send_beat`); absent, the page keeps the links-only Running / Not running marker.
   agent_state?: AgentState
@@ -546,6 +549,13 @@ export interface TaskDetailResponse extends TaskView {
 
 // The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
 export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | 'merge' | 'close' | 'validate' | 'comment'
+
+export interface DecisionAsk {
+  reply_code: string
+  question: string
+  asked_at: number
+  open: number
+}
 
 export interface RunnerMessage {
   id: number

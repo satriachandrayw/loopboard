@@ -5,7 +5,7 @@ import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, onYou as waitsOnYou, parkedText, quietWait, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
-import type { TaskView } from '../types'
+import type { DecisionAsk as DecisionAskView, TaskView } from '../types'
 import { waitLabel, waitTail } from '../waitLabel'
 import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
@@ -47,6 +47,11 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
   }
+  // An open decision for the owner (#35): the task waits on him, whatever its stored waiter or booked check.
+  if (task.decision_ask) {
+    const asked = ageSince(task.decision_ask.asked_at, nowSeconds)
+    return <span className="wait-human text-you">{`you${asked ? ` · ${asked}` : ''}`}</span>
+  }
   if (task.parked) return <span className="wait-parked">{task.waiting_since == null ? 'parked' : parkedText(task.waiting_since, nowSeconds)}</span>
   // A scheduled wait (#7): what it waits on and when the next check is, in place of the waiter and its age.
   if (task.wait) {
@@ -70,6 +75,18 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
       {`${who(task.waiting_on)}${age ? ' · ' : ''}`}
       {age && (task.stalled && !task.parked ? <span className="stl">{age}</span> : age)}
     </span>
+  )
+}
+
+// The decision the task waits on the owner for (#35), in place of the open-decisions count: its code (and how many
+// more are open) on their own line, so the clamp on the question never cuts them.
+function DecisionAsk({ ask }: { ask: DecisionAskView }) {
+  return (
+    <p className="dec-ask" title={`${ask.reply_code}: ${ask.question}`}>
+      <span className="dec-code">{ask.reply_code}</span>
+      {ask.open > 1 && <span className="dec-more">{`+${ask.open - 1} more`}</span>}
+      <span className="dec-q">{ask.question}</span>
+    </p>
   )
 }
 
@@ -130,7 +147,8 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
         <span />
         <Waiting task={task} nowSeconds={nowSeconds} />
       </div>
-      {(task.decisions_open ?? 0) > 0 && <p className="decisions-open">{task.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(task.decisions_open))}</p>}
+      {task.decision_ask ? <DecisionAsk ask={task.decision_ask} />
+        : (task.decisions_open ?? 0) > 0 && <p className="decisions-open">{task.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(task.decisions_open))}</p>}
       {(task.owner || onYou || stalled || task.flags.length > 0) && (
         <div className="foot">
           {task.owner && (

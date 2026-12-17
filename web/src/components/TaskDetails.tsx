@@ -135,7 +135,9 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
             </Prop>
             <Prop name="Owner">{t.owner || '—'}</Prop>
             <Prop name="Waiting on">
-              {t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : '—'}
+              {/* An open decision for the owner (#35): the task waits on him, whatever waiter its source stored. */}
+              {t.decision_ask ? <span className="wait-human">you</span>
+                : t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : '—'}
             </Prop>
             <Prop name="Project"><span className="pbadge" style={{ background: badge }} aria-hidden="true">{t.project_key.slice(0, 1)}</span>{` ${t.project_key}`}</Prop>
             <Prop name="Epic">{t.epic_key ? epicChip : 'No epic'}</Prop>
