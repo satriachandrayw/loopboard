@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { EPIC_MOVES, epicOnYou, orderGroups, taskOnYou, useListFold } from '../boardList'
-import { epicHref, FLAG_TEXT, RED_FLAGS, REVIEW_LIMIT, taskHref } from '../format'
+import { ageSince, epicHref, FLAG_TEXT, onYou, RED_FLAGS, REVIEW_LIMIT, taskHref, waitKind } from '../format'
 import { rowSign } from '../rowSign'
 import type { Card, ColumnData, TaskLane, TaskView } from '../types'
 import { Waiting as EpicWaiting } from './Card'
@@ -13,6 +13,18 @@ import { Waiting as TaskWaiting } from './TaskCard'
 // sign and what it waits on.
 
 const shortKey = (key: string) => key.slice(key.lastIndexOf('-') + 1)
+
+// After an On you sign the waiting line drops the "you" it would repeat and keeps only how long (the mockup's rule).
+function YouAge({ since, stalled, nowSeconds }: { since: number | null | undefined; stalled: boolean; nowSeconds: number }) {
+  const age = ageSince(since, nowSeconds)
+  if (!age) return null
+  return <span className="wait-human text-you">{stalled ? <span className="stl">{age}</span> : age}</span>
+}
+
+// The task card's waiting line reads "you · age" exactly here (TaskCard's Waiting): a decision ask, or a human waiter
+// with a question of its own, on open work that is neither parked nor on a scheduled wait.
+const taskSaysYou = (t: TaskView & { parked?: boolean }) =>
+  t.status !== 'done' && (!!t.decision_ask || (!t.parked && !t.wait && waitKind(t.waiting_on) === 'human' && onYou(t)))
 
 function open(href: string) {
   return (e: MouseEvent) => {
@@ -56,7 +68,9 @@ function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number;
           {epicOnYou(card) && <span className="flag flag-you">On you</span>}
           {card.stalled && card.column !== 'backlog' && <span className="flag flag-red">Stalled</span>}
           {pills.map((p) => <span key={p.id} className={`flag flag-${p.id}${p.red ? ' flag-red' : ''}`}>{p.text}</span>)}
-          <EpicWaiting card={card} nowSeconds={nowSeconds} />
+          {epicOnYou(card)
+            ? <YouAge since={card.waiting_since} stalled={card.stalled} nowSeconds={nowSeconds} />
+            : <EpicWaiting card={card} nowSeconds={nowSeconds} />}
         </div>
       </div>
       {moves.length > 0 && (
@@ -66,7 +80,7 @@ function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number;
   )
 }
 
-function TaskRow({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
+function TaskRow({ task, nowSeconds }: { task: TaskView & { parked?: boolean }; nowSeconds: number }) {
   const sign = rowSign(task, nowSeconds)
   return (
     <article className="blist-r" onClick={open(taskHref(task.key))}>
@@ -76,7 +90,9 @@ function TaskRow({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
           <span className="key" title={task.key}>{shortKey(task.key)}</span>
           {/* a scheduled wait's sign repeats the waiting line, which also says when: keep the line */}
           {sign && !(sign.kind === 'waiting' && task.wait) && <RowSign sign={sign} />}
-          <TaskWaiting task={task} nowSeconds={nowSeconds} />
+          {sign?.kind === 'you' && taskSaysYou(task)
+            ? <YouAge since={task.decision_ask ? task.decision_ask.asked_at : task.waiting_since} stalled={!task.decision_ask && task.stalled && !task.parked} nowSeconds={nowSeconds} />
+            : <TaskWaiting task={task} nowSeconds={nowSeconds} />}
         </div>
       </div>
     </article>

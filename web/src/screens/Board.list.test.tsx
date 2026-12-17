@@ -55,7 +55,8 @@ it('test_phone_epic_row_carries_key_progress_signs_and_waiting', async () => {
   expect(row.querySelector('.key')!.textContent).toBe('E4')
   expect(row.textContent).toContain('0/1')
   expect(within(row).getByText('On you').className).toContain('flag-you')
-  expect(row.querySelector('.wait-human')!.textContent).toBe('you · 2h')
+  // the waiting line keeps only the age: the sign already says it is on him
+  expect(row.querySelector('.wait-human')!.textContent).toBe('2h')
   const stalled = (screen.getByText('Epic 3')).closest('.blist-r') as HTMLElement
   expect(within(stalled).getByText('Stalled').className).toContain('flag-red')
   expect(screen.getByRole('link', { name: 'Epic 4' }).getAttribute('href')).toBe('#/epic/DEMO-E4')
@@ -127,6 +128,8 @@ it('test_phone_epic_task_board_is_one_list_with_every_open_card', async () => {
   expect(group('todo').querySelector('.blist-h .count')!.textContent).toBe('2')
   expect(youLine('review')).toBe('1 waiting on you')
   expect(group('review').querySelectorAll('.blist-r .flag-you')).toHaveLength(1)
+  // On you is not followed by "you · ..." again
+  expect(group('review').querySelector('.blist-r .blist-m')!.textContent).not.toMatch(/On you.*you/)
   const build = screen.getByText('Build it').closest('.blist-r') as HTMLElement
   expect(build.querySelector('.key')!.textContent).toBe('3')
   expect(build.querySelector('.row-sign')!.textContent).toBe('Stalled')
