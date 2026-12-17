@@ -48,9 +48,10 @@ it('test_stalled_class_and_red_age', () => {
 
 it('test_flag_pills_with_blocked_in_red', () => {
   const { container } = show({ flags: ['awaiting_approval', 'awaiting_confirmation', 'blocked_needs_input', 'blocked', 'merged_not_live'], review_owner: 'human' })
-  for (const t of ['awaiting your approval', 'awaiting your confirmation', 'blocked: needs your input', 'blocked', 'merged, not live', 'review · you'])
+  for (const t of ['awaiting your approval', 'awaiting your confirmation', 'needs you', 'blocked', 'merged, not live', 'review · you'])
     expect(screen.getByText(t).classList.contains('flag')).toBe(true)
-  expect(container.querySelector('.flag-blocked_needs_input.flag-red')).not.toBeNull()
+  // Waiting on his input is his turn, not stuck: not red (issue #35).
+  expect(container.querySelector('.flag-blocked_needs_input.flag-red')).toBeNull()
   expect(container.querySelector('.flag-blocked.flag-red')).not.toBeNull()
   expect(container.querySelector('.flag-awaiting_approval.flag-red')).toBeNull()
 })

@@ -38,6 +38,7 @@ REASONS = {
     "review": "Review: a linked item is in review",
     "done": "Done: every linked item is done",
     "blocked": "In progress: a linked item is blocked",
+    "blocked_on_you": "In progress: a linked item waits on you",
     "todo": "Todo: linked items haven't started",
 }
 
@@ -91,14 +92,18 @@ def _input_text(i: dict) -> str:
     return f"{i.get('source')} {i.get('external_id')} needs your input"
 
 
+def _on_his_input(i: dict) -> bool:
+    """A link blocked for the human's input and waiting on him (an Orca Needs-you item, a Kanban card)."""
+    return i.get("blocked_reason") == "needs_input" and _human(i.get("waiting_on"))
+
+
 def task_asks(task: dict, items: list[dict]) -> list[dict]:
     """What an open task asks the human, as the "needs your input" label lists it: its stored question
     (answered on the task), else a live item blocked on his input (an Orca Needs-you item, a Kanban card),
     else an open PR waiting on him. [] when nothing here is his to answer, even if the task waits on him."""
     links = live_links(items)
     human = _human(task.get("waiting_on"))
-    needs = [i for i in links if effective_category(i) == "blocked" and i.get("blocked_reason") == "needs_input"
-             and _human(i.get("waiting_on"))]
+    needs = [i for i in links if effective_category(i) == "blocked" and _on_his_input(i)]
     # A question whose decision was answered here (or moved on) waits on the agent now, as in Needs you.
     asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
     if asked and (human or needs):
@@ -122,6 +127,13 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     if d.asks:
         at = d.flags.index("blocked") + 1 if "blocked" in d.flags else len(d.flags)
         d.flags.insert(at, "blocked_needs_input")
+        # Blocked only because it waits on his input (issue #35): his turn, not stuck, so the label he reads says
+        # it once ("needs you"), not "blocked" beside it. A link blocked on anything else keeps `blocked`.
+        if "blocked" in d.flags and all(_on_his_input(i) for i in live_links(items)
+                                        if effective_category(i) == "blocked"):
+            d.flags.remove("blocked")
+            if d.reason == REASONS["blocked"]:
+                d.reason = REASONS["blocked_on_you"]
     else:
         d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question")
                         and "awaiting_confirmation" not in d.flags

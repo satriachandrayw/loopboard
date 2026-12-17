@@ -1,7 +1,7 @@
 export type WaitingGroup = 'agent' | 'human' | 'source'
 export type ColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
 
-// One task behind the "blocked: needs your input" label: its question, the open PR waiting on you, or the
+// One task behind the "needs you" label (flag blocked_needs_input): its question, the open PR waiting on you, or the
 // ask of an item blocked on you (an Orca Needs-you item, a Kanban card), and where to answer it.
 export interface NeedsInputAsk {
   task_key: string
@@ -45,7 +45,7 @@ export interface Card {
   change_type_confidence?: number | null
   // The filing template parts it misses (GET /api/format rules).
   format_missing?: string[]
-  // What its "needs your input" label stands for; absent when nothing is asked.
+  // What its "needs you" label stands for; absent when nothing is asked.
   needs_input?: NeedsInputAsk[]
 }
 

@@ -71,12 +71,13 @@ export const announceChange = () => window.dispatchEvent(new Event(REFRESH_EVENT
 export const FLAG_TEXT: Record<string, string> = {
   awaiting_approval: 'awaiting your approval',
   awaiting_confirmation: 'awaiting your confirmation',
-  blocked_needs_input: 'blocked: needs your input',
+  // Waiting on his input (issue #35): his turn, not stuck. The Worker drops `blocked` when this is the only block.
+  blocked_needs_input: 'needs you',
   blocked: 'blocked',
   merged_not_live: 'merged, not live',
 }
-// Blocked flags are red; the rest are neutral (amber is reserved for the On you tag).
-export const RED_FLAGS = new Set(['blocked', 'blocked_needs_input'])
+// Blocked is red; the rest are neutral (amber is reserved for the On you tag).
+export const RED_FLAGS = new Set(['blocked'])
 
 export const epicHref = (key: string) => `#/epic/${encodeURIComponent(key)}`
 

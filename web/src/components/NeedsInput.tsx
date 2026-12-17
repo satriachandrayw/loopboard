@@ -35,7 +35,7 @@ function Where({ ask, here }: { ask: NeedsInputAsk; here: boolean }) {
   return ask.url ? external(ask.url, text) : <span className="ni-where">{text}</span>
 }
 
-// What the "blocked: needs your input" label stands for: each asking task, its question (or PR, or the
+// What the "needs you" label (flag blocked_needs_input) stands for: each asking task, its question (or PR, or the
 // item's ask) and one place to answer it. `here` is the task whose page this is (its key is not linked);
 // `keys` false drops the task keys (a task's own card, where the key is the card's).
 export default function NeedsInput({ asks, here, keys = true }: { asks: NeedsInputAsk[] | undefined; here?: string; keys?: boolean }) {

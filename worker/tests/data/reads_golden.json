@@ -3795,7 +3795,6 @@
       "flags": [
        "awaiting_confirmation",
        "blocked_needs_input",
-       "blocked",
        "merged_not_live"
       ],
       "review_owner": null,
@@ -4112,7 +4111,6 @@
       "flags": [
        "awaiting_confirmation",
        "blocked_needs_input",
-       "blocked",
        "merged_not_live"
       ],
       "review_owner": null,

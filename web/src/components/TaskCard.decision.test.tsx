@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import TaskCard from './TaskCard'
 import { taskView } from '../test/api'
 import type { TaskView } from '../types'
+import css from '../index.css?raw'
 
 // A task with an open decision for the owner waits on him (GitHub issue #35): the card says so, with the question in
 // view, instead of the agent's name. The Worker decides it (`decision_ask`, `waits_on_you`); answered, the card reads
@@ -40,6 +41,26 @@ it('test_a_scheduled_wait_gives_way_to_the_decision', () => {
     wait: { what: 'CI on #459', until: NOW + 3600, event: null, state: 'booked' } })
   expect(container.querySelector('.wait-sched')).toBeNull()
   expect(container.querySelector('.w')!.textContent).toBe('you · 4m')
+})
+
+it('test_blocked_on_his_input_says_needs_you_once', () => {
+  // The Worker drops `blocked` when the only block is his input; the label that stays reads "needs you", not red.
+  const { container } = show({ flags: ['blocked_needs_input'], waits_on_you: true, needs_input: [] })
+  const chips = [...container.querySelectorAll('.foot .flag')].map((f) => f.textContent)
+  expect(chips).toEqual(['On you', 'needs you'])
+  expect(container.querySelector('.flag-blocked_needs_input')!.classList.contains('flag-red')).toBe(false)
+  expect(container.textContent).not.toMatch(/blocked/)
+})
+
+it('test_the_list_under_needs_you_is_not_red_either', () => {
+  expect(css).toContain('.needs-input li { padding-left: 8px; border-left: 2px solid var(--line);')
+})
+
+it('test_blocked_on_something_else_stays_blocked_and_red', () => {
+  const { container } = show({ flags: ['blocked'] })
+  const chip = container.querySelector('.foot .flag-blocked')!
+  expect(chip.textContent).toBe('blocked')
+  expect(chip.classList.contains('flag-red')).toBe(true)
 })
 
 it('test_answered_the_card_reads_as_before', () => {

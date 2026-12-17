@@ -40,7 +40,7 @@ def test_orca_needs_you_item_asks_its_question_before_the_pr():
     d = derive_task(tk("APP-3"), [it("github", "owner/app#238", "review", waiting="human:owner", url=PR_URL),
                                   it("orca", "bot#105", "blocked", waiting="human:owner", blocked="needs_input",
                                      next_step=ORCA_ASK)])
-    assert d.flags == ["blocked", "blocked_needs_input"]
+    assert d.flags == ["blocked_needs_input"]
     assert d.asks == [{"task_key": "APP-3", "kind": "input", "text": ORCA_ASK, "source": "orca",
                        "ref": "bot#105", "url": None}]
 

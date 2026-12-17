@@ -218,6 +218,11 @@ waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_cla
 change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
 for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
 
+A task whose only blocked links are ones blocked for the owner's input (reason `needs_input`, waiting on a human)
+carries `blocked_needs_input` without `blocked` (issue #35): it is his turn, not stuck, so the web shows one
+"needs you" label, not "blocked" beside it, and its `reason` reads `In progress: a linked item waits on you`. A link
+blocked on anything else (or waiting on him with another reason) keeps `blocked`. Epic flags follow from their tasks.
+
 `needs_input` (only when its `flags` hold `blocked_needs_input`) says what that label stands for: one
 `{task_key, kind, text, source, ref, url}` per open task that asks the human something, in task order. A task
 asks (first match wins): `question`, its stored question while the task or a blocked-on-input link waits on
