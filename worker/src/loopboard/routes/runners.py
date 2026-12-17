@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from loopboard import runner_queue as rq
 from loopboard.app import get_bump_agents, get_now, get_nudge_enabled, get_repo
 from loopboard.auth import Principal, require
+from loopboard.recompute import recompute_epics
 
 router = APIRouter()
 
@@ -80,11 +81,17 @@ def runner_token():
 
 
 async def _task(repo, key: str) -> dict:
-    t = await repo.first("select id, key, origin_item_id, merged_into, waiting_on, status from tasks where key = ?",
-                         (key,))
+    t = await repo.first("select id, key, origin_item_id, merged_into, waiting_on, status, done_confirmed_at, "
+                         "done_over_links_at, epic_id from tasks where key = ?", (key,))
     if t is None:
         raise HTTPException(404, f"task {key} not found")
     return t
+
+
+def _awaiting(request: Request, t: dict, links: list[dict]) -> bool:
+    """A task waiting for the owner's Confirm done takes a note (issue #36) only while both the nudge and the bump box
+    are on; with either off, every read and refusal is the one before."""
+    return get_nudge_enabled(request) and get_bump_agents(request) is not None and rq.awaits_confirm(t, links)
 
 
 def _base(request: Request) -> str:
@@ -95,8 +102,10 @@ def _base(request: Request) -> str:
 async def task_messages(key: str, request: Request, p: Principal = require("read"), repo=Depends(get_repo)):
     t = await _task(repo, key)
     links = await rq.task_links(repo, t)
-    # With the bump box on (BUMP_AGENTS), a task no runner record owns names who its nudge reaches, or why nobody.
-    owner, bump = rq.bump_read(t, links, rq.owner_of(links, t["origin_item_id"]), get_bump_agents(request))
+    # With the bump box on (BUMP_AGENTS), a task no runner record owns names who its nudge reaches, or why nobody;
+    # with the nudge on too, so does a task waiting for the owner's Confirm done (issue #36).
+    owner, bump = rq.bump_read(t, links, rq.owner_of(links, t["origin_item_id"]), get_bump_agents(request),
+                               awaiting=_awaiting(request, t, links))
     msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50,
                           base=_base(request))
     return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs, **bump}
@@ -131,7 +140,7 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
             raise HTTPException(409, "tracked_only")
         if route["runner"] is None and body.kind == "comment":
             # The bump box: a nudge on a task with no runner record goes to Hermes as the task itself.
-            bump = rq.bump_of(t, get_bump_agents(request))
+            bump = rq.bump_of(t, get_bump_agents(request), awaiting=_awaiting(request, t, links))
             if bump is not None and bump["runner"]:
                 route = {**route, "runner": bump["runner"], "target": bump["target"]}
         if route["runner"] is None:
@@ -147,8 +156,15 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
     payload = {"kind": body.kind, "message": mid, "runner": route["runner"], "target": route["target"]}
     if route["pr"]:
         payload["pr"] = route["pr"]
-    sql, args = rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now)
-    await repo.execute(sql, args)
+    queued = rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now)
+    if body.kind == "comment" and _awaiting(request, t, links):
+        # A note on a task waiting for his Confirm done says it is not done (issue #36): the task goes back to in
+        # progress, waiting on its agent, until the agent reports done again. The status row goes first, so the
+        # note stays the newest row of the task.
+        await repo.batch([*rq.reopen_stmts(t, mid, actor=p.name, now=now), queued])
+        await recompute_epics(repo, {t["epic_id"]} - {None}, actor=p.name, via="api", now=now)
+    else:
+        await repo.execute(*queued)
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request))
     return out
 

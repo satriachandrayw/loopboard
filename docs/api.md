@@ -1214,6 +1214,16 @@ to `paperclip`, or one missing from the map, gets no runner (409 `no_runner`, as
 1,500 characters), `task_url` (the task's page) and `task_notes` (the task's doc links as `{"kind", "ref", "title",
 "role"}`, never the notes' text). No other message carries these keys.
 
+A note on a task waiting for the owner's Confirm done (GitHub issue #36): an agent's done on a task with no live
+link is stored `done` and waits for a human to confirm (`awaiting_confirmation`). While both `NUDGE_ENABLED` and
+`BUMP_AGENTS` are on, such a task counts as open for a `comment`: with a runner record it goes to that record's
+runner, as any nudge; without one, the bump box's rule above applies (Hermes, target `task:<KEY>`). The `comment`
+also moves the task back to `in_progress` (still waiting on its agent) and records a `task.status_changed` event
+(`{"from": "done", "to": "in_progress", "reason": "a note says what is missing", "note": <message id>}`) before its
+`task.message_queued`, so the task leaves Needs you until the agent reports done again (the agent's own
+[POST /api/tasks/{key}/status](#post-apitaskskeystatus) `done` brings the confirm back). With either switch off,
+such a task answers as before.
+
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
 "acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
@@ -1243,7 +1253,8 @@ link) for a Paperclip task. `can_send` says whether this caller may queue (a hum
 `human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
 While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
 - an open task with no runner record that waits on a mapped agent: `runner` `hermes`, `target` `task:<KEY>`, plus
-  `"unlinked": true` and `"agent"` (the name from `waiting_on`);
+  `"unlinked": true` and `"agent"` (the name from `waiting_on`); with the nudge on too, a task waiting for the
+  owner's Confirm done counts as open here (see [Runner queue](#runner-queue));
 - one that waits on an agent mapped to `paperclip` or not in the map: `"no_runner": "paperclip" | "unknown"`,
   `"agent"`, and `"source_status"`; `source_url` is then the record's link;
 - a Paperclip task (`tracked_only`): `"agent"` (null when it waits on no agent) and `"source_status"`.

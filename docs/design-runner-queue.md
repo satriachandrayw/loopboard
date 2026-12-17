@@ -50,6 +50,17 @@ each.
 It ships switched off behind the Worker var `NUDGE_ENABLED` (409 `nudge_off` until it is `true`), because a runner
 that does not know the kind reads it as a send-back. The runner change ships first, then the switch.
 
+### A task waiting for the owner's Confirm done (GitHub issue #36)
+
+An agent's done on a task with no live link waits for the owner to confirm it. The Confirm card says "Press
+Confirm done, or tell your agent what is missing", so the same nudge box sits under it: with a runner record the
+note takes the nudge path; with none, the bump box's (Hermes opens a `[KEY]` card for the task); where no runner
+carries a note (a Paperclip agent, an agent no runner takes), the box shows disabled and the card's line says where
+to tell the agent instead. The box asks what is missing and never offers Continue. Sending the note moves the task
+back to in progress, waiting on its agent, so it leaves Needs you until the agent reports done again; once the
+agent's new card links, the card decides, as for every linked task. The Needs you row of such a task links to the
+task page. All of it needs both `NUDGE_ENABLED` and `BUMP_AGENTS`; with either off, the page and API are unchanged.
+
 ## Who owns a task
 
 The task's origin item decides first; else its newest open link that a runner owns; else nobody.

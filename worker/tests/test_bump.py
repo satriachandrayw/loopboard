@@ -113,7 +113,8 @@ async def test_linked_human_and_closed_tasks_read_as_before(make_app, client_for
     for repo in (repo_on, repo_off):
         keys = await seed(repo)
         e = (await repo.first("select id from epics"))["id"]
-        await mk_task(repo, epic_id=e, waiting_on="agent:builder", status="done")
+        # confirmed done: closed for good (one waiting for the owner's confirm still takes a note, issue #36)
+        await mk_task(repo, epic_id=e, waiting_on="agent:builder", status="done", confirmed=5)
     done = "DEMO-6"
     async with client_for(on) as a, client_for(off) as b:
         for key in (keys["card"], keys["human"], done):
