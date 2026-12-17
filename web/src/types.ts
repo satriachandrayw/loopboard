@@ -230,12 +230,19 @@ export interface EpicDetailResponse {
     home_url?: string | null
     spec_url?: string | null
     plan_url?: string | null
+    // Since when the epic is stalled (issue #40): set only while it reads as stalled; absent from older servers.
+    stalled_since?: number | null
   }
   tasks: TaskView[]
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]
   docs?: DocLink[]  // the epic's own doc links
+  // Events, decisions and runner lines, newest first, each with the task it is about (`task_key`) and `sync` on the
+  // sync changes the page folds (issue #40); absent from older servers.
+  activity?: ActivityRow[]
+  // The newest row that says where the epic's work stands (the task page's Last rule); null when none.
+  last?: ActivityRow | null
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
@@ -303,6 +310,9 @@ export interface TaskView {
   // A note in flight (GitHub issue #37): the open task's newest nudge its agent has not acted on, on the epic page
   // and the tasks board only; absent otherwise.
   note?: TaskNote
+  // The epic read only (issue #40): when an open task of an open epic last made real progress, set when that is
+  // longer ago than the status page's forgotten window; absent otherwise.
+  no_progress_since?: number
 }
 
 // `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
@@ -495,11 +505,13 @@ export type ActivityRow =
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
         reply?: string | null }
-      // Set on a sync change only while the read shows them (`changes=all`).
+      // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
+      // The epic read: the task the row is about (null for the epic's own rows).
+      task_key?: string | null
     } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
-  | ProgressRow
+  | (ProgressRow & { task_key?: string | null })
 
 // One line a runner wrote on its own record (an Orca comment or report, a Kanban comment, result or block reason),
 // shown as the runner wrote it (docs/design-task-page-f.md, Part A).

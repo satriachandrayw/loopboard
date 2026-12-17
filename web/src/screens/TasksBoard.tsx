@@ -5,7 +5,8 @@ import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
 import TaskCard from '../components/TaskCard'
 import TokenPrompt from '../components/TokenPrompt'
-import { announceChange, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
+import { FileText } from 'lucide-react'
+import { announceChange, epicHref, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
@@ -166,13 +167,19 @@ export default function TasksBoard() {
         {project && <button type="button" className="btn add-task" onClick={() => setAdding(true)}>+ Task</button>}
       </div>
       <Breadcrumb screen="board" project={project} epic={epic} epicTitle={allLanes.find((l) => l.epic?.key === epic)?.epic?.title} projects={projects} />
-      {epicLane?.epic && (
+      {epic && (
         <div className="epic-strip">
-          <span>{`${epicLane.epic.progress.done} of ${epicLane.epic.progress.total} tasks done`}</span>
-          {waitingOnYou > 0 && <span className="text-you">{`${waitingOnYou} waiting on you`}</span>}
-          <span className="pbx" aria-hidden="true">
-            <i style={{ width: epicLane.epic.progress.total ? `${Math.round((100 * epicLane.epic.progress.done) / epicLane.epic.progress.total)}%` : '0%' }} />
-          </span>
+          {/* Back to the epic's own page (issue #40), the one button its page's Board button pairs with. */}
+          <a className="tp-board epic-page-link" href={epicHref(epic)}><FileText aria-hidden="true" />Epic page</a>
+          {epicLane?.epic && (
+            <>
+              <span>{`${epicLane.epic.progress.done} of ${epicLane.epic.progress.total} tasks done`}</span>
+              {waitingOnYou > 0 && <span className="text-you">{`${waitingOnYou} waiting on you`}</span>}
+              <span className="pbx" aria-hidden="true">
+                <i style={{ width: epicLane.epic.progress.total ? `${Math.round((100 * epicLane.epic.progress.done) / epicLane.epic.progress.total)}%` : '0%' }} />
+              </span>
+            </>
+          )}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}

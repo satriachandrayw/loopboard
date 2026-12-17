@@ -47,6 +47,11 @@ function agentOf(t: SignTask, m: Marker | null): string | null {
   return t.waiting_on?.startsWith('agent:') ? personName(t.waiting_on) : null
 }
 
+// The agent a task row names beside its sign (the epic page, issue #40): the same agent the sign's words name.
+export function rowAgent(t: SignTask, now = nowSeconds()): string | null {
+  return agentOf(t, rowMarker(t, now))
+}
+
 const named = (word: string, agent: string | null) => (agent ? `${word} · ${agent}` : word)
 
 export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {

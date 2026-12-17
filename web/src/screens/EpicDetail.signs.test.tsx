@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EpicDetail from './EpicDetail'
 import TaskCard from '../components/TaskCard'
@@ -46,7 +46,7 @@ function load(stalled = true) {
   render(<EpicDetail epicKey="DEMO-E1" />)
 }
 
-const rowOf = (summary: string) => screen.getByRole('link', { name: summary }).closest('tr')!
+const rowOf = (summary: string) => screen.getByText(summary, { selector: '.et-summary' }).closest('li')!
 
 it('test_each_task_row_shows_one_sign_of_where_it_stands', async () => {
   load()
@@ -65,15 +65,16 @@ it('test_each_task_row_shows_one_sign_of_where_it_stands', async () => {
   expect(rowOf('Stalled').querySelector('.row-sign')!.className).toContain('flag-red')
   expect(pageCss).toMatch(/\.epic-detail \.flag\.row-sign\.flag-you \{ border-color: var\(--you-line\); color: var\(--you\); \}/)
   expect(css).toMatch(/\.marker\.note-delivered \{ color: var\(--acc\); \}/)
-  // the status column is unchanged: the note-queued task still says Todo
-  expect(within(rowOf('Note queued')).getByText('Todo')).toBeTruthy()
+  // the status word stays: the note-queued task still says Todo
+  expect(rowOf('Note queued').querySelector('.et-pill')!.textContent).toBe('Todo')
 })
 
 it('test_a_stalled_epic_says_how_many_tasks_are_stalled', async () => {
   load(true)
   await screen.findByText('Plain todo')
-  const flag = screen.getByText('stalled · 1 task')
-  expect(flag.getAttribute('title')).toBe('DEMO-2')
+  const line = document.querySelector('.epic-brief .eb-line .eb-red')!
+  expect(line.textContent).toBe('1 task is stalled: 2')
+  expect(line.querySelector('a')!.getAttribute('title')).toBe('DEMO-2: Stalled')
 })
 
 it('test_a_stalled_epic_with_no_stalled_task_keeps_its_flag', async () => {
@@ -84,7 +85,8 @@ it('test_a_stalled_epic_with_no_stalled_task_keeps_its_flag', async () => {
   })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('Plain todo')
-  expect(screen.getByText('stalled').getAttribute('title')).toBeNull()
+  expect(document.querySelector('.epic-brief .eb-stalled')!.textContent).toBe('Stalled')
+  expect(document.querySelector('.epic-brief .eb-line')!.textContent).toContain('no task is stalled')
 })
 
 it('test_the_board_card_shows_the_same_sign_once', () => {

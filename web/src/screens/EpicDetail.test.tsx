@@ -18,8 +18,8 @@ function detail(flags: string[] = []) {
       taskView(4, 'review', { summary: 'T-review', waiting_on: 'human:owner', owner: 'owner' }),
     ],
     events: [
-      { id: 2, at: 200, actor: 'a', via: 'api', kind: 'newer', payload: {} },
-      { id: 1, at: 100, actor: 'a', via: 'api', kind: 'older', payload: {} },
+      { id: 2, at: 200, actor: 'a', via: 'api', kind: 'stall.cleared', payload: {} },
+      { id: 1, at: 100, actor: 'a', via: 'api', kind: 'stall.started', payload: {} },
     ],
   }
 }
@@ -36,15 +36,13 @@ it('test_epic_detail_lists_tasks_and_add_task', async () => {
   })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(screen.getByText('Tasks · 1/2 done')).toBeTruthy()
-  const rows = screen.getAllByRole('row')
-  expect(rows.map((r) => r.querySelector('.key')?.textContent ?? r.textContent)).toEqual(['DEMO-1', 'DEMO-2', 'DEMO-4', '+ Add task'])
-  const prog = rows[1]
+  const tasks = screen.getByRole('region', { name: /^Tasks/ })
+  expect(tasks.querySelector('.panel-t')!.textContent).toBe('Tasks · 1 of 2 done')
+  expect([...tasks.querySelectorAll('.et-row')].map((r) => r.getAttribute('data-key'))).toEqual(['DEMO-1', 'DEMO-2', 'DEMO-4'])
+  const prog = tasks.querySelector('.et-row[data-key="DEMO-2"]')!
   expect(prog.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-2')
-  expect([...prog.querySelectorAll('.chip-link')].map((c) => c.textContent)).toEqual(['🗂 1 card running', '⑂ 2 PRs open'])
-  expect(prog.querySelector('.status')!.textContent).toBe('In progress')
-  expect(rows[2].querySelector('.own')!.textContent).toBe('owner')
-  await userEvent.click(screen.getByRole('button', { name: '+ Add task' }))
+  expect(prog.querySelector('.et-pill')!.textContent).toBe('In progress')
+  await userEvent.click(screen.getByRole('button', { name: 'Add task' }))
   expect((screen.getByLabelText(/^Project/) as HTMLSelectElement).value).toBe('DEMO')
   await waitFor(() => expect((screen.getByLabelText(/^Epic/) as HTMLSelectElement).value).toBe('DEMO-E1'))
   await userEvent.type(screen.getByLabelText(/^Summary/), 'T-new')
@@ -79,11 +77,20 @@ it('test_confirm_done_only_when_awaiting_confirmation_and_posts', async () => {
 it('test_activity_newest_first', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json(detail())))
   render(<EpicDetail epicKey="DEMO-E1" />)
-  await waitFor(() => screen.getByText(/newer/))
-  const items = screen.getAllByRole('listitem').map((l) => l.textContent)
-  expect(items[0]).toContain('newer')
-  expect(items[1]).toContain('older')
+  await waitFor(() => screen.getByText('No longer stalled'))
+  const panel = screen.getByRole('region', { name: 'Activity' })
+  const items = within(panel).getAllByRole('listitem').map((l) => l.textContent)
+  expect(items[0]).toContain('No longer stalled')
+  expect(items[1]).toContain('Marked stalled')
 })
+
+// The properties behind `…` (issue #40): open the Details sheet and read one row's value.
+async function details(): Promise<HTMLElement> {
+  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
+  return screen.findByRole('dialog')
+}
+const prop = (sheet: HTMLElement, name: string) =>
+  [...sheet.querySelectorAll('.prop')].find((p) => p.querySelector('dt')!.textContent === name)!.querySelector('dd')!
 
 it('test_goal_links_and_relations', async () => {
   const d = detail()
@@ -97,76 +104,71 @@ it('test_goal_links_and_relations', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json(d)))
   render(<EpicDetail epicKey="DEMO-E1" />)
   await waitFor(() => screen.getByText('Ship the thing'))
-  expect(screen.getByText('Ship the thing').previousElementSibling!.textContent).toBe('Goal')
-  expect(screen.getByRole('heading', { name: 'Goal' })).toBeTruthy()
+  // the goal is the brief's What
+  expect(screen.getByText('Ship the thing').closest('.brief-row')!.querySelector('dt')!.textContent).toBe('What')
+  const notes = screen.getByRole('region', { name: 'Notes' })
   for (const [name, href] of [['Home', 'https://h.test'], ['Plan', 'https://p.test']]) {
-    const a = screen.getByRole('link', { name })
+    const a = within(notes).getByRole('link', { name: new RegExp(`^${name}`) })
     expect(a.getAttribute('href')).toBe(href)
     expect(a.getAttribute('target')).toBe('_blank')
-    expect(a.getAttribute('rel')).toBe('noreferrer')
+    expect(a.getAttribute('rel')).toContain('noreferrer')
   }
-  expect(screen.queryByRole('link', { name: 'Spec' })).toBeNull()
-  const linksRow = [...document.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Links')!
-  expect([...linksRow.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['T-prog blocks epic #9', 'This epic is blocked by epic #7'])
+  expect(within(notes).queryByRole('link', { name: /^Spec/ })).toBeNull()
+  const sheet = await details()
+  expect([...prop(sheet, 'Links').querySelectorAll('li')].map((li) => li.textContent)).toEqual(['T-prog blocks epic #9', 'This epic is blocked by epic #7'])
 })
 
 it('test_no_relations_section_when_empty', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json({ ...detail(), relations: [] })))
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await waitFor(() => screen.getByText('T-todo'))
   expect(screen.queryByRole('heading', { name: 'Relations' })).toBeNull()
-  const links = [...container.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Links')!
-  expect(links.querySelector('dd')!.textContent).toBe('—')
+  const links = prop(await details(), 'Links')
+  expect(links.textContent).toBe('—')
   expect(links.querySelector('li')).toBeNull()
 })
 
 it('test_stage_track_marks_past_and_current_stage', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json(detail())))
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await waitFor(() => screen.getByText('T-todo'))
-  const segs = [...container.querySelectorAll('.stage span')].map((s) => s.className)
+  const sheet = await details()
+  const segs = [...sheet.querySelectorAll('.stage span')].map((s) => s.className)
   expect(segs).toEqual(['d', 'd', 'd', 'c', '', '', ''])
-  expect(screen.getByLabelText('Stage: build')).toBeTruthy()
+  expect(within(sheet).getByLabelText('Stage: build')).toBeTruthy()
 })
 
 it('test_epic_detail_lists_decisions_read_only', async () => {
   const d1 = { id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }
   const f = stubApi({ '/api/epics/DEMO-E1': { ...detail(), decisions: [d1] }, '/api/projects': PROJECTS, '/api/health': { answer_enabled: true }, '/api/decisions/D-1': d1 })
   render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByRole('heading', { name: 'Decisions' })
-  expect(screen.getByText('Ship the demo on Friday?')).toBeTruthy()
-  expect(screen.getByText('a) yes')).toBeTruthy()
-  expect(screen.getByText('b) no')).toBeTruthy()
+  const panel = await screen.findByRole('region', { name: 'Decisions' })
+  expect(within(panel).getByText(/Ship the demo on Friday\?/)).toBeTruthy()
+  expect(within(panel).getByText('Open: waiting on you')).toBeTruthy()
   await new Promise((r) => setTimeout(r, 20))
   expect(f.mock.calls.map((c) => String(c[0])).some((u) => u.includes('/api/decisions/'))).toBe(false)
-  expect(document.querySelectorAll('.decisions button, .decisions input, .decisions textarea')).toHaveLength(0)
+  expect(panel.querySelectorAll('input, textarea, select')).toHaveLength(0)
 })
 
 it('test_epic_detail_without_decisions_has_no_section', async () => {
   stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(screen.queryByRole('heading', { name: 'Decisions' })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Decisions' })).toBeNull()
 })
 
 it('test_epic_page_mirrors_task_page_layout', async () => {
   stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
   const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(container.querySelector('.td-head .td-title')!.textContent).toBe('Epic')
-  const side = container.querySelector('aside.td-side')!
-  expect(side.getAttribute('aria-label')).toBe('Properties')
-  expect([...side.querySelectorAll('.prop dt')].map((d) => d.textContent)).toEqual(['Stage', 'Progress', 'Change type', 'Format', 'Owner', 'Waiting on', 'Project', 'Links'])
-  expect(side.querySelector('.td-main')).toBeNull()
-})
-
-it('test_main_column_sections_and_no_absent_fields', async () => {
-  stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByText('T-todo')
-  const heads = [...container.querySelectorAll('.td-main > section > h2')].map((h) => h.textContent)
-  expect(heads).toEqual(['Goal', 'Tasks · 1/2 done', 'Activity', 'Docs'])
-  // No absent-field rows: epics have no such fields, so the page shows neither.
+  expect(container.querySelector('main')!.className).toContain('task-page')
+  expect(container.querySelector('.tp-bar .tp-crumbs')!.textContent).toBe('DEMO/E1Epic')
+  expect(container.querySelector('.tp-main .td-title')!.textContent).toBe('Epic')
+  // every section is one panel of the task page's style
+  const titles = [...container.querySelectorAll('.tp-main > section.panel')].map((s) => s.getAttribute('aria-label'))
+  expect(titles).toEqual(['Brief', 'Tasks · 1 of 2 done', 'Activity'])
+  expect([...container.querySelectorAll('aside.tp-side > section.panel')].map((s) => s.getAttribute('aria-label'))).toEqual(['Notes'])
+  // no absent-field rows: epics have no such fields, so the page shows neither
   expect(screen.queryByText('Done when')).toBeNull()
   expect(screen.queryByText('Labels')).toBeNull()
 })
@@ -175,100 +177,58 @@ it('test_properties_show_progress_owner_and_waiting_on', async () => {
   const d = detail()
   Object.assign(d.epic, { owner: 'jo.doe' })
   stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  const dd = (name: string) =>
-    [...container.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === name)!.querySelector('dd')!
-  expect(dd('Progress').textContent).toBe('1/2')
-  expect(dd('Owner').textContent).toBe('jo.doe')
-  expect(dd('Waiting on').textContent).toBe('you')
+  const sheet = await details()
+  expect(prop(sheet, 'Progress').textContent).toBe('1/2')
+  expect((prop(sheet, 'Progress').querySelector('.pb i') as HTMLElement).style.width).toBe('50%')
+  expect(prop(sheet, 'Owner').textContent).toBe('jo.doe')
+  expect(prop(sheet, 'Waiting on').textContent).toBe('you')
   // The stage track fills the panel width so its seven segments show.
   expect(phoneCss).toContain('.prop dd > .stage-track { width: 100%; }')
-  // The panel names the current stage under the track (the track carries the position).
-  expect(dd('Stage').querySelector('.stagel')?.textContent).toBe('build')
+  expect(prop(sheet, 'Stage').querySelector('.stagel')?.textContent).toBe('build')
 })
 
 it('test_amber_wait_on_epic_page_only_when_waiting_on_owner', async () => {
   const agent = detail()
   agent.epic.waiting_on = 'agent:coder'
   stubApi({ '/api/epics/DEMO-E1': agent, '/api/projects': PROJECTS })
-  const a = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(a.container.querySelector('aside.td-side .wait-human')).toBeNull()
-  expect(a.container.querySelector('aside.td-side .wait-agent')!.textContent).toBe('coder')
-  // A merged-not-live flag is neutral, not amber, and the agent wait stays teal.
+  let sheet = await details()
+  expect(sheet.querySelector('.wait-human')).toBeNull()
+  expect(sheet.querySelector('.wait-agent')!.textContent).toBe('coder')
+  // A merged-not-live flag is neutral, not amber.
   cleanup()
   const flagged = detail(['merged_not_live'])
-  flagged.epic.waiting_on = 'agent:coder'
   stubApi({ '/api/epics/DEMO-E1': flagged, '/api/projects': PROJECTS })
-  const g = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(g.container.querySelector('aside.td-side .wait-agent')).toBeTruthy()
-  expect(g.container.querySelector('.foot .flag-merged_not_live')!.classList.contains('flag-red')).toBe(false)
+  expect(document.querySelector('.eb-flags .flag-merged_not_live')!.classList.contains('flag-red')).toBe(false)
   expect(phoneCss).toContain('.epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }')
   cleanup()
   stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
-  const h = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(h.container.querySelector('aside.td-side .wait-human')!.textContent).toBe('you')
+  sheet = await details()
+  expect(sheet.querySelector('.wait-human')!.textContent).toBe('you')
 })
 
-it('test_side_panel_follows_main_column_and_stacks_on_phone', async () => {
-  stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByText('T-todo')
-  const main = container.querySelector('.td-main')!
-  const side = container.querySelector('aside.td-side')!
-  expect(container.querySelector('.epic-tasks td.own')).toBeTruthy()
-  expect(phoneCss).toContain('.epic-tasks td.own { overflow-wrap: anywhere; }')
-  expect(main.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  // Phone (640 px and below): one column, the panel loses its sticky position and stacks under the main column.
-  const phone = phoneCss.slice(phoneCss.indexOf('@media (max-width: 640px)'))
-  expect(phone).toContain('.td-cols { grid-template-columns: minmax(0, 1fr);')
-  expect(phone).toContain('.td-side { position: static; }')
-})
-
-it('test_long_task_owner_wraps_in_its_cell', async () => {
-  const d = detail()
-  d.tasks[0] = taskView(1, 'todo', { summary: 'T-todo', owner: 'W'.repeat(64) })
-  stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByText('T-todo')
-  const own = container.querySelector('.epic-tasks td.own')!
-  expect(own.textContent).toBe('W'.repeat(64))
-  expect(phoneCss).toContain('.epic-tasks td.own { overflow-wrap: anywhere; }')
-})
-
-it('test_progress_bar_fill_matches_n_of_m', async () => {
-  stubApi({ '/api/epics/DEMO-E1': detail(), '/api/projects': PROJECTS })
-  const a = render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByText('T-todo')
-  const row = (c: HTMLElement) => [...c.querySelectorAll('aside.td-side .prop')].find((p) => p.querySelector('dt')!.textContent === 'Progress')!
-  expect(row(a.container).textContent).toContain('1/2')
-  expect((row(a.container).querySelector('.pb i') as HTMLElement).style.width).toBe('50%')
-  cleanup()
+it('test_progress_bar_without_tasks', async () => {
   const empty = detail()
   empty.epic.progress = { done: 0, total: 0 }
   stubApi({ '/api/epics/DEMO-E1': empty, '/api/projects': PROJECTS })
-  const b = render(<EpicDetail epicKey="DEMO-E1" />)
+  render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(row(b.container).querySelector('dd')!.textContent).toBe('0/0')
-  expect(row(b.container).querySelector('.pb i')).toBeNull()
-})
-
-it('test_done_epic_keeps_stage_chip_and_docs_links_are_underlined', async () => {
-  const d = detail()
-  Object.assign(d.epic, { column: 'done', home_url: 'https://h.test' })
-  stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
-  const { container } = render(<EpicDetail epicKey="DEMO-E1" />)
-  await screen.findByText('T-todo')
-  expect(container.querySelector('.td-top .lbl')!.textContent).toBe('done')
-  expect(phoneCss).toContain('.td-docs a { color: var(--acc); text-decoration: underline; }')
+  expect(document.querySelector('.epic-brief .prbar')).toBeNull()
+  const sheet = await details()
+  expect(prop(sheet, 'Progress').textContent).toBe('0/0')
+  expect(prop(sheet, 'Progress').querySelector('.pb i')).toBeNull()
 })
 
 const EPIC_NOTE = { kind: 'note', ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design", role: 'design', added_by: 'hermes', added_at: 1 }
 const EPIC_URL = { kind: 'url', ref: 'https://docs.test/plan', title: 'Rollout plan', role: 'plan', added_by: 'hermes', added_at: 2 }
-const docsSection = () => screen.getByRole('heading', { name: 'Docs' }).closest('section')!
+const notesPanel = () => screen.getByRole('region', { name: 'Notes' })
 
 it('test_epic_doc_links_show_and_notes_open_in_obsidian_when_a_vault_is_set', async () => {
   stubApi({
@@ -277,33 +237,28 @@ it('test_epic_doc_links_show_and_notes_open_in_obsidian_when_a_vault_is_set', as
   })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
-  const note = await within(list).findByRole('link', { name: "Ann's Board - Design" })
+  const note = await within(notesPanel()).findByRole('link', { name: /Ann's Board - Design/ })
   expect(note.getAttribute('href')).toBe('obsidian://open?vault=team-notes&file=wiki%2Fdesigns%2FAnn%27s%20Board%20-%20Design')
-  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
-  const url = within(list).getByRole('link', { name: 'Rollout plan' })
+  const url = within(notesPanel()).getByRole('link', { name: /Rollout plan/ })
   expect(url.getAttribute('href')).toBe(EPIC_URL.ref)
   expect(url.getAttribute('target')).toBe('_blank')
-  expect(within(list).getAllByRole('listitem').map((li) => li.querySelector('.ev-role')!.textContent)).toEqual(['Design', 'Plan'])
-  expect(within(docsSection()).queryByText('No docs linked.')).toBeNull()
+  expect([...notesPanel().querySelectorAll('.side-note-role')].map((r) => r.textContent)).toEqual(['Design', 'Plan'])
+  expect(notesPanel().querySelector('.panel-aside')!.textContent).toBe('2')
 })
 
 it('test_epic_note_links_stay_plain_text_without_a_vault', async () => {
   stubApi({ '/api/health': { principal: 'me' }, '/api/epics/DEMO-E1': { ...detail(), docs: [EPIC_NOTE] }, '/api/projects': PROJECTS })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  const list = within(docsSection()).getByRole('list', { name: 'Doc links' })
-  expect(within(list).getByText(EPIC_NOTE.title).tagName).toBe('SPAN')
-  expect(within(list).getByText(EPIC_NOTE.ref).tagName).toBe('SPAN')
+  expect(within(notesPanel()).getByText(EPIC_NOTE.title).closest('a')).toBeNull()
   expect(document.querySelector('a[href^="obsidian:"]')).toBeNull()
 })
 
-it('test_epic_without_doc_links_still_says_no_docs', async () => {
+it('test_epic_without_doc_links_still_says_no_notes', async () => {
   stubApi({ '/api/epics/DEMO-E1': { ...detail(), docs: [] }, '/api/projects': PROJECTS })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(within(docsSection()).getByText('No docs linked.')).toBeTruthy()
-  expect(within(docsSection()).queryByRole('list', { name: 'Doc links' })).toBeNull()
+  expect(within(notesPanel()).getByText('No notes')).toBeTruthy()
 })
 
 it('test_epic_page_label_lists_the_asking_task_and_where_to_answer', async () => {
@@ -317,15 +272,17 @@ it('test_epic_page_label_lists_the_asking_task_and_where_to_answer', async () =>
   expect(list.querySelector('a[href="https://github.com/owner/app/pull/238"]')!.textContent).toBe('Review app#238')
 })
 
+const nextRow = () => [...document.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === 'Next')!
+
 it('test_next_step_is_worked_out_from_the_tasks_and_links_where_to_act', async () => {
   stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Start-when decision only.',
     next_up: { kind: 'ask', task_key: 'DEMO-4', title: 'Approve the copy',
       ask: { kind: 'question', text: 'Ship the new copy?', url: null, ref: null, source: null } } } } })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  const line = document.querySelector('.td-next')!
-  expect(line.textContent).toBe('Next step Answer DEMO-4: Ship the new copy?')
-  expect(line.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-4')
+  const a = nextRow().querySelector('a')!
+  expect(a.textContent).toBe('Answer DEMO-4: Ship the new copy?')
+  expect(a.getAttribute('href')).toBe('#/task/DEMO-4')
   expect(screen.queryByText(/Start-when decision only/)).toBeNull()
 })
 
@@ -334,8 +291,8 @@ it('test_no_next_step_line_when_there_is_nothing_to_say_even_with_a_stored_line'
     next_up: null } } })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(document.querySelector('.td-next')).toBeNull()
-  expect(screen.queryByText(/Next step/)).toBeNull()
+  expect(nextRow().querySelector('a')).toBeNull()
+  expect(nextRow().textContent).toBe('NextNothing next')
   expect(screen.queryByText(/Start-when decision only/)).toBeNull()
 })
 
@@ -343,17 +300,16 @@ it('test_next_step_from_an_older_server_without_next_up_shows_no_line', async ()
   stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic, next_step: 'Hand-written.' } } })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  expect(document.querySelector('.td-next')).toBeNull()
+  expect(nextRow().querySelector('a')).toBeNull()
+  expect(screen.queryByText(/Hand-written/)).toBeNull()
 })
 
-it('test_next_step_line_is_one_line_wide_two_on_the_phone_with_the_whole_text_on_hover', async () => {
+it('test_next_step_line_has_the_whole_text_on_hover', async () => {
   stubApi({ '/api/epics/DEMO-E1': { ...detail(), epic: { ...detail().epic,
     next_up: { kind: 'in_progress', task_key: 'DEMO-2', title: 'Build the form', ask: null } } } })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
-  const a = document.querySelector('.td-next a')!
+  const a = nextRow().querySelector('a')!
   expect(a.getAttribute('title')).toBe('DEMO-2 in progress: Build the form')
-  // One line on a wide page, two on the phone; the whole line is the link's title and the task page it opens.
-  expect(phoneCss).toMatch(/\.td-next\s*\{[^}]*-webkit-line-clamp:\s*1;/)
-  expect(phoneCss).toMatch(/@media \(max-width: 640px\) \{\s*\/\*[^*]*\*\/\s*\.td-next \{ -webkit-line-clamp: 2;/)
+  expect(nextRow().querySelector('.npill')!.textContent).toBe('Coder')
 })

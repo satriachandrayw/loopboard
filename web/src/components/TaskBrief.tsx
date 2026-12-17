@@ -13,11 +13,11 @@ import PrBar from './PrBar'
 // A What longer than this shows its first part and a Show all toggle, so the brief stays one screen tall.
 const WHAT_MAX = 280
 
-function Row({ name, children }: { name: string; children: ReactNode }) {
+export function BriefRow({ name, children }: { name: string; children: ReactNode }) {
   return <div className="brief-row"><dt>{name}</dt><dd>{children}</dd></div>
 }
 
-function What({ text }: { text: string | null }) {
+export function What({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false)
   if (!text) return <span className="td-none">No goal yet</span>
   const long = text.length > WHAT_MAX
@@ -56,13 +56,13 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
   return (
     <Panel title={stageWord(t.status, t.flags)} aside={<AgentMarker marker={marker} now={now} />} label="Brief" className="td-brief">
       <dl className="brief">
-        <Row name="What"><What text={whatOf(t)} /></Row>
-        <Row name="Now">
+        <BriefRow name="What"><What text={whatOf(t)} /></BriefRow>
+        <BriefRow name="Now">
           <span className="brief-now">{nowText}</span>
           {bar && <PrBar bar={bar} />}
           {note && <span className="marker-note">{note}</span>}
-        </Row>
-        <Row name="Next">
+        </BriefRow>
+        <BriefRow name="Next">
           {next.who === 'nobody' ? <span className="td-none">Nobody</span> : (
             <>
               <span className={`npill tone-${next.who}`}>
@@ -76,8 +76,8 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
               {next.who === 'release' && <span className="brief-sub">Asked once in Needs you, for all merged work</span>}
             </>
           )}
-        </Row>
-        <Row name="Last">
+        </BriefRow>
+        <BriefRow name="Last">
           {(() => {
             // Wide: one line, like the activity rows; the whole line is the pointer's title and is in the activity.
             // Narrow (the phone): up to two lines, the owner's pick, since this row says where the task stands; a
@@ -89,7 +89,7 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() 
                   onClick={() => setLastOpen((o) => !o)}>{text}</button>
               : <span className={cls} title={text}>{text}</span>
           })()}
-        </Row>
+        </BriefRow>
       </dl>
     </Panel>
   )

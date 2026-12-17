@@ -529,6 +529,7 @@ table.t a { color: var(--text); }
 
 /* Epic strip (task board of one epic) and the page shell with the sidebar. */
 .epic-strip { display: flex; gap: 12px; align-items: center; padding: 8px 16px; font-size: 12px; color: var(--mute); border-bottom: 1px solid var(--line); }
+.epic-strip .epic-page-link { height: 30px; padding: 0 10px; font-size: 12.5px; }
 .epic-strip .pbx { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .epic-strip .pbx i { display: block; height: 100%; background: var(--green); }
 .shell { flex: 1; display: flex; min-height: 0; }

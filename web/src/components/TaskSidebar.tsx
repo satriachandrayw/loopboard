@@ -45,7 +45,7 @@ function noteDocs(t: TaskDetailResponse): DocLink[] {
   return [...(t.docs ?? []), ...(t.epic_docs ?? [])].filter((d) => NOTE_ROLES.includes(d.role))
 }
 
-function DecisionsPanel({ decisions }: { decisions: Decision[] }) {
+export function DecisionsPanel({ decisions }: { decisions: Decision[] }) {
   const [all, setAll] = useState(false)
   const list = ordered(decisions)
   const { open, ans, closed } = counts(decisions)
@@ -97,7 +97,7 @@ function EpicPanel({ epicKey, epic }: { epicKey: string | null; epic: Epic }) {
   )
 }
 
-function NotesPanel({ docs, notes }: { docs: DocLink[]; notes: NoteConfig | null }) {
+export function NotesPanel({ docs, notes }: { docs: DocLink[]; notes: NoteConfig | null }) {
   return (
     <Panel title="Notes" aside={docs.length ? String(docs.length) : undefined} className="side-notes">
       {docs.length === 0 ? <p className="panel-body td-none">No notes</p> : (

@@ -53,7 +53,6 @@
 .epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }
 /* A task row's On you and confirm signs stay amber: his turn (issue #37). */
 .epic-detail .flag.row-sign.flag-you { border-color: var(--you-line); color: var(--you); }
-.epic-tasks td.own { overflow-wrap: anywhere; }
 .td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
 .td-docs a { color: var(--acc); text-decoration: underline; }
 .td-docs + .td-doclinks { margin-top: 10px; }
@@ -323,3 +322,81 @@ section.panel-you { border-color: var(--you); }
 .log-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--td-blue); cursor: pointer; }
 .log-orig { margin: 4px 0 2px; padding-left: 8px; border-left: 2px solid var(--line); max-width: 80ch; }
 .log-orig p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The epic page in design F (issue #40): the task page's bar, panels and brief, with a Board button in the bar, the
+   tasks grouped by status and an activity log that names each row's task. Amber only for what waits on him, red
+   only for stalled or quiet work. */
+.tp-board { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 13px;
+  font-weight: 600; text-decoration: none; white-space: nowrap; }
+.tp-board:hover { background: var(--accent); text-decoration: none; }
+.tp-board svg { width: 15px; height: 15px; color: var(--mute); }
+.epic-detail .tp-crumbs .td-epic { gap: 6px; }
+.epic-detail .tp-crumbs .ekey { flex: none; font-size: 12px; font-weight: 600; }
+.ep-head .td-title { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ep-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
+.epic-brief .panel-t { display: flex; align-items: center; gap: 6px; }
+.col-icon { flex: none; width: 14px; height: 14px; color: var(--mute); }
+.eb-stalled { display: inline-flex; align-items: center; gap: 5px; color: var(--red); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.eb-stalled svg { width: 13px; height: 13px; flex: none; }
+.epic-bar { margin-top: 2px; }
+.epic-bar .prseg.eb-done { background: var(--green); }
+.epic-bar .prseg.eb-rest { background: color-mix(in oklab, var(--mute) 30%, transparent); }
+.eb-counts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 13px; }
+.eb-counts b { font-weight: 700; }
+.eb-line { display: block; margin-top: 4px; font-size: 13px; line-height: 1.45; }
+.eb-line a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.eb-you { color: var(--you); font-weight: 600; }
+.eb-red { color: var(--red); font-weight: 600; }
+.eb-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.eb-flags .flag { margin-top: 6px; }
+.epic-brief .needs-input { margin-top: 6px; }
+.eb-next a { color: var(--text); text-decoration: none; }
+.eb-next a:hover { color: var(--td-blue); text-decoration: underline; }
+.eb-action { border-top: 1px solid var(--line); }
+.eb-action .btn { font-size: 13px; padding: 6px 14px; }
+
+/* Tasks: a head per status, then one row per task, all of it a link to the task. */
+.et-list { margin: 0; padding: 0; list-style: none; }
+.et-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 4px 12px;
+  background: var(--muted); font-size: 12px; font-weight: 700; color: var(--mute); }
+.et-list > li + li, .et-group:first-child + li { border-top: 1px solid var(--line); }
+.et-fold { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; cursor: pointer; }
+.et-fold svg { width: 14px; height: 14px; }
+.et-n { font-variant-numeric: tabular-nums; }
+.et-link { display: grid; grid-template-columns: 104px minmax(0, 1fr) 16px; align-items: center; gap: 10px; padding: 9px 12px;
+  color: var(--text); text-decoration: none; }
+.et-link:hover { background: var(--accent); text-decoration: none; }
+.et-link.narrow { grid-template-columns: minmax(0, 1fr) 16px; }
+.et-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.et-summary { font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.et-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--mute); }
+.et-key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.et-agent { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; }
+.et-agent svg { width: 13px; height: 13px; flex: none; }
+.et-meta .flag.row-sign { margin-top: 0; }
+.et-chev { width: 15px; height: 15px; color: var(--mute); }
+.et-pill { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 1px 8px 1px 6px;
+  border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--mute);
+  white-space: nowrap; }
+.et-pill .col-icon { width: 12px; height: 12px; color: inherit; }
+.et-pill.st-in_progress { color: var(--td-blue); border-color: color-mix(in oklab, var(--td-blue) 40%, transparent); }
+.et-pill.st-review { color: var(--td-purple); border-color: color-mix(in oklab, var(--td-purple) 40%, transparent); }
+.et-pill.st-done { color: var(--green); border-color: var(--ok-line); background: var(--tint-green); }
+.et-add { display: flex; align-items: center; gap: 6px; }
+.et-add svg { width: 14px; height: 14px; }
+
+/* The epic's activity: time, the task's key, a tag or an icon, then the words, one line each. */
+.act-keyed .act-log > li.act-row { grid-template-columns: 40px 100px auto minmax(0, 1fr); }
+.act-key { overflow: hidden; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute);
+  text-decoration: none; white-space: nowrap; text-overflow: ellipsis; }
+a.act-key:hover { color: var(--td-blue); }
+.act-keyed .act-detail { grid-column: 4; }
+.ep-details .props { padding: 12px; }
+@media (max-width: 640px) {
+  .act-keyed .act-log > li.act-row { grid-template-columns: 40px 30px auto minmax(0, 1fr); }
+  .ep-head .td-title { font-size: 19px; }
+  .epic-detail .tp-crumbs .td-epic .etitle { display: block; }
+  .tp-board { height: 36px; padding: 0 10px; }
+}
