@@ -899,10 +899,14 @@ async def test_progress_far_future_line_rejects_request(make_app, client_for):
     assert await repo.query("select * from items") == []
 
 
-async def test_progress_at_most_five_lines(make_app, client_for):
+async def test_progress_at_most_ten_lines(make_app, client_for):
+    """The runner's newest 5 and, with the Orca connector's `send_own_comments`, the owner's newest 5 (issue #9)."""
     app, repo, t = await setup(make_app, client_for)
-    r = await post(client_for, app, t, [item(progress=[line(f"e{n}") for n in range(6)])])
+    r = await post(client_for, app, t, [item(progress=[line(f"e{n}") for n in range(11)])])
     assert r.status_code == 422
+    r = await post(client_for, app, t, [item(progress=[line(f"e{n}") for n in range(10)])])
+    assert r.status_code == 200
+    assert len(await lines(repo)) == 10
 
 
 async def test_progress_text_of_300_is_kept(make_app, client_for):

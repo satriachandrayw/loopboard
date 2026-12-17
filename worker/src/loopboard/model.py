@@ -119,7 +119,9 @@ class DecisionIn(BaseModel):
 
 
 PROGRESS_KINDS = ("comment", "report", "result", "blocked")
-PROGRESS_MAX = 5
+# Per item and request: the runner's newest 5 and, from the Orca connector's `send_own_comments`, the owner's newest
+# 5 (GitHub issue #9).
+PROGRESS_MAX = 10
 BEAT_NOTE_MAX = 120
 PROGRESS_TEXT_MAX = 300
 

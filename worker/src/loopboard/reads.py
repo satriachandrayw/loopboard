@@ -1,5 +1,6 @@
 """Read API logic: board, needs-you, stalled, unfiled, epic and task detail, tasks board, projects."""
 import json
+import re
 
 from . import evidence as ev
 from . import filing_format as ff
@@ -525,8 +526,22 @@ def _activity(events: list[dict], decisions: list[dict], lines: list[dict] = ())
     or `progress` (a decision sits at its status_at, a line at its own `at`)."""
     rows = [{"type": "event", **e} for e in events] + [{"type": "decision", "at": d["status_at"], **d}
                                                       for d in decisions]
-    rows += [{"type": "progress", **ln} for ln in lines]
+    answered = {d["reply_code"] for d in decisions if (d.get("answer") or "").strip()}
+    rows += [{"type": "progress", **ln} for ln in lines if not _answer_shown(ln, answered)]
     return sorted(rows, key=lambda r: -r["at"])  # stable: events, decisions, then lines, at a tie
+
+
+def _answer_shown(ln: dict, answered: set) -> bool:
+    """An owner's answer line from his runner's item (`answer:<id>` by `human:*`, GitHub issue #9) whose decision
+    codes all have an answered decision on this task: the decision rows already show that answer."""
+    if not (ln.get("ref") or "").startswith("answer:") or not (ln.get("by") or "").startswith("human:"):
+        return False
+    codes = set(DCODE_TEXT.findall(ln.get("text") or ""))
+    return bool(codes) and codes <= answered
+
+
+# The decision codes an owner's answer line names (the Orca connector writes them as `(D-12, D-13)`).
+DCODE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
 
 
 # A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
@@ -1272,7 +1287,9 @@ async def project_status(repo, *, project_key, now) -> dict | None:
         "select task_id, at, by, text from (select i.task_id, p.at, p.by, p.text, "
         "row_number() over (partition by i.task_id order by p.at desc, p.id desc) as rn "
         "from progress p join items i on i.id = p.item_id join tasks t on t.id = i.task_id "
-        "where t.project_id = ? and i.filing != 'ignored' and i.status_category != 'canceled') where rn = 1",
+        "where t.project_id = ? and i.filing != 'ignored' and i.status_category != 'canceled' "
+        # The owner's own lines (GitHub issue #9) are not progress on the work: the runner's lines only.
+        "and p.by not like 'human:%') where rn = 1",
         (p["id"],))}
     mirrors = {r["id"] for r in await repo.query(
         f"select t.id from decisions d join tasks t on {MIRROR_TASK} where t.project_id = ?", (p["id"],))}

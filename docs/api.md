@@ -142,14 +142,16 @@ leaves the stored labels. The `task_key` or `epic_key` an item sends is stored a
 (the format check reads it).
 
 **Progress** (optional, [design-task-page-f.md](design-task-page-f.md) § Part A; the Orca and Kanban
-connectors send it with `send_progress = true`): `progress`, at most 5 lines the runner wrote on its own
-record, newest first, each `{ref, at, by, kind, text}`: `ref` (1–80 chars) the source's own id for the line
+connectors send it with `send_progress = true`): `progress`, at most 10 lines the runner wrote on its own
+record (its newest 5; with the Orca connector's `send_own_comments`, also the owner's own newest 5 on the item,
+`by` `human:<owner>`, an answer under `ref` `answer:<event id>`; GitHub issue #9), newest first, each `{ref, at, by, kind, text}`: `ref` (1–80 chars) the source's own id for the line
 (an Orca event id, `report:<dispatch>`, `comment:<id>` or `event:<id>` for Kanban), `at` (ISO 8601 with an
 offset, at most 1 hour ahead, else 422 for the request) when it was written, `by` (1–64) who wrote it, `kind`
 `comment|report|result|blocked`, and `text` (1–300 chars after stripping) plain text. Each line is stored once
 per item and `ref` (`insert or ignore`: a re-sent line keeps its first text), on every ingest that sends it,
 whatever `skipped_older` says; no event row is written for it. A payload without `progress` is unchanged.
 Deploy the Worker before a connector sends `progress`: an older one refuses the key (422).
+An older Worker refuses more than 5 lines per item (422): deploy this one before switching `send_own_comments` on.
 
 **Heartbeat** (optional, [design-task-page-f.md](design-task-page-f.md) § The heartbeat marker; the Orca
 and Kanban connectors send it with `send_beat = true`): `beat_at` (ISO 8601 with an offset, at most 1 hour
@@ -415,7 +417,8 @@ Each task falls in one group, first match wins:
 - **you:** `waits_on_you` (the quiet-board rule);
 - **release:** its only open work is merged, not live; never forgotten;
 - **forgotten:** its last real progress is older than `forget_days` (7) days. Last real progress is the newest of
-  its newest runner progress line and its live links' `last_activity_at`; a task with no live link counts its
+  its newest runner progress line (the owner's own lines, `by` `human:*`, never count) and its live links'
+  `last_activity_at`; a task with no live link counts its
   `created_at` instead. The task's own `last_activity_at` (field edits) is not used, and neither is a linked
   task's `created_at` (filing old work into a new task is no progress);
 - **moving:** derived `in_progress` or `review`;
@@ -431,7 +434,7 @@ Response:
   that claim to be in progress with no Orca or Kanban link running, oldest first (`kind` `nothing_running`,
   `text` the summary, `at` the last real progress, `button` `Open`, `url` null). `epic` is `{key, title}` or null;
 - `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window: its newest
-  progress line as stored (`by` the runner) when that line is in the window, else `<summary>: <link words>` of
+  progress line as stored (`by` the runner; never one of the owner's own lines) when that line is in the window, else `<summary>: <link words>` of
   its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`, `Orca item waiting` for one with a reported scheduled wait; `by` null);
   `more_moved` counts the rest;
 - `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
@@ -469,7 +472,9 @@ decisions interleaved with the runner's progress lines, newest first; each row h
 linked item also carries `item` (`source, title, url, external_id`) and an event of a runner message carries
 `message` (`kind, text`), so the page can say what happened. A `progress` row is one line a runner wrote on a
 linked item (see `progress` in [POST /api/ingest](#post-apiingest); the task's newest 200): `id, item_id, ref,
-at, by, kind, text, source, external_id` and `item` as above.
+at, by, kind, text, source, external_id` and `item` as above. A line by `human:*` is the owner's own (GitHub
+issue #9); an answer of his (`ref` `answer:<id>`) whose decision codes all have an answered decision on the task
+is left out, since its decision rows show that answer.
 By default the activity leaves out **sync changes**: a `task.updated` whose only change is `waiting_on`, and
 an `item.updated` of an `orca` or `kanban` item whose every change is in `status_category, raw_status,
 waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
