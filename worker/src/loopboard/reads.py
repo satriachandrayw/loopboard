@@ -333,7 +333,9 @@ def task_waiting_since(task, items) -> int:
 
 
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
-              evidence_missing=None, format_missing=None) -> dict:
+              evidence_missing=None, format_missing=None, asked=None) -> dict:
+    """`asked`: the open decision the task waits on the owner for (decision_ask); it makes the task wait on him
+    (`waits_on_you`) and shows as `decision_ask`, absent without one, so other tasks read as before."""
     return _marker({
         "id": task["id"], "key": task["key"], "type": task["type"], "summary": task["summary"],
         "description": task["description"], "done_when": task["done_when"],
@@ -345,7 +347,8 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "waiting_since": task_waiting_since(task, items),
         "stalled": task_stalled(task, items, derived, now, th, parked),
         "parked": parked,
-        **quiet_fields(task, items, derived, now),
+        **quiet_fields(task, items, derived, now, asked=asked is not None),
+        **({"decision_ask": asked} if asked else {}),
         "refs": json.loads(task["refs"] or "[]"), "reporter": task["reporter"],
         "links_summary": links_summary(items),
         "evidence_missing": list(evidence_missing or []),
@@ -392,7 +395,8 @@ def _view(row, now, th, dc=None, since=None, fsince=None) -> dict:
     e = row_evidence(row, since) if "docs" in row else None
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
                      now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0),
-                     evidence_missing=e.missing if e else [], format_missing=row_format(row, fsince))
+                     evidence_missing=e.missing if e else [], format_missing=row_format(row, fsince),
+                     asked=decision_ask(dc, t["id"], row["derived"]))
 
 
 async def _epic_doc_links(repo, ids) -> dict[int, list[dict]]:
@@ -433,14 +437,22 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
 
 async def decision_counts(repo) -> dict:
     """Open decisions (open, answered, picked_up) per task id and per epic id. An epic counts its own
-    plus its tasks'; a canceled task's decision does not count on its epic."""
+    plus its tasks'; a canceled task's decision does not count on its epic. `asks`: per task id, the newest
+    decision still `open` that is not the task's own ask (decision_asks, GitHub issue #35), from the same
+    select, so it costs no D1 call of its own."""
     tasks: dict[int, int] = {}
     epics: dict[int, int] = {}
+    asks: dict[int, dict] = {}
     for r in await repo.query(
-            "select d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n "
+            "select 'n' as k, d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n, "
+            "null as id, null as reply_code, null as question, null as answer_how, null as created_at "
             "from decisions d left join tasks t on t.id = d.task_id "
-            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status",
+            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status "
+            f"union all {DECISION_ASKS_SQL}",
             OPEN_DECISIONS):
+        if r["k"] == "ask":
+            _newest_ask(asks, r)
+            continue
         if r["task_id"] is not None:
             tasks[r["task_id"]] = tasks.get(r["task_id"], 0) + r["n"]
             eid = r["task_epic"] if r["task_status"] != "canceled" else None
@@ -448,7 +460,35 @@ async def decision_counts(repo) -> dict:
             eid = r["epic_id"]
         if eid is not None:
             epics[eid] = epics.get(eid, 0) + r["n"]
-    return {"tasks": tasks, "epics": epics}
+    return {"tasks": tasks, "epics": epics, "asks": asks}
+
+
+# A task's open decisions that wait on the owner (GitHub issue #35): linked to the task, still `open` (not yet
+# answered), and not the task's own ask (the ask's mirror task carries the reply code and asks it itself). The
+# second half of decision_counts' select; its columns line up with the counts' half.
+DECISION_ASKS_SQL = (
+    "select 'ask' as k, d.task_id, null, null, null, null, d.id, d.reply_code, d.question, d.answer_how, d.created_at "
+    "from decisions d join tasks t on t.id = d.task_id "
+    "where d.status = 'open' and coalesce(t.reply_code, '') != d.reply_code")
+
+
+def _newest_ask(asks: dict[int, dict], r) -> None:
+    """Keep the newest open decision per task (by when it was asked, then id), and count them."""
+    cur = asks.get(r["task_id"])
+    n = (cur["open"] if cur else 0) + 1
+    if cur is None or (r["created_at"], r["id"]) > (cur["asked_at"], cur["_id"]):
+        cur = {"reply_code": r["reply_code"], "question": r["question"], "asked_at": r["created_at"], "_id": r["id"],
+               "_answer_how": r["answer_how"]}
+    asks[r["task_id"]] = {**cur, "open": n}
+
+
+def decision_ask(dc, task_id, derived) -> dict | None:
+    """The decision an open task waits on the owner for (the newest open one, GitHub issue #35): `reply_code`,
+    `question`, `asked_at` and `open` (how many are open), or None."""
+    a = (dc or {}).get("asks", {}).get(task_id)
+    if a is None or derived.status not in OPEN_TASK:
+        return None
+    return {k: a[k] for k in ("reply_code", "question", "asked_at", "open")}
 
 
 async def decision_views(
@@ -821,9 +861,10 @@ def in_backlog(task: dict, derived, waits: bool) -> bool:
     return derived.status == "todo" and not derived.asks and not waits and not filed
 
 
-def quiet_fields(task: dict, items: list[dict], derived, now: int) -> dict:
-    """`in_backlog` and `waits_on_you` of a task view."""
-    waits = waits_on_you(task, items, derived, now)
+def quiet_fields(task: dict, items: list[dict], derived, now: int, *, asked: bool = False) -> dict:
+    """`in_backlog` and `waits_on_you` of a task view. `asked`: the open task has an open decision for the owner
+    (decision_ask, GitHub issue #35), so it waits on him whatever its stored waiter."""
+    waits = waits_on_you(task, items, derived, now) or (asked and derived.status in OPEN_TASK)
     return {"in_backlog": in_backlog(task, derived, waits), "waits_on_you": waits}
 
 
@@ -1157,7 +1198,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     row = rows[0]
     th = await thresholds(repo)
     t = row["task"]
-    out = _view(row, now, th, await decision_counts(repo), since, fsince)
+    dc = await decision_counts(repo)
+    out = _view(row, now, th, dc, since, fsince)
     e = row_evidence(row, since)
     out.update({"docs": row["docs"], "epic_docs": row["epic_docs"], "work_kind": t["work_kind"],
                 "evidence": e.as_dict() if e else None})
@@ -1170,7 +1212,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     # epics select this replaces read the hand-written line, which now comes with the task row).
     out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False))
                            if t["epic_id"] else None)
-    out["ask"] = await _detail_ask(repo, row, now)
+    out["ask"] = await _detail_ask(repo, row, now, (dc["asks"].get(t["id"]) if "decision_ask" in out else None))
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
         await _attach_decisions(repo, [out["ask"]], await _decision_states(repo, [out["ask"]["reply_code"]]))
@@ -1213,13 +1255,16 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     return out
 
 
-async def _detail_ask(repo, row, now):
-    """The task's own Needs you ask as its row shows it; a task whose only ask is its merged-not-live
+async def _detail_ask(repo, row, now, asked=None):
+    """The task's own Needs you ask as its row shows it; else the open decision it waits on the owner for
+    (`asked`, decision_counts' `asks` entry, GitHub issue #35); a task whose only ask is its merged-not-live
     work gets its project's Release ask; None when nothing waits on the human."""
     t, d = row["task"], row["derived"]
     if d.status not in OPEN_TASK:
         return None
     a = resolve_ask(t, row["items"], d.flags, now) if _task_reasons(t, d) else None
+    if (a is None or a["missing_question"]) and asked:
+        a = _ask("decide", asked["question"], asked["_answer_how"], asked["reply_code"], auto=False)
     if a is None and _merged_links(row["items"]):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])

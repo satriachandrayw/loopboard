@@ -364,7 +364,8 @@ missing or the task is a decision, done or canceled. `parked` (boolean) is `true
 
 Quiet board (docs/design-quiet-board.md): `waits_on_you` (boolean) is `true` when the open task has a
 [Needs you](#get-apineeds-you) row of its own with a real question (a stored question whose decision, if any,
-is still open, Confirm done, a blocked card, a PR to merge, a card to approve); a stored human `waiting_on` with
+is still open, Confirm done, a blocked card, a PR to merge, a card to approve), or an open decision linked to it
+(`decision_ask`, see the task page below); a stored human `waiting_on` with
 nothing to answer, or merged-not-live work that waits for its project's Release row, is `false`. `in_backlog`
 (boolean) is `true` for an open `todo` task with no ask (`needs_input` empty), not `waits_on_you`, and without
 an epic or without a goal; the default views (Tasks board, epic page) keep such tasks behind one
@@ -512,6 +513,17 @@ message, a runner's next step on its own (issue #29).
 `activity_limit`, `activity_offset` or `changes`.
 A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
 that count is above 0.
+
+A decision the owner has not answered waits on him (issue #35): an open task (derived `todo`, `in_progress` or
+`review`) linked to a decision whose status is `open`, other than the task's own ask (a task whose `reply_code` is
+the decision's, like the ask's mirror task, asks it itself), gains `decision_ask`
+`{reply_code, question, asked_at, open}`: the newest such decision (by `asked_at`, then id) and how many are open.
+Such a task reads `waits_on_you: true` whatever its stored `waiting_on`, which stays as the source set it. On the
+task page its `ask` is that decision (`decide`, its question, `answer_how` and reply code, with its decision view)
+unless the task has a real ask of its own, which comes first. Answered (or moot, expired, dropped), the field goes
+and the task reads as before. Every task view carries it (boards, epic page, task page, MCP `get_task`); the
+Needs-you list is unchanged, so the decision lists once, as its ask's own row. The Stalled list and the project
+status page do not read it yet.
 
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows
