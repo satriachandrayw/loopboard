@@ -9,7 +9,7 @@ from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import REASONS, derive_epic, derive_task, effective_category, live_links, open_items
+from .derive import REASONS, Derived, derive_epic, derive_task, effective_category, live_links, open_items
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -64,6 +64,12 @@ NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 
             "'runner', m.runner, 'at', coalesce(m.delivered_at, m.created_at)) from runner_messages m "
             "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
             "as note_flight")
+# When the task's newest runner progress line was written (status.last_real_progress, the forgotten rule, GitHub
+# issue #40): the owner's own lines and lines on ignored or canceled links do not count, as on the status page. A
+# column of the tasks select (load_tasks `with_line_at`, the epic page only), so it costs no extra D1 call.
+LINE_AT_SQL = ("(select max(p.at) from progress p join items i on i.id = p.item_id where i.task_id = t.id "
+               "and i.filing != 'ignored' and i.status_category != 'canceled' and p.by not like 'human:%') "
+               "as line_at")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
@@ -89,7 +95,7 @@ async def thresholds(repo) -> dict:
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
-                     with_epic=False, with_docs=False, with_notes=False) -> list[dict]:
+                     with_epic=False, with_docs=False, with_notes=False, with_line_at=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
@@ -97,8 +103,10 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     tasks in an epic). `with_docs` (only for reads that show evidence; the ingest path never sets it) adds
     `docs`, `epic_docs` and `has_repo` to each row: one doc_links select and one select of the projects
     that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
-    note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call."""
-    tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {NOTE_SQL} from tasks t ", 1) if with_notes else TASKS_SQL
+    note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call; `with_line_at`
+    (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL)."""
+    cols = [c for c, on in ((NOTE_SQL, with_notes), (LINE_AT_SQL, with_line_at)) if on]
+    tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
         parts = [([f"{col} in ({_qs(len(p))})"], p) for p in chunks(vals)]
@@ -1167,7 +1175,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     if e is None:
         return None
     th = await thresholds(repo)
-    rows = await load_tasks(repo, epic_ids=[e["id"]], with_notes=True)
+    rows = await load_tasks(repo, epic_ids=[e["id"]], with_notes=True, with_line_at=True)
     epic_docs = await _attach_docs(repo, rows, epic_ids=[e["id"]])
     row = _epic_row(e, rows)
     d = _derive(row, now)
@@ -1175,7 +1183,16 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
     card["next_up"] = epic_next(row["tasks"])  # what the page shows as Next step (#10); next_step stays for agents
-    tasks = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].status != "canceled"]
+    # Since when it is stalled (#40): the time the stall pass stored, shown only while the epic reads as stalled.
+    card["stalled_since"] = e["stalled_since"] if card["stalled"] else None
+    tasks = []
+    for t in row["tasks"]:
+        if t["derived"].status == "canceled":
+            continue
+        v = _view(t, now, th, dc, since, fsince)
+        if (quiet := _no_progress_since(t, v, d, now)) is not None:
+            v["no_progress_since"] = quiet
+        tasks.append(v)
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -1191,10 +1208,62 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     decisions = await decision_views(
         repo, f"(d.task_id is null and d.epic_id = ?) or d.task_id in ({tsub} and status != 'canceled')",
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
+    # The runner's progress lines on the epic's tasks (#40): one select for the whole epic, never one per task.
+    lines = await repo.query(
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        f"join items i on i.id = p.item_id where i.task_id in ({tsub}) order by p.at desc, p.id desc limit ?",
+        (e["id"], EPIC_LINES))
     events = _events(events)
+    activity = _epic_activity(_activity(events, decisions, lines), rows)
+    last = next((r for r in activity if _says_where_it_stands(r, r.get("sync", False))), None)
     return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
-            "events": events, "decisions": decisions, "activity": _activity(events, decisions),
+            "events": events, "decisions": decisions, "activity": redact(activity),
+            "last": redact(last) if last else None,
             **({"redirected_from": redirected} if redirected else {})}
+
+
+EPIC_LINES = 50
+
+
+def _no_progress_since(row: dict, view: dict, epic: Derived, now: int) -> int | None:
+    """When an open task of an open epic last made real progress, when that is longer ago than the status page's
+    forgotten window (status.group: not his turn, not only waiting for the release); else None. A parked
+    (Backlog), done or canceled epic marks none, as its work never stalls (#40)."""
+    if epic.board_column not in OPEN_TASK or row["derived"].status not in OPEN_TASK:
+        return None
+    t, items = row["task"], row["items"]
+    line = {"at": t["line_at"]} if t.get("line_at") else None
+    if st.group(t, items, row["derived"], line, now, waits=bool(view.get("waits_on_you"))) != "forgotten":
+        return None
+    return st.last_real_progress(t, items, line)
+
+
+def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
+    """The epic's activity rows with the key of the task each is about (`task_key`, None for the epic's own rows),
+    the item an item's row or a runner's line is about (as the task page's rows carry it), and `sync: true` on the
+    sync changes the task page folds (#40). Built from the loaded tasks and links: no D1 call."""
+    items = {i["id"]: i for r in rows for i in r["items"]}
+    keys = {r["task"]["id"]: r["task"]["key"] for r in rows}
+    sources = {i: it["source"] for i, it in items.items()}
+    out = []
+    for r in activity:
+        sync = _sync_change(r, sources)
+        item = None
+        if r["type"] == "progress":
+            item = items.get(r["item_id"])
+            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT} if item
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+        elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in items:
+            item = items[r["subject_id"]]
+            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT}}
+        if r["type"] == "decision":
+            key = r.get("task_key")
+        elif r["type"] == "event" and r["subject_type"] == "task":
+            key = keys.get(r["subject_id"])
+        else:
+            key = keys.get(item["task_id"]) if item else None
+        out.append({**r, "task_key": key, **({"sync": True} if sync else {})})
+    return out
 
 
 def text_source_item(t: dict, items: list[dict]) -> dict | None:
