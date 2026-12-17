@@ -1,0 +1,162 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import Board from './Board'
+import { clearToken } from '../token'
+import { board, epicCard, mockMatchMedia, PROJECTS, stubApi, taskView, tasksBoard, urls } from '../test/api'
+
+// On a phone (<= 640 px) both boards are one list grouped by column (#52, the owner's pick L1): a header per column
+// with its count, cards as two-line rows, Backlog and Done folded, and the group holding what waits on him first.
+const NOW = 1_800_000_000
+
+beforeEach(() => {
+  clearToken()
+  localStorage.clear()
+  mockMatchMedia(true)
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW * 1000 })
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); window.location.hash = '' })
+
+const group = (column: string) => document.querySelector(`.blist-g[data-column="${column}"]`) as HTMLElement
+const order = () => [...document.querySelectorAll('.blist-g')].map((g) => g.getAttribute('data-column'))
+const head = (column: string) => group(column).querySelector('.blist-h button') as HTMLButtonElement
+const youLine = (column: string) => group(column).querySelector('.blist-you')?.textContent ?? null
+
+const epics = () => board({
+  backlog: [epicCard(1, 'backlog')],
+  todo: [epicCard(2, 'todo'), epicCard(3, 'todo', { stalled: true })],
+  in_progress: [epicCard(4, 'in_progress', { waiting_on: 'human:owner', waiting_since: NOW - 7200 })],
+  review: [epicCard(5, 'review')],
+  done: [epicCard(6, 'done')],
+})
+
+it('test_phone_epics_board_is_one_list_with_no_column_tabs', async () => {
+  window.location.hash = '#/board?project=DEMO'
+  stubApi({ '/api/board': epics(), '/api/projects': PROJECTS })
+  render(<Board />)
+  await screen.findByText('Epic 4')
+  expect(screen.queryAllByRole('tab')).toHaveLength(0)
+  // what waits on him first, then the board's own order, Backlog and Done last; empty groups never show
+  expect(order()).toEqual(['in_progress', 'todo', 'review', 'backlog', 'done'])
+  expect(head('todo').textContent).toContain('Todo')
+  expect(group('todo').querySelector('.blist-h .count')!.textContent).toBe('2')
+  // every open epic is on the one list; Backlog and Done are folded
+  for (const t of ['Epic 2', 'Epic 3', 'Epic 4', 'Epic 5']) expect(screen.getByText(t)).toBeTruthy()
+  expect(head('backlog').getAttribute('aria-expanded')).toBe('false')
+  expect(head('done').getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByText('Epic 1')).toBeNull()
+  expect(screen.queryByText('Epic 6')).toBeNull()
+})
+
+it('test_phone_epic_row_carries_key_progress_signs_and_waiting', async () => {
+  stubApi({ '/api/board': epics() })
+  render(<Board />)
+  const row = (await screen.findByText('Epic 4')).closest('.blist-r') as HTMLElement
+  expect(row.querySelector('.key')!.textContent).toBe('E4')
+  expect(row.textContent).toContain('0/1')
+  expect(within(row).getByText('On you').className).toContain('flag-you')
+  expect(row.querySelector('.wait-human')!.textContent).toBe('you · 2h')
+  const stalled = (screen.getByText('Epic 3')).closest('.blist-r') as HTMLElement
+  expect(within(stalled).getByText('Stalled').className).toContain('flag-red')
+  expect(screen.getByRole('link', { name: 'Epic 4' }).getAttribute('href')).toBe('#/epic/DEMO-E4')
+})
+
+it('test_phone_group_header_counts_exactly_the_rows_showing_on_you', async () => {
+  const b = board({
+    todo: [epicCard(2, 'todo', { waiting_on: 'human:owner' }), epicCard(3, 'todo', { waiting_on: 'human:owner' }),
+      epicCard(7, 'todo', { flags: ['blocked_needs_input'] })],
+    in_progress: [epicCard(4, 'in_progress')],
+  })
+  stubApi({ '/api/board': b })
+  render(<Board />)
+  await screen.findByText('Epic 2')
+  // the neutral "needs you" pill is not the amber On you sign, so it is not counted
+  expect(group('todo').querySelectorAll('.blist-r .flag-you')).toHaveLength(2)
+  expect(youLine('todo')).toBe('2 waiting on you')
+  expect(youLine('in_progress')).toBeNull()
+})
+
+it('test_phone_fold_opens_and_is_remembered', async () => {
+  stubApi({ '/api/board': epics() })
+  const r = render(<Board />)
+  await screen.findByText('Epic 4')
+  await userEvent.click(head('done'))
+  expect(screen.getByText('Epic 6')).toBeTruthy()
+  await userEvent.click(head('todo'))
+  expect(screen.queryByText('Epic 2')).toBeNull()
+  r.unmount()
+  render(<Board />)
+  await screen.findByText('Epic 6')
+  expect(screen.queryByText('Epic 2')).toBeNull()
+  expect(head('todo').getAttribute('aria-expanded')).toBe('false')
+})
+
+it('test_phone_list_keeps_the_waiting_filter_and_move_menu', async () => {
+  const f = stubApi({ '/api/board': epics(), 'PATCH /api/epics/DEMO-E2': {} })
+  render(<Board />)
+  await screen.findByText('Epic 2')
+  await userEvent.selectOptions(screen.getByLabelText('Waiting on'), 'human')
+  await waitFor(() => expect(urls(f)).toContain('/api/board?waiting_on=human'))
+  const row = screen.getByText('Epic 2').closest('.blist-r') as HTMLElement
+  await userEvent.click(within(row).getByRole('button', { name: 'Move' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Backlog' }))
+  await waitFor(() => expect(f.mock.calls.some((c) => c[1]?.method === 'PATCH')).toBe(true))
+})
+
+const E1 = { key: 'DEMO-E1', title: 'First epic', progress: { done: 1, total: 6 } }
+const E2 = { key: 'DEMO-E2', title: 'Second epic', progress: { done: 0, total: 1 } }
+const tasks = () => tasksBoard([{ epic: E1, tasks: {
+  todo: [taskView(1, 'todo', { summary: 'Plan it', in_backlog: false, waits_on_you: false }),
+    taskView(2, 'todo', { summary: 'Plan more', in_backlog: false, waits_on_you: false }),
+    taskView(7, 'todo', { summary: 'Parked idea', in_backlog: true, waits_on_you: false })],
+  in_progress: [taskView(3, 'in_progress', { summary: 'Build it', stalled: true, in_backlog: false, waits_on_you: false })],
+  review: [taskView(4, 'review', { summary: 'Check it', waiting_on: 'human:owner', waits_on_you: true, in_backlog: false })],
+  done: [taskView(5, 'done', { summary: 'Shipped' })],
+} }])
+
+it('test_phone_epic_task_board_is_one_list_with_every_open_card', async () => {
+  window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
+  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': tasks() })
+  render(<Board />)
+  await screen.findByText('Check it')
+  expect(screen.queryAllByRole('tab')).toHaveLength(0)
+  expect(order()).toEqual(['review', 'todo', 'in_progress', 'done'])
+  for (const t of ['Plan it', 'Plan more', 'Build it', 'Check it']) expect(screen.getByText(t)).toBeTruthy()
+  expect(screen.queryByText('Shipped')).toBeNull()
+  expect(screen.queryByText('Parked idea')).toBeNull()
+  expect(group('todo').querySelector('.blist-h .count')!.textContent).toBe('2')
+  expect(youLine('review')).toBe('1 waiting on you')
+  expect(group('review').querySelectorAll('.blist-r .flag-you')).toHaveLength(1)
+  const build = screen.getByText('Build it').closest('.blist-r') as HTMLElement
+  expect(build.querySelector('.key')!.textContent).toBe('3')
+  expect(build.querySelector('.row-sign')!.textContent).toBe('Stalled')
+  expect(build.querySelector('.wait-agent')!.textContent).toContain('coder')
+  expect(screen.getByRole('link', { name: 'Build it' }).getAttribute('href')).toBe('#/task/DEMO-3')
+  // one epic: no lane headings
+  expect(document.querySelectorAll('.blist-lane')).toHaveLength(0)
+})
+
+it('test_phone_backlog_chip_adds_its_tasks_to_the_list_and_counts', async () => {
+  window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
+  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': tasks() })
+  render(<Board />)
+  await screen.findByText('Plan it')
+  await userEvent.click(screen.getByRole('button', { name: 'Backlog (1)' }))
+  expect(screen.getByText('Parked idea')).toBeTruthy()
+  expect(group('todo').querySelector('.blist-h .count')!.textContent).toBe('3')
+})
+
+it('test_phone_tasks_list_names_the_epic_when_several_share_it', async () => {
+  window.location.hash = '#/board?project=DEMO'
+  localStorage.setItem('loopboard.project', 'DEMO')
+  const d = tasksBoard([
+    { epic: E2, tasks: { todo: [taskView(8, 'todo', { epic_key: 'DEMO-E2', summary: 'Other epic work', in_backlog: false })] } },
+    { epic: E1, tasks: { todo: [taskView(1, 'todo', { summary: 'Plan it', in_backlog: false })] } },
+  ])
+  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': d })
+  const { default: TasksBoard } = await import('./TasksBoard')
+  render(<TasksBoard />)
+  await screen.findByText('Other epic work')
+  expect([...group('todo').querySelectorAll('.blist-lane')].map((h) => h.textContent))
+    .toEqual(['DEMO-E2 · Second epic', 'DEMO-E1 · First epic'])
+})

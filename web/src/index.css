@@ -340,6 +340,35 @@ html, body, .app { touch-action: manipulation; }
 .dark .task-card .pbadge, .dark .task-detail .pbadge { color: #fff; }
 .pcol { padding: 10px; }
 .plane { font-size: 11.5px; font-weight: 600; margin: 6px 2px; color: var(--foreground); }
+/* Phone board list (#52): at <= 640 px both boards are one list grouped by column, edge to edge, with no panel
+   around the list or its groups: plain section headers and thin lines between the rows. */
+.blist { padding-bottom: 16px; }
+.blist-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 12px 6px; border-bottom: 1px solid var(--line);
+  font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.blist-h button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; background: transparent; border: 0;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
+.blist-h .count { color: var(--text); font-variant-numeric: tabular-nums; }
+.blist-h .count .warn { color: var(--red); }
+.blist-caret { width: 10px; }
+.blist-you { margin-left: auto; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--you); }
+.blist-lane { margin: 0; padding: 8px 12px 4px; font-size: 12px; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--line); }
+.blist-r { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.blist-main { flex: 1; min-width: 0; }
+.blist-t { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blist-t a { color: inherit; text-decoration: none; }
+.blist-m { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 3px; overflow: hidden; white-space: nowrap;
+  font-size: 13px; color: var(--mute); }
+.blist-m .key { flex: none; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.blist-pg { flex: none; font-variant-numeric: tabular-nums; }
+.blist-m .flag { flex: none; margin-top: 0; font-size: 12px; border-color: var(--line); color: var(--mute); }
+.blist-m .flag.flag-you { border-color: var(--you-line); color: var(--you); }
+.blist-m .flag.flag-red { border-color: var(--red-line); color: var(--red); }
+.blist-m .row-sign.marker, .blist-m .row-sign.flag { flex: none; white-space: nowrap; }
+.blist-m .marker { font-size: 12px; }
+.blist-m > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.blist-m .wait-sched { flex-direction: row; }
+.blist-m .wait-sep { display: inline; }
+.blist-r .move { flex: none; font-size: 12px; padding: 4px 8px; }
 
 /* Menus (Move, File to epic, Standalone) */
 .menu { position: relative; display: inline-block; }

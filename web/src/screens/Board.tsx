@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
+import { EpicsList } from '../components/BoardList'
 import Column from '../components/Column'
 import NewEpicForm from '../components/NewEpicForm'
 import ProjectBar from '../components/ProjectBar'
@@ -47,7 +48,6 @@ function EpicsBoard() {
   const [data, setData] = useState<BoardResponse | null>(null)
   const [needsAuth, setNeedsAuth] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState(0)
   const [creating, setCreating] = useState(false)
   const narrow = useNarrow()
   // Only the newest request may set state.
@@ -101,7 +101,6 @@ function EpicsBoard() {
   const now = nowSeconds()
   const cols = Array.isArray(data?.columns) ? data.columns : []
   const empty = data != null && !waiting && cols.every((c) => c.count === 0)
-  const shown = narrow ? cols.slice(tab, tab + 1) : cols
 
   return (
     <main className="screen board">
@@ -125,21 +124,16 @@ function EpicsBoard() {
         <EmptyBoard project={project} onNew={() => setCreating(true)} />
       ) : (
         <>
-          {narrow && (
-            <div role="tablist" className="stabs">
-              {cols.map((c, i) => (
-                <button key={c.column} type="button" role="tab" aria-selected={i === tab}
-                  className={i === tab ? 'on' : undefined} onClick={() => setTab(i)}>
-                  {`${c.label} ${c.count}`}
-                </button>
+          {narrow ? (
+            // Phone (#52): one list grouped by column instead of one column behind tabs.
+            <EpicsList columns={cols} nowSeconds={now} onMove={move} />
+          ) : (
+            <div className="columns">
+              {cols.map((c) => (
+                <Column key={c.column} data={c} nowSeconds={now} onMove={move} onDropCard={dropOn(c.column)} />
               ))}
             </div>
           )}
-          <div className="columns">
-            {shown.map((c) => (
-              <Column key={c.column} data={c} nowSeconds={now} onMove={move} onDropCard={dropOn(c.column)} />
-            ))}
-          </div>
         </>
       )}
       {creating && (

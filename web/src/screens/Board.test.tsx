@@ -103,19 +103,6 @@ it('test_new_epic_button_opens_form', async () => {
   expect(screen.getByRole('dialog', { name: 'New epic' })).toBeTruthy()
 })
 
-it('test_narrow_screen_shows_one_column_with_tabs', async () => {
-  mockMatchMedia(true)
-  stubApi({ '/api/board': board({ backlog: [card(1, 'backlog')], todo: [card(2, 'todo')] }) })
-  render(<Board />)
-  await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(5))
-  expect(screen.getAllByRole('tab')[0].textContent).toBe('Backlog 1')
-  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
-  expect(screen.getByText('Epic 1')).toBeTruthy()
-  await userEvent.click(screen.getAllByRole('tab')[1])
-  expect(screen.getByText('Epic 2')).toBeTruthy()
-  expect(screen.queryByText('Epic 1')).toBeNull()
-})
-
 it('test_move_menu_offers_todo_not_in_progress_and_patches', async () => {
   const f = stubApi({ '/api/board': board({ backlog: [card(1, 'backlog')] }), 'PATCH /api/epics/DEMO-E1': {} })
   render(<Board />)

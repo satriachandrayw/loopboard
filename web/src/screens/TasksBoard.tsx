@@ -3,6 +3,7 @@ import type { DragEvent } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
+import { TasksList } from '../components/BoardList'
 import TaskCard from '../components/TaskCard'
 import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
@@ -68,7 +69,6 @@ export default function TasksBoard() {
   const [needsAuth, setNeedsAuth] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [folded, setFolded] = useState<string[]>(() => (project ? readFolded(project) : []))
-  const [tab, setTab] = useState(0)
   const [adding, setAdding] = useState(false)
   // Quiet board: tasks the worker marks `in_backlog` show only while Backlog is open.
   const [backlogOpen, setBacklogOpen] = useState(false)
@@ -208,28 +208,8 @@ export default function TasksBoard() {
           <p className="s">A Tasks board always shows one project, one lane per epic.</p>
         </section>
       ) : narrow ? (
-        <>
-          <div role="tablist" className="stabs">
-            {TASK_COLUMNS.map(([c, label], i) => (
-              <button key={c} type="button" role="tab" aria-selected={i === tab}
-                className={i === tab ? 'on' : undefined} onClick={() => setTab(i)}>
-                {`${label} ${lanes.reduce((n, l) => n + cell(l, c).length, 0)}`}
-              </button>
-            ))}
-          </div>
-          <div className="pcol">
-            {lanes.map((lane) => {
-              const tasks = cell(lane, TASK_COLUMNS[tab][0])
-              if (!tasks.length) return null
-              return (
-                <section key={laneId(lane)}>
-                  <h3 className="plane">{lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'}</h3>
-                  {tasks.map((t) => card(t, lane.epic?.title ?? null))}
-                </section>
-              )
-            })}
-          </div>
-        </>
+        // Phone (#52): one list grouped by column instead of one column behind tabs.
+        <TasksList columns={TASK_COLUMNS} lanes={lanes} cell={cell} nowSeconds={now} />
       ) : (
         <>
           <div className="colhead">

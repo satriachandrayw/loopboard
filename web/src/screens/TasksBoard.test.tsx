@@ -93,21 +93,6 @@ it('test_drop_posts_status_and_reloads', async () => {
   expect(posts(f)).toHaveLength(1)
 })
 
-it('test_phone_shows_one_column_with_epic_headings', async () => {
-  localStorage.setItem('loopboard.project', 'DEMO')
-  mockMatchMedia(true)
-  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data() })
-  render(<TasksBoard />)
-  const tabs = await screen.findAllByRole('tab')
-  expect(tabs.map((t) => t.textContent)).toEqual(['Todo 1', 'In progress 1', 'Review 2', 'Done 1'])
-  expect(screen.getByText('Plan it')).toBeTruthy()
-  expect(screen.queryByText('Sign off')).toBeNull()
-  await userEvent.click(tabs[2])
-  expect(screen.getByText('Sign off')).toBeTruthy()
-  expect(screen.getByText('Loose bug')).toBeTruthy()
-  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toContain('DEMO-E1 · First epic')
-})
-
 it('test_add_task_button_opens_the_form_and_reloads', async () => {
   localStorage.setItem('loopboard.project', 'DEMO')
   const f = stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data(), 'POST /api/projects/DEMO/tasks': taskView(9, 'todo') })

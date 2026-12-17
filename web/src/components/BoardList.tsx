@@ -1,0 +1,132 @@
+import type { MouseEvent, ReactNode } from 'react'
+import { EPIC_MOVES, epicOnYou, orderGroups, taskOnYou, useListFold } from '../boardList'
+import { epicHref, FLAG_TEXT, RED_FLAGS, REVIEW_LIMIT, taskHref } from '../format'
+import { rowSign } from '../rowSign'
+import type { Card, ColumnData, TaskLane, TaskView } from '../types'
+import { Waiting as EpicWaiting } from './Card'
+import Menu from './Menu'
+import RowSign from './RowSign'
+import { Waiting as TaskWaiting } from './TaskCard'
+
+// The phone's boards as one list (GitHub issue #52): a plain section header per column with its count and how many
+// rows wait on him, then two-line rows edge to edge. A row carries what the board card carries: key, title, its
+// sign and what it waits on.
+
+const shortKey = (key: string) => key.slice(key.lastIndexOf('-') + 1)
+
+function open(href: string) {
+  return (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('a, button, [role="menu"]')) return
+    window.location.hash = href
+  }
+}
+
+function Group({ column, label, count, you, folded, onToggle, children }: {
+  column: string; label: string; count: ReactNode; you: number; folded: boolean; onToggle: () => void; children: ReactNode
+}) {
+  return (
+    <section className="blist-g" data-column={column}>
+      <h2 className="blist-h">
+        <button type="button" aria-expanded={!folded} onClick={onToggle}>
+          <span className="blist-caret" aria-hidden="true">{folded ? '▸' : '▾'}</span>
+          <span>{label}</span>
+          <span className="count">{count}</span>
+        </button>
+        {you > 0 && <span className="blist-you">{`${you} waiting on you`}</span>}
+      </h2>
+      {!folded && children}
+    </section>
+  )
+}
+
+function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number; onMove: (column: string) => void }) {
+  const moves = EPIC_MOVES[card.column] ?? []
+  const pills = [
+    ...card.flags.map((f) => ({ id: f, text: FLAG_TEXT[f] ?? f.replaceAll('_', ' '), red: RED_FLAGS.has(f) })),
+    ...(card.review_owner ? [{ id: 'review_owner', text: `review · ${card.review_owner === 'human' ? 'you' : 'agent'}`, red: false }] : []),
+  ]
+  const { done, total } = card.progress
+  return (
+    <article className="blist-r" onClick={open(epicHref(card.key))}>
+      <div className="blist-main">
+        <p className="blist-t"><a href={epicHref(card.key)}>{card.title}</a></p>
+        <div className="blist-m">
+          <span className="key" title={card.key}>{shortKey(card.key)}</span>
+          {total > 0 && <span className="blist-pg">{`${done}/${total}`}</span>}
+          {epicOnYou(card) && <span className="flag flag-you">On you</span>}
+          {card.stalled && card.column !== 'backlog' && <span className="flag flag-red">Stalled</span>}
+          {pills.map((p) => <span key={p.id} className={`flag flag-${p.id}${p.red ? ' flag-red' : ''}`}>{p.text}</span>)}
+          <EpicWaiting card={card} nowSeconds={nowSeconds} />
+        </div>
+      </div>
+      {moves.length > 0 && (
+        <Menu label="Move" className="move" items={moves.map((m) => ({ label: m.label, onSelect: () => onMove(m.column) }))} />
+      )}
+    </article>
+  )
+}
+
+function TaskRow({ task, nowSeconds }: { task: TaskView; nowSeconds: number }) {
+  const sign = rowSign(task, nowSeconds)
+  return (
+    <article className="blist-r" onClick={open(taskHref(task.key))}>
+      <div className="blist-main">
+        <p className="blist-t"><a href={taskHref(task.key)}>{task.summary}</a></p>
+        <div className="blist-m">
+          <span className="key" title={task.key}>{shortKey(task.key)}</span>
+          {/* a scheduled wait's sign repeats the waiting line, which also says when: keep the line */}
+          {sign && !(sign.kind === 'waiting' && task.wait) && <RowSign sign={sign} />}
+          <TaskWaiting task={task} nowSeconds={nowSeconds} />
+        </div>
+      </div>
+    </article>
+  )
+}
+
+export function EpicsList({ columns, nowSeconds, onMove }: {
+  columns: ColumnData[]; nowSeconds: number; onMove: (key: string, column: string) => void
+}) {
+  const [folded, toggle] = useListFold('epics')
+  const groups = orderGroups(columns.filter((c) => c.count > 0 || c.cards.length > 0)
+    .map((c) => ({ ...c, you: c.cards.filter(epicOnYou).length })))
+  return (
+    <div className="blist">
+      {groups.map((c) => (
+        <Group key={c.column} column={c.column} label={c.label} you={c.you} folded={folded.includes(c.column)}
+          onToggle={() => toggle(c.column)}
+          count={c.column === 'review' ? <span className={c.warn ? 'warn' : undefined}>{`${c.count} / ${REVIEW_LIMIT} limit`}</span> : c.count}>
+          {c.cards.map((card) => (
+            <EpicRow key={card.key} card={card} nowSeconds={nowSeconds} onMove={(col) => onMove(card.key, col)} />
+          ))}
+        </Group>
+      ))}
+    </div>
+  )
+}
+
+export function TasksList({ columns, lanes, cell, nowSeconds }: {
+  columns: [string, string][]; lanes: TaskLane[]; cell: (lane: TaskLane, column: string) => TaskView[]; nowSeconds: number
+}) {
+  const [folded, toggle] = useListFold('tasks')
+  const named = lanes.length > 1
+  const groups = orderGroups(columns.map(([column, label]) => {
+    const parts = lanes.map((lane) => ({ lane, tasks: cell(lane, column) })).filter((p) => p.tasks.length > 0)
+    const all = parts.flatMap((p) => p.tasks)
+    return { column, label, parts, count: all.length, you: all.filter((t) => taskOnYou(t, nowSeconds)).length }
+  }).filter((g) => g.count > 0))
+  return (
+    <div className="blist">
+      {groups.map((g) => (
+        <Group key={g.column} column={g.column} label={g.label} count={g.count} you={g.you}
+          folded={folded.includes(g.column)} onToggle={() => toggle(g.column)}>
+          {g.parts.map(({ lane, tasks }) => (
+            <div key={lane.epic?.key ?? 'none'}>
+              {named && <h3 className="blist-lane">{lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'}</h3>}
+              {tasks.map((t) => <TaskRow key={t.key} task={t} nowSeconds={nowSeconds} />)}
+            </div>
+          ))}
+        </Group>
+      ))}
+    </div>
+  )
+}

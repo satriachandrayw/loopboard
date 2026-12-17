@@ -7,11 +7,7 @@ import CardGoal from './CardGoal'
 import { ChangeTypeTag, FormatChip } from './ChangeType'
 import Menu from './Menu'
 import NeedsInput from './NeedsInput'
-
-const MOVES: Record<string, { label: string; column: string }[]> = {
-  backlog: [{ label: 'Todo', column: 'todo' }, { label: 'Canceled', column: 'canceled' }],
-  todo: [{ label: 'Backlog', column: 'backlog' }, { label: 'Canceled', column: 'canceled' }],
-}
+import { EPIC_MOVES as MOVES } from '../boardList'
 
 const RED_BADGE = '#ef4444'
 const EDGE_FALLBACK = '#64748b'
@@ -22,7 +18,7 @@ interface Props {
   onMove: (column: string) => void
 }
 
-function Waiting({ card, nowSeconds }: { card: CardT; nowSeconds: number }) {
+export function Waiting({ card, nowSeconds }: { card: CardT; nowSeconds: number }) {
   const age = ageSince(card.waiting_since, nowSeconds)
   if (card.column === 'backlog') return <span className="wait-parked">{card.waiting_since == null ? 'parked' : parkedText(card.waiting_since, nowSeconds)}</span>
   if (card.column === 'done') return age ? <span className="wait-done">{`done ${age}`}</span> : null

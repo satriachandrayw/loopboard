@@ -60,13 +60,3 @@ it('test_merged_not_live_work_is_not_counted_as_waiting_on_you', async () => {
   expect(screen.getByText('Merge my PR')).toBeTruthy()
   expect(screen.queryByText('Merged, not released')).toBeNull()
 })
-
-it('test_phone_tabs_count_only_the_default_view_until_backlog_opens', async () => {
-  mockMatchMedia(true)
-  stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data() })
-  render(<TasksBoard />)
-  await screen.findByText('Planned with a goal')
-  expect(screen.getByRole('tab', { name: 'Todo 1' })).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: 'Backlog (2)' }))
-  expect(screen.getByRole('tab', { name: 'Todo 3' })).toBeTruthy()
-})

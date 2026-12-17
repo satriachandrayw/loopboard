@@ -44,7 +44,7 @@ function linksLine(task: TaskView): string {
   return task.refs.length ? `${base} · ref ${task.refs.join(', ')}` : base
 }
 
-function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
+export function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
   if (task.status === 'done') {
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
