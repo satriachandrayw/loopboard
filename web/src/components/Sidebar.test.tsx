@@ -94,7 +94,7 @@ it('test_project_link_opens_status', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: 'Demo' })).toBeTruthy()
   expect(screen.getByTestId('status-headline')).toBeTruthy()
   // the project bar of D2: the picker and Epics, nothing else
-  const bar = screen.getByRole('banner', { name: 'Project' })
+  const bar = screen.getByRole('navigation', { name: 'Project' })
   expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Demo', 'Epics'])
   expect(within(bar).queryAllByRole('link')).toHaveLength(0)
   expect(within(document.querySelector('aside')!).getByRole('link', { name: /^Demo/ }).getAttribute('aria-current')).toBe('page')
@@ -153,7 +153,7 @@ it('test_url_wins_over_the_stored_project', async () => {
   app()
   window.location.hash = '#/board?project=DEMO'
   render(<App />)
-  const bar = await screen.findByRole('banner', { name: 'Project' })
+  const bar = await screen.findByRole('navigation', { name: 'Project' })
   expect(await within(bar).findByText('Demo')).toBeTruthy()
 })
 

@@ -115,7 +115,7 @@ export default function ProjectBar({ project, name, screen }: { project: string;
   const close = useCallback(() => setOpen(null), [])
   const label = name || project
   return (
-    <header className="pbar" aria-label="Project">
+    <nav className="pbar" aria-label="Project">
       <button type="button" className="pb-pick" aria-haspopup="dialog" aria-expanded={open === 'picker'}
         onClick={() => setOpen(open === 'picker' ? null : 'picker')}>
         <span className="pb-name">{label}</span><ChevronDown aria-hidden="true" />
@@ -126,6 +126,6 @@ export default function ProjectBar({ project, name, screen }: { project: string;
       </button>
       {open === 'epics' && <EpicsList project={project} name={label} onClose={close} />}
       {open === 'picker' && <Picker project={project} screen={screen} onClose={close} />}
-    </header>
+    </nav>
   )
 }

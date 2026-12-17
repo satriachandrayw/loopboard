@@ -42,7 +42,7 @@ const routes = {
 beforeEach(() => { clearToken(); localStorage.setItem('loopboard.lastProject', 'DEMO') })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; localStorage.removeItem('loopboard.lastProject') })
 
-const projectBar = () => screen.findByRole('banner', { name: 'Project' })
+const projectBar = () => screen.findByRole('navigation', { name: 'Project' })
 
 it.each([390, 1133])('test_the_walk_takes_3_taps_to_an_epic_page_and_4_to_its_board_at_%ipx', async (px) => {
   mockWidth(px)
