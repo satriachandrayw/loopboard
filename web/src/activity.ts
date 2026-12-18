@@ -204,6 +204,8 @@ export function describeActivity(row: ActivityRow): ActivityLine {
     case 'task.created':
       out.what = 'Task created'
       if (str(p.origin)) out.changes.push(`From ${originName(String(p.origin))}`)
+      // A question's task made in its card's project, not the asking chat's (#54).
+      if (str(p.why) && str(p.project_key)) out.changes.push(`In ${p.project_key} (${p.why})`)
       break
     case 'task.status_changed': {
       const reason = str(p.reason)
@@ -221,7 +223,8 @@ export function describeActivity(row: ActivityRow): ActivityLine {
       out.what = str(p.into) ? `Merged into ${p.into}` : 'Task merged'
       break
     case 'task.moved':
-      out.changes.push(`Key: ${p.from} → ${p.to}${str(p.to_project) ? ` (moved to project ${p.to_project})` : ''}`)
+      out.changes.push(`Key: ${p.from} → ${p.to}${str(p.to_project) ? ` (moved to project ${p.to_project}` +
+        `${str(p.why) ? `: ${p.why}` : ''})` : ''}`)
       break
     case 'item.created':
       out.what = item ? `New ${item}` : 'New work'

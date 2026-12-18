@@ -267,6 +267,7 @@ async def link(reply_code: str, body: DecisionLinkIn, p: Principal = require("wr
             ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
              "values(?, ?, ?, 'api', 'decision.linked', ?)",
              (d["id"], now, p.name, json.dumps(payload, sort_keys=True))),
+            *ask_tasks.project_stmts([reply_code], actor=p.name, via="api", now=now),
             *ask_tasks.epic_stmts([reply_code], actor=p.name, via="api", now=now),
         ])
         await recompute_epics(repo, {epics["mirror_epic_id"], epics["card_epic_id"], epic_id} - {None},

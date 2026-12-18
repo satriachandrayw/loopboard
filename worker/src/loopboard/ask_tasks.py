@@ -13,6 +13,7 @@ statement that changes it, in the same batch.
 import json
 
 from .decisions import REOPENABLE
+from .moves import follow_stmts
 
 DONE = ("answered", "picked_up", "done", "failed")
 OPEN_TASK = ("todo", "in_progress", "review")
@@ -39,19 +40,20 @@ CARD_PROJECT = ("(case when d.task_id is not null then (select k.project_id from
                 "when d.epic_id is not null then (select e.project_id from epics e where e.id = d.epic_id) end)")
 CARD_KEY = ("coalesce((select k.key from tasks k where k.id = d.task_id), "
             "(select e.key from epics e where e.id = d.epic_id))")
-# An epic set by hand: an epic change on the task that is not this rule's own (a `task.updated` with `epic_key` and no
-# `follows`, or a move to another project), newer than the rule's last move and no older than the decision's last
+# An epic set by hand: an epic change on the task that is not a rule's own (a `task.updated` with `epic_key`, or a
+# move to another project, without `follows`), newer than the rules' last move and no older than the decision's last
 # link to a card (its `decision.created`, or a `decision.linked` to another card or epic). The newest intent wins:
 # a hand-set epic holds until the decision is linked to another card; then the task follows the new card.
 _RULE_EVENT = "json_extract({a}.payload, '$.follows') is not null"
 LINK_AT = ("(select max(x.at) from decision_events x where x.decision_id = d.id and (x.kind = 'decision.created' "
            "or (x.kind = 'decision.linked' and coalesce(json_extract(x.payload, '$.from.task'), '') "
            "!= coalesce(json_extract(x.payload, '$.to.task'), ''))))")
+# The same test guards both rules (#44 epic, #54 project): a task placed by hand (its epic or its project) stays.
 BY_HAND = ("exists (select 1 from events h where h.subject_type = 'task' and h.subject_id = t.id and "
-           "(h.kind = 'task.moved' or (h.kind = 'task.updated' and json_extract(h.payload, '$.epic_key') is not null "
-           f"and not {_RULE_EVENT.format(a='h')})) and h.at >= coalesce({LINK_AT}, 0) "
+           "(h.kind = 'task.moved' or (h.kind = 'task.updated' and json_extract(h.payload, '$.epic_key') is not null)) "
+           f"and not {_RULE_EVENT.format(a='h')} and h.at >= coalesce({LINK_AT}, 0) "
            "and h.id > coalesce((select max(f.id) from events f "
-           "where f.subject_type = 'task' and f.subject_id = t.id and f.kind = 'task.updated' "
+           "where f.subject_type = 'task' and f.subject_id = t.id and f.kind in ('task.updated', 'task.moved') "
            f"and {_RULE_EVENT.format(a='f')}), 0))")
 # An open mirror task whose epic differs from its card's, the card in the task's own project (a card elsewhere moves
 # nothing), the card's epic not canceled, and no epic set by hand since the rule last moved it.
@@ -65,6 +67,26 @@ _FOLLOWING = (f"from decisions d join tasks t on {MIRROR} "
               f"where d.reply_code in (select value from json_each(?)) and {FOLLOWS}")
 WHY = (f"case when {CARD_KEY} is null then 'its decision ' || d.reply_code || ' names no card' "
        f"else 'its decision ' || d.reply_code || ' names ' || {CARD_KEY} end")
+
+
+# --- The mirror task is in the project of the card its decision names (GitHub issue #54) ---
+# An open, unlabelled mirror task in another project than its decision's card, not placed by hand since the
+# decision's last link to a card. A new ask's task is made in the card's project (ingest); this moves one made
+# before the link, once, through loopboard.moves. Labels are per project, so a labelled task stays (as in a move).
+MOVES_PROJECT = (f"t.status in ({_IN(OPEN_TASK)}) and {CARD_PROJECT} is not null and {CARD_PROJECT} != t.project_id "
+                 "and not exists (select 1 from task_labels tl where tl.task_id = t.id) "
+                 f"and not {BY_HAND}")
+PROJECT_COLS = f"(select 1 from tasks t where {MIRROR} and {MOVES_PROJECT}) as mirror_moves_project"
+_PICK = (f"select t.id as id, {CARD_PROJECT} as dst, {WHY} as why, d.reply_code as follows "
+         f"from decisions d join tasks t on {MIRROR} where d.reply_code = ? and {MOVES_PROJECT}")
+
+
+def project_stmts(codes, *, actor: str, via: str, now: int) -> list:
+    """The statements that move each decision's open mirror task to its card's project, by itself (moves.follow_stmts):
+    a no-op for a decision whose task is already there, has no card, or was placed by hand. Five statements per
+    code, so callers pass only the codes that may move. They go after the statements that link the decisions and
+    before epic_stmts, which then puts the task in its card's epic."""
+    return [s for code in dict.fromkeys(codes) for s in follow_stmts(_PICK, (code,), actor=actor, via=via, now=now)]
 
 
 def epic_stmts(codes, *, actor: str, via: str, now: int) -> list:

@@ -125,11 +125,12 @@ async def test_an_epic_set_by_hand_holds_until_the_decision_is_linked_again(make
     assert (await mirror(repo))["epic_id"] is None
 
 
-async def test_a_card_in_another_project_moves_nothing(make_app, client_for):
+async def test_a_card_in_another_project_takes_the_task_to_its_project_and_epic(make_app, client_for):
+    # #54: a new ask's task is made in its card's project, so the epic rule then places it there.
     app, repo, t = await board(make_app)
     await post(client_for, app, t, [ask(task="OPS-1")])
     m = await mirror(repo)
-    assert m["epic_id"] is None and await epic_events(repo, m["id"]) == []
+    assert (m["key"].split("-")[0], m["epic_key"]) == ("OPS", "OPS-E1")
 
 
 async def test_a_decision_naming_no_card_leaves_the_mirror_without_an_epic(make_app, client_for):

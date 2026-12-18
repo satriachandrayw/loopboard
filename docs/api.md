@@ -83,6 +83,10 @@ to that task.
   Needs you.
 - The task made from an ask (its *ask task*: its origin item is the decision's own ask item and it
   carries the reply code) follows its decision's status, see [Decisions](#decisions).
+- A new open ask whose new decision names a card (a task or an epic) in another project than the ask's
+  gets its task in the card's project: the ask item and the task go there, the task takes that project's
+  next key, and its `task.created` event carries `why` (`its decision D-12 names DEMO-4`) and `project_key`.
+  A decision with no card leaves the task in the ask's project.
 
 An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
@@ -766,6 +770,20 @@ event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and i
 (`Decision D-12 answered`, `Decision D-12 reopened`). Migration 0009 closed the ask tasks of the
 `hermes-asks` source whose decision had already closed, the same way (actor `migration`).
 
+Ask task project: an open ask task made before its decision's card was known, or whose decision is
+linked to another card later, moves to the card's project once, by itself, through the Worker's move
+code (`loopboard.moves.follow_stmts`, the writes a project move makes for one task): it takes that
+project's next key, its old key goes to the key redirects (so it keeps opening the task), its items and
+any decision linked to it follow, and it leaves its epic. One `task.moved` event carries `from`, `to`,
+`from_project`, `to_project`, `why` and `follows` (the reply code). It runs where the link is written
+(the ingest that creates the decision, `decision_codes`, and `PUT /api/decisions/{reply_code}/link`), in
+the same write batch, before the epic rule below, which then puts the task in the card's epic. It leaves
+alone a task in its card's project, a labelled task (labels are per project), and a task placed by hand,
+told apart exactly as for the epic: a move to another project or an epic set that is not a rule's own
+(no `follows`), newer than the rules' last move and no older than the decision's last link to a card.
+The ingest knows from its decisions select (`mirror_moves_project`) which decisions may move, so it adds
+five statements for each of those and no D1 call.
+
 Ask task epic: an open ask task sits in the epic of the card its decision is linked to (the linked task's
 epic, or the linked epic itself). The rule runs where the link is written: an ingest that creates or resends
 the decision, an item whose `decision_codes` links it, and `PUT /api/decisions/{reply_code}/link`. A changed
@@ -773,8 +791,8 @@ link moves the task to the new card's epic; a card with no epic, or no card, tak
 the rule gave it. Each move writes one `task.updated` event `{"epic_key": {"from", "to"}, "why", "follows"}`
 (`why` like `its decision D-12 names DEMO-4`, `follows` the reply code), moves the task's own `epic` and
 `standalone` items with it, and recomputes both epics. It leaves the task alone when the card sits in another
-project, when the card's epic is canceled, or when the task's epic was set by hand: a `task.updated` with
-`epic_key` that is not the rule's own (no `follows`), or a `task.moved`, newer than the rule's last move and no
+project (the project rule above moves the task there first), when the card's epic is canceled, or when the
+task's epic was set by hand: a `task.updated` with `epic_key` or a `task.moved` that is not a rule's own (no `follows`), newer than the rules' last move and no
 older than the decision's last link to a card (its `decision.created`, or a `decision.linked` that names another
 card or epic). So a hand-set epic holds through every resend and a link to the same card, and the task follows
 again once the decision is linked to another card. An
