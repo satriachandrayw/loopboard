@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { GitMerge, GitPullRequest } from 'lucide-react'
 import { prBar, prTag, PR_TONES, type PrTag } from '../brief'
-import type { TaskLink } from '../types'
+import type { TaskLink, TaskPending } from '../types'
 import Panel from './Panel'
 
 // `#453` from `acme/app#453`; the external id when it has no number.
@@ -27,11 +27,14 @@ function PrRow({ l, tag, actions }: { l: TaskLink; tag: PrTag; actions?: ReactNo
 
 // Pull requests (design § The task page, 5): one row per PR that still needs something, the live ones folded
 // behind one line, closed unmerged PRs left out. A PR waiting on the owner carries his review actions on its row.
-export default function PrList({ links, review }: { links: TaskLink[]; review?: { pr: string; actions: ReactNode } | null }) {
+export default function PrList({ links, review, sent = [] }: {
+  links: TaskLink[]; review?: { pr: string; actions: ReactNode } | null
+  sent?: TaskPending[] // his Merge, Close or Send back still with the agent (loopboard#57): their PRs' tags say so
+}) {
   const [showLive, setShowLive] = useState(false)
-  const bar = prBar(links)
+  const bar = prBar(links, sent)
   if (!bar) return null
-  const tagged = links.map((l) => ({ l, tag: prTag(l) })).filter((x): x is { l: TaskLink; tag: PrTag } => x.tag !== null)
+  const tagged = links.map((l) => ({ l, tag: prTag(l, sent) })).filter((x): x is { l: TaskLink; tag: PrTag } => x.tag !== null)
   const byTone = (a: { tag: PrTag; l: TaskLink }, b: { tag: PrTag; l: TaskLink }) =>
     PR_TONES.indexOf(a.tag.tone) - PR_TONES.indexOf(b.tag.tone) || b.l.last_activity_at - a.l.last_activity_at
   const open = tagged.filter((x) => x.tag.tone !== 'live').sort(byTone)

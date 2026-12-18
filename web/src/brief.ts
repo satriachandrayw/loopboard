@@ -3,7 +3,7 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import { followUpOf, pendingNext, runnerName } from './pendingSend'
+import { followUpOf, pendingNext, runnerName, SENT_TAG } from './pendingSend'
 import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
 import { waitBooked, waitTail } from './waitLabel'
 
@@ -27,11 +27,15 @@ export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', '
 export const nothingToRelease = (l: { change_scope?: string | null }) =>
   l.change_scope === 'docs' || l.change_scope === 'tests' || l.change_scope === 'docs_tests'
 
-// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge.
-export function prTag(l: TaskLink): PrTag | null {
+// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge. `sent`: his
+// Merge, Close or Send back still with the agent (loopboard#57); an open PR one is about reads `Merge sent` (neutral)
+// in place of "Your review", whatever was asked since: the question shows on the Merge panel, not on the PR.
+export function prTag(l: TaskLink, sent: TaskPending[] = []): PrTag | null {
   if (l.source !== 'github' || l.category === 'canceled') return null
   if (l.merged_at && l.live_at) return { word: nothingToRelease(l) ? 'Merged, nothing to release' : 'Live', tone: 'live' }
   if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
+  const p = sent.find((s) => s.pr === l.ref)
+  if (p) return { word: SENT_TAG[p.kind], tone: 'draft' }
   if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
   const w = l.waiting_on ?? ''
   if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }
@@ -44,8 +48,8 @@ export function prTag(l: TaskLink): PrTag | null {
 export interface PrBar { segments: PrTone[]; label: string }
 
 // One segment per listed PR in tag order, and the count on its right; null without PRs.
-export function prBar(links: TaskLink[]): PrBar | null {
-  const tones = links.map(prTag).filter((t): t is PrTag => t !== null).map((t) => t.tone)
+export function prBar(links: TaskLink[], sent: TaskPending[] = []): PrBar | null {
+  const tones = links.map((l) => prTag(l, sent)).filter((t): t is PrTag => t !== null).map((t) => t.tone)
   if (!tones.length) return null
   const segments = [...tones].sort((a, b) => PR_TONES.indexOf(a) - PR_TONES.indexOf(b))
   const n = tones.length

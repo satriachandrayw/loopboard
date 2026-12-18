@@ -45,6 +45,19 @@ it('test_closed_pr_is_not_listed', () => {
   expect(prBar([link(1, 'github', { category: 'canceled' })])).toBeNull()
 })
 
+// loopboard#57: his Merge, Close or Send back still with the agent tags that open PR neutrally; the count is unchanged.
+it('test_a_pr_he_sent_reads_merge_sent_not_your_review', () => {
+  const sent = (kind: 'merge' | 'close' | 'send_back', pr: string) => ({ kind, state: 'delivered' as const, runner: 'hermes', at: 1, pr })
+  const mine = link(4, 'github', { waiting_on: 'human:owner' })
+  expect(prTag(mine, [sent('merge', 'github:4')])).toEqual({ word: 'Merge sent', tone: 'draft' })
+  expect(prTag(mine, [sent('close', 'github:4')])).toEqual({ word: 'Close sent', tone: 'draft' })
+  expect(prTag(mine, [sent('send_back', 'github:4')])).toEqual({ word: 'Sent back', tone: 'draft' })
+  expect(prTag(mine, [sent('merge', 'github:5')])).toEqual({ word: 'Your review', tone: 'you' }) // another PR's send
+  // merged since: the merge happened, the tag follows the PR
+  expect(prTag(link(4, 'github', { merged_at: 5 }), [sent('merge', 'github:4')])).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  expect(prBar([mine], [sent('merge', 'github:4')])).toEqual({ segments: ['draft'], label: '0 of 1 PRs live' })
+})
+
 it('test_pr_bar_labels_open_and_all_merged', () => {
   expect(prBar([])).toBeNull()
   expect(prBar([link(1, 'kanban')])).toBeNull()

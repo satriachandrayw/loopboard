@@ -497,7 +497,10 @@ Needs you (`GET /api/needs-you`, MCP `needs_you`) leaves out a task's computed r
 card …?") while that task has such a message, so `to_answer` drops too; a question asked in words, on the task or as
 the agent's own follow-up ask, stays. Once the agent acts, the review row comes back. The board's epic card
 (`GET /api/board`) leaves the same task's "PR #n waiting for your review" out of `needs_input`, and drops
-`blocked_needs_input` from its `flags` when nothing is left to answer.
+`blocked_needs_input` from its `flags` when nothing is left to answer. Its `review_owner` reads `agent` when the only review tasks
+that waited on the owner are ones he sent a review action for (a Confirm done stays his). On the task page, the open
+PR such a message names (`pr` of `GET /api/tasks/{key}/messages`) reads `Merge sent`, `Close sent` or `Sent back` in
+place of `Your review`.
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is

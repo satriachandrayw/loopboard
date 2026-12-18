@@ -12,7 +12,7 @@ import TaskDetails from '../components/TaskDetails'
 import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
 import { prRepos } from '../activityRow'
-import { agentMarker, shortTime } from '../brief'
+import { agentMarker, pendingHoldsNext, shortTime } from '../brief'
 import { announceChange, epicHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
@@ -20,6 +20,7 @@ import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
+import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { taskActions } from '../taskActions'
@@ -141,6 +142,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const ask = t?.ask && t.ask.ask_kind !== 'release' ? t.ask : null
   const askedAt = ask?.decision?.asked_at ?? null
   const q = queueShown(queue.q) ? queue.q : null
+  // His Merge, Close or Send back still with the agent (loopboard#57): their PRs read `Merge sent`, not Your review.
+  const sentPrs = q ? pendingSends(q.messages) : []
   const sidebar = t && <TaskSidebar task={t} epic={epic} notes={notes} layout={wide ? 'side' : 'rows'} />
   // The nudge (slice 3), only while the Worker switch is on: a note opened in place by the actions panel's Nudge, which
   // also carries what Send back and Ask for revision said (loopboard#55). A bump-box state (no record, or no runner)
@@ -194,7 +197,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
         <div className={`tp-cols${wide ? ' wide' : ''}`}>
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
-            <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} />
+            <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{['Waiting on you', shownAsk.reply_code, askedAt ? shortTime(askedAt) : null]
@@ -206,13 +209,14 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
-            <PrList links={t.links} />
+            <PrList links={t.links} sent={sentPrs} />
             {!wide && details}
             {!wide && sidebar}
             <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} agent={agentName(marker)}
               loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
-              ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
+              // Not the review his Merge, Close or Send back already answered (loopboard#57): nothing waits on him above.
+              ask={ask?.reply_code && !pendingHoldsNext(t, plan?.pending ?? null) ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
           {wide && <aside className="tp-side" aria-label="Details, decisions, epic and notes">{details}{sidebar}</aside>}
         </div>

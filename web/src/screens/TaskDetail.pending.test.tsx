@@ -35,7 +35,7 @@ const REVIEWING = {
   merged_into: null, done_confirmed_at: null, created_at: 1, updated_at: 1, decisions: [], events: [],
   activity: [{ type: 'event', id: 1, at: 11, actor: 'owner', via: 'api', kind: 'task.created', payload: {} }], activity_total: 1,
   links: [{ ...link(14, 'github', 'review', { waiting_on: 'human:owner' }), ref: 'github:demo/shop#14' }],
-  ask: { ask_kind: 'review', question: 'Merge PR shop#14?', answer_how: 'Merge, Send back or Close.', reply_code: null,
+  ask: { ask_kind: 'review', question: 'Merge PR shop#14?', answer_how: 'Merge, Send back or Close.', reply_code: 'merge shop#14',
     auto: true, missing_question: false },
 }
 const REVIEW = { pr: 'github:demo/shop#14', url: 'https://x.test/14', runner: 'hermes', target: 'github:demo/shop#14', relay: null }
@@ -56,6 +56,10 @@ const page = (messages: unknown[]) => {
 const button = (p: HTMLElement, name: string) => within(p).getByRole('button', { name }) as HTMLButtonElement
 const reasons = (p: HTMLElement) => [...p.querySelectorAll('.ta-why')].map((x) => x.textContent)
 const MERGE_SENT = 'Merge sent to Hermes at 18:51 · waiting for its answer'
+// The pull request's own tag and the PR bar (Pull requests panel and brief) say the same, never "Your review" again.
+const prTags = () => [...document.querySelectorAll('.td-prs .prtag')].map((x) => [x.textContent, x.className])
+const prCounts = () => [...document.querySelectorAll('.td-prs .panel-h, .brief-row')].map((x) => x.textContent)
+  .filter((x) => /PRs live/.test(x!))
 
 it('test_a_delivered_merge_is_not_offered_again_and_says_it_waits_for_its_answer', async () => {
   for (const width of [390, 1133]) {
@@ -74,6 +78,11 @@ it('test_a_delivered_merge_is_not_offered_again_and_says_it_waits_for_its_answer
     // the brief's Next names who has it
     const next = screen.getByText('Next').closest('.brief-row')!
     expect(next.textContent).toBe('NextHermes answers your Merge, sent at 18:51')
+    expect(prTags()).toEqual([['Merge sent', 'prtag tone-draft']])
+    expect(document.body.textContent).not.toContain('Your review')
+    expect(document.body.textContent).not.toContain('(Waiting on you, above)') // nor the Activity's ask row
+    expect(prCounts().every((x) => x!.includes('0 of 1 PRs live'))).toBe(true)
+    expect(prCounts().length).toBeGreaterThan(0)
     cleanup()
   }
 })
@@ -101,6 +110,7 @@ it('test_a_follow_up_question_after_the_merge_is_named_in_its_place', async () =
   await waitFor(() => expect(button(p, 'Merge').disabled).toBe(true))
   expect(reasons(p)).toEqual(['Merge sent to Hermes at 18:51 · Hermes asked you D-12 at 18:53'])
   expect(screen.getByText('Next').closest('.brief-row')!.textContent).toBe(`NextYou D-12: ${q}`)
+  expect(prTags()).toEqual([['Merge sent', 'prtag tone-draft']]) // the question does not bring Your review back
 })
 
 it('test_once_the_agent_acts_the_page_asks_again', async () => {
@@ -109,6 +119,8 @@ it('test_once_the_agent_acts_the_page_asks_again', async () => {
   await waitFor(() => expect(p.querySelector('.panel-h h2')!.textContent).toBe(`${ACTIONS.waiting} · Merge PR shop#14?`))
   expect(button(p, 'Merge').disabled).toBe(false)
   expect(reasons(p)).toEqual([])
+  expect(prTags()).toEqual([['Your review', 'prtag tone-you']])
+  expect(document.body.textContent).toContain('Asked merge shop#14 (Waiting on you, above)')
 })
 
 // The epic page's row: the same line in place of On you, until a question is asked on the task after it.

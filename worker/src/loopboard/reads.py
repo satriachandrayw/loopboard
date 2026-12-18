@@ -324,11 +324,23 @@ def _past_sent_reviews(row, d):
     Close or Send back is with its agent (loopboard#57), as the epic page does; with nothing left to answer, the card
     drops `blocked_needs_input` too. Display only: the derived epic is unchanged."""
     sent = {t["task"]["key"] for t in row["tasks"] if t["task"].get("pending_flight")}
-    keep = [a for a in d.needs_input if not (a["kind"] == "pr" and a["task_key"] in sent)]
-    if len(keep) == len(d.needs_input):
+    if not sent:
         return d
+    keep = [a for a in d.needs_input if not (a["kind"] == "pr" and a["task_key"] in sent)]
     flags = d.flags if keep else [f for f in d.flags if f != "blocked_needs_input"]
-    return replace(d, needs_input=keep, flags=flags)
+    # "review · you" (Your review on the phone list): only a review task he has not answered with a send keeps it
+    # his; Confirm done stays his whatever was sent (derive_epic's review_owner rule, minus the sent tasks).
+    owner = d.review_owner
+    if owner == "human":
+        def his(t) -> bool:
+            x = t["derived"]
+            x = replace(x, status=x.epic_status, flags=x.epic_flags or []) if x.epic_status else x
+            return x.status == "review" and ("awaiting_confirmation" in x.flags
+                                             or (_human(x.waiting_on) and t["task"]["key"] not in sent))
+        owner = "human" if any(his(t) for t in row["tasks"]) else "agent"
+    if keep == d.needs_input and flags == d.flags and owner == d.review_owner:
+        return d
+    return replace(d, needs_input=keep, flags=flags, review_owner=owner)
 
 
 def link_state(i: dict) -> str:

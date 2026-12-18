@@ -134,6 +134,27 @@ async def test_the_board_epic_card_stops_listing_a_review_already_sent(repo):
     assert await card() == ([], False)
 
 
+async def test_the_board_epic_card_in_review_is_not_your_review_once_sent(repo):
+    """An epic in Review whose only review task waits on him reads `review · you` (Your review); once his Merge for
+    it is with the agent, the card's review owner is the agent. Another review task still on him keeps it his."""
+    from tests.test_reads import mk_item
+
+    async def owner():
+        cols = (await reads.board(repo, now=NOW))["columns"]
+        [c] = [c for col in cols for c in col["cards"]]
+        return c["column"], c["review_owner"]
+
+    e = await mk_epic(repo)
+    one = await mk_task(repo, epic_id=e, summary="one", waiting_on="human:o")
+    await mk_item(repo, "owner/sample#7", None, "review", source="github", waiting_on="human:o", task_id=one)
+    assert await owner() == ("review", "human")
+    await note(repo, one, kind="merge", created=NOW - 120, delivered=NOW - 100)
+    assert await owner() == ("review", "agent")
+    two = await mk_task(repo, epic_id=e, summary="two", waiting_on="human:o")
+    await mk_item(repo, "owner/sample#8", None, "review", source="github", waiting_on="human:o", task_id=two)
+    assert await owner() == ("review", "human")
+
+
 async def test_the_pending_costs_no_extra_d1_call():
     for read in (lambda repo: reads.epic_detail(repo, key="DEMO-E1", now=NOW),
                  lambda repo: reads.tasks_board(repo, project_key="DEMO", now=NOW),

@@ -15,7 +15,7 @@ export function pendingSends(messages: RunnerMessage[]): TaskPending[] {
   const newest = [...messages].sort((a, b) => b.created_at - a.created_at || b.id - a.id)
   for (const m of newest) {
     if (m.state === 'acted' || !isPending(m.kind) || out.some((p) => p.kind === m.kind)) continue
-    out.push({ kind: m.kind, state: m.state, runner: m.runner, at: m.created_at })
+    out.push({ kind: m.kind, state: m.state, runner: m.runner, at: m.created_at, pr: m.pr })
   }
   return out
 }
@@ -33,6 +33,8 @@ export function sentWhen(at: number, now: number): string {
 
 const SENT: Record<PendingKind, string> = { merge: 'Merge sent to', close: 'Close sent to', send_back: 'Sent back to' }
 const WORD: Record<PendingKind, string> = { merge: 'Merge', close: 'Close', send_back: 'Send back' }
+// A pull request's tag on the task page while his action on it is with the agent, in place of "Your review".
+export const SENT_TAG: Record<PendingKind, string> = { merge: 'Merge sent', close: 'Close sent', send_back: 'Sent back' }
 
 // A row's Merge, Close or Send back is still with its agent and nothing was asked on the task since: the review it
 // answered is not his turn any more. A question asked after it (a follow-up) is.

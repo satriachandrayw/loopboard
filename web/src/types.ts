@@ -331,6 +331,8 @@ export interface TaskPending {
   state: 'queued' | 'delivered'
   runner: string
   at: number
+  // The pull request it was sent about (`github:owner/repo#n`), from the queue (task page only); absent on rows.
+  pr?: string | null
 }
 
 // What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just

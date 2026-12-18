@@ -35,15 +35,16 @@ export function What({ text }: { text: string | null }) {
 
 // The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
 // PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
-export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(), pending = null }: {
+export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(), pending = null, sent = [] }: {
   task: TaskDetailResponse; narrow?: boolean; now?: number
   pending?: TaskPending | null // a Merge, Close or Send back still with the agent (loopboard#57): it holds Next
+  sent?: TaskPending[] // every such send, for the PR bar's colours (PrList's tags)
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
   // A booked check (#7) shows Waiting in place of Not working.
   const marker = waitMarker(agentMarker(links, t.agent_state, now), t.wait, now)
-  const bar = prBar(links)
+  const bar = prBar(links, sent)
   const next = nextOf(t, links, pending, now)
   // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
   // Not over a review action in flight: Next then names the runner that has it, not the agent's run.
