@@ -2,10 +2,12 @@
 // disabled. components/TaskActions.tsx renders the plan: the first two as the row's main and second button, then
 // More, which opens the rest in place with Cancel task apart at its right end.
 import { sourceLine } from './bump'
+import { nowSeconds } from './format'
 import { nudgeClosed, nudgeShown } from './nudge'
+import { pendingLine, pendingSends } from './pendingSend'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
-import type { TaskDetailResponse, TaskMessagesResponse, TaskReview } from './types'
+import type { TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
 
 export type ActionId = 'nudge' | 'validate' | 'send_back' | 'revise' | 'merge' | 'close' | 'confirm' | 'confirm_linked'
   | 'move' | 'cancel'
@@ -29,6 +31,9 @@ export interface ActionPlan {
   tellsOnCancel: boolean // Cancel task tells the agent first (a cancel this session may send, none sent yet)
   review: TaskReview | null
   hint: string | null
+  // The newest Merge, Close or Send back its agent has not acted on yet (loopboard#57): the task waits on the agent,
+  // so the panel no longer asks the review; null with none.
+  pending: TaskPending | null
 }
 
 const CLOSED = new Set(['done', 'canceled'])
@@ -48,7 +53,7 @@ function closedNudge(q: TaskMessagesResponse, agent: string): Pick<Action, 'why'
   return { why, link: label && q.source_url ? { href: q.source_url, label } : undefined, source }
 }
 
-export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint }: {
+export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint, now = nowSeconds() }: {
   task: TaskDetailResponse
   q: TaskMessagesResponse | null // the queue read, when the task has one (queueShown)
   nudgeOn: boolean
@@ -56,6 +61,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   agent: string // who the nudge reaches (nudgeAgent), `the agent` when nobody is named
   hasAgent: boolean // the task names an agent (its links' marker, or it waits on one)
   hint: string | null // the nudge's hint line (nudgeHint)
+  now?: number
 }): ActionPlan | null {
   if (t.status === 'canceled') return null
   const closed = CLOSED.has(t.status)
@@ -100,14 +106,20 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
       : linked && !closed ? [{ id: 'confirm_linked' as const, label: ACTIONS.label.confirm_linked }] : []),
     ...(!linked ? [{ id: 'move' as const, label: ACTIONS.label.move }] : []),
   ]
+  // A Merge, Close or Send back already with the agent (loopboard#57) is not offered again until the agent acts: the
+  // button stays, disabled, its reason saying when it went and that the answer is awaited.
+  const sent = q && canSend ? pendingSends(q.messages) : []
+  const own = (id: ActionId): Action => {
+    const p = sent.find((s) => s.kind === id)
+    return { id, label: ACTIONS.label[id], ...(p ? { why: pendingLine(p, now) } : {}) }
+  }
   // With the nudge switched off, Send back and Ask for revision keep their own buttons, as before.
   const ownNotes = (skip: string[]): Action[] => nudgeOn ? []
-    : (['send_back', 'revise'] as const).filter((k) => kinds.includes(k) && !skip.includes(k)).map((k) => ({ id: k, label: ACTIONS.label[k] }))
+    : (['send_back', 'revise'] as const).filter((k) => kinds.includes(k) && !skip.includes(k)).map(own)
 
   let list: Action[]
   if (review) {
-    const pr = (id: 'merge' | 'send_back' | 'close'): Action => ({ id, label: ACTIONS.label[id] })
-    list = [pr('merge'), pr('send_back'), pr('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
+    list = [own('merge'), own('send_back'), own('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
   } else if (awaiting) {
     list = [status[0], nudge, validate, ...ownNotes([]), ...status.slice(1)]
   } else if (shown || q?.runner) {
@@ -115,9 +127,13 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   } else {
     list = [...status, nudge, validate]
   }
+  // A review action in flight puts the review with the agent: the panel stops asking it (no amber, no question).
+  const pending = review ? sent[0] ?? null : null
+  const asks = (!!review && !pending) || awaiting
   return {
-    heading: review || awaiting ? ACTIONS.waiting : ACTIONS.heading(agent),
-    you: !!review || awaiting,
+    heading: asks ? ACTIONS.waiting : ACTIONS.heading(agent),
+    you: asks,
+    pending,
     row: list.slice(0, 2),
     more: list.slice(2),
     cancel: { id: 'cancel', label: ACTIONS.label.cancel },

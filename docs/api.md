@@ -486,6 +486,13 @@ task has a nudge (`comment`, [Runner queue](#runner-queue)) its agent has not ac
 task) and absent on the task page, whose Activity shows each message. It is a column of the same tasks select, so
 neither read costs one more D1 call. Once the agent acts, the row follows the task's links again.
 
+Review action in flight (loopboard#57): the same views carry `pending` while an open task has a Merge, Close or Send
+back (`merge`, `close`, `send_back`) its agent has not acted on yet: `{"kind", "state", "runner", "at"}` for the
+newest such message, `state` `queued` or `delivered` as for `note`, and `at` when the owner sent it. Absent
+otherwise, and absent on the task page, which reads its queue (`GET /api/tasks/{key}/messages`) instead. It is a
+column of the same tasks select, so it costs no D1 call either. While it is present the row and the task page say the
+request is with the agent and do not offer that action again.
+
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
 the done when outcomes: `done_when` split into lines, one item per non-empty line with a leading `- ` or `* `

@@ -3,7 +3,8 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskWait } from './types'
+import { pendingNext, runnerName } from './pendingSend'
+import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
 import { waitBooked, waitTail } from './waitLabel'
 
 const STAGE: Record<string, string> = {
@@ -80,9 +81,18 @@ export interface Next { who: NextWho; name: string; text: string }
 
 const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
 
+// A Merge, Close or Send back already with the agent (loopboard#57) answers the review question the page computed,
+// so its runner holds the next step; a question asked in words still waits on him.
+export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: TaskPending | null): pending is TaskPending =>
+  !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
+
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[]): Next {
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[],
+  pending: TaskPending | null = null, now = nowSeconds()): Next {
   const ask = t.ask
+  if (pendingHoldsNext(t, pending)) {
+    return { who: 'agent', name: runnerName(pending.runner), text: pendingNext(pending, now) }
+  }
   if (ask && ask.ask_kind !== 'release') {
     if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${ask.reply_code} below` }
     return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }

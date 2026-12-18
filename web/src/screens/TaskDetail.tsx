@@ -156,7 +156,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
     hint: nudge && !nudge.no_runner ? nudgeHint(marker, nudge, agent, t.links) : null }) : null
   // A computed question (the PR's review, his Confirm done) is the actions panel itself: its heading carries the
   // review's question and its buttons answer it, so no second card asks it. A decision asked in words keeps its card.
-  const folded = !!ask?.auto && !!plan?.you
+  // A Merge, Close or Send back already with the agent (loopboard#57) answered that computed question: no card asks it.
+  const folded = !!ask?.auto && (!!plan?.you || !!plan?.pending)
   const shownAsk = folded ? null : ask && missing && ask.ask_kind === 'confirm' ? { ...ask, answer_how: confirmHow(nudge, agent) ?? ask.answer_how } : ask
   const details = t && (
     <TaskDetails task={t} badge={badge} notes={notes} onChanged={refresh} onAuth={() => setNeedsAuth(true)}
@@ -193,7 +194,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
         <div className={`tp-cols${wide ? ' wide' : ''}`}>
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
-            <TaskBrief task={t} narrow={!wide} />
+            <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{['Waiting on you', shownAsk.reply_code, askedAt ? shortTime(askedAt) : null]
@@ -201,7 +202,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               } />
             )}
             {plan && (
-              <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
+              <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}

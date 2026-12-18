@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Bot, Package, User } from 'lucide-react'
 import { prRepos } from '../activityRow'
-import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, prBar, shortTime, stageWord, waitMarker, waitNext,
-  whatOf } from '../brief'
+import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, pendingHoldsNext, prBar, shortTime, stageWord,
+  waitMarker, waitNext, whatOf } from '../brief'
 import { nowSeconds } from '../format'
 import { agentName } from '../nudge'
-import type { TaskDetailResponse } from '../types'
+import type { TaskDetailResponse, TaskPending } from '../types'
 import AgentMarker from './AgentMarker'
 import Panel from './Panel'
 import PrBar from './PrBar'
@@ -35,17 +35,19 @@ export function What({ text }: { text: string | null }) {
 
 // The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
 // PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
-export default function TaskBrief({ task: t, narrow = false, now = nowSeconds() }: {
+export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(), pending = null }: {
   task: TaskDetailResponse; narrow?: boolean; now?: number
+  pending?: TaskPending | null // a Merge, Close or Send back still with the agent (loopboard#57): it holds Next
 }) {
   const [lastOpen, setLastOpen] = useState(false)
   const links = t.links ?? []
   // A booked check (#7) shows Waiting in place of Not working.
   const marker = waitMarker(agentMarker(links, t.agent_state, now), t.wait, now)
   const bar = prBar(links)
-  const next = nextOf(t, links)
+  const next = nextOf(t, links, pending, now)
   // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
-  const beat = beatWords(marker, next, now)
+  // Not over a review action in flight: Next then names the runner that has it, not the agent's run.
+  const beat = pendingHoldsNext(t, pending) ? null : beatWords(marker, next, now)
   const nowText = beat?.now ?? nowOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)

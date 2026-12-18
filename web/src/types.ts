@@ -310,6 +310,9 @@ export interface TaskView {
   // A note in flight (GitHub issue #37): the open task's newest nudge its agent has not acted on, on the epic page
   // and the tasks board only; absent otherwise.
   note?: TaskNote
+  // A review action in flight (loopboard#57): the open task's newest Merge, Close or Send back its agent has not acted
+  // on, on the epic page and the tasks board only; absent otherwise.
+  pending?: TaskPending
   // The epic read only (issue #40): when an open task of an open epic last made real progress, set when that is
   // longer ago than the status page's forgotten window; absent otherwise.
   no_progress_since?: number
@@ -317,6 +320,14 @@ export interface TaskView {
 
 // `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
 export interface TaskNote {
+  state: 'queued' | 'delivered'
+  runner: string
+  at: number
+}
+
+// `at` is when the owner sent it; `queued`: no runner has taken it yet, `delivered`: the runner has it.
+export interface TaskPending {
+  kind: 'merge' | 'close' | 'send_back'
   state: 'queued' | 'delivered'
   runner: string
   at: number

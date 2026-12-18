@@ -11,10 +11,12 @@ const beat = (state: string, ago: number, extra: Record<string, unknown> = {}) =
 const booked = { wait: { what: 'the nightly build', until: NOW + 3600, event: null, state: 'booked' } }
 const queued = { note: { state: 'queued', runner: 'hermes', at: NOW - 30 } }
 const delivered = { note: { state: 'delivered', runner: 'hermes', at: NOW - 360 } }
+const merging = { pending: { kind: 'merge', state: 'delivered', runner: 'hermes', at: NOW - 600 } }
 const sign = (v: TaskView) => rowSign(v, NOW)
 
 it('test_each_kind_has_its_sign_in_the_words_in_use', () => {
   const cases: [TaskView, string, string][] = [
+    [t('review', { waits_on_you: true, ...merging }), 'pending', 'Merge sent to Hermes at 14:50 · waiting for its answer'],
     [t('todo', { waits_on_you: true }), 'you', 'On you'],
     [t('todo', { stalled: true }), 'stalled', 'Stalled'],
     [t('todo', beat('working', 2 * 3600)), 'quiet', 'Quiet 2 h · Coder'],
@@ -46,6 +48,12 @@ it('test_the_most_urgent_sign_wins', () => {
   expect(sign(t('todo', { ...queued, ...beat('working', 60) }))!.kind).toBe('working')
   expect(sign(t('todo', { ...queued, ...booked }))!.kind).toBe('note')
   expect(sign(t('todo', { ...delivered, ...beat('not_working', 600) }))!.kind).toBe('note')
+  // a review action in flight (#57): before On you, unless he was asked something after it; else after a working run
+  expect(sign(t('todo', { waits_on_you: true, stalled: true, ...merging }))!.kind).toBe('pending')
+  expect(sign(t('todo', { waits_on_you: true, ...merging,
+    decision_ask: { reply_code: 'D-1', question: 'Override?', asked_at: NOW - 60, open: 1 } }))!.text).toBe('On you')
+  expect(sign(t('todo', { ...merging, ...beat('working', 60) }))!.kind).toBe('working')
+  expect(sign(t('todo', { ...merging, ...queued }))!.kind).toBe('pending')
   // a parked task never shows as stalled
   expect(sign(t('todo', { stalled: true, parked: true }))).toBeNull()
 })

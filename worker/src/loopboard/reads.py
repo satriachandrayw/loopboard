@@ -65,6 +65,13 @@ NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 
             "'runner', m.runner, 'at', coalesce(m.delivered_at, m.created_at)) from runner_messages m "
             "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
             "as note_flight")
+# A review action in flight (loopboard#57): the task's newest Merge, Close or Send back the agent has not acted on
+# yet, as {kind, state: queued | delivered, runner, at}; `at` is when the owner sent it. A column of the same tasks
+# select (load_tasks `with_notes`), so it costs no extra D1 call either.
+PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
+               "else 'delivered' end, 'runner', m.runner, 'at', m.created_at) from runner_messages m "
+               "where m.task_id = t.id and m.kind in ('merge', 'close', 'send_back') and m.acted_at is null "
+               "order by m.id desc limit 1) as pending_flight")
 # When the task's newest runner progress line was written (status.last_real_progress, the forgotten rule, GitHub
 # issue #40): the owner's own lines and lines on ignored or canceled links do not count, as on the status page. A
 # column of the tasks select (load_tasks `with_line_at`, the epic page only), so it costs no extra D1 call.
@@ -106,7 +113,7 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
     note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call; `with_line_at`
     (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL)."""
-    cols = [c for c, on in ((NOTE_SQL, with_notes), (LINE_AT_SQL, with_line_at)) if on]
+    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes), (LINE_AT_SQL, with_line_at)) if on]
     tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
@@ -407,9 +414,14 @@ def _note(task, derived) -> dict:
     """The open task's note in flight (NOTE_SQL, issue #37); absent with none, or when the read did not ask for it,
     so a task reads as before."""
     raw = task.get("note_flight")
-    if not raw or derived.status not in OPEN_TASK:
+    if derived.status not in OPEN_TASK:
         return {}
-    return {"note": json.loads(raw) if isinstance(raw, str) else raw}
+    out = {"note": json.loads(raw) if isinstance(raw, str) else raw} if raw else {}
+    # A Merge, Close or Send back its agent has not acted on yet (PENDING_SQL, loopboard#57), on the same terms.
+    sent = task.get("pending_flight")
+    if sent:
+        out["pending"] = json.loads(sent) if isinstance(sent, str) else sent
+    return out
 
 
 def _agent(items, now) -> dict:
