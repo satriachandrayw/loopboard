@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from '../screens/TaskDetail'
 import { resetAnswerFlag } from '../answerFlag'
 import { resetNudgeFlag } from '../nudgeFlag'
-import { ACTIONS } from '../runnerQueueCopy'
+import { ACTIONS, QUEUE } from '../runnerQueueCopy'
 import { clearToken } from '../token'
 import { json, mockWidth, posts, stubApi, taskView } from '../test/api'
 import { actionsPanel } from '../test/taskPage'
@@ -124,8 +124,10 @@ it('test_disabled_actions_say_why_in_plain_words', async () => {
   stubApi(routes(CONFIRMING, queue({ target: 'task:DEMO-41', unlinked: true, agent: 'coder' })))
   render(<TaskDetail taskKey="DEMO-41" />)
   const c = await ready('Confirm done')
+  expect(c.querySelector('.ta-hint')!.textContent).toMatch(/^No card yet: Hermes opens one/) // where a nudge goes
   await userEvent.click(within(c).getByRole('button', { name: 'More' }))
   expect(reasons(c)).toEqual([ACTIONS.noCard('Coder', 'Hermes')])
+  expect(c.querySelector('.ta-hint')).toBeNull() // the reason says it now: the page says it once
   // No reason or hint names a record id.
   expect(c.textContent).not.toMatch(/kanban:|task:DEMO|k_1/)
 })
@@ -254,3 +256,16 @@ it('test_send_back_and_merge_from_the_row', async () => {
   await userEvent.click(within(p).getByRole('button', { name: 'Ask the agent to merge' }))
   await waitFor(() => expect(posts(f)[1]).toEqual({ url: '/api/tasks/DEMO-41/messages', body: { kind: 'merge' } }))
 })
+
+// A task tracked only, with the switches off: Nudge and Ask to validate say so once, with where to answer it.
+it('test_a_tracked_only_task_says_where_to_answer_it', async () => {
+  stubApi({ ...routes(task('in_progress', { links: [link(5, 'paperclip', 'Paper work', 'in_progress')],
+    links_summary: { paperclip: { count: 1, state: 'in_progress' } } }),
+  queue({ runner: null, target: null, tracked_only: true, source_url: 'https://x.test/5' })), '/api/health': { ok: true, principal: 'owner' } })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await actionsPanel(true)
+  await waitFor(() => expect(reasons(p)).toEqual([`${QUEUE.refused.tracked_only} ${QUEUE.answerAt}`]))
+  expect(within(p).getByRole('link', { name: QUEUE.answerAt }).getAttribute('href')).toBe('https://x.test/5')
+  expect(labels(row(p))).toEqual(['Confirm done', 'Nudge (off)', 'Less'])
+})
+

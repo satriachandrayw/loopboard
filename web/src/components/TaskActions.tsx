@@ -232,7 +232,8 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
           </Fragment>
         ))}
         {error && <p className="ta-why nudge-refused" role="alert">{error}</p>}
-        {plan.hint && open !== 'nudge' && <p className="ta-hint">{plan.hint}</p>}
+        {/* Where a send goes, once: not while a reason above already says it, nor under an open note (it has its own). */}
+        {plan.hint && open !== 'nudge' && why.length === 0 && !error && <p className="ta-hint">{plan.hint}</p>}
       </div>
     </Panel>
   )

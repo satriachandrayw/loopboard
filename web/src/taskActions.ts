@@ -75,7 +75,10 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   if (shown && nudgeClosed(q)) Object.assign(nudge, closedNudge(q, agent))
   else if (!shown) {
     nudge.why = q && !canSend ? QUEUE.forbidden : closed ? (hasAgent ? ACTIONS.closed : ACTIONS.noAgent)
-      : q?.runner && !nudgeOn ? NUDGE.off : hasAgent ? NUDGE.unknown(agent) : ACTIONS.noAgent
+      : q?.runner && !nudgeOn ? NUDGE.off : q?.tracked_only ? QUEUE.refused.tracked_only
+      : hasAgent ? NUDGE.unknown(agent) : ACTIONS.noAgent
+    // A task tracked only (the switches off): where to answer it, as the old actions panel linked it.
+    if (nudge.why === QUEUE.refused.tracked_only && q?.source_url) nudge.link = { href: q.source_url, label: QUEUE.answerAt }
   }
 
   // Ask to validate: one tap, once at a time. When nothing carries a note at all, its reason is the nudge's.
