@@ -491,7 +491,8 @@ back (`merge`, `close`, `send_back`) its agent has not acted on yet: `{"kind", "
 newest such message, `state` `queued` or `delivered` as for `note`, and `at` when the owner sent it. Absent
 otherwise, and absent on the task page, which reads its queue (`GET /api/tasks/{key}/messages`) instead. It is a
 column of the same tasks select, so it costs no D1 call either. While it is present the row and the task page say the
-request is with the agent and do not offer that action again.
+request is with the agent and do not offer that action again, and the epic's shown Next step (`next_up` on the epic
+read, `epic_next_up` on the task read) passes over that task's review ask; the derived epic waiter does not change.
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is

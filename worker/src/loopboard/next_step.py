@@ -37,10 +37,13 @@ def _ask(a: dict) -> dict:
     return {"kind": a["kind"], "text": text, "url": a.get("url"), "ref": a.get("ref"), "source": a.get("source")}
 
 
-def epic_next(rows: list[dict]) -> dict | None:
+def epic_next(rows: list[dict], *, skip_sent: bool = False) -> dict | None:
     """`{kind: ask|in_progress|todo, task_key, title, ask}` for an epic's load_tasks rows (in the epic's task order),
-    or None. `title` is the task's goal, else its summary; `ask` is set for kind `ask` only."""
-    asking = [r for r in rows if r["derived"].asks]
+    or None. `title` is the task's goal, else its summary; `ask` is set for kind `ask` only. `skip_sent` (the Next
+    step the pages show, loopboard#57): a task whose Merge, Close or Send back is still with its agent asks nothing
+    more, since the owner answered its review (rows loaded `with_notes` carry `pending_flight`). The derived epic
+    waiter (epic_state) leaves it off, so the stored and the shown waiter stay one rule."""
+    asking = [r for r in rows if r["derived"].asks and not (skip_sent and r["task"].get("pending_flight"))]
     if asking:
         r = min(asking, key=lambda r: (_waiting_since(r), r["task"]["id"]))
         return {"kind": "ask", "task_key": r["task"]["key"], "title": _title(r["task"]),

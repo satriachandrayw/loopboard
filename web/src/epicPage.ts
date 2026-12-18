@@ -1,6 +1,7 @@
 // The epic page in design F (GitHub issue #40): what its brief and its task list say, worked out from the epic read.
 // Counts come from each task's derived status, never the stored one.
 import { onYou } from './format'
+import { sentToAgent } from './pendingSend'
 import type { TaskView } from './types'
 
 export type EpicTask = TaskView & { parked?: boolean; no_progress_since?: number }
@@ -27,8 +28,9 @@ export function statusCounts(tasks: EpicTask[]): Record<Group, number> {
   return out
 }
 
-// Open tasks with a question of their own for him (the amber "On you"), and open tasks that are stalled.
-export const waitingOnYou = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && onYou(t))
+// Open tasks with a question of their own for him (the amber "On you"), and open tasks that are stalled. A task whose
+// Merge, Close or Send back is still with its agent (loopboard#57) is not his turn: its row says so instead.
+export const waitingOnYou = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && onYou(t) && !sentToAgent(t))
 export const stalledTasks = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && t.stalled && !t.parked)
 
 // Open tasks with no real progress for the status page's forgotten window (the read's `no_progress_since`), and the

@@ -34,6 +34,11 @@ export function sentWhen(at: number, now: number): string {
 const SENT: Record<PendingKind, string> = { merge: 'Merge sent to', close: 'Close sent to', send_back: 'Sent back to' }
 const WORD: Record<PendingKind, string> = { merge: 'Merge', close: 'Close', send_back: 'Send back' }
 
+// A row's Merge, Close or Send back is still with its agent and nothing was asked on the task since: the review it
+// answered is not his turn any more. A question asked after it (a follow-up) is.
+export const sentToAgent = (t: { pending?: TaskPending; decision_ask?: { asked_at: number } }): boolean =>
+  !!t.pending && (t.decision_ask?.asked_at ?? 0) <= t.pending.at
+
 export const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
 // The one line (the disabled action's reason, the epic row's sign): `Merge sent to Hermes at 18:51 · waiting for its

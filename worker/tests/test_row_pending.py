@@ -54,6 +54,28 @@ async def test_the_epic_read_and_the_board_carry_each_tasks_pending_review_actio
     assert "pending" not in rows["done"]
 
 
+async def test_the_epic_next_step_passes_a_review_already_sent(repo):
+    """The epic page's Next step (and the task page's epic line) skip a PR ask whose Merge is with the agent: the
+    owner answered it. The derived epic waiter keeps the rule it had."""
+    from tests.test_reads import mk_item
+    e = await mk_epic(repo)
+    sent = await mk_task(repo, epic_id=e, summary="Merge sent", waiting_on="human:o", last=NOW - 900)  # DEMO-1
+    await mk_item(repo, "owner/app#12", None, "review", source="github", waiting_on="human:o", task_id=sent)
+    other = await mk_task(repo, epic_id=e, summary="Still to review", waiting_on="human:o", last=NOW - 60)  # DEMO-2
+    await mk_item(repo, "owner/app#13", None, "review", source="github", waiting_on="human:o", task_id=other)
+    before = (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]
+    assert before["next_up"]["task_key"] == "DEMO-1"  # the older ask
+    await note(repo, sent, kind="merge", created=NOW - 120, delivered=NOW - 100)
+    after = (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]
+    assert after["next_up"]["task_key"] == "DEMO-2"
+    assert after["waiting_on"] == before["waiting_on"]
+    task = await reads.task_detail(repo, key="DEMO-2", now=NOW)
+    assert task["epic_next_up"]["task_key"] == "DEMO-2"
+    # acted on: it asks again
+    await repo.execute("update runner_messages set acted_at = ? where task_id = ?", (NOW - 10, sent))
+    assert (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]["next_up"]["task_key"] == "DEMO-1"
+
+
 async def test_the_pending_costs_no_extra_d1_call():
     for read in (lambda repo: reads.epic_detail(repo, key="DEMO-E1", now=NOW),
                  lambda repo: reads.tasks_board(repo, project_key="DEMO", now=NOW)):

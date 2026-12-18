@@ -59,6 +59,10 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
   const [lastOpen, setLastOpen] = useState(false)
   const counts = statusCounts(tasks)
   const you = waitingOnYou(tasks)
+  // A PR whose Merge, Close or Send back is already with its agent (loopboard#57) asks nothing more: its row says so,
+  // or names the question the agent asked since.
+  const sent = new Set(tasks.filter((t) => t.pending).map((t) => t.key))
+  const asking = epic.needs_input?.filter((a) => !(a.kind === 'pr' && sent.has(a.task_key)))
   const stalled = stalledTasks(tasks)
   const quiet = noProgress(tasks)
   // Confirm done shows while the epic carries the flag, and names the tasks that put it there.
@@ -116,7 +120,7 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
               {flags.map((f) => <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f}</span>)}
             </span>
           )}
-          {epic.flags.includes('blocked_needs_input') && <NeedsInput asks={epic.needs_input} />}
+          {epic.flags.includes('blocked_needs_input') && <NeedsInput asks={asking} />}
         </BriefRow>
         <BriefRow name="Next">
           {next ? (

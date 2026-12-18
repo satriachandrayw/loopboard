@@ -112,7 +112,12 @@ it('test_the_epic_row_says_the_request_is_with_the_agent', async () => {
   stubApi({
     '/api/epics/DEMO-E1': { epic: { id: 1, key: 'DEMO-E1', title: 'Epic', project_key: 'DEMO', column: 'in_progress',
       stage: 'build', progress: { done: 0, total: 3 }, owner: null, waiting_on: 'agent:coder', waiting_since: 1,
-      stalled: false, flags: [], review_owner: 'human', goal: null, next_step: null }, tasks, events: [] },
+      stalled: false, flags: ['blocked_needs_input'], review_owner: 'human', goal: null, next_step: null,
+      needs_input: [
+        { task_key: 'DEMO-1', kind: 'pr', text: 'PR #14 waiting for your review', source: 'github', ref: 'demo/shop#14', url: null },
+        { task_key: 'DEMO-2', kind: 'pr', text: 'PR #15 waiting for your review', source: 'github', ref: 'demo/shop#15', url: null },
+        { task_key: 'DEMO-2', kind: 'question', text: 'Merge it with an admin override?', source: null, ref: null, url: null },
+      ] }, tasks, events: [] },
     '/api/projects': PROJECTS,
     '/api/board': board({ in_progress: [epicCard(1, 'in_progress', { title: 'Epic' })] }),
   })
@@ -124,4 +129,11 @@ it('test_the_epic_row_says_the_request_is_with_the_agent', async () => {
   expect(sign('Merge sent').className).not.toContain('flag-you')
   expect(sign('Asked again').textContent).toBe('On you') // the follow-up question is his
   expect(sign('Sent back').textContent).toBe('Sent back to Hermes at 18:51 · waiting for Hermes to pick it up')
+  // the brief counts only the task whose follow-up question is his
+  const brief = document.querySelector('.epic-brief')!.textContent!
+  expect(brief).toMatch(/1 task waits on you/)
+  expect(brief).not.toMatch(/2 tasks wait on you/)
+  // and its list of what needs his input no longer asks for the review he already answered
+  const asks = [...document.querySelectorAll('.epic-brief .needs-input li')].map((li) => li.textContent)
+  expect(asks).toEqual(['DEMO-2 Merge it with an admin override?Answer on the task'])
 })

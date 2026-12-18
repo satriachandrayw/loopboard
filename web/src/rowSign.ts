@@ -4,7 +4,7 @@
 import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
 import { ageSince, FLAG_TEXT, nowSeconds, onYou } from './format'
-import { pendingLine } from './pendingSend'
+import { pendingLine, sentToAgent } from './pendingSend'
 import { QUEUE } from './runnerQueueCopy'
 import type { TaskView } from './types'
 
@@ -71,8 +71,7 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   const p = t.pending
   const sent: RowSign | null = p ? { kind: 'pending', text: pendingLine(p, now), look: 'marker',
     tone: p.state === 'queued' ? 'note-queued' : 'note-delivered' } : null
-  const asked = t.decision_ask?.asked_at ?? null
-  if (p && sent && onYou(t) && (asked === null || asked <= p.at)) return sent
+  if (sent && onYou(t) && sentToAgent(t)) return sent
   if (onYou(t)) {
     // A stalled task waiting on him keeps its one sign; the word says it is also why the epic is stalled.
     return { kind: 'you', text: stalled ? 'On you · stalled' : 'On you', look: 'flag-you', title: t.decision_ask?.question }

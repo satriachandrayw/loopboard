@@ -1245,7 +1245,8 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     dc = await decision_counts(repo)
     card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    card["next_up"] = epic_next(row["tasks"])  # what the page shows as Next step (#10); next_step stays for agents
+    # what the page shows as Next step (#10; past a review action in flight, #57); next_step stays for agents
+    card["next_up"] = epic_next(row["tasks"], skip_sent=True)
     # Since when it is stalled (#40): the time the stall pass stored, shown only while the epic reads as stalled.
     card["stalled_since"] = e["stalled_since"] if card["stalled"] else None
     tasks = []
@@ -1395,7 +1396,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
     # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
     # epics select this replaces read the hand-written line, which now comes with the task row).
-    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False))
+    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False,
+                                                      with_notes=True), skip_sent=True)
                            if t["epic_id"] else None)
     out["ask"] = await _detail_ask(repo, row, now, (dc["asks"].get(t["id"]) if "decision_ask" in out else None))
     if out["ask"] and out["ask"].get("reply_code"):
