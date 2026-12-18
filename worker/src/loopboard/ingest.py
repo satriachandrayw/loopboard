@@ -499,7 +499,9 @@ PROGRESS_SQL = (
     "insert or ignore into progress (item_id, ref, at, by, kind, text, created_at) "
     "select i.id, json_extract(j.value, '$.ref'), json_extract(j.value, '$.at'), json_extract(j.value, '$.by'), "
     "json_extract(j.value, '$.kind'), json_extract(j.value, '$.text'), ? "
-    "from json_each(?) j join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext') "
+    # `cross join` keeps the lines outside (#56): each line is one lookup on the items key (source, external_id).
+    # With a plain join SQLite put every item of the source outside and read all the lines for each one.
+    "from json_each(?) j cross join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext') "
     "order by j.key")
 
 
