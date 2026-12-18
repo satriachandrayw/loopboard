@@ -4,7 +4,7 @@
 import { sourceLine } from './bump'
 import { nowSeconds } from './format'
 import { nudgeClosed, nudgeShown } from './nudge'
-import { pendingLine, pendingSends } from './pendingSend'
+import { followUpOf, pendingLine, pendingSends } from './pendingSend'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
 import type { TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
@@ -111,7 +111,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const sent = q && canSend ? pendingSends(q.messages) : []
   const own = (id: ActionId): Action => {
     const p = sent.find((s) => s.kind === id)
-    return { id, label: ACTIONS.label[id], ...(p ? { why: pendingLine(p, now) } : {}) }
+    return { id, label: ACTIONS.label[id], ...(p ? { why: pendingLine(p, now, followUpOf(p, t.decision_ask)) } : {}) }
   }
   // With the nudge switched off, Send back and Ask for revision keep their own buttons, as before.
   const ownNotes = (skip: string[]): Action[] => nudgeOn ? []

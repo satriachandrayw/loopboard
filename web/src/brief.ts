@@ -3,7 +3,7 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import { pendingNext, runnerName } from './pendingSend'
+import { followUpOf, pendingNext, runnerName } from './pendingSend'
 import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
 import { waitBooked, waitTail } from './waitLabel'
 
@@ -87,10 +87,13 @@ export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: Ta
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[],
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask'>, links: TaskLink[],
   pending: TaskPending | null = null, now = nowSeconds()): Next {
   const ask = t.ask
   if (pendingHoldsNext(t, pending)) {
+    // The agent asked him something on the task after it (its follow-up): that question is the next step.
+    const asked = followUpOf(pending, t.decision_ask)
+    if (asked) return { who: 'you', name: 'You', text: `${asked.reply_code}: ${asked.question}` }
     return { who: 'agent', name: runnerName(pending.runner), text: pendingNext(pending, now) }
   }
   if (ask && ask.ask_kind !== 'release') {

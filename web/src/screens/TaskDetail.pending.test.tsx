@@ -90,6 +90,19 @@ it('test_a_queued_close_and_a_send_back_say_so_on_their_own_buttons', async () =
   ])
 })
 
+// The live case: the agent could not merge and asked a question on the task instead. The line names it, and Next is his.
+it('test_a_follow_up_question_after_the_merge_is_named_in_its_place', async () => {
+  const q = 'AcmeHub #44 is blocked only because CI is down. Merge it with an admin override?'
+  stubApi({ 'GET /api/tasks/DEMO-41': { ...REVIEWING, waits_on_you: true,
+    decision_ask: { reply_code: 'D-12', question: q, asked_at: SENT + 117, open: 1 } },
+  'GET /api/tasks/DEMO-41/messages': queue([msg(22, 'merge', 'delivered')]), '/api/health': HEALTH })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await actionsPanel()
+  await waitFor(() => expect(button(p, 'Merge').disabled).toBe(true))
+  expect(reasons(p)).toEqual(['Merge sent to Hermes at 18:51 · Hermes asked you D-12 at 18:53'])
+  expect(screen.getByText('Next').closest('.brief-row')!.textContent).toBe(`NextYou D-12: ${q}`)
+})
+
 it('test_once_the_agent_acts_the_page_asks_again', async () => {
   page([msg(22, 'merge', 'acted')])
   const p = await actionsPanel()

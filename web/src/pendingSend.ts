@@ -41,11 +41,19 @@ export const sentToAgent = (t: { pending?: TaskPending; decision_ask?: { asked_a
 
 export const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
+export interface FollowUp { reply_code: string; question: string; asked_at: number }
+
+// The decision asked on the task after the send (the agent's follow-up question), else null.
+export const followUpOf = (p: TaskPending, asked: FollowUp | null | undefined): FollowUp | null =>
+  asked && asked.asked_at > p.at ? asked : null
+
 // The one line (the disabled action's reason, the epic row's sign): `Merge sent to Hermes at 18:51 · waiting for its
-// answer`; still queued, it says the runner has not picked it up.
-export function pendingLine(p: TaskPending, now: number): string {
+// answer`; still queued, it says the runner has not picked it up; with a question asked on the task since, it names
+// that question's code instead (`· Hermes asked you D-12 at 18:53`).
+export function pendingLine(p: TaskPending, now: number, asked: FollowUp | null = null): string {
   const who = runnerName(p.runner)
-  const wait = p.state === 'queued' ? `waiting for ${who} to pick it up` : 'waiting for its answer'
+  const wait = asked ? `${who} asked you ${asked.reply_code} ${sentWhen(asked.asked_at, now)}`
+    : p.state === 'queued' ? `waiting for ${who} to pick it up` : 'waiting for its answer'
   return `${SENT[p.kind]} ${who} ${sentWhen(p.at, now)} · ${wait}`
 }
 
