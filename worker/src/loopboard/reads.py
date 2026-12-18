@@ -1199,13 +1199,16 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     fmt = ff.pr_gaps(i, since=fsince) if _open_pr(i, cat) else []
     if cat == "backlog":
         cat = "todo"
-    return {
+    entry = {
         "id": i["id"], "ref": item_ref(i), "source": i["source"], "external_id": i["external_id"],
         "title": i["title"], "url": i["url"], "status_category": i["status_category"],
         "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
         "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}
+    if i.get("change_scope"):  # only when known (#46), so a link without one reads as before
+        entry["change_scope"] = i["change_scope"]
+    return entry
 
 
 def _events(rows):

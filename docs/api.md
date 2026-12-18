@@ -34,9 +34,19 @@ Body: `{"source": "kanban", "items": [Item, ...]}`, at most 100 items, plus an o
 (`backlog|todo|in_progress|blocked|review|done|canceled`), `last_activity_at`, and optionally
 `url` (http:// or https:// only), `raw_status`, `owner`, `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`;
 required on open items), `blocked_reason` (`needs_input|other`), `next_step`, `project_key`,
-`epic_key`, `task_key` (`^[A-Z][A-Z0-9]{1,9}-[0-9]+$`), `merged_at`, `live_at`, `question`
+`epic_key`, `task_key` (`^[A-Z][A-Z0-9]{1,9}-[0-9]+$`), `merged_at`, `live_at`, `change_scope`
+(`docs|tests|docs_tests|code`, what a pull request's files change; see below), `question`
 (1–300 chars), `answer_how` (≤ 200) and `reply_code` (≤ 40). Absent keys leave the item's filing
 unchanged. An item with a `question` must have a `project_key`, otherwise the request is 422, unless it is a closed ask (its `decision` status is not `open` and its category is `done` or `canceled`; see [Decisions](#decisions)).
+
+Nothing to release (GitHub issue #46): `change_scope` is stored on the item (a payload without it keeps the
+stored one). A merged item (`merged_at`) in `review` with no `live_at`, whose scope is `docs`, `tests` or
+`docs_tests`, gets `live_at` = `merged_at` in the same write. So it counts as done, like any live pull request,
+and its task leaves Review by the usual rule. A task with another open link stays open. The item's
+`item.updated` (or `item.created`) event carries `change_scope` and `live_at`, and the activity reads `Done: it
+only changes docs, so nothing waits for a release`. A done task whose merged pull requests all have such a
+scope gives the reason `Done: its pull request only changes docs, so nothing waits for a release` (`tests`,
+`docs and tests`; `pull requests only change` for several). `code`, or no scope, keeps today's rule.
 
 Only a new item or one stored as `unfiled` is linked to a task, in this order: `task_key` names a
 task (a merged-away task resolves to its survivor); else a ref of an open task of the item's
@@ -554,7 +564,8 @@ merged-not-live work folds gets its project's Release ask; null when nothing wai
 a task with no stored question can still carry the `missing_question` fallback here although the
 Needs you list omits its row),
 `links` (linked items: `id, ref, source, external_id, title, url, status_category, category,
-owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`) and the
+owner, waiting_on, next_step, last_activity_at, merged_at, live_at, filing, stalled, format_missing`,
+plus `change_scope` when it is known) and the
 newest 50 `events` of the task and its linked items, `decisions` (the [decision view](#decisions) of
 each decision linked to the task, newest first) and `activity` (one page of its events and
 decisions interleaved with the runner's progress lines, newest first; each row has `type`, `event`,

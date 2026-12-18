@@ -482,6 +482,8 @@ export interface TaskLink {
   last_activity_at: number
   merged_at: number | null
   live_at: number | null
+  // What a merged PR changes (#46): docs, tests or both have nothing to release. Absent from older servers.
+  change_scope?: 'docs' | 'tests' | 'docs_tests' | 'code' | null
   stalled: boolean
   format_missing?: string[]
   // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.

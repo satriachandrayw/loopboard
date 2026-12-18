@@ -22,10 +22,14 @@ export interface PrTag { word: string; tone: PrTone }
 // The bar's and the list's order.
 export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', 'draft']
 
+// A merged PR that only changes docs or tests (#46): nothing waits for a release, so it counts as live.
+export const nothingToRelease = (l: { change_scope?: string | null }) =>
+  l.change_scope === 'docs' || l.change_scope === 'tests' || l.change_scope === 'docs_tests'
+
 // A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge.
 export function prTag(l: TaskLink): PrTag | null {
   if (l.source !== 'github' || l.category === 'canceled') return null
-  if (l.merged_at && l.live_at) return { word: 'Live', tone: 'live' }
+  if (l.merged_at && l.live_at) return { word: nothingToRelease(l) ? 'Merged, nothing to release' : 'Live', tone: 'live' }
   if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
   if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
   const w = l.waiting_on ?? ''

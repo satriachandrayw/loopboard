@@ -28,14 +28,14 @@ import re
 
 from . import ask_tasks
 from . import decisions as dec
-from .derive import effective_category, live_links
+from .derive import NO_RELEASE, effective_category, live_links
 from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
 from .writes import auto_task_stmts, source_task_text
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
-         "blocked_reason", "next_step", "branch")
+         "blocked_reason", "next_step", "branch", "change_scope")
 # The source state that moves an own task's waiter: its status (for GitHub issues the winning triage
 # label), its assignee and its waiter. Anything else (title, activity time, a label that maps to the
 # same status) leaves a waiter set on Loopboard alone.
@@ -253,6 +253,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))
+        # A merged pull request that only changes docs or tests has nothing to release (#46): live at its merge.
+        # An unknown scope (none sent, none stored) keeps today's rule.
+        now_ = {k: new[k] if k in new else stored and stored[k]
+                for k in ("change_scope", "merged_at", "live_at", "status_category")}
+        if now_["change_scope"] in NO_RELEASE and now_["merged_at"] and not now_["live_at"] \
+                and now_["status_category"] == "review":
+            new["live_at"] = now_["merged_at"]
         # The source's text: a GitHub issue or Kanban card `body`, an Orca item's description and done-means.
         body = it.body if it.body is not None else it.task_description
         if body is not None:

@@ -4,6 +4,22 @@ from dataclasses import dataclass, field, replace
 from .model import DONE_HIDE_SECONDS, OPEN_CATEGORIES
 
 
+# A merged pull request that changes only these has nothing to release (GitHub issue #46): the ingest reads it live at
+# its merge, so its task leaves Review like any other finished link.
+NO_RELEASE = {"docs": "docs", "tests": "tests", "docs_tests": "docs and tests"}
+
+
+def no_release_reason(items) -> str | None:
+    """The reason a done task gives when its merged pull requests only changed docs or tests, else None."""
+    prs = [i for i in items if i.get("merged_at")]
+    scopes = [i.get("change_scope") for i in prs]
+    if not prs or any(s not in NO_RELEASE for s in scopes):
+        return None
+    words = "pull request only changes" if len(prs) == 1 else "pull requests only change"
+    what = NO_RELEASE[scopes[0]] if len(set(scopes)) == 1 else "docs and tests"
+    return f"Done: its {words} {what}, so nothing waits for a release"
+
+
 def effective_category(item: dict) -> str:
     cat = item["status_category"]
     if cat == "review" and item.get("merged_at") and item.get("live_at"):
@@ -182,7 +198,7 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
         mnl = any(c == "review" and _merged_not_live(i) for i, c in zip(links, cats))
         d.status, d.reason = "review", REASONS["merged_not_live" if mnl else "review"]
     elif all(c == "done" for c in cats):
-        d.status, d.reason = "done", REASONS["done"]
+        d.status, d.reason = "done", no_release_reason(links) or REASONS["done"]
     elif blocked:
         d.status, d.reason = "in_progress", REASONS["blocked"]
     else:

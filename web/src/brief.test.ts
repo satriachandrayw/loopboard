@@ -26,6 +26,9 @@ it('test_stage_words', () => {
 it('test_pr_tags_first_match_wins', () => {
   expect(prTag(link(1, 'github', { merged_at: 5, live_at: 6, waiting_on: 'human:owner' }))).toEqual({ word: 'Live', tone: 'live' })
   expect(prTag(link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }))).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  // #46: a merged PR that only changes docs or tests has nothing to release
+  expect(prTag(link(9, 'github', { merged_at: 5, live_at: 5, change_scope: 'docs' })))
+    .toEqual({ word: 'Merged, nothing to release', tone: 'live' })
   expect(prTag(link(3, 'github', { category: 'in_progress', waiting_on: 'agent:bot' }))).toEqual({ word: 'Draft', tone: 'draft' })
   expect(prTag(link(4, 'github', { waiting_on: 'human:owner' }))).toEqual({ word: 'Your review', tone: 'you' })
   expect(prTag(link(5, 'github', { waiting_on: 'source:CI' }))).toEqual({ word: 'Checks', tone: 'checks' })

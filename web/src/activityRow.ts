@@ -121,7 +121,8 @@ export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number
       case 'item.filed': head = `${name} ${p.filing === 'ignored' ? 'ignored' : 'filed'}`; break
       case 'item.deployed': head = `${name} went live`; break
       default:
-        head = toValue(p.live_at) ? `${name} went live` : toValue(p.merged_at) ? `${name} merged` : join([name, d.changes[0]])
+        head = toValue(p.live_at) && !d.changes.some((c) => c.startsWith('Done: it only changes ')) ? `${name} went live`
+          : toValue(p.merged_at) || toValue(p.live_at) ? `${name} merged` : join([name, d.changes[0]])
     }
     const extra = row.kind === 'item.updated' && !toValue(p.live_at) && !toValue(p.merged_at) ? d.changes.slice(1) : d.changes
     return {

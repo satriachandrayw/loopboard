@@ -80,8 +80,11 @@ const WORDS = new Set(['status', 'status_category', 'raw_status', 'ask_kind', 'w
 const SKIP = new Set([
   'change_type_source', 'change_type_confidence', 'last_activity_at', 'project_id', 'epic_id', 'task_id',
   'text_from_source', 'from_source', 'merged_from', 'why', 'auto', 'score', 'reasons', 'via_script', 'text_changed',
-  'likely_duplicate_of', 'key', 'task_key', 'claimed_by', 'follows',
+  'likely_duplicate_of', 'key', 'task_key', 'claimed_by', 'change_scope', 'follows',
 ])
+
+// What a merged PR changes, in words, when it has nothing to release (#46).
+const SCOPE_WORDS: Record<string, string> = { docs: 'docs', tests: 'tests', docs_tests: 'docs and tests' }
 
 type FromTo = { from: unknown; to: unknown }
 const isFromTo = (v: unknown): v is FromTo =>
@@ -101,6 +104,16 @@ function fmt(field: string, v: unknown): string {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
+
+// A merged PR with nothing to release (#46): say why it counts as finished, in place of its "Live" line.
+function noRelease(p: Record<string, unknown>, out: ActivityLine) {
+  const scope = isFromTo(p.change_scope) ? p.change_scope.to : p.change_scope
+  const live = isFromTo(p.live_at) ? p.live_at.to : p.live_at
+  if (typeof scope !== 'string' || !SCOPE_WORDS[scope] || !live) return
+  const at = out.changes.findIndex((c) => c.startsWith('Live:'))
+  if (at >= 0) out.changes.splice(at, 1)
+  out.changes.push(`Done: it only changes ${SCOPE_WORDS[scope]}, so nothing waits for a release`)
+}
 
 // One line per changed field; long text goes to `texts`.
 function fieldChanges(p: Record<string, unknown>, out: ActivityLine) {
@@ -127,6 +140,7 @@ function fieldChanges(p: Record<string, unknown>, out: ActivityLine) {
     const d = p.likely_duplicate_of
     out.changes.push((isFromTo(d) ? d.to : d) ? 'Flagged as a possible duplicate' : 'No longer flagged as a possible duplicate')
   }
+  noRelease(p, out)
   // Why it changed, on the last line: a move of the epic, auto-filing, a merge, the source's own text.
   const why = str(p.why) ?? (p.auto ? 'filed automatically' : null)
   if (why && out.changes.length) out.changes[out.changes.length - 1] += ` (${why})`
@@ -228,6 +242,7 @@ export function describeActivity(row: ActivityRow): ActivityLine {
       break
     case 'item.created':
       out.what = item ? `New ${item}` : 'New work'
+      noRelease(p, out)
       break
     case 'item.linked':
       out.what = item ? `Linked ${item}` : 'Linked work'

@@ -12,6 +12,7 @@ import Prop from './Prop'
 import SourceNote from './SourceNote'
 import { LabelPills } from './TaskChips'
 import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
+import { nothingToRelease } from '../brief'
 import type { NoteConfig } from '../noteLinks'
 import type { TaskDetailResponse, TaskLink } from '../types'
 
@@ -22,7 +23,7 @@ const SOURCE: Record<string, [string, string]> = {
 
 // The link's own state as the mockup words it: merged PRs say whether they are live yet.
 function linkState(l: TaskLink): [string, string] {
-  if (l.merged_at) return l.live_at ? ['live', 'done'] : ['merged, not live', 'review']
+  if (l.merged_at) return l.live_at ? [nothingToRelease(l) ? 'merged, nothing to release' : 'live', 'done'] : ['merged, not live', 'review']
   // a blocked link that waits on the owner is his turn, not stuck (#7)
   if (l.category === 'blocked' && l.waiting_on?.startsWith('human:')) return ['needs you', l.category]
   return [l.category.replaceAll('_', ' '), l.category]
