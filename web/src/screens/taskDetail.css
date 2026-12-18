@@ -209,12 +209,6 @@ section.panel-you { border-color: var(--you); }
 .tp-crumbs .td-epic { flex: 0 1 auto; min-width: 0; display: inline-flex; gap: 4px; color: inherit; }
 .tp-crumbs .td-epic .etitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tp-key { color: var(--text); font-weight: 700; }
-/* The epic page's `…` button and its Details sheet (the task page has neither since loopboard#55). */
-.tp-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
-  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
-.tp-more:hover { background: var(--accent); color: var(--text); }
-.tp-more svg { width: 18px; height: 18px; }
-.td-sheet.td-details-sheet { max-height: none; height: 100%; }
 .tp-error { margin: 12px 20px 0; }
 
 /* One column below 840 px of the page's own width; two from 840 (sidebar 300 px, 20 px gap), wider from 1400. */

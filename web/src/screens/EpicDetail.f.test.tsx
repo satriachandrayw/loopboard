@@ -224,23 +224,83 @@ it('test_activity_is_newest_first_names_each_rows_task_and_folds_sync_changes', 
 it('test_decisions_and_notes_sit_beside_the_page_when_wide_and_under_the_activity_when_narrow', async () => {
   const wide = await open()
   const aside = wide.container.querySelector<HTMLElement>('aside.tp-side')!
-  expect([...aside.querySelectorAll('.panel-t')].map((t) => t.textContent)).toEqual(['Decisions', 'Notes'])
+  expect([...aside.querySelectorAll('.panel-t')].map((t) => t.textContent)).toEqual(['Details', 'Decisions', 'Notes'])
   expect(within(aside).getByText('Rollout - Design')).toBeTruthy()
   cleanup()
   const narrow = await open(detail(), 390)
   expect(narrow.container.querySelector('aside.tp-side')).toBeNull()
   const titles = [...narrow.container.querySelectorAll('.tp-main > section.panel > .panel-h .panel-t')].map((t) => t.textContent)
-  expect(titles.slice(1)).toEqual(['Tasks · 1 of 8 done', 'Activity', 'Decisions', 'Notes'])
+  expect(titles.slice(1)).toEqual(['Tasks · 1 of 8 done', 'Activity', 'Details', 'Decisions', 'Notes'])
 })
 
-it('test_the_other_properties_open_from_the_details_menu', async () => {
-  await open(detail({}, { owner: 'jo.doe' }))
-  expect(screen.queryByText('jo.doe')).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog')
-  expect([...sheet.querySelectorAll('.prop dt')].map((d) => d.textContent))
-    .toEqual(['Stage', 'Progress', 'Change type', 'Format', 'Owner', 'Waiting on', 'Project', 'Links'])
-  expect(within(sheet).getByText('jo.doe')).toBeTruthy()
+// The epic's details are a panel on the page (loopboard#55), as on the task page: no `…` button and no sheet.
+const detailsPanel = () => screen.getByRole('region', { name: 'Details' })
+const dts = (el: Element) => [...el.querySelectorAll('.prop dt')].map((d) => d.textContent)
+
+it('test_details_panel_closed_shows_the_key_facts_the_page_does_not_already_show', async () => {
+  for (const width of [1133, 390]) {
+    await open(detail({}, { owner: 'jo.doe' }), width)
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull()
+    expect(document.querySelector('.tp-bar .tp-more')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const panel = detailsPanel()
+    // Stage is the brief's header and progress its bar: neither is said again here.
+    expect(dts(panel)).toEqual(['Waiting on', 'Owner'])
+    expect(within(panel).getByText('coder').className).toBe('wait-agent')
+    expect(within(panel).getByText('jo.doe')).toBeTruthy()
+    expect(panel.querySelector('.stage-track, .pb')).toBeNull()
+    expect(within(panel).getByRole('button', { name: /^All details/ }).getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+  }
+})
+
+it('test_details_panel_sits_first_beside_the_page_when_wide_and_before_the_side_rows_when_narrow', async () => {
+  const wide = await open()
+  const aside = wide.container.querySelector<HTMLElement>('aside.tp-side')!
+  expect(aside.firstElementChild!.getAttribute('aria-label')).toBe('Details')
+  // the path bar and its Board button keep their place: Back, path, Board, and nothing after
+  expect([...wide.container.querySelector('.tp-bar')!.children].map((c) => c.className.split(' ')[0]))
+    .toEqual(['td-back', 'tp-crumbs', 'tp-board'])
+  cleanup()
+  const narrow = await open(detail(), 390)
+  const order = [...narrow.container.querySelector('.tp-main')!.children].map((el) => el.getAttribute('aria-label') ?? el.className)
+  expect(order.slice(1)).toEqual(['Brief', 'Tasks · 1 of 8 done', 'Activity', 'Details', 'Decisions', 'Notes'])
+})
+
+it('test_all_details_opens_everything_the_sheet_had_in_place', async () => {
+  for (const width of [1133, 390]) {
+    await open(detail({}, { owner: 'jo.doe' }), width)
+    const panel = detailsPanel()
+    await userEvent.click(within(panel).getByRole('button', { name: /^All details/ }))
+    // Everything the sheet listed, except Progress, which the brief's bar and the Tasks heading show.
+    expect(dts(panel)).toEqual(['Stage', 'Change type', 'Format', 'Owner', 'Waiting on', 'Project', 'Links'])
+    expect(within(panel).getByLabelText('Stage: build')).toBeTruthy()
+    expect(within(panel).getByRole('combobox', { name: 'Change type' })).toBeTruthy()
+    expect(within(panel).getByText('jo.doe')).toBeTruthy()
+    expect(within(brief()).getByText('1 of 8 done')).toBeTruthy()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Fewer details' }))
+    expect(dts(panel)).toEqual(['Waiting on', 'Owner'])
+    cleanup()
+  }
+})
+
+it('test_change_type_saves_from_the_details_panel', async () => {
+  mockWidth(1133)
+  let saved: unknown = null
+  const body = detail()
+  stubApi({
+    '/api/epics/DEMO-E1': (_u: string, i?: RequestInit) => {
+      if (i?.method === 'PATCH') { saved = JSON.parse(String(i.body)); return { ok: true } }
+      return saved ? { ...body, epic: { ...body.epic, change_type: 'bug', change_type_source: 'manual' } } : body
+    },
+    '/api/projects': PROJECTS,
+  })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  const panel = await screen.findByRole('region', { name: 'Details' })
+  await userEvent.click(within(panel).getByRole('button', { name: /^All details/ }))
+  await userEvent.selectOptions(within(panel).getByRole('combobox', { name: 'Change type' }), 'bug')
+  await waitFor(() => expect(saved).toEqual({ change_type: 'bug' }))
+  await waitFor(() => expect((within(panel).getByRole('combobox', { name: 'Change type' }) as HTMLSelectElement).value).toBe('bug'))
 })
 
 it('test_backlog_done_and_canceled_epics_render_with_todays_rules', async () => {

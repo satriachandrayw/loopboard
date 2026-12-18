@@ -1,20 +1,17 @@
 import { useState } from 'react'
-import { Ellipsis, SquareKanban } from 'lucide-react'
+import { SquareKanban } from 'lucide-react'
 import { apiPost, AuthError } from '../api'
 import BackLink from '../components/BackLink'
-import { ChangeTypeSelect, ChangeTypeTag, FormatGaps } from '../components/ChangeType'
 import EpicBrief from '../components/EpicBrief'
+import EpicDetails from '../components/EpicDetails'
 import { confirmFailedWords } from '../epicPage'
 import EpicTasks from '../components/EpicTasks'
 import NewTaskForm from '../components/NewTaskForm'
-import Panel from '../components/Panel'
-import Prop from '../components/Prop'
 import TaskActivity from '../components/TaskActivity'
 import { shortEpicKey } from '../components/TaskChips'
 import { DecisionsPanel, NotesPanel } from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
-import { Sheet, SheetContent, SheetTitle } from '../components/ui/sheet'
-import { announceChange, nowSeconds, waitKind, who } from '../format'
+import { announceChange, nowSeconds } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
@@ -32,23 +29,6 @@ const LINKS: ['home_url' | 'spec_url' | 'plan_url', string, string][] = [
 ]
 // The newest rows the Activity panel shows before its "All n updates".
 const ACTIVITY_ROWS = 7
-
-const STAGES = ['idea', 'spec', 'plan', 'build', 'review', 'ship', 'done']
-
-// The stage track: stages before the current one filled, the current one highlighted.
-function StageTrack({ stage, column }: { stage: string | null; column: string }) {
-  const at = column === 'done' ? STAGES.length - 1 : STAGES.indexOf(stage ?? '')
-  return (
-    <div className="stage-track" aria-label={`Stage: ${column === 'done' ? 'done' : (stage ?? 'none')}`}>
-      <div className="stage">
-        {STAGES.map((s, i) => (
-          <span key={s} className={i < at ? 'd' : i === at ? 'c' : undefined} />
-        ))}
-      </div>
-      <div className="stagel">{column === 'done' ? 'done' : (stage ?? 'none')}</div>
-    </div>
-  )
-}
 
 // "X blocks Y" lines, naming this epic and its tasks; other ends show as `<type> #<id>`.
 function relationLines(epicId: number, tasks: TaskView[], relations: Relation[]): string[] {
@@ -71,16 +51,15 @@ function notesOf(epic: EpicDetailResponse['epic'], docs: DocLink[]): DocLink[] {
   return [...docs, ...own]
 }
 
-// The epic page in design F (GitHub issue #40), the task page's look: a top bar with Back, the path, the Board button
-// and `…`; the brief; the tasks grouped by status; the activity; Decisions and Notes beside them when the page is
-// wide (under them when narrow). Every other property sits behind `…`.
+// The epic page in design F (GitHub issue #40), the task page's look: a top bar with Back, the path and the Board
+// button; the brief; the tasks grouped by status; the activity; Details, Decisions and Notes beside them when the page
+// is wide (under them when narrow). Details is a panel on the page, as on the task page (loopboard#55): no `…`, no sheet.
 export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const k = encodeURIComponent(epicKey)
   const projects = useProjects()
   const [root, setRoot] = useState<HTMLElement | null>(null)
   const wide = useWideRoot(root)
   const [adding, setAdding] = useState(false)
-  const [details, setDetails] = useState(false)
   const notes = useNoteConfig()
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
   // Confirms the tasks an agent marked done, one by one, through the route the task page uses: the flag on the epic
@@ -105,7 +84,6 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const epic = data?.epic
   const tasks = Array.isArray(data?.tasks) ? data.tasks : []
   const relations = epic && data ? relationLines(epic.id, tasks, data.relations ?? []) : []
-  const kind = waitKind(epic?.waiting_on)
   const badge = epic ? projectBadgeColor(epic.project_key) : ''
   const now = nowSeconds()
   // Older servers send no `activity`: the events alone, as rows.
@@ -117,6 +95,8 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const parent = epic ? navHref({ screen: 'board', project: epic.project_key }) : error ? navHref({ screen: 'board' }) : null
   const side = epic && (
     <>
+      <EpicDetails epic={epic} relations={relations} badge={badge} onAuth={() => setNeedsAuth(true)}
+        onChanged={async () => { await load(); announceChange() }} />
       {decisions.length > 0 && <DecisionsPanel decisions={decisions} />}
       <NotesPanel docs={docs} notes={notes} />
     </>
@@ -142,11 +122,6 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
             <SquareKanban aria-hidden="true" />Board
           </a>
         )}
-        {epic && (
-          <button type="button" className="tp-more" aria-label="Details" aria-haspopup="dialog" onClick={() => setDetails(true)}>
-            <Ellipsis aria-hidden="true" />
-          </button>
-        )}
       </header>
       {error && <p className="error tp-error" role="alert">{error}</p>}
       {epic && data && (
@@ -164,50 +139,8 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               fold={ACTIVITY_ROWS} now={now} />
             {!wide && side}
           </div>
-          {wide && <aside className="tp-side" aria-label="Decisions and notes">{side}</aside>}
+          {wide && <aside className="tp-side" aria-label="Details, decisions and notes">{side}</aside>}
         </div>
-      )}
-      {epic && (
-        <Sheet open={details} onOpenChange={setDetails}>
-          <SheetContent side="right" className="td-sheet td-details-sheet task-detail epic-detail w-full sm:max-w-[480px]" aria-describedby={undefined}>
-            <SheetTitle className="sr-only">Details</SheetTitle>
-            <Panel title="Details" aside={<ChangeTypeTag v={epic} />} className="ep-details">
-              <dl className="props panel-body">
-                <Prop name="Stage"><StageTrack stage={epic.stage} column={epic.column} /></Prop>
-                <Prop name="Progress">
-                  <span>{`${epic.progress.done}/${epic.progress.total}`}</span>
-                  {epic.progress.total > 0 && (
-                    <div className="pb" aria-hidden="true" style={{ width: '100%' }}>
-                      <i style={{ width: `${Math.round((100 * epic.progress.done) / epic.progress.total)}%` }} />
-                    </div>
-                  )}
-                </Prop>
-                <Prop name="Change type">
-                  <ChangeTypeSelect path={`/api/epics/${k}`} v={epic} onAuth={() => setNeedsAuth(true)}
-                    onChanged={async () => { await load(); announceChange() }} />
-                </Prop>
-                {epic.column !== 'done' && epic.column !== 'canceled' && (
-                  <Prop name="Format"><FormatGaps missing={epic.format_missing} v={epic} /></Prop>
-                )}
-                <Prop name="Owner">{epic.owner || '—'}</Prop>
-                <Prop name="Waiting on">
-                  {epic.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(epic.waiting_on)}</span> : '—'}
-                </Prop>
-                <Prop name="Project">
-                  <span className="pbadge" style={{ background: badge }} aria-hidden="true">{epic.project_key.slice(0, 1)}</span>
-                  {` ${epic.project_key}`}
-                </Prop>
-                <Prop name="Links">
-                  {relations.length ? (
-                    <ul className="td-rel">
-                      {relations.map((line, i) => <li key={i}>{line}</li>)}
-                    </ul>
-                  ) : '—'}
-                </Prop>
-              </dl>
-            </Panel>
-          </SheetContent>
-        </Sheet>
       )}
       {epic && adding && (
         <NewTaskForm

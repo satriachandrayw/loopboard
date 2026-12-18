@@ -146,6 +146,12 @@ opening the rest in place: the description, Done when, One check at the end, Sta
 Owner, Waiting on, Project, Labels, Refs, Format, Evidence (with the evidence form), Links, Created, Updated, the epic's
 next step, the flags and Needs your input. Move, Cancel task and Confirm done are in the actions panel.
 
+The epic page has the same Details panel (loopboard#55, second part), first beside the page when wide and after
+the activity, before Decisions and Notes, when narrow. Its key facts are Waiting on and Owner: the stage is the
+brief's header and the progress its bar and the Tasks heading, so neither is said again. `All details: stage,
+change type, format, links` opens the seven-stage track, Change type (editable), Format, Owner, Waiting on,
+Project and Links in place. Its top bar has no `…`.
+
 ### The actions panel (loopboard#55, design A3)
 
 One panel under the brief holds every action for the task's agent and its status. Owner's pick, 18 Dec 2026: "A3:

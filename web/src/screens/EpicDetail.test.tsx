@@ -88,10 +88,12 @@ it('test_activity_newest_first', async () => {
   expect(items[1]).toContain('Marked stalled')
 })
 
-// The properties behind `…` (issue #40): open the Details sheet and read one row's value.
+// The properties in the Details panel on the page (loopboard#55): open its All details and read one row's value.
 async function details(): Promise<HTMLElement> {
-  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
-  return screen.findByRole('dialog')
+  const panel = await screen.findByRole('region', { name: 'Details' })
+  const all = within(panel).queryByRole('button', { name: /^All details/ })
+  if (all) await userEvent.click(all)
+  return panel
 }
 const prop = (sheet: HTMLElement, name: string) =>
   [...sheet.querySelectorAll('.prop')].find((p) => p.querySelector('dt')!.textContent === name)!.querySelector('dd')!
@@ -173,21 +175,23 @@ it('test_epic_page_mirrors_task_page_layout', async () => {
   // every section is one panel of the task page's style
   const titles = [...container.querySelectorAll('.tp-main > section.panel')].map((s) => s.getAttribute('aria-label'))
   expect(titles).toEqual(['Brief', 'Tasks · 1 of 2 done', 'Activity'])
-  expect([...container.querySelectorAll('aside.tp-side > section.panel')].map((s) => s.getAttribute('aria-label'))).toEqual(['Notes'])
+  expect([...container.querySelectorAll('aside.tp-side > section.panel')].map((s) => s.getAttribute('aria-label'))).toEqual(['Details', 'Notes'])
   // no absent-field rows: epics have no such fields, so the page shows neither
   expect(screen.queryByText('Done when')).toBeNull()
   expect(screen.queryByText('Labels')).toBeNull()
 })
 
-it('test_properties_show_progress_owner_and_waiting_on', async () => {
+// Progress is the brief's bar and the Tasks heading, not a Details row (loopboard#55: the page says it once).
+it('test_properties_show_owner_and_waiting_on_and_progress_once', async () => {
   const d = detail()
   Object.assign(d.epic, { owner: 'jo.doe' })
   stubApi({ '/api/epics/DEMO-E1': d, '/api/projects': PROJECTS })
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
+  expect(document.querySelector('.epic-brief .prbar-label')!.textContent).toBe('1 of 2 done')
   const sheet = await details()
-  expect(prop(sheet, 'Progress').textContent).toBe('1/2')
-  expect((prop(sheet, 'Progress').querySelector('.pb i') as HTMLElement).style.width).toBe('50%')
+  expect(sheet.querySelector('.pb')).toBeNull()
+  expect([...sheet.querySelectorAll('dt')].map((d) => d.textContent)).not.toContain('Progress')
   expect(prop(sheet, 'Owner').textContent).toBe('jo.doe')
   expect(prop(sheet, 'Waiting on').textContent).toBe('you')
   // The stage track fills the panel width so its seven segments show.
@@ -227,9 +231,10 @@ it('test_progress_bar_without_tasks', async () => {
   render(<EpicDetail epicKey="DEMO-E1" />)
   await screen.findByText('T-todo')
   expect(document.querySelector('.epic-brief .prbar')).toBeNull()
+  // with no tasks the Tasks heading still says it
+  expect(screen.getByRole('region', { name: /^Tasks/ }).querySelector('.panel-t')!.textContent).toBe('Tasks · 0 of 0 done')
   const sheet = await details()
-  expect(prop(sheet, 'Progress').textContent).toBe('0/0')
-  expect(prop(sheet, 'Progress').querySelector('.pb i')).toBeNull()
+  expect(sheet.querySelector('.pb')).toBeNull()
 })
 
 const EPIC_NOTE = { kind: 'note', ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design", role: 'design', added_by: 'hermes', added_at: 1 }
