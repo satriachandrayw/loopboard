@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
-import { EpicsList } from '../components/BoardList'
+import { usePhoneView } from '../boardList'
+import { EpicsList, ViewSwitch } from '../components/BoardList'
 import Column from '../components/Column'
 import NewEpicForm from '../components/NewEpicForm'
 import ProjectBar from '../components/ProjectBar'
@@ -48,8 +49,11 @@ function EpicsBoard() {
   const [data, setData] = useState<BoardResponse | null>(null)
   const [needsAuth, setNeedsAuth] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState(0)
   const [creating, setCreating] = useState(false)
   const narrow = useNarrow()
+  const [view, setView] = usePhoneView()
+  const list = narrow && view === 'list'
   // Only the newest request may set state.
   const seq = useRef(0)
 
@@ -101,12 +105,13 @@ function EpicsBoard() {
   const now = nowSeconds()
   const cols = Array.isArray(data?.columns) ? data.columns : []
   const empty = data != null && !waiting && cols.every((c) => c.count === 0)
+  const shown = narrow ? cols.slice(tab, tab + 1) : cols
 
   return (
     <main className="screen board">
       {/* A project's board carries the project bar (navigation D2); All work has none. */}
       {project && <ProjectBar project={project} name={projects?.find((p) => p.key === project)?.name} screen="board" />}
-      {narrow && <div className="top"><h1 className="t">Board</h1></div>}
+      {narrow && <div className="top board-top"><h1 className="t">Board</h1><ViewSwitch view={view} onChange={setView} /></div>}
       <div className="filters">
         <label className="chip select">
           <span>Waiting on:</span>
@@ -124,15 +129,27 @@ function EpicsBoard() {
         <EmptyBoard project={project} onNew={() => setCreating(true)} />
       ) : (
         <>
-          {narrow ? (
-            // Phone (#52): one list grouped by column instead of one column behind tabs.
+          {list ? (
+            // Phone (#52): one list grouped by column, or the column tabs when he picks Board.
             <EpicsList columns={cols} nowSeconds={now} onMove={move} />
           ) : (
-            <div className="columns">
-              {cols.map((c) => (
-                <Column key={c.column} data={c} nowSeconds={now} onMove={move} onDropCard={dropOn(c.column)} />
-              ))}
-            </div>
+            <>
+              {narrow && (
+                <div role="tablist" className="stabs">
+                  {cols.map((c, i) => (
+                    <button key={c.column} type="button" role="tab" aria-selected={i === tab}
+                      className={i === tab ? 'on' : undefined} onClick={() => setTab(i)}>
+                      {`${c.label} ${c.count}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="columns">
+                {shown.map((c) => (
+                  <Column key={c.column} data={c} nowSeconds={now} onMove={move} onDropCard={dropOn(c.column)} />
+                ))}
+              </div>
+            </>
           )}
         </>
       )}

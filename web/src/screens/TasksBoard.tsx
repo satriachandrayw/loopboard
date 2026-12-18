@@ -3,7 +3,8 @@ import type { DragEvent } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
-import { TasksList } from '../components/BoardList'
+import { usePhoneView } from '../boardList'
+import { TasksList, ViewSwitch } from '../components/BoardList'
 import TaskCard from '../components/TaskCard'
 import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
@@ -69,7 +70,9 @@ export default function TasksBoard() {
   const [needsAuth, setNeedsAuth] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [folded, setFolded] = useState<string[]>(() => (project ? readFolded(project) : []))
+  const [tab, setTab] = useState(0)
   const [adding, setAdding] = useState(false)
+  const [view, setView] = usePhoneView()
   // Quiet board: tasks the worker marks `in_backlog` show only while Backlog is open.
   const [backlogOpen, setBacklogOpen] = useState(false)
   const seq = useRef(0)
@@ -167,7 +170,12 @@ export default function TasksBoard() {
           <a className="tp-board epic-page-link" href={epicHref(epic)}><FileText aria-hidden="true" />Epic page</a>
         </header>
       ) : <Breadcrumb screen="board" project={project} projects={projects} />}
-      {narrow && <div className="top"><h1 className="t">{project ? `${project} tasks` : 'Tasks'}</h1></div>}
+      {narrow && (
+        <div className="top board-top">
+          <h1 className="t">{project ? `${project} tasks` : 'Tasks'}</h1>
+          <ViewSwitch view={view} onChange={setView} />
+        </div>
+      )}
       <div className="filters">
         <label className="chip select">
           <span>Waiting on:</span>
@@ -207,9 +215,32 @@ export default function TasksBoard() {
           <h1 className="t">Pick a project to see its tasks</h1>
           <p className="s">A Tasks board always shows one project, one lane per epic.</p>
         </section>
-      ) : narrow ? (
-        // Phone (#52): one list grouped by column instead of one column behind tabs.
+      ) : narrow && view === 'list' ? (
+        // Phone (#52): one list grouped by column; Board keeps the column tabs below.
         <TasksList columns={TASK_COLUMNS} lanes={lanes} cell={cell} nowSeconds={now} />
+      ) : narrow ? (
+        <>
+          <div role="tablist" className="stabs">
+            {TASK_COLUMNS.map(([c, label], i) => (
+              <button key={c} type="button" role="tab" aria-selected={i === tab}
+                className={i === tab ? 'on' : undefined} onClick={() => setTab(i)}>
+                {`${label} ${lanes.reduce((n, l) => n + cell(l, c).length, 0)}`}
+              </button>
+            ))}
+          </div>
+          <div className="pcol">
+            {lanes.map((lane) => {
+              const tasks = cell(lane, TASK_COLUMNS[tab][0])
+              if (!tasks.length) return null
+              return (
+                <section key={laneId(lane)}>
+                  <h3 className="plane">{lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'}</h3>
+                  {tasks.map((t) => card(t, lane.epic?.title ?? null))}
+                </section>
+              )
+            })}
+          </div>
+        </>
       ) : (
         <>
           <div className="colhead">

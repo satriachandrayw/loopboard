@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { CONFIRM_WORDS, EPIC_MOVES, epicOnYou, epicYouSign, orderGroups, taskOnYou, useListFold, YOU_FLAGS } from '../boardList'
+import type { PhoneView } from '../boardList'
 import { ageSince, epicHref, FLAG_TEXT, onYou, RED_FLAGS, REVIEW_LIMIT, taskHref, waitKind } from '../format'
 import { rowSign } from '../rowSign'
 import type { Card, ColumnData, TaskLane, TaskView } from '../types'
@@ -31,6 +32,21 @@ function open(href: string) {
     if ((e.target as HTMLElement).closest('a, button, [role="menu"]')) return
     window.location.hash = href
   }
+}
+
+// The phone's Board | List switch (round 3), in the board's title bar; wide screens have no switch.
+export function ViewSwitch({ view, onChange }: { view: PhoneView; onChange: (v: PhoneView) => void }) {
+  const options: [PhoneView, string][] = [['board', 'Board'], ['list', 'List']]
+  return (
+    <div role="radiogroup" aria-label="Show as" className="view-switch">
+      {options.map(([v, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={view === v} className={view === v ? 'on' : undefined}
+          onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 function Group({ column, label, count, you, folded, onToggle, children }: {

@@ -46,6 +46,19 @@ export function orderGroups<G extends { column: string; you: number }>(groups: G
   return groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g)
 }
 
+// The phone's Board | List choice (round 3): List by default, one memory on this device for both boards.
+export type PhoneView = 'list' | 'board'
+const VIEW_KEY = 'loopboard.phoneView'
+
+export function usePhoneView(): [PhoneView, (v: PhoneView) => void] {
+  const [view, setView] = useState<PhoneView>(() => (localStorage.getItem(VIEW_KEY) === 'board' ? 'board' : 'list'))
+  const choose = (v: PhoneView) => {
+    setView(v)
+    localStorage.setItem(VIEW_KEY, v)
+  }
+  return [view, choose]
+}
+
 const foldKey = (board: 'epics' | 'tasks') => `loopboard.listFold.${board}`
 
 function readFold(board: 'epics' | 'tasks'): string[] {
