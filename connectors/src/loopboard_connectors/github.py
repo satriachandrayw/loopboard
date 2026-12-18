@@ -115,6 +115,85 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
                 if send_labels else None)
 
 
+# --- What a merged pull request changes (GitHub issue #46; docs/connectors.md, GitHub) ---
+# Docs: anything under a top-level `docs/`, a Markdown file at the repo root, and a few named files at any depth.
+# Tests: a file under a `tests/`, `test/`, `__tests__/`, `e2e/` or `__snapshots__/` folder, or named like a test.
+# Anything else is code, so a pull request that touches any of it keeps today's rule. Other Markdown (a skill, a
+# prompt, an agent's instructions, site content) is code: it ships.
+DOC_NAMES = {"readme.md", "agents.md", "claude.md", "changelog.md", "contributing.md", "license", "license.md"}
+TEST_DIRS = {"tests", "test", "__tests__", "e2e", "__snapshots__"}
+TEST_FILE = re.compile(r"(\.(test|spec)\.[A-Za-z0-9]+|\.snap)$|^test_.*\.py$|_test\.(py|go)$|^conftest\.py$")
+FILES_MAX = 3000  # GitHub lists at most 3000 files of a pull request; at the cap the list may be cut, so unknown
+FILES_PER_PAGE = 100
+
+
+def path_kind(path: str) -> str:
+    """`docs`, `tests` or `code` for one changed file."""
+    parts = path.split("/")
+    name = parts[-1]
+    if parts[0] == "docs" and len(parts) > 1 or (len(parts) == 1 and name.lower().endswith((".md", ".mdx"))) \
+            or name.lower() in DOC_NAMES:
+        return "docs"
+    if any(p in TEST_DIRS for p in parts[:-1]) or TEST_FILE.search(name):
+        return "tests"
+    return "code"
+
+
+def change_scope(paths) -> str | None:
+    """`docs`, `tests`, `docs_tests` or `code` for a pull request's changed files; None for an empty list."""
+    kinds = {path_kind(p) for p in paths}
+    if not kinds:
+        return None
+    if "code" in kinds:
+        return "code"
+    return "docs_tests" if kinds == {"docs", "tests"} else kinds.pop()
+
+
+def _fetch_files(fetch_json, repo: str, number: int) -> list[str] | None:
+    """The paths a pull request changes (a rename counts its old path too); None when GitHub cannot list them all
+    (at its 3000-file cap) or answers 404/422: an unknown list keeps today's rule."""
+    url = f"{API}/repos/{repo}/pulls/{number}/files?per_page={FILES_PER_PAGE}"
+    paths: list[str] = []
+    for page in range(1, FILES_MAX // FILES_PER_PAGE + 1):
+        try:
+            batch = fetch_json(f"{url}&page={page}")
+        except GitHubHTTPError as e:
+            if e.status in NOT_CONTAINED_HTTP:
+                return None
+            raise
+        if not isinstance(batch, list):
+            raise SourceError("unexpected GitHub response")
+        for f in batch:
+            paths += [f["filename"], *([f["previous_filename"]] if f.get("previous_filename") else [])]
+        if len(batch) < FILES_PER_PAGE:
+            return paths
+    return None
+
+
+def _mark_scope(fetch_json, items: list[Item], listings: dict[str, list[dict]], cache: dict) -> list[Item]:
+    """Each merged pull request that is not live yet gets its `change_scope`, from its file list: one call per
+    page of 100 files, once per merge commit (`cache`, `<repo>#<n>` -> {sha, scope}, updated in place; entries no
+    longer needed are dropped). A live one needs none: it is done already."""
+    prs = {f"{repo}#{pr['number']}": pr for repo, listing in listings.items() for pr in listing}
+    keep = {}
+    for k, item in enumerate(items):
+        pr = prs.get(item.external_id)
+        if pr is None or not item.merged_at or item.live_at or not pr.get("merge_commit_sha"):
+            continue
+        sha, hit = pr["merge_commit_sha"], cache.get(item.external_id)
+        if hit and hit.get("sha") == sha:
+            scope = hit.get("scope")
+        else:
+            paths = _fetch_files(fetch_json, item.external_id.rsplit("#", 1)[0], pr["number"])
+            scope = None if paths is None else change_scope(paths)
+        keep[item.external_id] = {"sha": sha, "scope": scope}
+        if scope is not None:
+            items[k] = replace(item, change_scope=scope)
+    cache.clear()
+    cache.update(keep)
+    return items
+
+
 def _repo_from_url(html: str) -> str:
     parts = html.split("github.com/", 1)[-1].split("/")
     return "/".join(parts[:2])
@@ -127,8 +206,9 @@ def _epoch(ts: str) -> float:
 def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, agent_logins: dict[str, str],
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
             filing_hints: bool = False, send_labels: bool = False,
-            route: routing.Route = routing.identity) -> list[Item]:
-    """`route` may move a PR to another project by its title, head branch and labels (routing rules)."""
+            route: routing.Route = routing.identity, scope_cache: dict | None = None) -> list[Item]:
+    """`route` may move a PR to another project by its title, head branch and labels (routing rules). With
+    `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
@@ -154,7 +234,8 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise SourceError("unexpected GitHub response") from None
     try:
-        return _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now)
+        items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now)
+        return items if scope_cache is None else _mark_scope(fetch_json, items, listings, scope_cache)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("unexpected GitHub response") from None
 

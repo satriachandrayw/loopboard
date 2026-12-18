@@ -119,10 +119,12 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         if not isinstance(hints, bool):
             raise ConfigError("[github] filing_hints must be true or false")
         send_labels = labels_flag(gcfg)
+        scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
+    scope_cache = _read_scope_cache(scope_path) if scope_path else None
     if fetch_json is None:
         fetch_json = github.default_fetch_json(gtoken)
     human = cfg.get("general", {}).get("human", "owner")
@@ -130,10 +132,12 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
-                               send_labels=send_labels, route=route)
+                               send_labels=send_labels, route=route, scope_cache=scope_cache)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
+    if scope_path and not args.dry_run:
+        _write_scope_cache(scope_path, scope_cache)
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:
@@ -147,6 +151,37 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
+
+
+def scope_cache_path(gcfg: dict, config_path) -> Path | None:
+    """`[github] change_scope`: send what each merged, not yet live PR changes (GitHub issue #46). Off by default;
+    switch it on only once the Worker that accepts `change_scope` is live (it refuses unknown item fields).
+    `change_scope_cache` (default `github-change-scope.json` beside the config) keeps each PR's answer by merge
+    commit, so its file list is read once."""
+    v = gcfg.get("change_scope", False)
+    if not isinstance(v, bool):
+        raise ConfigError("[github] change_scope must be true or false")
+    if not v:
+        return None
+    name = gcfg.get("change_scope_cache", "github-change-scope.json")
+    if not isinstance(name, str) or not name:
+        raise ConfigError("[github] change_scope_cache must be a file path")
+    p = Path(name).expanduser()
+    return p if p.is_absolute() else Path(config_path).expanduser().resolve().parent / p
+
+
+def _read_scope_cache(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}  # none yet, or unreadable: each PR's list is read again
+    return data if isinstance(data, dict) else {}
+
+
+def _write_scope_cache(path: Path, cache: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(cache, sort_keys=True))
+    tmp.replace(path)
 
 
 def labels_flag(gcfg: dict) -> bool:

@@ -182,6 +182,9 @@ class Item:
     # `send_wait = true`; GitHub issue #7): `{"until": <ISO time> | None, "event": <short phrase> | None}`; an empty
     # wait (both None) says nothing is booked. Omitted when None, so other payloads are unchanged.
     wait: dict | None = None
+    # What a merged GitHub pull request changes, from its file list (with `change_scope = true`; GitHub issue #46):
+    # `docs`, `tests`, `docs_tests` or `code`. Omitted when None (unknown), so the Worker keeps today's rule.
+    change_scope: str | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
@@ -189,7 +192,7 @@ class Item:
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
-                  "follow_up", "about", "standing"):
+                  "follow_up", "about", "standing", "change_scope"):
             if d[k] is None:
                 del d[k]
         return d
