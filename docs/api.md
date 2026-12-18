@@ -766,6 +766,23 @@ event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and i
 (`Decision D-12 answered`, `Decision D-12 reopened`). Migration 0009 closed the ask tasks of the
 `hermes-asks` source whose decision had already closed, the same way (actor `migration`).
 
+Ask task epic: an open ask task sits in the epic of the card its decision is linked to (the linked task's
+epic, or the linked epic itself). The rule runs where the link is written: an ingest that creates or resends
+the decision, an item whose `decision_codes` links it, and `PUT /api/decisions/{reply_code}/link`. A changed
+link moves the task to the new card's epic; a card with no epic, or no card, takes the task out of the epic
+the rule gave it. Each move writes one `task.updated` event `{"epic_key": {"from", "to"}, "why", "follows"}`
+(`why` like `its decision D-12 names DEMO-4`, `follows` the reply code), moves the task's own `epic` and
+`standalone` items with it, and recomputes both epics. It leaves the task alone when the card sits in another
+project, when the card's epic is canceled, or when the task's epic was set by hand: a `task.updated` with
+`epic_key` that is not the rule's own (no `follows`), or a `task.moved`, newer than the rule's last move and no
+older than the decision's last link to a card (its `decision.created`, or a `decision.linked` that names another
+card or epic). So a hand-set epic holds through every resend and a link to the same card, and the task follows
+again once the decision is linked to another card. An
+ask task with no card stays without an epic; the filing format check and auto-filing skip ask tasks, so
+nothing lists it as filing work. The pass is set-based over the request's reply codes (three statements in
+the ingest's write batch) and reads the mirror's place in the decisions select, so it adds no D1 call per
+decision.
+
 Link rule, on creation, stopping at the first step that gives exactly one task: the `task` key when it
 names a live task or epic of any project (`task`); one known Loopboard key of any project in the question
 or options, or, when they name several, exactly one of the item's project (`text`); the item the `target`

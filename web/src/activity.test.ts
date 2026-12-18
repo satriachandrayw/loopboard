@@ -95,6 +95,12 @@ describe('field changes', () => {
     expect(describeActivity(ev('task.updated', { epic_key: 'DEMO-E1', why: 'its epic moved to CHECK' })).changes)
       .toEqual(['Epic: changed to DEMO-E1 (its epic moved to CHECK)'])
   })
+
+  it('test_a_mirror_task_following_its_decision_says_which_card', () => {
+    const p = { epic_key: { from: null, to: 'DEMO-E1' }, why: 'its decision D-1 names DEMO-1', follows: 'D-1' }
+    expect(describeActivity(ev('task.updated', p)).changes)
+      .toEqual(['Epic: no epic → DEMO-E1 (its decision D-1 names DEMO-1)'])
+  })
 })
 
 describe('links and items', () => {

@@ -80,7 +80,7 @@ const WORDS = new Set(['status', 'status_category', 'raw_status', 'ask_kind', 'w
 const SKIP = new Set([
   'change_type_source', 'change_type_confidence', 'last_activity_at', 'project_id', 'epic_id', 'task_id',
   'text_from_source', 'from_source', 'merged_from', 'why', 'auto', 'score', 'reasons', 'via_script', 'text_changed',
-  'likely_duplicate_of', 'key', 'task_key', 'claimed_by',
+  'likely_duplicate_of', 'key', 'task_key', 'claimed_by', 'follows',
 ])
 
 type FromTo = { from: unknown; to: unknown }

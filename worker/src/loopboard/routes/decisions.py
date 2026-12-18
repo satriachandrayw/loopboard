@@ -253,6 +253,10 @@ async def link(reply_code: str, body: DecisionLinkIn, p: Principal = require("wr
             epic_id = epic["id"]
     same = (d["project_id"], d["task_id"], d["epic_id"], d["link_how"]) == (proj["id"], task_id, epic_id, "manual")
     if not same:
+        # The mirror task follows the new link to its card's epic (#44): the epics it can touch, read before.
+        epics = await repo.first(
+            f"select {ask_tasks.MIRROR_EPIC}, (select epic_id from tasks where id = ?) as card_epic_id "
+            "from decisions d where d.id = ?", (task_id, d["id"]))
         payload = {"from": {"project": d["project_key"], "task": d["task_key"] or d["epic_key"],
                             "link_how": d["link_how"]},
                    "to": {"project": proj["key"], "task": body.task_key, "link_how": "manual"}, "who": p.name}
@@ -263,7 +267,10 @@ async def link(reply_code: str, body: DecisionLinkIn, p: Principal = require("wr
             ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
              "values(?, ?, ?, 'api', 'decision.linked', ?)",
              (d["id"], now, p.name, json.dumps(payload, sort_keys=True))),
+            *ask_tasks.epic_stmts([reply_code], actor=p.name, via="api", now=now),
         ])
+        await recompute_epics(repo, {epics["mirror_epic_id"], epics["card_epic_id"], epic_id} - {None},
+                              actor=p.name, via="api", now=now)
     [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
     return out
 

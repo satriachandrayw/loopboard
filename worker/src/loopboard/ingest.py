@@ -421,10 +421,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     _follow_waiting_on(items, source=source, moved=moved, stmts=stmts, actor=actor, via=via, now=now)
     _follow_source_text(texts, source=source, stmts=stmts, actor=actor, via=via, now=now)
     await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
-                                stmts=stmts, out=out, actor=actor, via=via, now=now)
+                                stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
-    await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out, touched=touched,
+    await _upsert_decisions(repo, items=items, projects=projects, stmts=stmts, out=out, touched=touched, made=made,
                             source=source, actor=actor, via=via, now=now)
     # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
     _store_progress(items, source=source, stmts=stmts, now=now)
@@ -666,7 +666,7 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
 
 DECISIONS_NAMED_SQL = (
     "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, d.asked_kind, d.asked_ref, "
-    "p.key as project_key from decisions d left join projects p on p.id = d.project_id "
+    f"p.key as project_key, {ask_tasks.MIRROR_EPIC} from decisions d left join projects p on p.id = d.project_id "
     "where d.reply_code in (select value from json_each(?)) "
     "or (d.asked_kind = 'orca_worker' and d.asked_ref in (select value from json_each(?)))")
 
@@ -677,7 +677,7 @@ def _dispatch_of(ext: str) -> str | None:
     return rest if slash and rest.startswith("ctx_") else None
 
 
-async def _link_named_decisions(repo, items, *, source, state, made, projects, stmts, out, actor, via, now):
+async def _link_named_decisions(repo, items, *, source, state, made, projects, stmts, out, touched, actor, via, now):
     """Link decisions to an item's task when the decision has no task or epic and no project, the same project,
     or a project that only the asks default gave it (`link_how` `project`), in this order:
     - each code the item names now (`decision_codes`: its open question and description);
@@ -707,6 +707,7 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     wanted += [(ext, code, f"asked by {source}:{ext}") for ext, d in workers.items()
                for code in sorted(by_dispatch.get(d, ()))]
     keys = {p["id"]: k for k, p in projects.items()}
+    linked: list[str] = []
     for ext, code, why in wanted:
         # A worker item's task is its own item's: the claim that files it may land in this same request.
         mine = _task_of(ext, state=state, made=made) or (
@@ -714,7 +715,7 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
         d = named.get(code)
         if mine is None or d is None or d["task_id"] is not None or d["epic_id"] is not None:
             continue
-        task_sql, arg, _, project_id, _ = mine
+        task_sql, arg, _, project_id, card_epic = mine
         if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
             out["decision_link_refused"] += 1
             continue
@@ -731,6 +732,10 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
         ]
         named[code] = {**d, "task_id": -1}  # linked: a later item leaves it
         out["decisions_linked"] += 1
+        linked.append(code)
+        touched.update(e for e in (card_epic, d["mirror_epic_id"]) if e)
+    # Each newly linked decision's mirror task takes the card's epic (#44), after the links in the same batch.
+    stmts += ask_tasks.epic_stmts(linked, actor=actor, via=via, now=now)
 
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
@@ -740,7 +745,8 @@ DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 CANDIDATES_SQL = (
     "select i.source, i.external_id, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
-    "t.project_id as task_project_id, t.status as task_status from items i join tasks t on t.id = i.task_id "
+    "t.project_id as task_project_id, t.status as task_status, t.epic_id as task_epic_id "
+    "from items i join tasks t on t.id = i.task_id "
     "where i.task_id in (select i2.task_id from items i2 join tasks t2 on t2.id = i2.task_id "
     "where t2.project_id in (select value from json_each(?)) and ("
     "(i2.source = 'kanban' and i2.external_id in (select value from json_each(?))) "
@@ -797,7 +803,7 @@ def _by_target(n: dict, items: list[dict]):
     return hits[0], dec.TARGET_LINK_HOW[hits[0]["source"]]
 
 
-async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, source, actor, via, now):
+async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, made, source, actor, via, now):
     """Upsert the `decision` of each item that has one, in payload order, appending its statements to
     `stmts` (written by reply code, so they need no ids). At most three selects over an ingest without
     decisions: the stored decisions by code, the known task/epic keys, and the candidate items. The
@@ -807,7 +813,8 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
     if not todo:
         return
     state = {r["reply_code"]: r for r in await repo.query(
-        f"select d.*, {ask_tasks.MIRROR_EPIC} from decisions d where d.reply_code in (select value from json_each(?))",
+        f"select d.*, {ask_tasks.MIRROR_EPIC}, {ask_tasks.FOLLOW_COLS} from decisions d "
+        "where d.reply_code in (select value from json_each(?))",
         (_json_list({it.reply_code.strip() for it in todo}),))}
 
     prep: dict[int, dict] = {}  # id(item) -> cleaned fields
@@ -834,12 +841,13 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
                       "targets": dec.target_refs(fields["target"]), "needs_target": fields["target"] is None}
 
     known: dict[str, dict] = {}  # key -> live task or epic row, any project
+    card_epics: dict[str, int | None] = {}  # code -> the epic of the card a new decision links to (#44)
     keys = {k for n in news.values() for k in (*dec.keys_in(n["text"]), *([n["task_arg"]] if n["task_arg"] else []))}
     if keys:
         for r in await repo.query(
-                "select 'task' as kind, key, id, project_id from tasks "
+                "select 'task' as kind, key, id, project_id, epic_id from tasks "
                 "where key in (select value from json_each(?)) and status != 'canceled' "
-                "union all select 'epic', key, id, project_id from epics "
+                "union all select 'epic', key, id, project_id, id from epics "
                 "where key in (select value from json_each(?)) and manual_column != 'canceled'",
                 (_json_list(keys), _json_list(keys))):
             known[r["key"]] = r
@@ -851,6 +859,7 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
             out["unknown_decision_task"] += 1
         if key is not None:
             links[code] = (known[key]["kind"], known[key]["id"], how, known[key]["project_id"])
+            card_epics[code] = known[key]["epic_id"]
         elif n["targets"] or n["project_id"] is not None:
             unresolved.append(n)
         else:
@@ -874,6 +883,7 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
             hit = _by_target(n, loaded) or (_by_items(n, loaded) if n["project_id"] is not None else None)
             links[code] = (("task", hit[0]["task_id"], hit[1], hit[0]["task_project_id"]) if hit else
                            (None, None, "project" if n["project_id"] is not None else "none", None))
+            card_epics[code] = hit[0]["task_epic_id"] if hit else None
 
     for it in todo:
         code, p = it.reply_code.strip(), prep[id(it)]
@@ -914,6 +924,22 @@ async def _upsert_decisions(repo, *, items, projects, stmts, out, touched, sourc
             stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))
         state[code] = {**row, "reply_code": code, "source": source, "external_id": it.external_id}
         out["decisions_created"] += 1
+    # Each decision's mirror task takes the epic of the card it names (#44): one set-based pass over the request's
+    # codes, after every statement above. A resent ask whose mirror already sits right moves nothing. The epics it
+    # may touch (the mirror's, the card's) are known from the loaded rows, so it costs no D1 call.
+    codes = [it.reply_code.strip() for it in todo]
+    for it in todo:
+        code = it.reply_code.strip()
+        cur = state.get(code) or {}
+        if code in links:  # created now: a mirror made in this request follows a card in its own project
+            moves = it.external_id in made and card_epics.get(code) is not None \
+                and links[code][3] in (None, projects[it.project_key]["id"] if it.project_key else None)
+            card = card_epics.get(code)
+        else:  # stored: the select said whether its mirror would move
+            moves, card = bool(cur.get("mirror_follows")), cur.get("card_epic_id")
+        if moves:  # only a mirror that moves recomputes its epics
+            touched.update(e for e in (cur.get("mirror_epic_id"), card) if e)
+    stmts.extend(ask_tasks.epic_stmts(codes, actor=actor, via=via, now=now))
 
 
 def _asked_cols(asked: dict | None) -> dict:

@@ -313,7 +313,11 @@ async def test_100_decision_ingest_uses_bounded_d1_calls(client_for):
     counter.calls = 0
     r = await post(client_for, app, t, batch(100, True, "d"))
     assert r.status_code == 200 and r.json()["decisions_created"] == 100
-    assert counter.calls <= plain + 3, (counter.calls, plain)
+    # Each question names DEMO-1, so its mirror task joins DEMO-1's epic (#44) and that one epic is recomputed:
+    # three more calls (epic, tasks, items), the same for 1 decision or 100.
+    assert counter.calls <= plain + 3 + 3, (counter.calls, plain)
+    assert (await repo.first("select count(*) as n from tasks where reply_code is not null and epic_id = 1"))["n"] \
+        == 100
     assert (await repo.first("select count(*) as n from decisions"))["n"] == 100
     assert (await repo.first("select count(*) as n from decision_events"))["n"] == 100
 
