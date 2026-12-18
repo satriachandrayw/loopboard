@@ -105,4 +105,4 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
 
 // The kinds a board card shows as its sign: the others it already says in the same words (the On you and Stalled
 // flags, the confirm flag, the `Waiting:` line), so the card and the epic row agree without saying it twice.
-export const CARD_SIGN = new Set<SignKind>(['quiet', 'working', 'note', 'not_working'])
+export const CARD_SIGN = new Set<SignKind>(['pending', 'quiet', 'working', 'note', 'not_working'])

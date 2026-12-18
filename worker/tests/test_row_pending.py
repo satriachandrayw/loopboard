@@ -76,9 +76,69 @@ async def test_the_epic_next_step_passes_a_review_already_sent(repo):
     assert (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]["next_up"]["task_key"] == "DEMO-1"
 
 
+async def test_needs_you_drops_the_review_row_while_his_merge_is_with_the_agent(repo):
+    """Needs you does not ask "Merge PR …?" (or "Approve card …?") again while his Merge, Close or Send back is queued
+    or delivered and not acted; the agent's follow-up question (its own ask task) stays, and so does a question asked
+    in words on the task. Once the agent acts, the review row comes back."""
+    from tests.test_reads import ask, mk_item
+    e = await mk_epic(repo, waiting_on="agent:a")
+    pr = await mk_task(repo, epic_id=e, summary="pr", waiting_on="human:o", last=NOW - 900)  # DEMO-1
+    await mk_item(repo, "owner/sample#7", None, "review", source="github", waiting_on="human:o", task_id=pr)
+    card = await mk_task(repo, epic_id=e, summary="card", waiting_on="human:o", last=NOW - 800)  # DEMO-2
+    await mk_item(repo, "t_demo2", None, "review", waiting_on="human:o", task_id=card)
+    worded = await mk_task(repo, epic_id=e, summary="worded", waiting_on="human:o", last=NOW - 700)  # DEMO-3
+    await mk_item(repo, "owner/sample#8", None, "review", source="github", waiting_on="human:o", task_id=worded)
+    await ask(repo, "DEMO-3", question="Merge #8 with an admin override?")
+    await mk_task(repo, epic_id=e, summary="follow-up", waiting_on="human:o", last=NOW - 60)  # DEMO-4, the ask task
+    await ask(repo, "DEMO-4", question="Sample #7 is blocked because CI is down. Merge it with an admin override?",
+              reply_code="D-12")
+    untouched = await mk_task(repo, epic_id=e, summary="untouched", waiting_on="human:o", last=NOW - 600)  # DEMO-5
+    await mk_item(repo, "owner/sample#9", None, "review", source="github", waiting_on="human:o", task_id=untouched)
+
+    async def listed():
+        page = await reads.needs_you_page(repo, now=NOW, limit=50)
+        return [(r["ref"], r["question"]) for r in page["rows"]], page["to_answer"]
+
+    before, n_before = await listed()
+    assert [ref for ref, _ in before] == ["DEMO-4", "DEMO-3", "DEMO-1", "DEMO-2", "DEMO-5"]
+    await note(repo, pr, kind="merge", created=NOW - 120, delivered=NOW - 100)
+    await note(repo, card, kind="send_back", created=NOW - 110)  # queued counts too
+    await note(repo, worded, kind="close", created=NOW - 100, delivered=NOW - 90)
+    await note(repo, untouched, kind="comment", created=NOW - 100)  # a nudge answers no review
+    after, n_after = await listed()
+    assert after == [r for r in before if r[0] not in ("DEMO-1", "DEMO-2")]
+    assert n_after == n_before - 2
+    await repo.execute("update runner_messages set acted_at = ? where task_id = ?", (NOW - 10, pr))
+    assert [ref for ref, _ in (await listed())[0]] == ["DEMO-4", "DEMO-3", "DEMO-1", "DEMO-5"]
+
+
+async def test_the_board_epic_card_stops_listing_a_review_already_sent(repo):
+    """The project board's epic card lists what needs his input; a PR whose Merge is with the agent leaves that list,
+    another PR stays, and with nothing left the card drops its needs-input flag. No extra D1 call."""
+    from tests.test_reads import mk_item
+
+    async def card():
+        cols = (await reads.board(repo, now=NOW))["columns"]
+        [c] = [c for col in cols for c in col["cards"]]
+        return [a["task_key"] for a in c.get("needs_input", [])], "blocked_needs_input" in c["flags"]
+
+    e = await mk_epic(repo)
+    one = await mk_task(repo, epic_id=e, summary="one", waiting_on="human:o")  # DEMO-1
+    await mk_item(repo, "owner/sample#7", None, "review", source="github", waiting_on="human:o", task_id=one)
+    two = await mk_task(repo, epic_id=e, summary="two", waiting_on="human:o")  # DEMO-2
+    await mk_item(repo, "owner/sample#8", None, "review", source="github", waiting_on="human:o", task_id=two)
+    assert await card() == (["DEMO-1", "DEMO-2"], True)
+    await note(repo, one, kind="merge", created=NOW - 120, delivered=NOW - 100)
+    assert await card() == (["DEMO-2"], True)
+    await note(repo, two, kind="close", created=NOW - 60)
+    assert await card() == ([], False)
+
+
 async def test_the_pending_costs_no_extra_d1_call():
     for read in (lambda repo: reads.epic_detail(repo, key="DEMO-E1", now=NOW),
-                 lambda repo: reads.tasks_board(repo, project_key="DEMO", now=NOW)):
+                 lambda repo: reads.tasks_board(repo, project_key="DEMO", now=NOW),
+                 lambda repo: reads.board(repo, project_key="DEMO", now=NOW),
+                 lambda repo: reads.needs_you_page(repo, now=NOW, limit=50)):
         db, repo = await counting_repo()
         await seed(repo)
         db.log.clear()

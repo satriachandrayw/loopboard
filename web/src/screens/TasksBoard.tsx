@@ -11,6 +11,7 @@ import TokenPrompt from '../components/TokenPrompt'
 import { FileText } from 'lucide-react'
 import { announceChange, epicHref, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
+import { sentToAgent } from '../pendingSend'
 import { navHref } from '../nav'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
@@ -130,7 +131,7 @@ export default function TasksBoard() {
 
   const now = nowSeconds()
   // "you" means a question of its own on Needs you (onYou), not the stored waiter.
-  const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) : waitKind(t.waiting_on) === waiting)
+  const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) && !sentToAgent(t) : waitKind(t.waiting_on) === waiting)
   const matching = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
   // An opened Backlog follows the default cards, so what was already there stays on top.
   const cell = (lane: TaskLane, col: string) => {
@@ -144,7 +145,7 @@ export default function TasksBoard() {
   const projectName = projects?.find((p) => p.key === project)?.name ?? project
   const epicTitle = allLanes.find((l) => l.epic?.key === epic)?.epic?.title ?? null
   const waitingOnYou = epicLane
-    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter(onYou).length
+    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
     : 0
   const backlog = lanes.reduce((n, l) => n + TASK_COLUMNS.reduce((m, [c]) => m + matching(l, c).filter((t) => t.in_backlog).length, 0), 0)
   const card = (t: TaskView, epicTitle: string | null) => (

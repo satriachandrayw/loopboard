@@ -2,7 +2,7 @@
 // until it acts. The task page reads it from the queue it already loads, the epic page's rows from the task view's
 // `pending` (the Worker's PENDING_SQL); both say it in the same words, and the same action is not offered again.
 import { QUEUE } from './runnerQueueCopy'
-import type { RunnerMessage, TaskPending } from './types'
+import type { NeedsInputAsk, RunnerMessage, TaskPending } from './types'
 
 export const PENDING_KINDS = ['merge', 'close', 'send_back'] as const
 export type PendingKind = (typeof PENDING_KINDS)[number]
@@ -38,6 +38,16 @@ const WORD: Record<PendingKind, string> = { merge: 'Merge', close: 'Close', send
 // answered is not his turn any more. A question asked after it (a follow-up) is.
 export const sentToAgent = (t: { pending?: TaskPending; decision_ask?: { asked_at: number } }): boolean =>
   !!t.pending && (t.decision_ask?.asked_at ?? 0) <= t.pending.at
+
+// A task's "needs your input" (its asks and the `blocked_needs_input` flag) past a review already sent: the "PR #n
+// waiting for your review" ask goes, as on the epic page and the board's epic card; with nothing left, so does the
+// flag. A question asked in words stays.
+export function pastSentReview<T extends { pending?: TaskPending; flags: string[]; needs_input?: NeedsInputAsk[] }>(t: T):
+  { flags: string[]; needs_input: NeedsInputAsk[] | undefined } {
+  if (!t.pending || !t.needs_input) return { flags: t.flags, needs_input: t.needs_input }
+  const keep = t.needs_input.filter((a) => a.kind !== 'pr')
+  return { needs_input: keep, flags: keep.length ? t.flags : t.flags.filter((f) => f !== 'blocked_needs_input') }
+}
 
 export const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 

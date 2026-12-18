@@ -2,6 +2,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import { CONFIRM_WORDS, EPIC_MOVES, epicOnYou, epicYouSign, orderGroups, taskOnYou, useListFold, YOU_FLAGS } from '../boardList'
 import type { PhoneView } from '../boardList'
 import { ageSince, epicHref, FLAG_TEXT, onYou, RED_FLAGS, REVIEW_LIMIT, taskHref, waitKind } from '../format'
+import { sentToAgent } from '../pendingSend'
 import { rowSign } from '../rowSign'
 import type { Card, ColumnData, TaskLane, TaskView } from '../types'
 import { Waiting as EpicWaiting } from './Card'
@@ -24,8 +25,9 @@ function YouAge({ since, stalled, nowSeconds }: { since: number | null | undefin
 
 // The task card's waiting line reads "you · age" exactly here (TaskCard's Waiting): a decision ask, or a human waiter
 // with a question of its own, on open work that is neither parked nor on a scheduled wait.
+// A Merge, Close or Send back already with its agent (loopboard#57) is not his, as on the card.
 const taskSaysYou = (t: TaskView & { parked?: boolean }) =>
-  t.status !== 'done' && (!!t.decision_ask || (!t.parked && !t.wait && waitKind(t.waiting_on) === 'human' && onYou(t)))
+  t.status !== 'done' && !sentToAgent(t) && (!!t.decision_ask || (!t.parked && !t.wait && waitKind(t.waiting_on) === 'human' && onYou(t)))
 
 function open(href: string) {
   return (e: MouseEvent) => {

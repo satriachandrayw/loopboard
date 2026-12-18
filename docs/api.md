@@ -493,6 +493,11 @@ otherwise, and absent on the task page, which reads its queue (`GET /api/tasks/{
 column of the same tasks select, so it costs no D1 call either. While it is present the row and the task page say the
 request is with the agent and do not offer that action again, and the epic's shown Next step (`next_up` on the epic
 read, `epic_next_up` on the task read) passes over that task's review ask; the derived epic waiter does not change.
+Needs you (`GET /api/needs-you`, MCP `needs_you`) leaves out a task's computed review row ("Merge PR …?", "Approve
+card …?") while that task has such a message, so `to_answer` drops too; a question asked in words, on the task or as
+the agent's own follow-up ask, stays. Once the agent acts, the review row comes back. The board's epic card
+(`GET /api/board`) leaves the same task's "PR #n waiting for your review" out of `needs_input`, and drops
+`blocked_needs_input` from its `flags` when nothing is left to answer.
 
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is

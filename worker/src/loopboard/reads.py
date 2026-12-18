@@ -1,5 +1,6 @@
 """Read API logic: board, needs-you, stalled, unfiled, epic and task detail, tasks board, projects."""
 import json
+from dataclasses import replace
 import re
 
 from . import evidence as ev
@@ -103,7 +104,8 @@ async def thresholds(repo) -> dict:
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
-                     with_epic=False, with_docs=False, with_notes=False, with_line_at=False) -> list[dict]:
+                     with_epic=False, with_docs=False, with_notes=False, with_line_at=False,
+                     with_pending=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
@@ -112,8 +114,10 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     `docs`, `epic_docs` and `has_repo` to each row: one doc_links select and one select of the projects
     that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
     note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call; `with_line_at`
-    (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL)."""
-    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes), (LINE_AT_SQL, with_line_at)) if on]
+    (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL). `with_notes`
+    also adds the review action in flight (PENDING_SQL, loopboard#57); `with_pending` (Needs you) adds only that."""
+    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes or with_pending), (LINE_AT_SQL, with_line_at))
+            if on]
     tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
@@ -213,16 +217,18 @@ async def _epics(repo, project_key=None) -> list[dict]:
     return await repo.query(sql + " order by e.id", args)
 
 
-async def load_epics(repo, *, project_key=None, with_parked=True) -> list[dict]:
+async def load_epics(repo, *, project_key=None, with_parked=True, with_pending=False) -> list[dict]:
     """Epics (with project_key), each with its tasks (load_tasks rows), their derived states and
-    the items linked to its non-canceled tasks. Only tasks in an epic are read."""
+    the items linked to its non-canceled tasks. Only tasks in an epic are read. `with_pending`: the tasks carry
+    their review action in flight (load_tasks)."""
     epics = await _epics(repo, project_key)
     if project_key and epics:
-        tasks = await load_tasks(repo, project_id=epics[0]["project_id"], with_epic=True, with_parked=with_parked)
+        tasks = await load_tasks(repo, project_id=epics[0]["project_id"], with_epic=True, with_parked=with_parked,
+                                 with_pending=with_pending)
     elif project_key:
         tasks = []
     else:
-        tasks = await load_tasks(repo, with_epic=True, with_parked=with_parked)
+        tasks = await load_tasks(repo, with_epic=True, with_parked=with_parked, with_pending=with_pending)
     return _epic_rows(epics, tasks)
 
 
@@ -311,6 +317,18 @@ def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
         **_needs_input(d.needs_input),
         **_set_fields(e, s),
     }, (dc or {}).get("epics", {}).get(e["id"]))
+
+
+def _past_sent_reviews(row, d):
+    """The board card's "needs your input" list leaves out a task's "PR #n waiting for your review" while his Merge,
+    Close or Send back is with its agent (loopboard#57), as the epic page does; with nothing left to answer, the card
+    drops `blocked_needs_input` too. Display only: the derived epic is unchanged."""
+    sent = {t["task"]["key"] for t in row["tasks"] if t["task"].get("pending_flight")}
+    keep = [a for a in d.needs_input if not (a["kind"] == "pr" and a["task_key"] in sent)]
+    if len(keep) == len(d.needs_input):
+        return d
+    flags = d.flags if keep else [f for f in d.flags if f != "blocked_needs_input"]
+    return replace(d, needs_input=keep, flags=flags)
 
 
 def link_state(i: dict) -> str:
@@ -477,14 +495,14 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
     dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
     shown = []
-    for row in await load_epics(repo, project_key=project_key, with_parked=False):
+    for row in await load_epics(repo, project_key=project_key, with_parked=False, with_pending=True):
         e = row["epic"]
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
             continue
         if waiting_on and group_of(d.state["waiting_on"]) != waiting_on:
             continue
-        shown.append((row, d))
+        shown.append((row, _past_sent_reviews(row, d)))
     docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
     for row, d in shown:
         e = row["epic"]
@@ -901,6 +919,12 @@ def _computed(task, items, flags):
     return None
 
 
+def review_ask(a: dict) -> bool:
+    """The ask is the review question the board computes for an open PR or a card in review ("Merge PR …?",
+    "Approve card …?"), not a question someone asked in words. A Merge, Close or Send back answers it (loopboard#57)."""
+    return bool(a["auto"]) and a["ask_kind"] == "review"
+
+
 def _merged(i) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
@@ -1079,7 +1103,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
     # open task (derive_epic), so for open tasks only canceled epics of the project filter hide them.
     hidden = {e["id"] for e in epics if e["manual_column"] == "canceled"}
     open_tasks = []
-    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False):
+    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False, with_pending=True):
         t, d = row["task"], row["derived"]
         if t["epic_id"] in hidden or d.status not in OPEN_TASK:
             continue
@@ -1090,6 +1114,8 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
         a = resolve_ask(t, row["items"], d.flags, now)
         if a is None or a["missing_question"]:
             continue
+        if t.get("pending_flight") and review_ask(a):
+            continue  # his Merge, Close or Send back answered it and is with the agent (loopboard#57)
         rows.append({"kind": "task", "id": t["id"], "ref": t["key"], "title": t["summary"],
                      "project_key": t["project_key"], "epic_key": t["epic_key"], "url": a["url"],
                      "waiting_on": t["waiting_on"], "waiting_since": task_waiting_since(t, row["items"]),
