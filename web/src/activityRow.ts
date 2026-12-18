@@ -85,7 +85,17 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
-export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
+// `said`: the open questions the page already shows (the epic page, loopboard#57): a row's line leaves such a question
+// out (`D-12 asked`, `D-12 added`), so the page says it once. Opened, the row still shows it.
+export function rowLine(row: ActivityRow, opts: { repos?: number; agent?: string; said?: Set<string> } = {}): RowLine {
+  const r = lineOf(row, opts)
+  const said = opts.said
+  if (!said?.size) return r
+  const line = r.line.split(' · ').filter((part) => !said.has(part.trim())).join(' · ')
+  return line === r.line ? r : { ...r, line, detail: [...said].some((q) => r.line.includes(q)) && !r.detail.length ? [r.line] : r.detail }
+}
+
+function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
   if (row.type === 'progress') {
     // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
     const name = shortName(row.source, row.external_id, repos)

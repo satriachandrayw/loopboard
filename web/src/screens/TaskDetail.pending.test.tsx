@@ -158,7 +158,9 @@ it('test_the_epic_row_says_the_request_is_with_the_agent', async () => {
   const brief = document.querySelector('.epic-brief')!.textContent!
   expect(brief).toMatch(/1 task waits on you/)
   expect(brief).not.toMatch(/2 tasks wait on you/)
-  // and its list of what needs his input no longer asks for the review he already answered
-  const asks = [...document.querySelectorAll('.epic-brief .needs-input li')].map((li) => li.textContent)
-  expect(asks).toEqual(['DEMO-2 Merge it with an admin override?Answer on the task'])
+  // and its list of what needs his input no longer asks for the review he already answered; the question it asked
+  // since shows once, under its task's row
+  expect(document.querySelectorAll('.epic-brief .needs-input li')).toHaveLength(0)
+  expect(screen.getByText('Asked again', { selector: '.et-summary' }).closest('li')!.querySelector('.et-ask')!.textContent)
+    .toBe('D-1: Merge it with an admin override?')
 })

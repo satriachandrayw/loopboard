@@ -4,7 +4,7 @@ import { apiPost, AuthError } from '../api'
 import BackLink from '../components/BackLink'
 import EpicBrief from '../components/EpicBrief'
 import EpicDetails from '../components/EpicDetails'
-import { confirmFailedWords } from '../epicPage'
+import { confirmFailedWords, questionPlaces } from '../epicPage'
 import EpicTasks from '../components/EpicTasks'
 import NewTaskForm from '../components/NewTaskForm'
 import TaskActivity from '../components/TaskActivity'
@@ -91,13 +91,15 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const activity = rows.filter((r) => !(r.type === 'event' && r.sync))
   const docs = epic ? notesOf(epic, Array.isArray(data?.docs) ? data.docs : []) : []
   const decisions = data?.decisions ?? []
+  // Each open question once (loopboard#57): under its task's row; the brief, Decisions and Activity point at it.
+  const places = epic ? questionPlaces(tasks, epic.needs_input, decisions) : null
   // Up from an epic opened by a link: its project's board.
   const parent = epic ? navHref({ screen: 'board', project: epic.project_key }) : error ? navHref({ screen: 'board' }) : null
   const side = epic && (
     <>
       <EpicDetails epic={epic} relations={relations} badge={badge} onAuth={() => setNeedsAuth(true)}
         onChanged={async () => { await load(); announceChange() }} />
-      {decisions.length > 0 && <DecisionsPanel decisions={decisions} />}
+      {decisions.length > 0 && <DecisionsPanel decisions={decisions} list={places?.panel} moved={places?.moved} />}
       <NotesPanel docs={docs} notes={notes} />
     </>
   )
@@ -131,12 +133,12 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               <h1 className="td-title">{epic.title}</h1>
               <p className="ep-sub">{`${epic.key} · ${projects?.find((p) => p.key === epic.project_key)?.name ?? epic.project_key}`}</p>
             </div>
-            <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now}
+            <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now} places={places ?? undefined}
               onConfirm={(keys) => void confirm(keys)} />
             <EpicTasks tasks={tasks} done={epic.progress.done} total={epic.progress.total} narrow={!wide}
-              onAdd={() => setAdding(true)} now={now} />
+              onAdd={() => setAdding(true)} lines={places?.lines} now={now} />
             <TaskActivity rows={activity} total={activity.length} keys={wide ? 'full' : 'short'} newestFirst
-              fold={ACTIVITY_ROWS} now={now} />
+              fold={ACTIVITY_ROWS} said={places?.said} now={now} />
             {!wide && side}
           </div>
           {wide && <aside className="tp-side" aria-label="Details, decisions and notes">{side}</aside>}

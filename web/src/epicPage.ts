@@ -2,7 +2,7 @@
 // Counts come from each task's derived status, never the stored one.
 import { onYou } from './format'
 import { sentToAgent } from './pendingSend'
-import type { TaskView } from './types'
+import type { Decision, NeedsInputAsk, TaskView } from './types'
 
 export type EpicTask = TaskView & { parked?: boolean; no_progress_since?: number }
 
@@ -76,4 +76,56 @@ export function dayTime(at: number, now: number): string {
   const d = new Date(at * 1000)
   const hm = WIB_HM.format(d)
   return WIB_DAY.format(d) === WIB_DAY.format(new Date(now * 1000)) ? hm : `${WIB_DM.format(d)}, ${hm}`
+}
+
+// Each open question once on the epic page (loopboard#57): under its task's row. A question task whose summary is the
+// question shows it as its summary; any other open question about a listed task (its decisions, its stored question,
+// a follow-up after its Merge) is a line under that row. A question no row shows (no task, a task in another epic or
+// not listed) stays once elsewhere: an open decision in the Decisions panel, else in the brief's "needs your input"
+// list. The brief's Next, its Last and the Activity name such a question by its task or code, without its text.
+export interface QuestionLine { code: string | null; text: string }
+export interface QuestionPlaces {
+  lines: Map<string, QuestionLine[]> // under each row, by task key
+  texts: Set<string> // every question text a row shows (as its summary or a line)
+  codes: Set<string> // the decision codes whose question a row shows
+  said: Set<string> // every open question the page shows (rows, Decisions panel, the brief's list): Next, Last and Activity leave it out
+  brief: NeedsInputAsk[] | undefined // the brief's list: the questions neither a row nor the Decisions panel shows
+  panel: Decision[] // the decisions the Decisions panel lists: all but the open ones a row shows
+  moved: number // how many open decisions it leaves out for that
+}
+
+const LISTED = new Set<string>(['todo', 'in_progress', 'review'])
+const norm = (s: string | null | undefined) => (s ?? '').trim()
+
+export function questionPlaces(tasks: EpicTask[], asks: NeedsInputAsk[] | undefined, decisions: Decision[]): QuestionPlaces {
+  const rows = tasks.filter((t) => LISTED.has(t.status) && !t.in_backlog)
+  const open = decisions.filter((d) => d.status === 'open')
+  const all = new Set([...open.map((d) => norm(d.question)), ...(asks ?? []).filter((a) => a.kind === 'question').map((a) => norm(a.text)),
+    ...rows.flatMap((t) => (t.pending?.follow_ups ?? []).map((f) => norm(f.question)))].filter(Boolean))
+  const texts = new Set<string>()
+  // A question task's own summary first: that row is the question.
+  for (const t of rows) if (all.has(norm(t.summary))) texts.add(norm(t.summary))
+  const lines = new Map<string, QuestionLine[]>()
+  const add = (key: string, code: string | null, text: string) => {
+    const k = norm(text)
+    if (!k || texts.has(k)) return
+    texts.add(k)
+    lines.set(key, [...(lines.get(key) ?? []), { code, text: k }])
+  }
+  // A question its agent asked after his Merge goes under that merge's row (design A), even when the decision names
+  // another listed task: every row's follow-ups before any row's own decisions.
+  for (const t of rows) for (const f of t.pending?.follow_ups ?? []) add(t.key, f.code, f.question)
+  for (const t of rows) {
+    for (const d of open) if (d.task_key === t.key) add(t.key, d.reply_code, d.question)
+    if (t.decision_ask) add(t.key, t.decision_ask.reply_code, t.decision_ask.question)
+    for (const a of asks ?? []) if (a.kind === 'question' && a.task_key === t.key) add(t.key, null, a.text)
+  }
+  const codes = new Set([...[...lines.values()].flat().map((l) => l.code).filter((c): c is string => !!c),
+    ...open.filter((d) => texts.has(norm(d.question))).map((d) => d.reply_code)])
+  // A question no row shows stays in the Decisions panel when it is an open decision there, else in the brief's list.
+  const panel = decisions.filter((d) => !(d.status === 'open' && codes.has(d.reply_code)))
+  const inPanel = new Set(panel.filter((d) => d.status === 'open').map((d) => norm(d.question)))
+  const brief = asks?.filter((a) => !(a.kind === 'question' && (texts.has(norm(a.text)) || inPanel.has(norm(a.text)))))
+  const said = new Set([...texts, ...inPanel, ...(brief ?? []).filter((a) => a.kind !== 'pr').map((a) => norm(a.text))])
+  return { lines, texts, codes, said, brief, panel, moved: decisions.length - panel.length }
 }

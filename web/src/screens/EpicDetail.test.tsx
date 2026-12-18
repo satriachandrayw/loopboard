@@ -145,7 +145,7 @@ it('test_stage_track_marks_past_and_current_stage', async () => {
 })
 
 it('test_epic_detail_lists_decisions_read_only', async () => {
-  const d1 = { id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: 'DEMO-1', options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }
+  const d1 = { id: 1, reply_code: 'D-1', question: 'Ship the demo on Friday?', status: 'open', task_key: null, options: ['a) yes', 'b) no'], pick: null, target: null, answer: null, answered_by: null, answered_via: null, answered_at: null, outcome_evidence: null }
   const f = stubApi({ '/api/epics/DEMO-E1': { ...detail(), decisions: [d1] }, '/api/projects': PROJECTS, '/api/health': { answer_enabled: true }, '/api/decisions/D-1': d1 })
   render(<EpicDetail epicKey="DEMO-E1" />)
   const panel = await screen.findByRole('region', { name: 'Decisions' })

@@ -30,6 +30,8 @@ interface Props {
   // The epic page (issue #40): each row names its task (`full` key, or its number when `short`), the log reads
   // newest first, and the newest `fold` rows show at every width with the whole loaded log one tap away.
   keys?: 'full' | 'short'
+  // The epic page: the open questions it shows elsewhere (loopboard#57); a row leaves them out of its line.
+  said?: Set<string>
   newestFirst?: boolean
   fold?: number
   now?: number
@@ -54,9 +56,11 @@ function TaskKey({ row, keys }: { row: ActivityRow; keys: 'full' | 'short' }) {
 // One row, one line: time, a name tag (a person or an agent wrote it) or an icon, then the text cut with an
 // ellipsis. A tap opens the row in full (and the link to its item); the full text is also the pointer's title.
 // An answer the owner gave wraps instead of being cut.
-function Row({ row, repos, agent, keys, now }: { row: ActivityRow; repos: number; agent?: string; keys?: 'full' | 'short'; now: number }) {
+function Row({ row, repos, agent, keys, said, now }: {
+  row: ActivityRow; repos: number; agent?: string; keys?: 'full' | 'short'; said?: Set<string>; now: number
+}) {
   const [open, setOpen] = useState(false)
-  const r = rowLine(row, { repos, agent })
+  const r = rowLine(row, { repos, agent, said })
   const cls = ['act-row', open ? 'open' : r.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
   return (
     <li className={cls} data-id={rowKey(row)}>
@@ -77,7 +81,7 @@ function Row({ row, repos, agent, keys, now }: { row: ActivityRow; repos: number
 
 // A task's activity (design F): a timestamped log, oldest first, one line per row. Earlier pages load above.
 export default function TaskActivity({ rows, total, onEarlier, loading = false, narrow = false, ask, repos = 1, agent,
-  syncHidden = 0, showingSync = false, onSyncChanges, keys, newestFirst = false, fold, now = nowSeconds() }: Props) {
+  syncHidden = 0, showingSync = false, onSyncChanges, keys, newestFirst = false, fold, said, now = nowSeconds() }: Props) {
   const [all, setAll] = useState(false)
   const limit = fold ?? (narrow ? NARROW_ROWS : undefined)
   const folded = limit !== undefined && !all
@@ -100,7 +104,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
       {rows.length === 0 && !ask ? <p className="panel-body td-none">No activity yet.</p> : (
         <ol className="td-log act-log">
           {(newestFirst ? shown : [...shown].reverse()).map((row) => (
-            <Row key={rowKey(row)} row={row} repos={repos} agent={agent} keys={keys} now={now} />
+            <Row key={rowKey(row)} row={row} repos={repos} agent={agent} keys={keys} said={said} now={now} />
           ))}
           {ask && (
             <li className="act-row act-ask">

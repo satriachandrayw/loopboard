@@ -138,7 +138,7 @@ export interface LastLine { at: number | null; text: string; plain: boolean }
 // the task read; worker/src/loopboard/reads.py `_says_where_it_stands`), in the activity's own one-line wording.
 // When that row only says the work opened or stalled, or there is none, Last says so plainly (`plain`), with its age.
 export function lastOf(last: ActivityRow | null | undefined, createdAt: number | null | undefined, repos = 1,
-  agent?: string, now = nowSeconds()): LastLine {
+  agent?: string, now = nowSeconds(), said?: Set<string>): LastLine {
   if (!last) {
     return { at: null, text: createdAt ? `No progress since it was created, ${agoWords(now - createdAt)}` : 'No progress yet',
       plain: true }
@@ -149,7 +149,7 @@ export function lastOf(last: ActivityRow | null | undefined, createdAt: number |
   if (last.type === 'event' && last.kind === 'stall.started') {
     return { at: last.at, text: `Stalled since ${shortTime(last.at, now)}`, plain: true }
   }
-  const r = rowLine(last, { repos, agent })
+  const r = rowLine(last, { repos, agent, said })
   // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
   const who = last.type === 'progress' || (isNudge(last) && r.tag)
   return { at: last.at, text: who ? `${r.tag}: ${r.line}` : r.line, plain: false }

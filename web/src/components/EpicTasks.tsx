@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, Plus } from 'lucide-react'
-import { type EpicTask, GROUP_WORD, GROUPS, type Group, shortKey, statusCounts } from '../epicPage'
+import { type EpicTask, GROUP_WORD, GROUPS, type Group, type QuestionLine, shortKey, statusCounts } from '../epicPage'
 import { nowSeconds, taskHref } from '../format'
 import { rowAgent, rowSign } from '../rowSign'
 import ColumnIcon from './ColumnIcon'
@@ -9,7 +9,7 @@ import RowSign from './RowSign'
 
 // One task: its status word (a pill), its summary, its key, the agent on it and its sign (#37), all one link to
 // the task. On a narrow page the summary leads and the rest sits on the line under it, with the key's number only.
-function TaskRow({ task: t, narrow, now }: { task: EpicTask; narrow: boolean; now: number }) {
+function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow: boolean; now: number; lines?: QuestionLine[] }) {
   const id = useId()
   const sign = rowSign(t, now)
   const agent = rowAgent(t, now)
@@ -32,8 +32,9 @@ function TaskRow({ task: t, narrow, now }: { task: EpicTask; narrow: boolean; no
             {agent && !named && <span className="et-agent"><Bot aria-hidden="true" />{agent}</span>}
             <RowSign sign={sign} />
           </span>
-          {/* The questions its agent asked after his Merge (loopboard#57 part 2): their own rows fold into this one. */}
-          {t.pending?.follow_ups?.map((f) => <span key={f.code} className="et-ask">{`${f.code}: ${f.question}`}</span>)}
+          {/* Its open questions (loopboard#57): the ones its summary is not, including the questions its agent asked
+              after his Merge, whose own rows fold into this one. The page says each once, here. */}
+          {lines.map((l) => <span key={l.code ?? l.text} className="et-ask">{l.code ? `${l.code}: ${l.text}` : l.text}</span>)}
         </span>
         <ChevronRight className="et-chev" aria-hidden="true" />
       </a>
@@ -57,15 +58,17 @@ function GroupHead({ word, n, open, onToggle }: { word: string; n: number; open?
 
 // The epic's tasks (issue #40), grouped by status in the board's order. Open tasks show; the quiet board's Backlog
 // (todo tasks with no question and no goal) and Done fold behind their counts. Canceled tasks never list.
-export default function EpicTasks({ tasks, done, total, narrow = false, onAdd, now = nowSeconds() }: {
-  tasks: EpicTask[]; done: number; total: number; narrow?: boolean; onAdd: () => void; now?: number
+export default function EpicTasks({ tasks, done, total, narrow = false, onAdd, lines, now = nowSeconds() }: {
+  tasks: EpicTask[]; done: number; total: number; narrow?: boolean; onAdd: () => void
+  lines?: Map<string, QuestionLine[]> // each row's open questions (questionPlaces)
+  now?: number
 }) {
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const counts = statusCounts(tasks)
   const aside = GROUPS.filter((g) => counts[g]).map((g) => `${GROUP_WORD[g]} ${counts[g]}`).join(' · ')
   const backlog = tasks.filter((t) => t.in_backlog && t.status !== 'done')
   const fold = (id: string) => () => setOpen((o) => ({ ...o, [id]: !o[id] }))
-  const rows = (ts: EpicTask[]) => ts.map((t) => <TaskRow key={t.id} task={t} narrow={narrow} now={now} />)
+  const rows = (ts: EpicTask[]) => ts.map((t) => <TaskRow key={t.id} task={t} narrow={narrow} now={now} lines={lines?.get(t.key)} />)
   return (
     <Panel title={`Tasks · ${done} of ${total} done`} aside={aside || undefined} className="epic-tasks">
       <ul className="et-list">
