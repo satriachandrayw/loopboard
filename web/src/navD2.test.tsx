@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import css from './index.css?raw'
+import statusCss from './screens/projectStatus.css?raw'
 import { clearToken } from './token'
 import { board, epicCard, mockWidth, projectStatus, PROJECTS, stubApi, taskView, tasksBoard } from './test/api'
 
@@ -154,10 +155,28 @@ it('test_old_board_and_epic_links_still_land_where_they_did', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: 'Quiet epic' })).toBeTruthy()
 })
 
-it('test_the_list_opens_under_the_bar_full_width_on_a_phone', () => {
-  expect(css).toMatch(/\.pb-over \{[^}]*position: absolute; top: calc\(100% \+ 4px\);/)
-  expect(css).toMatch(/\.pb-over \{[^}]*width: 560px;/)
-  expect(css).toMatch(/@media \(max-width: 640px\) \{\n {2}\.pb-over, \.pb-left \{ left: 0; right: 0; top: 100%; width: auto;/)
+// The lists float as panels clear of every edge (Satria, 18 Dec: "the modal is too tight with viewport's margin"):
+// the page's own side margin (the status page's) from the screen's sides, under the bar and above the bottom bar,
+// rounded on all four corners, at every width; a long list scrolls inside.
+it('test_the_lists_keep_the_page_margin_from_every_edge', () => {
+  const pad = (media: boolean) => {
+    const src = media ? statusCss.slice(statusCss.indexOf('@media (max-width: 640px)')) : statusCss
+    return /\.sp-body \{[^}]*padding: \d+px (\d+)px/.exec(src)![1]
+  }
+  expect(css).toContain(`.pbar { --pb-m: ${pad(false)}px; --pb-bar-h: 49px; }`)
+  expect(css).toMatch(new RegExp(`@media \\(max-width: 640px\\) \\{\\n {2}\\.pbar \\{ --pb-m: ${pad(true)}px; \\}`))
+  const over = /\.pb-over \{([^}]*)\}/.exec(css)![1]
+  expect(over).toContain('top: calc(100% + 1px + var(--pb-m));')
+  expect(over).toContain('max-width: calc(100% - 2 * var(--pb-m));')
+  expect(over).toContain('max-height: min(640px, calc(100dvh - var(--pb-bar-h) - 2 * var(--pb-m) - var(--bottom-nav-h, 0px) - 1px));')
+  expect(over).toContain('border-radius: 10px;')
+  expect(over).toMatch(/box-shadow: /)
+  expect(css).toContain('.pb-right { right: var(--pb-m); }')
+  expect(css).toMatch(/\.pb-left \{ left: var\(--pb-m\);/)
+  expect(css).toContain('.pb-over, .pb-left { left: var(--pb-m); right: var(--pb-m); width: auto; max-width: none; }')
+  // no flush edge and no square corner left anywhere
+  expect(css).not.toMatch(/\.pb-over[^{]*\{[^}]*(left: 0;|right: 0;|border-radius: 0 0)/)
+  expect(css).toMatch(/\.el-list \{[^}]*overflow-y: auto;/)
   expect(css).toMatch(/\.el-you \{ background: var\(--tint-you\); color: var\(--you\); \}/)
   expect(css).toMatch(/\.el-red \{ background: var\(--tint-red\); color: var\(--red\); \}/)
 })

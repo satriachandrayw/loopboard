@@ -668,12 +668,19 @@ table.t a { color: var(--text); }
 .pb-epics.on { background: var(--text); border-color: var(--text); color: var(--panel); }
 .pb-epics svg { width: 15px; height: 15px; }
 .pb-scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.32); }
-.pb-over { position: absolute; top: calc(100% + 4px); z-index: 41; display: flex; flex-direction: column;
-  width: 560px; max-width: calc(100vw - 16px); max-height: min(72dvh, 640px); overflow: hidden;
+/* The lists float as panels clear of every edge (Satria, 18 Dec: "too tight with viewport's margin"): `--pb-m` is the
+   page's own side margin (the status page's `.sp-body` padding: 20 px, 12 px on a phone), kept from the screen's
+   sides, under the bar (past its 1 px border) and above the bottom bar (and its 1 px top border); a long list
+   scrolls inside. */
+/* --pb-bar-h: the bar's height, its 40 px picker, 2 x 4 px padding and 1 px border. */
+.pbar { --pb-m: 20px; --pb-bar-h: 49px; }
+.pb-over { position: absolute; top: calc(100% + 1px + var(--pb-m)); z-index: 41; display: flex; flex-direction: column;
+  width: 560px; max-width: calc(100% - 2 * var(--pb-m));
+  max-height: min(640px, calc(100dvh - var(--pb-bar-h) - 2 * var(--pb-m) - var(--bottom-nav-h, 0px) - 1px)); overflow: hidden;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18); outline: none; }
-.pb-right { right: 8px; }
-.pb-left { left: 8px; width: 320px; }
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.24); outline: none; }
+.pb-right { right: var(--pb-m); }
+.pb-left { left: var(--pb-m); width: 320px; }
 .pb-over-h { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line); }
 .pb-over-t { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
 .pb-link { flex: none; min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--td-blue, #2563eb);
@@ -701,7 +708,8 @@ table.t a { color: var(--text); }
 .pk-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
   border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; }
 @media (max-width: 640px) {
-  .pb-over, .pb-left { left: 0; right: 0; top: 100%; width: auto; max-width: none; border-radius: 0 0 10px 10px; }
+  .pbar { --pb-m: 12px; }
+  .pb-over, .pb-left { left: var(--pb-m); right: var(--pb-m); width: auto; max-width: none; }
 }
 
 /* The epic's board (D2): the task page's top bar, with the path up and the one Epic page button. */
