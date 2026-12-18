@@ -58,9 +58,10 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - jsdom has no pointer capture: call `setPointerCapture?.(...)`. Vitest "unhandled errors" make
   `scripts/test.sh` exit 1 even when every test passes; read the `Errors` line.
 - The same text rendered twice (header and properties panel) breaks `getByText`; scope queries to a region.
-- Web tests flake under heavy host load (`NeedsYou.test.tsx > test_copy_copies_reply_code` is timer-based;
-  the New epic/task form tests can hit the 5 s timeout): rerun the file alone, then the whole gate.
-  Only a green full run counts.
+- Web tests wait 5 s for `findBy*`/`waitFor` (`web/src/test/setup.ts`) and 15 s per test (`web/vite.config.ts`),
+  because a file's first render is cold and slow when several gates share the machine (issue #53). Keep both
+  there; don't add per-test timeouts. If a web test still flakes under load (`NeedsYou.test.tsx >
+  test_copy_copies_reply_code` is timer-based), rerun the file alone, then the whole gate. Only a green full run counts.
 - Port 8799 is used by `acceptance-local.sh`; a leftover `wrangler dev`/`workerd` on it fails acceptance.
 - Every Python HTTP client of Loopboard sends a real `User-Agent` (see `USER_AGENT` in
   `connectors/src/loopboard_connectors/client.py`) with a test; Cloudflare blocks the urllib default.
