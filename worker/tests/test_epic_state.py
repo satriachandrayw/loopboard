@@ -99,7 +99,8 @@ async def test_all_live_reads_ship_only_when_every_open_tasks_work_is_live(repo)
     await mk_item(repo, "owner/app#10", None, "review", source="github", merged=NOW - H, live=NOW - 1, task_id=t)
     await mk_item(repo, "owner/app#11", None, "backlog", source="github-issues", task_id=t)
     c = await card(repo)
-    assert (c["column"], c["stage"]) == ("todo", "ship")
+    # the task reads Review: its pull request is merged, but its issue is still open (#46); so its epic's column
+    assert (c["column"], c["stage"]) == ("review", "ship")
 
 
 async def test_built_work_all_live_but_a_task_still_to_do_reads_build(repo):

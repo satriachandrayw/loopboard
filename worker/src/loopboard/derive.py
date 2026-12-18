@@ -58,6 +58,8 @@ REASONS = {
     "blocked": "In progress: a linked item is blocked",
     "blocked_on_you": "In progress: a linked item waits on you",
     "todo": "Todo: linked items haven't started",
+    "issue_open": "Review: its pull request is merged, but its issue is still open",
+    "issues_open": "Review: its pull requests are merged, but its issue is still open",
 }
 
 
@@ -83,6 +85,20 @@ class TaskDerived:
 def live_links(items: list[dict]) -> list[dict]:
     """Linked items that count: not ignored and not canceled at the source."""
     return [i for i in items if i.get("filing") != "ignored" and i["status_category"] != "canceled"]
+
+
+def _issue_left_open(links: list[dict], cats: list[str]) -> str | None:
+    """The reason when a task's pull requests are all finished, at least one merged, and the only links not done are
+    GitHub issues still open (loopboard#46): its work is in, the issue just isn't closed. Else None."""
+    prs = [i for i in links if i.get("source") == "github"]
+    if not any(i.get("merged_at") for i in prs):
+        return None
+    if any(c != "done" for i, c in zip(links, cats) if i.get("source") == "github"):
+        return None
+    left = [i for i, c in zip(links, cats) if c != "done"]
+    if not left or any(i.get("source") != "github-issues" for i in left):
+        return None
+    return REASONS["issue_open" if len(prs) == 1 else "issues_open"]
 
 
 def _merged_not_live(i: dict) -> bool:
@@ -201,6 +217,8 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
         d.status, d.reason = "done", no_release_reason(links) or REASONS["done"]
     elif blocked:
         d.status, d.reason = "in_progress", REASONS["blocked"]
+    elif reason := _issue_left_open(links, cats):
+        d.status, d.reason = "review", reason  # nothing new to ask: task_asks reads the links, not the status
     else:
         d.status, d.reason = "todo", REASONS["todo"]
     return d

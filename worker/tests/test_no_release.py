@@ -124,3 +124,73 @@ async def test_a_later_release_keeps_the_task_done(make_app, client_for):
     await post(client_for, app, t, [pr(scope="docs", at=T2, live_at=T2)], source="github")
     assert (await task(client_for, app, repo))["status"] == "done"
     assert NOW  # the board clock is fixed; the times above are the source's
+
+
+# --- Its pull requests are in, its issue is still open (#46, before switching on) ---
+
+def issue(n="77", open_=True, at=T1, task="DEMO-1"):
+    return {"external_id": f"o/app#{n}", "title": f"Issue {n}", "status_category": "todo" if open_ else "done",
+            "raw_status": "open" if open_ else "closed", "waiting_on": "agent:coder", "project_key": "DEMO",
+            "task_key": task, "last_activity_at": at}
+
+
+async def issues_token(repo):
+    return await add_token(repo, name="issues", scopes="ingest", source="github-issues")
+
+
+ISSUE_OPEN = "Review: its pull request is merged, but its issue is still open"
+
+
+async def test_a_docs_only_merge_with_its_issue_open_stays_in_review(make_app, client_for):
+    app, repo, t = await board(make_app, client_for)
+    ti = await issues_token(repo)
+    await post(client_for, app, ti, [issue()], source="github-issues")
+    await post(client_for, app, t, [pr(scope="docs")], source="github")
+    got = await task(client_for, app, repo)
+    assert (got["status"], got["reason"]) == ("review", ISSUE_OPEN)
+    assert "blocked_needs_input" not in got["flags"]  # nothing new asked of him
+    rt = bearer(await add_token(repo, name="ny", scopes="read"))
+    async with client_for(app) as c:
+        ny = (await c.get("/api/needs-you", headers=rt)).json()
+    assert "DEMO-1" not in json.dumps(ny)
+    # the issue closed at the source: done, for the docs-only reason
+    await post(client_for, app, ti, [issue(open_=False, at=T2)], source="github-issues")
+    got = await task(client_for, app, repo)
+    assert (got["status"], got["reason"]) == ("done", "Done: its pull request only changes docs, so nothing waits "
+                                                      "for a release")
+
+
+async def test_a_live_code_pull_request_with_its_issue_open_stays_in_review(make_app, client_for):
+    app, repo, t = await board(make_app, client_for)
+    ti = await issues_token(repo)
+    await post(client_for, app, ti, [issue()], source="github-issues")
+    await post(client_for, app, t, [pr(scope="code", live_at=T1)], source="github")
+    got = await task(client_for, app, repo)
+    assert (got["status"], got["reason"]) == ("review", ISSUE_OPEN)
+    await post(client_for, app, ti, [issue(open_=False, at=T2)], source="github-issues")
+    assert (await task(client_for, app, repo))["reason"] == "Done: every linked item is done"
+
+
+async def test_an_open_issue_beside_work_not_finished_keeps_todays_reading(make_app, client_for):
+    app, repo, t = await board(make_app, client_for)
+    ti = await issues_token(repo)
+    await post(client_for, app, ti, [issue()], source="github-issues")
+    # no pull request merged yet: the issue alone is work not started
+    assert (await task(client_for, app, repo))["reason"] == "Todo: linked items haven't started"
+    # a merged PR that is not live yet still reads as waiting for its release, not for the issue
+    await post(client_for, app, t, [pr(scope="code")], source="github")
+    assert (await task(client_for, app, repo))["reason"] == "Review: a linked PR is merged but not live yet"
+    # two finished PRs: the plural
+    await post(client_for, app, t, [pr("1", scope="docs", at=T2), pr("2", scope="tests", at=T2)], source="github")
+    got = await task(client_for, app, repo)
+    assert (got["status"], got["reason"]) == ("review", "Review: its pull requests are merged, but its issue is "
+                                                        "still open")
+
+
+async def test_an_open_card_beside_the_merged_pull_request_is_still_work_to_do(make_app, client_for):
+    app, repo, t = await board(make_app, client_for)
+    tk = await add_token(repo, name="kb", scopes="ingest", source="kanban")
+    await post(client_for, app, t, [pr(scope="docs")], source="github")
+    await post(client_for, app, tk, [{"external_id": "t_1", "title": "Next step", "status_category": "todo",
+                                      "waiting_on": "agent:coder", "task_key": "DEMO-1", "last_activity_at": T1}])
+    assert (await task(client_for, app, repo))["reason"] == "Todo: linked items haven't started"

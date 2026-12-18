@@ -48,6 +48,13 @@ only changes docs, so nothing waits for a release`. A done task whose merged pul
 scope gives the reason `Done: its pull request only changes docs, so nothing waits for a release` (`tests`,
 `docs and tests`; `pull requests only change` for several). `code`, or no scope, keeps today's rule.
 
+Its issue still open: a linked task whose pull requests are all finished (done, or merged and live; at least one
+merged), with nothing in progress or blocked, and whose only links not done are GitHub issues still open, reads
+`review` with the reason `Review: its pull request is merged, but its issue is still open` (`its pull requests are
+merged` for several). Before, it read `todo`. Closing the issue at the source makes it done by the usual rule, and a
+human can also Confirm done over the open issue. It asks nothing new: what a task asks the human reads its links,
+not its status.
+
 Only a new item or one stored as `unfiled` is linked to a task, in this order: `task_key` names a
 task (a merged-away task resolves to its survivor); else a ref of an open task of the item's
 project appears in the title as a whole token; else the title holds **exactly one** key of the
