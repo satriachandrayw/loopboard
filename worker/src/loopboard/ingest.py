@@ -645,7 +645,9 @@ AT_DEFAULTS = ("(coalesce(trim(goal), '') = '' and description like 'Created fro
 # oldest linked issue with text: one issue, so two linked issues never take turns.
 PR_TASK_OF_ISSUE = (
     f"id = (select task_id from items where id = {ITEM_ID}) "
-    "and origin_item_id in (select id from items where source = 'github' and body is null and done_means is null) "
+    # Its origin item by id (#56): an `in (select id from items where source = 'github' ...)` read every PR item.
+    "and exists (select 1 from items o where o.id = tasks.origin_item_id and o.source = 'github' "
+    "and o.body is null and o.done_means is null) "
     "and (select min(l.id) from items l where l.task_id = tasks.id and l.source = 'github-issues' "
     f"and coalesce(trim(l.body), '') != '') = {ITEM_ID}")
 
