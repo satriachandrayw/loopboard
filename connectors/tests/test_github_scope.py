@@ -12,7 +12,7 @@ DOCS = ["docs/design.md", "README.md", "worker/README.md"]
 TESTS = ["worker/tests/test_x.py", "web/src/App.test.tsx", "e2e/specs/login.ts", "app/test/a.ts",
          "web/src/__snapshots__/x.snap", "scripts/test_lane.py", "pkg/x_test.go", "conftest.py"]
 CODE = ["worker/src/app.py", "web/src/App.tsx", ".github/workflows/ci.yml", "package-lock.json",
-        "hermes/skills/x/SKILL.md", "src/content/post.md", "prompts/ask.md", ".claude/rules.md"]
+        "hermes/skills/x/SKILL.md", "src/content/post.md", "prompts/ask.md", ".claude/rules.md", "AGENTS.md", "CLAUDE.md", "web/AGENTS.md", "apps/api/CLAUDE.md", ".github/pull_request_template.md"]
 
 
 @pytest.mark.parametrize("path", DOCS)
@@ -87,6 +87,14 @@ def test_a_merged_pr_not_live_gets_its_scope_and_a_live_one_needs_no_call():
 
 def test_a_rename_counts_its_old_path():
     assert scoped({5: files(["docs/a.md"], renamed="src/a.md")})["owner/app#5"].change_scope == "code"
+
+
+def test_files_that_steer_agents_are_code_alone_or_beside_docs():
+    # R1 a: an agent reads AGENTS.md / CLAUDE.md, so a PR that only changes one keeps today's rule
+    assert github.change_scope(["AGENTS.md"]) == "code"
+    assert github.change_scope(["apps/web/CLAUDE.md"]) == "code"
+    assert github.change_scope(["docs/a.md", "AGENTS.md"]) == "code"
+    assert scoped({5: files(["AGENTS.md"])})["owner/app#5"].change_scope == "code"
 
 
 def test_mixed_and_test_only():

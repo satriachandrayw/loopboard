@@ -268,13 +268,14 @@ today's rule.
 - **Files.** The connector reads them from `GET /repos/{repo}/pulls/{n}/files?per_page=100&page=N`. A renamed
   file counts both its old and new path.
 - **Docs.** A file counts as docs if it is under a top-level `docs/` folder, is a Markdown file (`.md`, `.mdx`)
-  at the repo root, or is named `README.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
-  `LICENSE` or `LICENSE.md` at any depth.
+  at the repo root, or is named `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE` or `LICENSE.md` at
+  any depth.
 - **Tests.** A file counts as tests if it sits under a folder named `tests`, `test`, `__tests__`, `e2e` or
   `__snapshots__` at any depth, or is named like a test: `*.test.*`, `*.spec.*`, `*.snap`, `test_*.py`,
   `*_test.py`, `*_test.go` or `conftest.py`.
-- **Code.** Everything else is code. That includes Markdown that ships or steers an agent: skills, prompts,
-  `.claude/`, `.agents/` and other agent folders, and site content. It also includes CI files, lockfiles and scripts.
+- **Code.** Everything else is code. That includes Markdown that ships or steers an agent: `AGENTS.md` and
+  `CLAUDE.md` in any folder (the repo root too), skills, prompts, `.claude/`, `.agents/` and other agent folders,
+  the pull request template, and site content. It also includes CI files, lockfiles and scripts.
 - **Unknown.** The scope is unknown when GitHub answers 404 or 422, or the PR has 3,000 files or more (GitHub
   lists no more than that). The connector then sends nothing, and the Worker keeps today's rule; an unknown
   list never reads as done. Any other error from the files call fails the run, as the other calls do.
@@ -285,7 +286,8 @@ today's rule.
 - **Release order.** It is off by default. Switch it on only once the Worker that accepts `change_scope` is live:
   the ingest refuses unknown item fields.
 
-How the rules read in common layouts:
+How the rules read in common layouts (in each, "root `*.md`" leaves out `AGENTS.md` and `CLAUDE.md`, which are
+code):
 
 | Layout | Docs | Tests |
 | --- | --- | --- |

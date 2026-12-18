@@ -119,8 +119,10 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
 # Docs: anything under a top-level `docs/`, a Markdown file at the repo root, and a few named files at any depth.
 # Tests: a file under a `tests/`, `test/`, `__tests__/`, `e2e/` or `__snapshots__/` folder, or named like a test.
 # Anything else is code, so a pull request that touches any of it keeps today's rule. Other Markdown (a skill, a
-# prompt, an agent's instructions, site content) is code: it ships.
-DOC_NAMES = {"readme.md", "agents.md", "claude.md", "changelog.md", "contributing.md", "license", "license.md"}
+# prompt, an agent's instructions, site content) is code: it ships. Files that steer agents (AGENTS_NAMES) are code
+# in any folder, the repo root included (R1 a, 18 Dec 2026).
+DOC_NAMES = {"readme.md", "changelog.md", "contributing.md", "license", "license.md"}
+AGENTS_NAMES = {"agents.md", "claude.md"}
 TEST_DIRS = {"tests", "test", "__tests__", "e2e", "__snapshots__"}
 TEST_FILE = re.compile(r"(\.(test|spec)\.[A-Za-z0-9]+|\.snap)$|^test_.*\.py$|_test\.(py|go)$|^conftest\.py$")
 FILES_MAX = 3000  # GitHub lists at most 3000 files of a pull request; at the cap the list may be cut, so unknown
@@ -131,6 +133,8 @@ def path_kind(path: str) -> str:
     """`docs`, `tests` or `code` for one changed file."""
     parts = path.split("/")
     name = parts[-1]
+    if name.lower() in AGENTS_NAMES:
+        return "code"
     if parts[0] == "docs" and len(parts) > 1 or (len(parts) == 1 and name.lower().endswith((".md", ".mdx"))) \
             or name.lower() in DOC_NAMES:
         return "docs"
