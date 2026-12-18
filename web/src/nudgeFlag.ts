@@ -47,21 +47,22 @@ function useFlag(read: () => Promise<boolean>, on: boolean): boolean {
 }
 
 // `on` false makes no read: a page that could not send a nudge anyway does not ask.
-// Whether the switches' read has answered (or failed): the task page's actions wait for it, so they never show a
-// reason from a switch still on its way (loopboard#55).
-export function useFlagsSettled(on = true): boolean {
-  const [done, setDone] = useState(false)
+// Whether the switches' read has answered (or failed) for what the page reads them for now (`key`; null reads
+// nothing): the task page's actions wait for it, so they never show a reason from a switch still on its way. A new
+// key (the queue arrived and may send, so the nudge switch is read too) waits again (loopboard#55).
+export function useFlagsSettled(key: string | null): boolean {
+  const [done, setDone] = useState<string | null>(null)
   useEffect(() => {
-    if (!on) return
+    if (key === null) return
     let cancelled = false
     void flags().then(() => {
-      if (!cancelled) setDone(true)
+      if (!cancelled) setDone(key)
     })
     return () => {
       cancelled = true
     }
-  }, [on])
-  return !on || done
+  }, [key])
+  return key === null || done === key
 }
 
 export const useNudgeOn = (on = true): boolean => useFlag(nudgeEnabled, on)

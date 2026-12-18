@@ -78,7 +78,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
   const nudgeOn = useNudgeOn(!!queue.q?.can_send)
   // The actions show once what they depend on has answered: the switches and the queue.
-  const settled = useFlagsSettled(agentTask || confirmWait || !!queue.q?.can_send) && queue.settled
+  const flagsFor = agentTask || confirmWait || !!queue.q?.can_send ? `${agentTask || confirmWait}:${!!queue.q?.can_send}` : null
+  const settled = useFlagsSettled(flagsFor) && queue.settled
 
   // A quiet re-read of the first page (GitHub issue #35): the data is swapped in place, never cleared, so the scroll,
   // an opened row and typed text stay; rows that newer ones push off the first page stay with the earlier rows.
