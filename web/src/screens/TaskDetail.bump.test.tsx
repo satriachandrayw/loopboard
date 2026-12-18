@@ -1,6 +1,7 @@
 // The bump box (issue #30, slice 2): with the Worker switch BUMP_AGENTS on, every open task that waits on an agent
-// shows the nudge box: a task with no agent record goes to Hermes as a new card, a stalled one opens on a filled-in
-// Continue, and an agent no runner reaches shows the box disabled with where the work stands at its source.
+// offers the nudge: a task with no agent record goes to Hermes as a new card, a stalled one opens on a filled-in
+// Continue, and an agent no runner reaches shows Nudge disabled with why and where the work stands at its source
+// (loopboard#55: the reason sits under the actions panel's row).
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -10,6 +11,8 @@ import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, posts, stubApi, taskView, urls } from '../test/api'
 import css from './taskDetail.css?raw'
+import { ACTIONS } from '../runnerQueueCopy'
+import { actionsPanel, openNudge } from '../test/taskPage'
 
 const NOW = 1_800_000_000
 beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag(); mockWidth(1133) })
@@ -40,26 +43,30 @@ const routes = (t: unknown, q: unknown, bump = true) => ({
   '/api/health': { ok: true, principal: 'owner', nudge_enabled: true, ...(bump ? { bump_enabled: true } : {}) },
 })
 const hint = (box: HTMLElement) => box.querySelector('.nudge-hint')!.textContent
+// Why Nudge is disabled, and where the work stands, under the actions panel's row.
+const why = (panel: HTMLElement) => panel.querySelector('.ta-why')!.textContent
+const nudgeOff = async (panel: HTMLElement) =>
+  waitFor(() => expect(within(panel).getByRole('button', { name: 'Nudge' }).matches(':disabled')).toBe(true))
 const textbox = (box: HTMLElement) => within(box).getByRole('textbox') as HTMLTextAreaElement
 
 it('test_a_task_with_no_record_shows_the_box_to_hermes', async () => {
   stubApi(routes(task(), unlinked()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
+  const box = await openNudge('Builder')
   expect(hint(box)).toBe(NO_CARD)
   expect(textbox(box).value).toBe('')
   expect(within(box).getByRole('button', { name: 'Send' })).toBeTruthy()
-  // the task's other actions need a runner record: none in Details
-  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
-  expect(within(sheet).queryByRole('region', { name: 'Back to the agent' })).toBeNull()
+  // the task's other actions need a runner record: Ask to validate waits for the card, and says so
+  const panel = await actionsPanel()
+  expect(within(panel).getByRole('button', { name: 'Ask to validate' }).matches(':disabled')).toBe(true)
+  expect(why(panel)).toBe(ACTIONS.noCard('Builder', 'Hermes'))
 })
 
 it('test_a_stalled_task_opens_on_continue', async () => {
   const f = stubApi({ ...routes(task({ stalled: true }), unlinked()),
     'POST /api/tasks/DEMO-41/messages': () => ({ id: 9 }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
+  const box = await openNudge('Builder')
   expect(textbox(box).value).toBe(CONTINUE)
   await userEvent.click(within(box).getByRole('button', { name: 'Continue' }))
   await waitFor(() => expect(posts(f)).toEqual([
@@ -69,7 +76,7 @@ it('test_a_stalled_task_opens_on_continue', async () => {
 it('test_an_edited_continue_sends_as_a_note', async () => {
   stubApi(routes(task({ stalled: true }), unlinked()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
+  const box = await openNudge('Builder')
   await userEvent.type(textbox(box), ' Start with the phone page.')
   expect(within(box).getByRole('button', { name: 'Send' })).toBeTruthy()
   expect(within(box).queryByRole('button', { name: 'Continue' })).toBeNull()
@@ -78,7 +85,7 @@ it('test_an_edited_continue_sends_as_a_note', async () => {
 it('test_continue_is_disabled_while_one_waits_but_a_typed_note_still_sends', async () => {
   stubApi(routes(task({ stalled: true }), unlinked({ messages: [queued] })))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
+  const box = await openNudge('Builder')
   expect(textbox(box).value).toBe('')
   const wait = within(box).getByRole('button', { name: 'Queued, waiting for Hermes' }) as HTMLButtonElement
   expect(wait.disabled).toBe(true)
@@ -92,7 +99,7 @@ it('test_continue_is_disabled_while_one_waits_but_a_typed_note_still_sends', asy
 it('test_a_delivered_continue_frees_the_button', async () => {
   stubApi(routes(task({ stalled: true }), unlinked({ messages: [{ ...queued, state: 'delivered', delivered_at: NOW }] })))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
+  const box = await openNudge('Builder')
   expect(textbox(box).value).toBe(CONTINUE)
   expect((within(box).getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false)
 })
@@ -104,12 +111,13 @@ it('test_a_paperclip_agent_shows_the_box_disabled_with_its_pr_status', async () 
     source_url: 'https://x.test/pr5', review: null, can_send: true, messages: [], no_runner: 'paperclip', agent: 'planner',
     source_status: status }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Planner' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(textbox(box).value).toBe('') // no Continue: nothing would carry it
-  expect(hint(box)).toBe('Planner works in Paperclip, which Loopboard only tracks. Nudge it at its source ↗')
+  const box = await actionsPanel()
+  await nudgeOff(box) // no note, so no Continue either: nothing would carry it
+  expect(screen.queryByRole('form', { name: 'Nudge Planner' })).toBeNull()
+  expect(why(box)).toBe('Planner works in Paperclip, which Loopboard only tracks. Nudge it at its source ↗')
   expect(within(box).getByRole('link', { name: 'Nudge it at its source ↗' }).getAttribute('href')).toBe('https://x.test/pr5')
-  expect(box.querySelector('.nudge-source')!.textContent).toBe('GitHub PR acme/app#5: Open. Last change synced 2 hours ago.')
+  expect(box.querySelector('.ta-source')!.textContent).toBe('GitHub PR acme/app#5: Open. Last change synced 2 hours ago.')
+  expect(box.querySelectorAll('.ta-why')).toHaveLength(1) // Ask to validate shares the reason: it shows once
 })
 
 it('test_a_paperclip_task_shows_its_issue_status', async () => {
@@ -119,10 +127,10 @@ it('test_a_paperclip_task_shows_its_issue_status', async () => {
     { runner: null, target: null, tracked_only: true, source_url: 'https://x.test/5', review: null, can_send: true,
       messages: [], agent: 'planner', source_status: status }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Planner' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(hint(box)).toBe('Planner works in Paperclip, which Loopboard only tracks. Nudge it at its source ↗')
-  expect(box.querySelector('.nudge-source')!.textContent).toBe('Paperclip issue ACME-3: In progress. Last change synced 3 days ago.')
+  const box = await actionsPanel()
+  await nudgeOff(box)
+  expect(why(box)).toBe('Planner works in Paperclip, which Loopboard only tracks. Nudge it at its source ↗')
+  expect(box.querySelector('.ta-source')!.textContent).toBe('Paperclip issue ACME-3: In progress. Last change synced 3 days ago.')
 })
 
 it('test_an_agent_with_no_record_and_no_runner_says_so', async () => {
@@ -130,10 +138,11 @@ it('test_an_agent_with_no_record_and_no_runner_says_so', async () => {
     source_url: null, review: null, can_send: true, messages: [], no_runner: 'paperclip', agent: 'planner',
     source_status: null }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Planner' })
-  expect(hint(box)).toBe('Planner works in Paperclip, which Loopboard only tracks.')
-  expect(within(box).queryByRole('link')).toBeNull()
-  expect(box.querySelector('.nudge-source')!.textContent).toBe('No Paperclip issue, GitHub issue or PR is linked.')
+  const box = await actionsPanel()
+  await nudgeOff(box)
+  expect(why(box)).toBe('Planner works in Paperclip, which Loopboard only tracks.')
+  expect(box.querySelector('.ta-why a')).toBeNull()
+  expect(box.querySelector('.ta-source')!.textContent).toBe('No Paperclip issue, GitHub issue or PR is linked.')
 })
 
 it('test_an_unknown_agent_shows_the_box_disabled', async () => {
@@ -143,10 +152,10 @@ it('test_an_unknown_agent_shows_the_box_disabled', async () => {
     source_url: 'https://x.test/9', review: null, can_send: true, messages: [], no_runner: 'unknown', agent: 'ghostbot',
     source_status: status }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Ghostbot' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(hint(box)).toBe('Loopboard can\u2019t reach Ghostbot yet: no runner takes its notes.')
-  expect(box.querySelector('.nudge-source')!.textContent).toBe('GitHub issue acme/app#9: Needs triage. Last change synced 2 minutes ago.')
+  const box = await actionsPanel()
+  await nudgeOff(box)
+  expect(why(box)).toBe('Loopboard can\u2019t reach Ghostbot yet: no runner takes its notes.')
+  expect(box.querySelector('.ta-source')!.textContent).toBe('GitHub issue acme/app#9: Needs triage. Last change synced 2 minutes ago.')
 })
 
 it('test_the_activity_names_a_new_card_not_the_raw_target', async () => {
@@ -170,7 +179,7 @@ it('test_no_queue_read_for_a_task_with_no_record_while_the_bump_is_off_or_the_ta
     await screen.findByRole('heading', { level: 1, name: 'Fix the copy' })
     for (let i = 0; i < 4; i++) await new Promise((done) => setTimeout(done, 25))
     expect(urls(f).some((u) => u.endsWith('/messages'))).toBe(false)
-    expect(screen.queryByRole('region', { name: /^Nudge/ })).toBeNull()
+    expect(screen.queryByRole('form', { name: /^Nudge/ })).toBeNull()
     cleanup()
   }
 })

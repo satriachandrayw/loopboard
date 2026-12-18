@@ -1,17 +1,16 @@
 import { useState, type ReactNode } from 'react'
-import { Bug, CheckSquare, ChevronDown, ChevronsUp, Zap } from 'lucide-react'
+import { Bug, CheckSquare, ChevronDown, ChevronsUp, ChevronUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ChangeTypeSelect, FormatChip, FormatGaps } from './ChangeType'
 import EvidenceBlock from './EvidenceBlock'
 import EvidenceForm from './EvidenceForm'
-import Menu from './Menu'
 import NeedsInput from './NeedsInput'
 import NextUpLine from './NextUpLine'
 import Panel from './Panel'
 import Prop from './Prop'
 import SourceNote from './SourceNote'
 import { LabelPills } from './TaskChips'
-import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, TASK_COLUMNS, waitKind, who } from '../format'
+import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, waitKind, who } from '../format'
 import { nothingToRelease } from '../brief'
 import type { NoteConfig } from '../noteLinks'
 import type { TaskDetailResponse, TaskLink } from '../types'
@@ -68,37 +67,50 @@ const TYPE_ICON: Record<string, LucideIcon> = { task: CheckSquare, bug: Bug }
 const PRIORITY_ICON: Record<string, LucideIcon> = { high: ChevronsUp, low: ChevronDown }
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 
-// Everything of a task the page does not show up front (design F, the `…` menu): its description, done when and
-// one check at the end, every property row, the flags, Needs your input, and Move, Cancel task and Confirm done with their
-// confirm steps. `act` posts one write and reloads; it resolves when the write is done.
-export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act, onChanged, onAuth, confirmBtn }: {
+// The task's details as a panel on the page (loopboard#55, design A3; it was the `…` sheet of design F): its key facts
+// (priority, links, last update), and "All details" opening the rest in place: its description, done when and one
+// check at the end, every property row, the flags and Needs your input. Its actions (Move, Confirm done, Cancel
+// task) are in the actions panel (TaskActions), so nothing here needs a sheet or a second place to act.
+export default function TaskDetails({ task: t, badge, epicChip, notes, onChanged, onAuth }: {
   task: TaskDetailResponse
   badge: string
   epicChip: ReactNode
   notes: NoteConfig | null
-  busy: boolean
-  act: (path: string, body: unknown, failure: string) => Promise<void>
   onChanged: () => Promise<void>
   onAuth: () => void
-  confirmBtn: ReactNode
 }) {
-  const [asking, setAsking] = useState(false)
-  const [confirming, setConfirming] = useState(false)  // a linked task's Confirm done asks once more
+  const [all, setAll] = useState(false)
   const k = encodeURIComponent(t.key)
-  const linked = Object.keys(t.links_summary ?? {}).length > 0
-  const awaiting = t.status !== 'canceled' && t.flags.includes('awaiting_confirmation')
-  // A linked task hides Move (its links set the status); a human may still close it, e.g. once its agent validated it.
-  const linkedOpen = linked && t.status !== 'done' && t.status !== 'canceled'
   const kind = waitKind(t.waiting_on)
   const TypeIcon = TYPE_ICON[t.type] || Zap
   const PriIcon = PRIORITY_ICON[t.priority]
   const labels = t.labels ?? []
   const criteria = t.acceptance_criteria ?? []
   const created = t.description.startsWith('Created from')
-  const run = async (path: string, body: unknown, failure: string) => {
-    await act(path, body, failure)
-    setAsking(false)
-    setConfirming(false)
+  const priority = (
+    <>
+      {PriIcon && <span className={`picon ${t.priority}`} role="img" aria-label={`${t.priority} priority`}><PriIcon aria-hidden="true" /></span>}
+      {` ${cap(t.priority)}`}
+    </>
+  )
+  const links = linksText(t.links_summary ?? {})
+  const toggle = (
+    <button type="button" className="panel-more td-all" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+      {all ? 'Fewer details' : 'All details: description, done when, type, evidence'}
+    </button>
+  )
+  if (!all) {
+    return (
+      <Panel title="Details" className="td-details">
+        <dl className="props panel-body td-facts">
+          <Prop name="Priority">{priority}</Prop>
+          <Prop name="Links">{links || 'No links yet. Status moves by hand.'}</Prop>
+          <Prop name="Updated">{fmtWib(t.updated_at)}</Prop>
+        </dl>
+        {toggle}
+      </Panel>
+    )
   }
   return (
     <Panel title="Details" className="td-details">
@@ -130,10 +142,7 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
             <Prop name="Change type">
               <ChangeTypeSelect path={`/api/tasks/${k}`} v={t} onAuth={onAuth} onChanged={onChanged} />
             </Prop>
-            <Prop name="Priority">
-              {PriIcon && <span className={`picon ${t.priority}`} role="img" aria-label={`${t.priority} priority`}><PriIcon aria-hidden="true" /></span>}
-              {` ${cap(t.priority)}`}
-            </Prop>
+            <Prop name="Priority">{priority}</Prop>
             <Prop name="Owner">{t.owner || '—'}</Prop>
             <Prop name="Waiting on">
               {/* An open decision for the owner (#35): the task waits on him, whatever waiter its source stored. */}
@@ -176,38 +185,8 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, busy, act
           </div>
         )}
         {t.flags.includes('blocked_needs_input') && <NeedsInput asks={t.needs_input} here={t.key} />}
-        {t.status !== 'canceled' && (
-          <div className="btns">
-            {awaiting && confirmBtn}
-            {linkedOpen && !confirming && !awaiting && (
-              <button type="button" className="btn" disabled={busy} onClick={() => setConfirming(true)}>Confirm done</button>
-            )}
-            {linkedOpen && confirming && (
-              <>
-                <p className="td-confirm-note">Links stop moving this task once you confirm it.</p>
-                <button type="button" className="btn" disabled={busy}
-                  onClick={() => void run('confirm-done', undefined, 'Confirm failed.')}>{`Yes, ${t.key} is done`}</button>
-                <button type="button" className="btn g" onClick={() => setConfirming(false)}>Keep it open</button>
-              </>
-            )}
-            {!linked && (
-              <Menu label="Move ▾" disabled={busy}
-                items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
-                  label, onSelect: () => void run('status', { status: s }, 'Move failed.'),
-                }))} />
-            )}
-            {asking ? (
-              <>
-                <button type="button" className="btn danger" disabled={busy}
-                  onClick={() => void run('status', { status: 'canceled' }, 'Cancel failed.')}>{`Yes, cancel ${t.key}`}</button>
-                <button type="button" className="btn g" onClick={() => setAsking(false)}>Keep it</button>
-              </>
-            ) : (
-              <button type="button" className="btn g" disabled={busy} onClick={() => setAsking(true)}>Cancel task</button>
-            )}
-          </div>
-        )}
       </div>
+      {toggle}
     </Panel>
   )
 }

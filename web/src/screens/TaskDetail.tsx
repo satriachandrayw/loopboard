@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Ellipsis, User } from 'lucide-react'
+import { User } from 'lucide-react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
-import NudgeBox from '../components/NudgeBox'
-import Panel from '../components/Panel'
 import PrList from '../components/PrList'
-import { QueueBody, QueueForm } from '../components/RunnerQueue'
 import TaskActivity from '../components/TaskActivity'
 import TaskBrief from '../components/TaskBrief'
 import { EpicChip, shortEpicKey } from '../components/TaskChips'
+import TaskActions from '../components/TaskActions'
 import TaskDetails from '../components/TaskDetails'
 import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
-import { Sheet, SheetContent, SheetTitle } from '../components/ui/sheet'
 import { prRepos } from '../activityRow'
 import { agentMarker, shortTime } from '../brief'
 import { announceChange, epicHref } from '../format'
@@ -22,9 +19,10 @@ import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
-import { useBumpOn, useNudgeOn } from '../nudgeFlag'
-import { actionsShown, menuShown, queueShown, REVIEW_KINDS, useQueue } from '../runnerQueue'
+import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
+import { queueShown, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
+import { taskActions } from '../taskActions'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
 import type { ActivityRow, EpicDetailResponse, TaskDetailResponse } from '../types'
@@ -50,8 +48,9 @@ function useEpic(key: string | null) {
 const rowKey = (r: ActivityRow) => `${r.type}${r.id}`
 
 // The task page in design F (docs/design-task-page-f.md): the brief, the question, the actions, the pull requests
-// and the activity, with Decisions, Epic and Notes beside them when the page is wide (as rows when narrow), and every
-// other property behind the `…` menu. `embedded`: inside the Needs you split, so a <section> and always one column.
+// and the activity, with Details, Decisions, Epic and Notes beside them when the page is wide (as rows when narrow).
+// The actions (loopboard#55, design A3) are one panel under the brief, and the details a panel on the page: no `…`
+// button and no sheet. `embedded`: inside the Needs you split, so a <section> and always one column.
 export default function TaskDetail({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const k = encodeURIComponent(taskKey)
   const [root, setRoot] = useState<HTMLElement | null>(null)
@@ -66,7 +65,6 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const [earlier, setEarlier] = useState<ActivityRow[]>([])
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [details, setDetails] = useState(false)
   const notes = useNoteConfig()
   const epic = useEpic(data?.epic_key ?? null)
   // The bump box (issue #30): while BUMP_AGENTS is on, every open task that waits on an agent loads its queue, record
@@ -79,6 +77,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const queue = useQueue(taskKey, !!data && (data.links.some((l) => QUEUE_SOURCES.has(l.source)) || bumpOn))
   // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
   const nudgeOn = useNudgeOn(!!queue.q?.can_send)
+  // The actions show once what they depend on has answered: the switches and the queue.
+  const settled = useFlagsSettled(agentTask || confirmWait || !!queue.q?.can_send) && queue.settled
 
   // A quiet re-read of the first page (GitHub issue #35): the data is swapped in place, never cleared, so the scroll,
   // an opened row and typed text stay; rows that newer ones push off the first page stay with the earlier rows.
@@ -137,35 +137,34 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
     }
   }
   const awaiting = !!t && t.status !== 'canceled' && t.flags.includes('awaiting_confirmation')
-  const confirmBtn = (
-    <button type="button" className="btn" disabled={busy}
-      onClick={() => void act('confirm-done', undefined, 'Confirm failed.')}>Confirm done</button>
-  )
   const ask = t?.ask && t.ask.ask_kind !== 'release' ? t.ask : null
   const askedAt = ask?.decision?.asked_at ?? null
   const q = queueShown(queue.q) ? queue.q : null
-  const review = q?.review && q.can_send ? {
-    pr: q.review.pr,
-    actions: (
-      <>
-        <QueueForm taskKey={taskKey} kinds={REVIEW_KINDS} label="Review actions" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
-        <p className="td-none pr-goes">{QUEUE.reviewGoesTo(q.review)}</p>
-      </>
-    ),
-  } : null
   const sidebar = t && <TaskSidebar task={t} epic={epic} notes={notes} layout={wide ? 'side' : 'rows'} />
-  // The nudge (slice 3), only while the Worker switch is on: its box replaces the actions panel (Send back and Ask for
-  // revision), and the task's other actions (Ask to validate, Cancel) move into the Details sheet. Switched off, the
-  // page is the one before the nudge.
-  // A bump-box state (no record, or no runner) shows only on an open task, whatever the Worker read says.
+  // The nudge (slice 3), only while the Worker switch is on: a note opened in place by the actions panel's Nudge, which
+  // also carries what Send back and Ask for revision said (loopboard#55). A bump-box state (no record, or no runner)
+  // shows only on an open task, whatever the Worker read says.
   const nudge = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !(q.unlinked || q.no_runner)) ? q : null
   const marker = t ? agentMarker(t.links, t.agent_state) : null
-  const agent = nudge ? nudgeAgent(marker, nudge) : ''
-  // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the box asks what is missing,
-  // and the card's line says where it goes. With either switch off, the page is the one before.
+  // Who the actions reach: the agent the links name, else the one the queue or the task waits on, else the runner.
+  const waitAgent = t?.waiting_on?.startsWith('agent:') ? t.waiting_on.slice('agent:'.length) : null
+  const agent = nudgeAgent(marker, q ? { runner: q.runner, agent: q.agent ?? waitAgent } : waitAgent ? { runner: null, agent: waitAgent } : null)
+  // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the note asks what is missing.
   const missing = awaiting && bumpOn && !!nudge
-  const how = missing && ask?.ask_kind === 'confirm' ? confirmHow(nudge, agent) : null
-  const shownAsk = ask && how ? { ...ask, answer_how: how } : ask
+  const plan = t && settled ? taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent: !!marker?.agent || !!t.waiting_on?.startsWith('agent:'),
+    hint: nudge && !nudge.no_runner ? nudgeHint(marker, nudge, agent, t.links) : null }) : null
+  // A computed question (the PR's review, his Confirm done) is the actions panel itself: its heading carries the
+  // review's question and its buttons answer it, so no second card asks it. A decision asked in words keeps its card.
+  const folded = !!ask?.auto && !!plan?.you
+  const shownAsk = folded ? null : ask && missing && ask.ask_kind === 'confirm' ? { ...ask, answer_how: confirmHow(nudge, agent) ?? ask.answer_how } : ask
+  const details = t && (
+    <TaskDetails task={t} badge={badge} notes={notes} onChanged={refresh} onAuth={() => setNeedsAuth(true)}
+      epicChip={t.epic_key && (
+        <a className="td-epic" href={epicHref(t.epic_key)}>
+          <EpicChip epicKey={t.epic_key} title={epic?.title ?? t.epic_key} color={badge} />
+        </a>
+      )} />
+  )
 
   return (
     <Root className="screen task-detail task-page" ref={setRoot}>
@@ -187,11 +186,6 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <span className="tp-key">{t.key}</span>
           </nav>
         )}
-        {t && (
-          <button type="button" className="tp-more" aria-label="Details" aria-haspopup="dialog" onClick={() => setDetails(true)}>
-            <Ellipsis aria-hidden="true" />
-          </button>
-        )}
       </header>
       {error && <p className="error tp-error" role="alert">{error}</p>}
       {t && (
@@ -200,53 +194,26 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <h1 className="td-title">{t.summary}</h1>
             <TaskBrief task={t} narrow={!wide} />
             {shownAsk && (
-              <AnswerBox ask={shownAsk} action={awaiting && confirmBtn} controls={!embedded} compact={!wide && !embedded} title={
+              <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{['Waiting on you', shownAsk.reply_code, askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
-            {nudge && (
-              <NudgeBox taskKey={taskKey} q={nudge} agent={agent} hint={nudgeHint(marker, nudge, agent, t.links)} compact={!!ask}
-                offerContinue={bumpOn && t.stalled && !awaiting} missing={missing} onSent={sent}
-                onAuth={() => queue.setNeedsAuth(true)} />
+            {plan && (
+              <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
+                q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
+                busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
-            {!nudge && actionsShown(q) && (
-              <Panel title={QUEUE.heading} className="td-actions">
-                <div className="panel-body runner-queue">
-                  <QueueBody taskKey={taskKey} q={q} part="task" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
-                </div>
-              </Panel>
-            )}
-            <PrList links={t.links} review={review} />
+            <PrList links={t.links} />
+            {!wide && details}
             {!wide && sidebar}
             <TaskActivity rows={rows} total={total} narrow={!wide} repos={prRepos(t.links)} agent={agentName(marker)}
               loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
               ask={ask?.reply_code ? { code: ask.reply_code, at: askedAt } : null} />
           </div>
-          {wide && <aside className="tp-side" aria-label="Decisions, epic and notes">{sidebar}</aside>}
+          {wide && <aside className="tp-side" aria-label="Details, decisions, epic and notes">{details}{sidebar}</aside>}
         </div>
-      )}
-      {t && (
-        <Sheet open={details} onOpenChange={setDetails}>
-          <SheetContent side="right" className="td-sheet td-details-sheet task-detail w-full sm:max-w-[480px]" aria-describedby={undefined}>
-            <SheetTitle className="sr-only">Details</SheetTitle>
-            <TaskDetails task={t} badge={badge} notes={notes} busy={busy} act={act} onChanged={refresh}
-              onAuth={() => setNeedsAuth(true)} confirmBtn={confirmBtn}
-              epicChip={t.epic_key && (
-                <a className="td-epic" href={epicHref(t.epic_key)}>
-                  <EpicChip epicKey={t.epic_key} title={epic?.title ?? t.epic_key} color={badge} />
-                </a>
-              )} />
-            {nudge && menuShown(nudge) && (
-              <Panel title={QUEUE.heading} className="td-actions td-menu-queue">
-                <div className="panel-body runner-queue">
-                  <QueueBody taskKey={taskKey} q={nudge} part="menu" onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
-                </div>
-              </Panel>
-            )}
-          </SheetContent>
-        </Sheet>
       )}
     </Root>
   )

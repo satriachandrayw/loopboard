@@ -1,0 +1,132 @@
+// The task page's actions (loopboard#55, design A3): which actions a task offers, in which order, and why one is
+// disabled. components/TaskActions.tsx renders the plan: the first two as the row's main and second button, then
+// More, which opens the rest in place with Cancel task apart at its right end.
+import { sourceLine } from './bump'
+import { nudgeClosed, nudgeShown } from './nudge'
+import { queueKinds } from './runnerQueue'
+import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
+import type { TaskDetailResponse, TaskMessagesResponse, TaskReview } from './types'
+
+export type ActionId = 'nudge' | 'validate' | 'send_back' | 'revise' | 'merge' | 'close' | 'confirm' | 'confirm_linked'
+  | 'move' | 'cancel'
+
+export interface Action {
+  id: ActionId
+  label: string
+  // Why it cannot be used now, in plain words; absent when it can.
+  why?: string
+  // A link that goes with the reason (where to act instead), and where the work stands at its source.
+  link?: { href: string; label: string }
+  source?: string | null
+}
+
+export interface ActionPlan {
+  heading: string
+  you: boolean // the task waits on him: the amber panel, the review or Confirm done first
+  row: Action[] // the main action and the second one
+  more: Action[] // the rest, in order, under More
+  cancel: Action | null // apart at the right end of More
+  tellsOnCancel: boolean // Cancel task tells the agent first (a cancel this session may send, none sent yet)
+  review: TaskReview | null
+  hint: string | null
+}
+
+const CLOSED = new Set(['done', 'canceled'])
+
+// Why the nudge cannot go, for a box the old page showed disabled (a task tracked only, an agent no runner reaches,
+// one that names no agent): the same words, and the same link to its source.
+function closedNudge(q: TaskMessagesResponse, agent: string): Pick<Action, 'why' | 'link' | 'source'> {
+  const noAgent = q.no_runner === 'no_agent'
+  const source = noAgent ? null : sourceLine(q)
+  if (source === null && !noAgent) {
+    // The bump box off: the old refusal for a task tracked only, and where to answer it.
+    return { why: QUEUE.refused.tracked_only, link: q.source_url ? { href: q.source_url, label: QUEUE.answerAt } : undefined }
+  }
+  const why = noAgent ? NUDGE.noAgent : q.no_runner === 'unknown' ? NUDGE.unknown(agent)
+    : q.no_runner === 'paperclip' || q.agent ? NUDGE.paperclip(agent) : QUEUE.refused.tracked_only
+  const label = q.no_runner === 'unknown' || noAgent ? null : q.no_runner || q.agent ? NUDGE.atSource : QUEUE.answerAt
+  return { why, link: label && q.source_url ? { href: q.source_url, label } : undefined, source }
+}
+
+export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint }: {
+  task: TaskDetailResponse
+  q: TaskMessagesResponse | null // the queue read, when the task has one (queueShown)
+  nudgeOn: boolean
+  bumpOn: boolean
+  agent: string // who the nudge reaches (nudgeAgent), `the agent` when nobody is named
+  hasAgent: boolean // the task names an agent (its links' marker, or it waits on one)
+  hint: string | null // the nudge's hint line (nudgeHint)
+}): ActionPlan | null {
+  if (t.status === 'canceled') return null
+  const closed = CLOSED.has(t.status)
+  const awaiting = t.flags.includes('awaiting_confirmation')
+  const linked = Object.keys(t.links_summary ?? {}).length > 0
+  const canSend = !!q?.can_send
+  const kinds = q && canSend ? queueKinds(q) : []
+  const review = q && canSend ? q.review : null
+  const agentTask = !closed && !!t.waiting_on?.startsWith('agent:')
+  const named = agent !== NOBODY
+  const runner = q?.runner ? (QUEUE.runner[q.runner] ?? q.runner) : null
+
+  // The nudge: shown on the old page while the switch is on, for a task an agent owns (or one waiting for his
+  // Confirm done with the bump box on); disabled with why when nothing carries a note.
+  const shown = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !(q.unlinked || q.no_runner))
+  const nudge: Action = { id: 'nudge', label: ACTIONS.label.nudge }
+  if (shown && nudgeClosed(q)) Object.assign(nudge, closedNudge(q, agent))
+  else if (!shown) {
+    nudge.why = q && !canSend ? QUEUE.forbidden : closed ? (hasAgent ? ACTIONS.closed : ACTIONS.noAgent)
+      : q?.runner && !nudgeOn ? NUDGE.off : hasAgent ? NUDGE.unknown(agent) : ACTIONS.noAgent
+  }
+
+  // Ask to validate: one tap, once at a time. When nothing carries a note at all, its reason is the nudge's.
+  const validate: Action = { id: 'validate', label: ACTIONS.label.validate }
+  if (!kinds.includes('validate') && shown && nudgeClosed(q)) {
+    Object.assign(validate, { why: nudge.why, link: nudge.link, source: nudge.source })
+  } else if (kinds.includes('validate')) {
+    if (q!.messages.some((m) => m.kind === 'validate' && m.state === 'queued')) validate.why = ACTIONS.validateQueued(agent)
+  } else {
+    validate.why = q && !canSend ? QUEUE.forbidden : q?.unlinked && runner ? ACTIONS.noCard(agent, runner)
+      : q?.tracked_only ? QUEUE.refused.tracked_only : !hasAgent ? ACTIONS.noAgent : closed ? ACTIONS.closed
+      : NUDGE.unknown(agent)
+  }
+
+  // The status, as the Details sheet offered it: his Confirm done when the task waits for it, a linked open task's
+  // Confirm done (asks once more), and Move on a task no link moves.
+  const status: Action[] = [
+    ...(awaiting ? [{ id: 'confirm' as const, label: ACTIONS.label.confirm }]
+      : linked && !closed ? [{ id: 'confirm_linked' as const, label: ACTIONS.label.confirm_linked }] : []),
+    ...(!linked ? [{ id: 'move' as const, label: ACTIONS.label.move }] : []),
+  ]
+  // With the nudge switched off, Send back and Ask for revision keep their own buttons, as before.
+  const ownNotes = (skip: string[]): Action[] => nudgeOn ? []
+    : (['send_back', 'revise'] as const).filter((k) => kinds.includes(k) && !skip.includes(k)).map((k) => ({ id: k, label: ACTIONS.label[k] }))
+
+  let list: Action[]
+  if (review) {
+    const pr = (id: 'merge' | 'send_back' | 'close'): Action => ({ id, label: ACTIONS.label[id] })
+    list = [pr('merge'), pr('send_back'), pr('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
+  } else if (awaiting) {
+    list = [status[0], nudge, validate, ...ownNotes([]), ...status.slice(1)]
+  } else if (shown || q?.runner) {
+    list = [nudge, validate, ...ownNotes([]), ...status]
+  } else {
+    list = [...status, nudge, validate]
+  }
+  return {
+    heading: review || awaiting ? ACTIONS.waiting : ACTIONS.heading(agent),
+    you: !!review || awaiting,
+    row: list.slice(0, 2),
+    more: list.slice(2),
+    cancel: { id: 'cancel', label: ACTIONS.label.cancel },
+    // A cancel already on its way (queued or delivered, not yet acted on) is not sent twice.
+    tellsOnCancel: kinds.includes('cancel') && !q!.messages.some((m) => m.kind === 'cancel' && m.state !== 'acted'),
+    review,
+    hint: review ? QUEUE.reviewGoesTo(review, named ? agent : undefined) : shown && !nudgeClosed(q) ? hint : null,
+  }
+}
+
+// The reasons to show under a set of visible actions: each distinct reason once, in order.
+export function reasonsOf(actions: Action[]): Action[] {
+  const seen = new Set<string>()
+  return actions.filter((a) => a.why && !seen.has(a.why) && (seen.add(a.why), true))
+}

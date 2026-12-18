@@ -31,7 +31,7 @@ export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, '
   if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
   const open = links.some((l) => AGENT_SOURCES.has(l.source) && !CLOSED.has(l.category))
   if ((marker?.state === 'not_running' || marker?.state === 'not_working') && !open) return NUDGE.notWorking(agent)
-  return NUDGE.goesTo(q.runner ? runnerName(q.runner) : agent, q.target ?? '')
+  return NUDGE.goesTo(q.runner ? runnerName(q.runner) : agent)
 }
 
 // The box shows while the switch is on, for a session that may send, on a task an agent owns. A task tracked only

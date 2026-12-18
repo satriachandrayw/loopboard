@@ -1,5 +1,6 @@
-// The nudge on the task page (docs/design-task-page-f.md § The nudge, plan slice 3): a box that reaches the agent,
-// shown only while the Worker switch NUDGE_ENABLED is on; switched off, the page is the one before the nudge.
+// The nudge on the task page (docs/design-task-page-f.md § The nudge, plan slice 3; loopboard#55): a note to the agent
+// opened by the actions panel's Nudge, usable only while the Worker switch NUDGE_ENABLED is on; switched off, Nudge
+// shows disabled with why, and Send back and Ask for revision keep their own buttons.
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -8,6 +9,8 @@ import { resetAnswerFlag } from '../answerFlag'
 import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, posts, stubApi, taskView } from '../test/api'
+import { NUDGE } from '../runnerQueueCopy'
+import { actionsPanel, openNudge } from '../test/taskPage'
 
 beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetNudgeFlag(); resetAnswerFlag() })
@@ -54,75 +57,80 @@ async function settle(f: ReturnType<typeof stubApi>) {
   await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]) === '/api/health')).toBe(true))
   await new Promise((done) => setTimeout(done, 50))
 }
-const prRowButtons = () => {
-  const row = [...document.querySelectorAll('.pr-row')].find((r) => r.textContent!.includes('District pages'))!
-  return within(row as HTMLElement).getAllByRole('button').map((b) => b.textContent)
-}
-const openDetails = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  return screen.findByRole('dialog', { name: 'Details' })
-}
+const rowOf = (panel: HTMLElement) => within(panel).getByRole('group', { name: 'Main actions' }).textContent
+const moreOf = (panel: HTMLElement) =>
+  within(within(panel).getByRole('group', { name: 'More actions' })).getAllByRole('button').map((b) => b.textContent)
 
-it('test_nudge_box_hidden_while_nudge_off', async () => {
+// Switched off, the nudge shows disabled with why, and Send back and Ask for revision keep their own buttons.
+it('test_nudge_disabled_with_why_while_nudge_off', async () => {
   mockWidth(1133)
   for (const flag of [undefined, false]) {
     resetNudgeFlag()
     const f = stubApi(routes(full(), flag))
     render(<TaskDetail taskKey="DEMO-41" />)
-    await screen.findByRole('region', { name: 'Back to the agent' })
+    const panel = await actionsPanel()
     await settle(f)
-    // Exactly the page before the nudge: the actions panel with Send back's siblings, Merge/Send back/Close on the PR row.
-    expect(screen.queryByRole('region', { name: /^Nudge/ })).toBeNull()
-    expect(document.querySelector('.nudge')).toBeNull()
-    expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Back to the agent', 'Pull requests', 'Activity'])
-    const panel = screen.getByRole('region', { name: 'Back to the agent' })
-    expect(within(panel).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask to validate', 'Ask for revision', 'Cancel'])
-    expect(prRowButtons()).toEqual(['Merge', 'Send back', 'Close'])
-    const sheet = await openDetails()
-    expect(within(sheet).queryByRole('region', { name: 'Back to the agent' })).toBeNull()
+    expect(screen.queryByRole('form', { name: /^Nudge/ })).toBeNull()
+    expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Actions', 'Pull requests', 'Activity'])
+    expect(rowOf(panel)).toBe('MergeSend backMore')
+    await userEvent.click(within(panel).getByRole('button', { name: 'More' }))
+    expect(moreOf(panel)).toEqual(['Close', 'Nudge', 'Ask to validate', 'Ask for revision', 'Confirm done', 'Cancel task'])
+    expect(within(panel).getByRole('button', { name: 'Nudge' }).matches(':disabled')).toBe(true)
+    expect(within(panel).getByText(NUDGE.off)).toBeTruthy()
+    expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
     cleanup()
   }
 })
 
-it('test_nudge_box_one_line_under_question_and_large_without', async () => {
+// The nudge's note opens in place under the row; with a question card above, the page keeps its order.
+it('test_nudge_opens_its_note_in_place', async () => {
   mockWidth(1133)
   stubApi(routes(full(), true))
   const r = render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Bot' })
-  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Nudge Bot', 'Pull requests', 'Activity'])
-  expect((within(box).getByRole('textbox') as HTMLTextAreaElement).rows).toBe(1)
+  await actionsPanel()
+  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Actions', 'Pull requests', 'Activity'])
   r.unmount()
-  // No question: the larger box takes the question card's place.
+  // No PR waiting: Nudge is the main action, and its note's hint says the agent is working.
   stubApi(routes(full({ ask: null, waiting_on: 'agent:bot' }), true, queue({ review: null })))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const large = await screen.findByRole('region', { name: 'Nudge Bot' })
-  expect(mainOrder()).toEqual(['H1', 'Brief', 'Nudge Bot', 'Pull requests', 'Activity'])
-  expect((within(large).getByRole('textbox') as HTMLTextAreaElement).rows).toBe(3)
-  expect(large.querySelector('.nudge-hint')!.textContent)
-    .toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
+  const panel = await actionsPanel()
+  await waitFor(() => expect(rowOf(panel)).toBe('NudgeAsk to validateMore'))
+  expect(mainOrder()).toEqual(['H1', 'Brief', 'Actions', 'Pull requests', 'Activity'])
+  expect(panel.querySelector('.ta-hint')!.textContent).toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
+  const box = await openNudge('Bot')
+  expect(panel.contains(box)).toBe(true)
+  expect(box.querySelector('.nudge-hint')!.textContent).toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
+  expect(panel.querySelector('.ta-hint')).toBeNull() // the hint shows once, under the note
 })
 
-it('test_nudge_box_stays_under_the_question_on_the_phone', async () => {
+it('test_actions_stay_under_the_question_on_the_phone', async () => {
   mockWidth(390)
   stubApi(routes(full(), true))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Nudge Bot' })
-  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Nudge Bot', 'Pull requests', 'Decisions · Epic · Notes', 'Activity'])
+  await actionsPanel()
+  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Actions', 'Pull requests', 'Details', 'Decisions · Epic · Notes', 'Activity'])
 })
 
-it('test_send_back_and_revise_gone_merge_close_stay_on_pr_row', async () => {
+// Send back and Ask for revision are the nudge's note (loopboard#55): no buttons of their own while it is on; a PR
+// waiting on him keeps Send back (with the PR) as the panel's second action.
+it('test_send_back_and_revise_are_the_note_merge_close_in_the_panel', async () => {
   mockWidth(1133)
   stubApi(routes(full(), true))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Nudge Bot' })
-  expect(screen.queryByRole('region', { name: 'Back to the agent' })).toBeNull()
+  const panel = await actionsPanel()
+  await waitFor(() => expect(rowOf(panel)).toBe('MergeSend backMore'))
+  await userEvent.click(within(panel).getByRole('button', { name: 'More' }))
+  expect(moreOf(panel)).toEqual(['Close', 'Nudge', 'Ask to validate', 'Confirm done', 'Cancel task'])
   expect(screen.queryByRole('button', { name: 'Ask for revision' })).toBeNull()
-  // Merge, Send back and Close about the PR stay on its row.
-  expect(prRowButtons()).toEqual(['Merge', 'Send back', 'Close'])
-  // Validate and Cancel move behind the `…` menu, in Details.
-  const sheet = await openDetails()
-  const back = within(sheet).getByRole('region', { name: 'Back to the agent' })
-  expect(within(back).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask to validate', 'Cancel'])
+  expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
+  cleanup()
+  // No PR waiting: no Send back at all; what to change goes in the nudge.
+  stubApi(routes(full({ ask: null, waiting_on: 'agent:bot' }), true, queue({ review: null })))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const own = await actionsPanel()
+  await waitFor(() => expect(rowOf(own)).toBe('NudgeAsk to validateMore'))
+  await userEvent.click(within(own).getByRole('button', { name: 'More' }))
+  expect(moreOf(own)).toEqual(['Confirm done', 'Cancel task'])
 })
 
 it('test_a_sent_nudge_reloads_the_activity', async () => {
@@ -137,7 +145,7 @@ it('test_a_sent_nudge_reloads_the_activity', async () => {
     'POST /api/tasks/DEMO-41/messages': () => { sent = true; return { id: 9 } },
   })
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Bot' })
+  const box = await openNudge('Bot')
   await userEvent.type(within(box).getByRole('textbox'), 'Use the short copy.')
   await userEvent.click(within(box).getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(posts(f)).toEqual([
@@ -147,6 +155,7 @@ it('test_a_sent_nudge_reloads_the_activity', async () => {
   const row = act.querySelector('[data-id="e2"]')!
   expect(row.querySelector('.act-tag')!.textContent).toBe('You')
   expect(row.querySelector('.act-line')!.textContent).toBe('Nudge · Use the short copy.')
+  await waitFor(() => expect(screen.queryByRole('form', { name: 'Nudge Bot' })).toBeNull()) // sent: the note closes
 })
 
 it('test_no_box_when_this_session_may_not_send_or_no_agent_owns_the_task', async () => {
@@ -157,7 +166,8 @@ it('test_no_box_when_this_session_may_not_send_or_no_agent_owns_the_task', async
     await screen.findByRole('region', { name: 'Pull requests' })
     await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).endsWith('/messages'))).toBe(true))
     await new Promise((done) => setTimeout(done, 50))
-    expect(screen.queryByRole('region', { name: /^Nudge/ })).toBeNull()
+    expect(screen.queryByRole('form', { name: /^Nudge/ })).toBeNull()
+    expect(within(await actionsPanel(true)).getByRole('button', { name: 'Nudge' }).matches(':disabled')).toBe(true)
     cleanup()
   }
 })

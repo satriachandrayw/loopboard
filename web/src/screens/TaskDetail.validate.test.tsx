@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'
 import { clearToken } from '../token'
 import { posts, stubApi, taskView } from '../test/api'
+import { actionsPanel, openDetails } from '../test/taskPage'
 
 beforeEach(() => clearToken())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -13,11 +14,7 @@ const link = (id: number, source: string, category: string) => ({
   category, owner: null, waiting_on: null, last_activity_at: 1, merged_at: null, live_at: null, stalled: false,
 })
 
-// Move, Cancel task and Confirm done sit in the Details sheet, behind the `…` (Details) button.
-const openDetails = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  return screen.findByRole('dialog', { name: 'Details' })
-}
+// Move, Cancel task and Confirm done sit in the actions panel on the page (loopboard#55).
 
 function detail(extra: Record<string, unknown> = {}) {
   return {
@@ -63,7 +60,7 @@ it('test_a_done_linked_task_offers_no_confirm', async () => {
 it('test_an_unlinked_task_keeps_its_move_menu_and_no_linked_confirm', async () => {
   stubApi({ 'GET /api/tasks/DEMO-41': detail({ status: 'todo', reason: 'Moved by hand', links_summary: {}, links: [] }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await openDetails()
+  await actionsPanel(true)
   await userEvent.click(await screen.findByRole('button', { name: 'Move ▾' }))
   expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['In progress', 'Review', 'Done'])
   expect(screen.queryByRole('button', { name: 'Confirm done' })).toBeNull()

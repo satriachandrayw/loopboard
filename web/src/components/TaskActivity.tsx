@@ -106,7 +106,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
               <CircleHelp className="act-icon" aria-hidden="true" />
-              <span className="act-line act-static">{`Asked ${ask.code} (answer box above)`}</span>
+              <span className="act-line act-static">{`Asked ${ask.code} (Waiting on you, above)`}</span>
             </li>
           )}
         </ol>

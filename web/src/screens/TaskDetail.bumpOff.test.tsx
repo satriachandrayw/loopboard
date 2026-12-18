@@ -1,6 +1,7 @@
 // The bump box (issue #30) ships switched off: while /api/health carries no `bump_enabled`, the task page renders
 // exactly as on `main` before the bump. The snapshot file was recorded by running this same file on `main`, so a
-// change to any of these pages while switched off fails here.
+// change to any of these pages while switched off fails here. Re-recorded with loopboard#55, which moves the task's
+// actions and details onto the page whatever the switches say.
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'

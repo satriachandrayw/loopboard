@@ -1,9 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'
 import { clearToken } from '../token'
 import { stubApi, taskView } from '../test/api'
+import { openDetails } from '../test/taskPage'
 
 // The task page's Links row leads with what is still open (#7): a live Orca task carries its item and every finished
 // worker, so the counting line comes first and the open link heads the rows.
@@ -30,8 +30,7 @@ function detail() {
 it('test_the_links_row_leads_with_the_count_line_and_the_open_link', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail() })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await openDetails()
   const row = within(sheet).getByText('Links').closest('div')!
   expect(row.querySelector('.links-count')!.textContent).toBe('◎ 3 Orca links: 1 waiting · 2 done')
   const titles = [...row.querySelectorAll('tr')].map((tr) => tr.textContent)
@@ -46,8 +45,7 @@ it('test_a_link_row_that_waits_on_the_owner_reads_needs_you', async () => {
   stubApi({ '/api/tasks/DEMO-41': { ...d, links: [d.links[0], mine, theirs], links_summary: { orca: { count: 3, state: 'done',
     states: [{ state: 'needs_you', count: 1 }, { state: 'blocked', count: 1 }, { state: 'done', count: 1 }] } } } })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await openDetails()
   expect(sheet.querySelector('.links-count')!.textContent).toBe('◎ 3 Orca links: 1 needs you · 1 blocked · 1 done')
   const rows = [...sheet.querySelectorAll('tr')].map((tr) => tr.textContent)
   expect(rows.find((r) => r!.includes('Gateway restart'))).toContain('needs you')
@@ -58,8 +56,7 @@ it('test_links_in_one_state_show_no_count_line', async () => {
   const d = detail()
   stubApi({ '/api/tasks/DEMO-41': { ...d, links_summary: { orca: { count: 2, state: 'done' } }, links: d.links.slice(0, 2) } })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await openDetails()
   expect(sheet.querySelector('.links-count')).toBeNull()
   expect(sheet.querySelectorAll('tr').length).toBe(2)
 })

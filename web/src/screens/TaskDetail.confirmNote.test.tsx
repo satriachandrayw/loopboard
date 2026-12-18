@@ -1,6 +1,6 @@
 // A task waiting for his Confirm done takes a note to its agent (issue #36): with the nudge and the bump box on, the
-// existing nudge box shows under the Confirm card and asks what is missing; the card's line says where the note goes,
-// or, when no runner carries one, where to tell the agent instead. The Needs you row leads to the task page.
+// actions panel's Nudge opens a note that asks what is missing; when no runner carries one, Nudge is disabled and says
+// where to tell the agent instead (loopboard#55). The Needs you row leads to the task page.
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, needsRow, posts, stubApi, taskView } from '../test/api'
 import css from '../index.css?raw'
+import { actionsPanel, openNudge } from '../test/taskPage'
 
 beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag(); mockWidth(1133) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetNudgeFlag(); resetAnswerFlag() })
@@ -33,18 +34,27 @@ const routes = (t: unknown, q: unknown, bump = true) => ({
   '/api/health': { ok: true, principal: 'owner', nudge_enabled: true, ...(bump ? { bump_enabled: true } : {}) },
 })
 const textbox = (box: HTMLElement) => within(box).getByRole('textbox') as HTMLTextAreaElement
-const howLine = () => document.querySelector('.td-q .how')?.textContent ?? null
+// The Confirm card is the actions panel itself (loopboard#55): Confirm done first, Nudge second, its reason under them.
+const why = (panel: HTMLElement) => panel.querySelector('.ta-why')!.textContent
+const ready = async () => {
+  const panel = await actionsPanel()
+  await waitFor(() => expect(within(panel).getByRole('group', { name: 'Main actions' }).textContent).toBe('Confirm doneNudgeMore'))
+  expect(panel.querySelector('.panel-h h2')!.textContent).toBe('Waiting on you')
+  expect(document.querySelector('.td-q')).toBeNull() // no second card asks it
+  return panel
+}
+const nudgeOff = (panel: HTMLElement) => within(panel).getByRole('button', { name: 'Nudge' }).matches(':disabled')
 
 it('test_a_task_awaiting_confirm_with_no_record_shows_the_box_under_confirm', async () => {
   const f = stubApi({ ...routes(task(), unlinked), 'POST /api/tasks/DEMO-41/messages': () => ({ id: 9 }) })
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Builder' })
-  expect(screen.getByRole('button', { name: 'Confirm done' })).toBeTruthy() // his confirm stays
-  // a done task gets no Continue, even when stalled: the box asks what is missing
+  const panel = await ready()
+  const box = await openNudge('Builder')
+  expect(panel.contains(box)).toBe(true)
+  // a done task gets no Continue, even when stalled: the note asks what is missing
   expect(textbox(box).value).toBe('')
   expect(textbox(box).placeholder).toBe('Tell Builder what is missing…')
   expect(within(box).queryByRole('button', { name: 'Continue' })).toBeNull()
-  expect(howLine()).toBe('Press Confirm done, or tell Builder what is missing in the box below.')
   await userEvent.type(textbox(box), 'The empty state is still missing.')
   await userEvent.click(within(box).getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(posts(f)).toEqual([
@@ -57,10 +67,11 @@ it('test_a_task_awaiting_confirm_with_a_record_takes_the_nudge_path', async () =
     merged_at: null, live_at: null, stalled: false }
   stubApi(routes(task({ links: [card] }), { ...unlinked, target: 'kanban:t_7', unlinked: undefined, agent: undefined }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: /^Nudge / })
+  const panel = await ready()
+  await userEvent.click(within(panel).getByRole('button', { name: 'Nudge' }))
+  const box = await screen.findByRole('form', { name: /^Nudge / })
   expect(textbox(box).disabled).toBe(false)
   expect(textbox(box).placeholder).toMatch(/ what is missing…$/)
-  expect(howLine()).toMatch(/ what is missing in the box below\.$/)
 })
 
 it('test_an_agent_no_runner_reaches_says_where_to_tell_it', async () => {
@@ -68,9 +79,9 @@ it('test_an_agent_no_runner_reaches_says_where_to_tell_it', async () => {
     source_url: null, review: null, can_send: true, messages: [], no_runner: 'unknown', agent: 'ghostbot',
     source_status: null }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Ghostbot' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(howLine()).toBe('Press Confirm done, or tell Ghostbot what is missing where it runs: Loopboard can’t send it a note.')
+  const panel = await ready()
+  expect(nudgeOff(panel)).toBe(true)
+  expect(why(panel)).toBe('Loopboard can\u2019t reach Ghostbot yet: no runner takes its notes.')
 })
 
 it('test_a_paperclip_agent_with_no_issue_is_told_in_paperclip', async () => {
@@ -78,9 +89,9 @@ it('test_a_paperclip_agent_with_no_issue_is_told_in_paperclip', async () => {
     source_url: null, review: null, can_send: true, messages: [], no_runner: 'paperclip', agent: 'planner',
     source_status: null }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Planner' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(howLine()).toBe('Press Confirm done, or tell Planner what is missing in Paperclip.')
+  const panel = await ready()
+  expect(nudgeOff(panel)).toBe(true)
+  expect(why(panel)).toBe('Planner works in Paperclip, which Loopboard only tracks.')
 })
 
 it('test_a_paperclip_agent_is_told_on_its_issue', async () => {
@@ -89,38 +100,36 @@ it('test_a_paperclip_agent_is_told_on_its_issue', async () => {
   stubApi(routes(task({ waiting_on: 'agent:planner' }), { runner: null, target: null, tracked_only: true,
     source_url: 'https://x.test/3', review: null, can_send: true, messages: [], agent: 'planner', source_status: status }))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge Planner' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(howLine()).toBe('Press Confirm done, or tell Planner what is missing on its Paperclip issue.')
+  const panel = await ready()
+  expect(nudgeOff(panel)).toBe(true)
+  expect(why(panel)).toBe('Planner works in Paperclip, which Loopboard only tracks. Nudge it at its source ↗')
+  expect(within(panel).getByRole('link', { name: 'Nudge it at its source ↗' }).getAttribute('href')).toBe('https://x.test/3')
 })
 
-// R2 a (fix round): a task waiting for his confirm with no agent named shows the box disabled with the reason; the
-// card's line no longer tells him to tell an agent, and his Confirm stays.
-const NO_AGENT_HOW = 'Press Confirm done if the work is finished. No agent is named on this task.'
+// R2 a (fix round): a task waiting for his confirm with no agent named shows Nudge disabled with the reason, and his
+// Confirm stays.
 const noAgent = { runner: null, target: null, tracked_only: false, source_url: null, review: null, can_send: true,
   messages: [], no_runner: 'no_agent', agent: null, source_status: null }
+const NO_AGENT_HOW = 'Press Confirm done if the work is finished. No agent is named on this task.'
 
 it('test_a_task_awaiting_confirm_with_no_agent_shows_the_box_disabled_with_why', async () => {
   stubApi(routes(task({ waiting_on: 'human:owner', owner: 'owner' }), noAgent))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const box = await screen.findByRole('region', { name: 'Nudge the agent' })
-  expect(textbox(box).disabled).toBe(true)
-  expect(textbox(box).placeholder).toBe('No agent to send a note to')
-  expect(within(box).getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
-  expect(within(box).getByRole('alert').textContent).toBe('No agent is named on this task, so there is no one to send a note to.')
-  expect(box.querySelector('.nudge-source')).toBeNull() // no "nothing is linked" line: there is no agent to look up
-  expect(howLine()).toBe(NO_AGENT_HOW)
-  expect(howLine()).not.toMatch(/tell/i)
-  expect(screen.getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+  const panel = await ready()
+  expect(nudgeOff(panel)).toBe(true)
+  expect(why(panel)).toBe('No agent is named on this task, so there is no one to send a note to.')
+  expect(panel.querySelector('.ta-source')).toBeNull() // no "nothing is linked" line: there is no agent to look up
+  expect(panel.querySelectorAll('.ta-why')).toHaveLength(1)
 })
 
-it('test_with_the_bump_box_off_the_confirm_card_keeps_its_line', async () => {
+it('test_with_the_bump_box_off_confirm_stays_and_nudge_says_why', async () => {
   stubApi(routes(task(), { runner: null, target: null, tracked_only: false, source_url: null, review: null,
     can_send: true, messages: [] }, false))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('button', { name: 'Confirm done' })
-  await waitFor(() => expect(howLine()).toBe(HOW))
-  expect(screen.queryByRole('region', { name: /^Nudge / })).toBeNull()
+  const panel = await ready()
+  expect(nudgeOff(panel)).toBe(true)
+  expect(why(panel)).toBe('Loopboard can\u2019t reach Builder yet: no runner takes its notes.')
+  expect(screen.queryByRole('form', { name: /^Nudge / })).toBeNull()
 })
 
 const row = needsRow('DEMO-41', 'confirm', { title: 'Fix the copy', question: confirmAsk.question, reply_code: null,

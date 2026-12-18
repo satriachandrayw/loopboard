@@ -209,10 +209,12 @@ section.panel-you { border-color: var(--you); }
 .tp-crumbs .td-epic { flex: 0 1 auto; min-width: 0; display: inline-flex; gap: 4px; color: inherit; }
 .tp-crumbs .td-epic .etitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tp-key { color: var(--text); font-weight: 700; }
+/* The epic page's `…` button and its Details sheet (the task page has neither since loopboard#55). */
 .tp-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
   border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
 .tp-more:hover { background: var(--accent); color: var(--text); }
 .tp-more svg { width: 18px; height: 18px; }
+.td-sheet.td-details-sheet { max-height: none; height: 100%; }
 .tp-error { margin: 12px 20px 0; }
 
 /* One column below 840 px of the page's own width; two from 840 (sidebar 300 px, 20 px gap), wider from 1400. */
@@ -237,19 +239,39 @@ section.panel-you { border-color: var(--you); }
 .td-q .answer-option { border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
 .td-q .btns { margin-top: 10px; }
 
-/* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
-.td-actions .panel-body > .td-none + .rq-form { margin-top: 8px; }
-.td-actions .panel-body > .rq-form + .td-none, .td-actions .panel-body > .rq-form + .rq-list { margin-top: 10px; }
-.pr-goes { margin-top: 6px; font-size: 12px; }
-/* The Details sheet's queue panel (while the nudge is on): Ask to validate, Cancel and what was sent. */
-.td-menu-queue { margin-top: 12px; }
+/* The actions panel (loopboard#55, design A3): one row of a filled main action, a second one and More; More opens the
+   rest in place under the row, Cancel task apart at its right end. Amber only when the task waits on him. */
+.td-acts .panel-t { display: flex; align-items: center; gap: 6px; }
+.td-acts.panel-you .panel-t { color: var(--you); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+.td-acts .panel-t svg { flex: none; width: 14px; height: 14px; }
+.ta-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ta-row { flex-wrap: nowrap; }
+.ta-btn.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ta-btn.btn.g { background: var(--panel); color: var(--text); border-color: var(--line); }
+.ta-btn.btn.ta-main { background: var(--text); border-color: var(--text); color: var(--panel); }
+.ta-btn.btn.danger { background: var(--panel); color: var(--red); border-color: var(--red-line); }
+.ta-btn.btn:disabled { opacity: .45; }
+.ta-btn svg { flex: none; width: 16px; height: 16px; }
+.ta-line .menu ul { left: 0; right: auto; }
+.ta-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ta-more .ta-cancel { margin-left: auto; }
+.ta-form { margin-top: 10px; }
+.ta-form .ta-line { margin-top: 8px; }
+.ta-ask { margin: 0; font-size: 14px; line-height: 1.45; }
+.ta-why { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.ta-why svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.ta-why a { color: var(--td-blue); font-weight: 600; }
+.ta-source { margin: 2px 0 0 20px; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.ta-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+@media (max-width: 640px) {
+  .ta-btn.btn { height: 40px; }
+}
 
-/* The nudge box (slice 3): a text box and Send on one row, one hint line under them. One line high under an open
-   question (`nudge-one`), three lines when it takes the question's place. Never amber: amber is waiting on you. */
+/* The nudge's note (slice 3): a text box and Send on one row, one hint line under them, opened by Nudge. */
 .nudge-row { display: flex; align-items: flex-end; gap: 8px; }
 .nudge-text { flex: 1; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
   background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; resize: vertical; }
-.nudge-one .nudge-text { resize: none; }
 .nudge-text:focus { outline: 2px solid color-mix(in oklab, var(--td-blue) 45%, transparent); outline-offset: 0; border-color: var(--td-blue); }
 .nudge-text:disabled { opacity: .6; }
 .nudge-send.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
@@ -295,8 +317,11 @@ section.panel-you { border-color: var(--you); }
 .act-row.wrap > .act-tag, .act-row.open > .act-tag, .act-row.wrap > .act-icon, .act-row.open > .act-icon { align-self: start; margin-top: 1px; }
 .act-row.wrap > .act-icon, .act-row.open > .act-icon { margin-top: 3px; }
 
-/* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
-.td-sheet.td-details-sheet { max-height: none; height: 100%; }
+/* The Details panel (loopboard#55): key facts, and All details opening the description, criteria and every property in
+   place. Its actions are in the actions panel. */
+.td-facts { padding: 10px 12px; }
+.td-all { display: flex; align-items: center; gap: 6px; }
+.td-all svg { flex: none; width: 15px; height: 15px; }
 .td-details-body { display: flex; flex-direction: column; gap: 14px; }
 .td-details-body .td-sec { margin: 0; }
 .td-props .note.reason { flex-basis: 100%; font-size: 12px; color: var(--mute); }

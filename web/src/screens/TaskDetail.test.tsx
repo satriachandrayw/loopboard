@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'
 import { clearToken } from '../token'
 import { mockWidth, posts, stubApi, taskView } from '../test/api'
+import { QUEUE } from '../runnerQueueCopy'
+import { actionsPanel, openDetails } from '../test/taskPage'
 
 beforeEach(() => clearToken())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -27,11 +29,8 @@ function detail(extra: Record<string, unknown> = {}) {
     ...extra,
   }
 }
-// Every property, Move, Cancel task and Confirm done sit in the Details sheet behind the `…` (Details) button.
-const openDetails = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  return screen.findByRole('dialog', { name: 'Details' })
-}
+// Every property sits in the Details panel on the page; Move, Cancel task and Confirm done in the actions panel
+// (loopboard#55).
 function mainOrder() {
   return [...document.querySelector('.tp-main')!.children].map((el) => el.getAttribute('aria-label') ?? el.tagName)
 }
@@ -73,9 +72,9 @@ it('test_task_detail_shows_reason_and_links', async () => {
 it('test_status_menu_hidden_for_linked_task', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail() })
   const r = render(<TaskDetail taskKey="DEMO-41" />)
-  await openDetails()
-  expect(screen.queryByRole('button', { name: 'Move ▾' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Cancel task' })).toBeTruthy()
+  const acts = await actionsPanel(true)
+  expect(within(acts).queryByRole('button', { name: 'Move ▾' })).toBeNull()
+  expect(within(acts).getByRole('button', { name: 'Cancel task' })).toBeTruthy()
   r.unmount()
   let status = 'todo'
   const f = stubApi({
@@ -84,7 +83,7 @@ it('test_status_menu_hidden_for_linked_task', async () => {
   })
   render(<TaskDetail taskKey="DEMO-41" />)
   await openDetails()
-  await userEvent.click(await screen.findByRole('button', { name: 'Move ▾' }))
+  await userEvent.click(within(await actionsPanel()).getByRole('button', { name: 'Move ▾' }))
   expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['In progress', 'Review', 'Done'])
   await userEvent.click(screen.getByRole('menuitem', { name: 'In progress' }))
   await waitFor(() => expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/status', body: { status: 'in_progress' } }]))
@@ -114,7 +113,7 @@ it('test_confirm_done_button_only_when_awaiting', async () => {
 it('test_cancel_task_asks_first', async () => {
   const f = stubApi({ '/api/tasks/DEMO-41': noLinks(), 'POST /api/tasks/DEMO-41/status': {} })
   render(<TaskDetail taskKey="DEMO-41" />)
-  await openDetails()
+  await actionsPanel(true)
   await userEvent.click(await screen.findByRole('button', { name: 'Cancel task' }))
   expect(posts(f)).toEqual([])
   await userEvent.click(screen.getByRole('button', { name: 'Keep it' }))
@@ -294,46 +293,46 @@ it('test_wide_layout_left_column_order', async () => {
   mockWidth(1133)
   stubApi(pageRoutes(full()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Back to the agent' })
-  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Back to the agent', 'Pull requests', 'Activity'])
+  await actionsPanel()
+  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Actions', 'Pull requests', 'Activity'])
 })
 
 it('test_every_section_is_a_panel_with_its_heading_inside', async () => {
   mockWidth(1440)
   stubApi(pageRoutes(full()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Back to the agent' })
+  await actionsPanel()
   const sections = [...document.querySelectorAll('.tp-main > :not(h1), .tp-side > *')]
-  expect(sections.length).toBe(8)
+  expect(sections.length).toBe(9)
   for (const s of sections) {
     expect(s.tagName).toBe('SECTION')
     expect(s.classList.contains('panel')).toBe(true)
     expect(s.firstElementChild!.className).toBe('panel-h')
   }
-  // Only the question card is amber.
-  expect([...document.querySelectorAll('.panel-you')].map((s) => s.getAttribute('aria-label'))).toEqual(['Your answer'])
+  // Only what waits on him is amber: the question card, and the actions panel while a PR waits on his review.
+  expect([...document.querySelectorAll('.panel-you')].map((s) => s.getAttribute('aria-label'))).toEqual(['Your answer', 'Actions'])
 })
 
 it('test_sidebar_only_at_wide', async () => {
   mockWidth(1133)
   stubApi(pageRoutes(full()))
   const r = render(<TaskDetail taskKey="DEMO-41" />)
-  const side = await screen.findByRole('complementary', { name: 'Decisions, epic and notes' })
-  expect([...side.querySelectorAll('.panel-h h2')].map((h) => h.textContent)).toEqual(['Decisions', 'Epic', 'Notes'])
+  const side = await screen.findByRole('complementary', { name: 'Details, decisions, epic and notes' })
+  expect([...side.querySelectorAll('.panel-h h2')].map((h) => h.textContent)).toEqual(['Details', 'Decisions', 'Epic', 'Notes'])
   expect(screen.queryByRole('region', { name: 'Decisions · Epic · Notes' })).toBeNull()
   r.unmount()
   mockWidth(390)
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByRole('region', { name: 'Decisions · Epic · Notes' })
-  expect(screen.queryByRole('complementary', { name: 'Decisions, epic and notes' })).toBeNull()
+  expect(screen.queryByRole('complementary', { name: 'Details, decisions, epic and notes' })).toBeNull()
 })
 
 it('test_narrow_order_and_rows', async () => {
   mockWidth(390)
   stubApi(pageRoutes(full()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Back to the agent' })
-  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Back to the agent', 'Pull requests', 'Decisions · Epic · Notes', 'Activity'])
+  await actionsPanel()
+  expect(mainOrder()).toEqual(['H1', 'Brief', 'Your answer', 'Actions', 'Pull requests', 'Details', 'Decisions · Epic · Notes', 'Activity'])
   const act = screen.getByRole('region', { name: 'Activity' })
   // The newest 4 rows, oldest first, and the whole log one tap away.
   expect([...act.querySelectorAll('.act-row:not(.act-ask) .act-time')]).toHaveLength(4)
@@ -346,7 +345,7 @@ it('test_embedded_uses_narrow_layout', async () => {
   stubApi(pageRoutes(full()))
   render(<TaskDetail taskKey="DEMO-41" embedded />)
   await screen.findByRole('region', { name: 'Decisions · Epic · Notes' })
-  expect(screen.queryByRole('complementary', { name: 'Decisions, epic and notes' })).toBeNull()
+  expect(screen.queryByRole('complementary', { name: 'Details, decisions, epic and notes' })).toBeNull()
   expect(document.querySelector('.task-page')!.tagName).toBe('SECTION')
 })
 
@@ -376,26 +375,30 @@ it('test_no_question_card_without_ask', async () => {
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByRole('region', { name: 'Brief' })
   expect(screen.queryByRole('region', { name: 'Your answer' })).toBeNull()
-  expect(document.querySelector('.panel-you')).toBeNull()
-  expect(screen.queryByText(/answer box above/)).toBeNull()
+  // The PR still waits on his review, so the actions panel is amber; no question card, and no row pointing at one.
+  await waitFor(() => expect([...document.querySelectorAll('.panel-you')].map((s) => s.getAttribute('aria-label'))).toEqual(['Actions']))
+  expect(screen.queryByText(/Waiting on you, above/)).toBeNull()
 })
 
-it('test_details_menu_holds_properties_and_move_cancel_confirm', async () => {
+it('test_details_panel_holds_properties_and_the_actions_panel_move_cancel_confirm', async () => {
   mockWidth(1133)
   stubApi(pageRoutes(noLinks({ status: 'review', flags: ['awaiting_confirmation'], labels: ['ops'], acceptance_criteria: ['Tests pass'] })))
   render(<TaskDetail taskKey="DEMO-41" />)
   await screen.findByRole('region', { name: 'Brief' })
   expect(screen.queryByRole('complementary', { name: 'Properties' })).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  // No `…` button and no sheet: the details are a panel on the page.
+  expect(screen.queryByRole('button', { name: 'Details' })).toBeNull()
+  const sheet = await openDetails()
   const props = within(sheet).getByRole('complementary', { name: 'Properties' })
   expect([...props.querySelectorAll('dt')].map((d) => d.textContent)).toEqual([
     'Status', 'Type', 'Change type', 'Priority', 'Owner', 'Waiting on', 'Project', 'Epic', 'Labels', 'Refs', 'Format', 'Links',
     'Created', 'Updated'])
   expect(within(sheet).getByText('Tests pass')).toBeTruthy()
-  expect(within(sheet).getByRole('button', { name: 'Move ▾' })).toBeTruthy()
-  expect(within(sheet).getByRole('button', { name: 'Cancel task' })).toBeTruthy()
-  expect(within(sheet).getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+  expect(within(sheet).queryAllByRole('button', { name: /^(Move|Cancel task|Confirm done)/ })).toHaveLength(0)
+  const acts = await actionsPanel(true)
+  expect(within(acts).getByRole('button', { name: 'Move ▾' })).toBeTruthy()
+  expect(within(acts).getByRole('button', { name: 'Cancel task' })).toBeTruthy()
+  expect(within(acts).getByRole('button', { name: 'Confirm done' })).toBeTruthy()
 })
 
 it('test_activity_oldest_first_and_loads_earlier', async () => {
@@ -423,40 +426,37 @@ it('test_open_question_row_in_activity', async () => {
   render(<TaskDetail taskKey="DEMO-41" />)
   const act = await screen.findByRole('region', { name: 'Activity' })
   const rows = [...act.querySelectorAll('.act-row')]
-  expect(rows[rows.length - 1].textContent).toContain('Asked D-7 (answer box above)')
+  expect(rows[rows.length - 1].textContent).toContain('Asked D-7 (Waiting on you, above)')
   expect(rows[rows.length - 1].className).toContain('act-ask')
 })
 
-it('test_review_actions_sit_on_the_pr_row_and_task_actions_in_the_panel', async () => {
+// The review's Merge, Send back and Close are the actions panel's (loopboard#55), not the PR row's: the panel asks the
+// review's question, so the page asks it once.
+it('test_review_actions_are_the_actions_panel_and_the_pr_row_has_none', async () => {
   mockWidth(1133)
   stubApi(pageRoutes(full()))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const panel = await screen.findByRole('region', { name: 'Back to the agent' })
-  expect(within(panel).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask to validate', 'Ask for revision', 'Cancel'])
-  const row = [...document.querySelectorAll('.pr-row')].find((r) => r.textContent!.includes('District pages'))!
-  expect(within(row as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Send back', 'Close'])
+  const panel = await actionsPanel()
+  await waitFor(() => expect(within(panel).getByRole('group', { name: 'Main actions' }).textContent).toBe('MergeSend backMore'))
+  expect(panel.querySelector('.panel-h h2')!.textContent).toBe('Waiting on you · Merge PR 7?')
+  await userEvent.click(within(panel).getByRole('button', { name: 'More' }))
+  // Switched off, the nudge says so, and Ask for revision keeps its own button.
+  expect(within(within(panel).getByRole('group', { name: 'More actions' })).getAllByRole('button').map((b) => b.textContent))
+    .toEqual(['Close', 'Nudge', 'Ask to validate', 'Ask for revision', 'Confirm done', 'Cancel task'])
+  expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
 })
 
-it('test_actions_panel_absent_when_no_action', async () => {
+// A session that may not send (not the owner): the agent's actions stay on the page, disabled, with why (loopboard#55).
+it('test_a_session_that_may_not_send_sees_the_actions_disabled_with_why', async () => {
   mockWidth(1133)
-  // A session that may not send (not the owner) and nothing sent yet: no panel at all, not a bare caption.
-  const f = stubApi(pageRoutes(full(), queue({ can_send: false })))
-  const r = render(<TaskDetail taskKey="DEMO-41" />)
-  await screen.findByRole('region', { name: 'Pull requests' })
-  // The queue is read after the task: let that read land before asserting the panel is absent.
-  await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).endsWith('/messages'))).toBe(true))
-  await new Promise((done) => setTimeout(done, 50))
-  expect(screen.queryByRole('region', { name: 'Back to the agent' })).toBeNull()
-  expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
-  r.unmount()
-  // What was already sent still shows, even when this session may not send more.
-  const sent = { id: 1, kind: 'validate', text: null, state: 'queued', created_at: 5, delivered_at: null, acted_at: null,
-    delivered_evidence: null, acted_evidence: null, reply: null, decision_code: null, pr: null }
-  stubApi(pageRoutes(full(), queue({ can_send: false, messages: [sent] })))
+  stubApi(pageRoutes(full(), queue({ can_send: false })))
   render(<TaskDetail taskKey="DEMO-41" />)
-  const panel = await screen.findByRole('region', { name: 'Back to the agent' })
-  expect(within(panel).queryAllByRole('button')).toHaveLength(0)
-  expect(panel.querySelectorAll('.rq-msg')).toHaveLength(1)
+  const panel = await actionsPanel(true)
+  for (const name of ['Nudge', 'Ask to validate']) {
+    await waitFor(() => expect(within(panel).getByRole('button', { name }).matches(':disabled')).toBe(true))
+  }
+  expect(within(panel).getAllByText(QUEUE.forbidden)).toHaveLength(1)
+  expect(document.querySelectorAll('.pr-row button')).toHaveLength(0)
 })
 
 // ---- Runner progress (slice 2A) ----
@@ -531,7 +531,7 @@ it('test_last_two_lines_on_the_phone_one_line_wide', async () => {
     mockWidth(w)
     stubApi(pageRoutes(full({ last: line })))
     const { unmount } = render(<TaskDetail taskKey="DEMO-41" />)
-    await screen.findByRole('region', { name: 'Back to the agent' })
+    await actionsPanel()
     await waitFor(() => expect(brief().querySelector('.brief-last')).toBeTruthy())
     expect(brief().querySelector('.brief-last')!.className).toBe(cls)
     unmount()

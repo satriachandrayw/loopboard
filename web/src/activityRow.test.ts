@@ -117,7 +117,7 @@ it('test_comment_row_shows_delivered_acted_and_reply', () => {
     { delivered_at: 200, acted_at: 300, reply: 'Done: the phone copy is short now.' })
   // The nudge: a You row, its text on one line; opened, where it went and how far it got.
   expect(rowLine(sent, { agent: 'Bot' })).toMatchObject({ line: 'Nudge · Use the short copy on the phone.', tag: 'You', wrap: false })
-  expect(rowLine(sent, { agent: 'Bot' }).detail).toEqual(['Use the short copy on the phone.', 'Goes to Orca (orca:bot#3)'])
+  expect(rowLine(sent, { agent: 'Bot' }).detail).toEqual(['Use the short copy on the phone.', 'Goes to Orca'])
   // Until the agent acted, the opened row says what it waits for.
   const waiting = nudge('task.message_queued', { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' })
   expect(rowLine(waiting, { agent: 'Bot' }).detail[2]).toBe('Waiting to be delivered')

@@ -118,7 +118,7 @@ export function QueueBody({ taskKey, q, part = 'all', onSent, onAuth }: {
           {q.source_url && <a href={q.source_url} target="_blank" rel="noopener noreferrer">{QUEUE.answerAt}</a>}
         </p>
       ) : q.runner && q.target && (
-        <p className="td-none">{QUEUE.goesTo(q.runner, q.target)}</p>
+        <p className="td-none">{QUEUE.goesTo(q.runner)}</p>
       )}
       {kinds.length > 0 && q.can_send && <QueueForm taskKey={taskKey} kinds={kinds} onSent={onSent} onAuth={onAuth} />}
       {q.messages.length > 0 ? (

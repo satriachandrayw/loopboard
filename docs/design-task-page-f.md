@@ -125,9 +125,9 @@ container is about 890 px and still gets two columns.
        2026: "Up to two lines on the phone"). Activity rows stay one line at every width.
    - **A sent nudge** shows `Delivered <time>` and `<agent> acted <time>` under its text, and the agent's
      reply as its own row when there is one.
-   - **An open question** shows as a system row: `<agent> asked <code> (answer box above)`.
+   - **An open question** shows as a system row: `<agent> asked <code> (Waiting on you, above)`.
 
-**Right sidebar:** only Decisions, Epic and Notes, each its own panel.
+**Right sidebar:** Details first, then Decisions, Epic and Notes, each its own panel.
 
 - **Decisions:** headed `DECISIONS` with `<n> open · <m> answered`.
   - **Each decision:** an icon (open = amber question mark, answered = grey check), the code in bold, then the
@@ -140,11 +140,35 @@ container is about 890 px and still gets two columns.
 - **Notes:** headed `NOTES` with a count. It lists the design and plan doc links of the task and of its epic:
   the role word in bold, the title under it, opened the way doc links open today.
 
-Anything else on the page today moves behind the `…` menu in the top bar, as one panel, `Details`:
+**Details** (loopboard#55, design A3; it was a sheet behind a `…` button in the top bar until then): a panel on
+the page, its key facts shown (Priority, Links, Updated) and `All details: description, done when, type, evidence`
+opening the rest in place: the description, Done when, One check at the end, Status, Type, Change type, Priority,
+Owner, Waiting on, Project, Labels, Refs, Format, Evidence (with the evidence form), Links, Created, Updated, the epic's
+next step, the flags and Needs your input. Move, Cancel task and Confirm done are in the actions panel.
 
-- Status, Type, Change type, Priority, Owner, Waiting on, Project, Labels, Refs, Format, Evidence (with the
-  evidence form), Created and Updated.
-- Move, Cancel task and Confirm done.
+### The actions panel (loopboard#55, design A3)
+
+One panel under the brief holds every action for the task's agent and its status. Owner's pick, 18 Dec 2026: "A3:
+main action, a second one, and More" (after "A, but too much button").
+
+- **The row:** a filled main action, a second one, and `More`, on one line at every width:
+  - agent at work: `Nudge`, `Ask to validate`, `More`;
+  - a PR waiting on his review: `Merge`, `Send back`, `More`; the panel heads the review's question
+    (`Waiting on you · Merge PR <pr>?`), so no question card asks it again and the PR row has no buttons;
+  - waiting for his Confirm done: `Confirm done`, `Nudge`, `More`; the panel is the Confirm card (`Waiting on you`);
+  - a task no agent works on: `Move ▾`, `Nudge` (disabled), `More`.
+- **More** opens the rest in place under the row, in this order: the review's `Close`, `Nudge`, `Ask to validate`,
+  the status actions (`Confirm done`, `Move ▾`), and `Cancel task` apart at the right end. `Less` folds it.
+- **Disabled, with why:** an action he cannot use stays, disabled, and its reason shows under the row in plain words
+  (each reason once): no agent named, no card yet, the agent works in Paperclip, the nudge switched off, a session
+  that may not send. No reason or hint names a record id.
+- **The nudge's note:** `Nudge` opens the note in place; Send back (when no PR waits) and Ask for revision are this
+  note. With the nudge switched off, Send back and Ask for revision keep their own buttons under More.
+- **Ask to validate** sends at one tap; while one is queued the button waits, with `Asked to validate. Waiting for
+  <agent> to pick it up.`
+- **Cancel task** asks once more, then tells the agent (when its runner takes a cancel and none is on its way) and
+  sets the status. If telling fails nothing changes; if the status fails after the agent was told, the panel says so
+  and a second press only sets the status.
 
 ### Narrow layout (container under 840 px, and the Needs you split panel)
 
@@ -152,14 +176,15 @@ One column, in this order:
 
 1. title;
 2. the brief;
-3. the question card and nudge box (or the larger nudge box when no question is open). On the phone the question
-   card leaves out its how-to-answer hint (`Pick one, then Send answer…`) and its reply-code line, so the nudge box
-   under it fits the first screen; the code stays in the card's header (`Waiting on you · <code> · <time>`). Owner's
+3. the question card (a decision asked in words) and the actions panel. On the phone the question
+   card leaves out its how-to-answer hint (`Pick one, then Send answer…`) and its reply-code line, so the actions
+   under it fit the first screen; the code stays in the card's header (`Waiting on you · <code> · <time>`). Owner's
    pick, 15 Dec 2026: "drop the hint and reply-code line on the phone". Wide pages keep both;
 4. pull requests;
-5. `DECISIONS · EPIC · NOTES` as three one-tap rows (icon, word, short value, chevron), each opening its full
+5. Details;
+6. `DECISIONS · EPIC · NOTES` as three one-tap rows (icon, word, short value, chevron), each opening its full
    panel as a sheet;
-6. activity: the latest 4 rows with `All <n> updates`.
+7. activity: the latest 4 rows with `All <n> updates`.
 
 **Why this order:** the brief answers "what is going on" before anything asks the owner to act, and the
 action comes straight after it. The PRs are the next thing he checks. The links and the history are what he
@@ -299,10 +324,11 @@ beats at least hourly and a running card with no beat for over an hour counts as
   with its `acted` ack, the same way `validate` replies arrive today.
 - **What the log shows:** a sent nudge appears as a `You` row in the activity, then `Delivered <time>`, then
   `<agent> acted <time>` and the reply.
-- **When it can't go:** a task no runner can reach (tracked only, or no runner) shows a disabled box, with the
-  queue's existing refusal text in place of the hint.
-- **What it replaces:** the nudge replaces the separate Send back and Ask for revision controls. Merge and
-  Close stay, as actions on a PR row that waits on the owner. Validate and Cancel move into the `…` menu.
+- **When it can't go:** a task no runner can reach (tracked only, or no runner) shows `Nudge` disabled, with the
+  queue's existing refusal text as its reason under the actions row.
+- **What it replaces:** the nudge replaces the separate Send back and Ask for revision controls. Merge, Send back
+  (with the PR) and Close stay, as the actions panel's while a PR waits on the owner; Validate and Cancel task are
+  in the same panel (loopboard#55).
 - **Switched off:** it ships behind the Worker var `NUDGE_ENABLED`. Until that is `true`, the page keeps the actions
   panel of slice 1 (Send back and Ask for revision included) and the API refuses a `comment` (409 `nudge_off`).
 
