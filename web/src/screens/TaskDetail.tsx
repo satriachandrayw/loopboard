@@ -205,7 +205,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               } />
             )}
             {plan && (
-              <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
+              <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}

@@ -4,7 +4,7 @@
 import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
 import { ageSince, FLAG_TEXT, nowSeconds, onYou } from './format'
-import { pendingLine, sentToAgent } from './pendingSend'
+import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
 import { QUEUE } from './runnerQueueCopy'
 import type { TaskView } from './types'
 
@@ -72,6 +72,11 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   const sent: RowSign | null = p ? { kind: 'pending', text: pendingLine(p, now), look: 'marker',
     tone: p.state === 'queued' ? 'note-queued' : 'note-delivered' } : null
   if (sent && onYou(t) && sentToAgent(t)) return sent
+  // Its agent asked him something about it since (loopboard#57 part 2, design A): his turn, named as that send's next
+  // step; the row lists the question under it, and the question's own row folds into this one.
+  if (p?.follow_ups?.length) {
+    return { kind: 'you', text: `On you · ${asksAbout(p)}`, look: 'flag-you', title: p.follow_ups[0].question }
+  }
   if (onYou(t)) {
     // A stalled task waiting on him keeps its one sign; the word says it is also why the epic is stalled.
     return { kind: 'you', text: stalled ? 'On you · stalled' : 'On you', look: 'flag-you', title: t.decision_ask?.question }

@@ -502,6 +502,18 @@ that waited on the owner are ones he sent a review action for (a Confirm done st
 PR such a message names (`pr` of `GET /api/tasks/{key}/messages`) reads `Merge sent`, `Close sent` or `Sent back` in
 place of `Your review`.
 
+Follow-up questions (loopboard#57 part 2): `pending` carries `follow_ups` when an agent asked something after that
+message about the same work: every open decision created after it whose `task` is the message's task, or whose
+`target` equals the message's `pr` or `target`. Each is `{"code", "question", "asked_at", "ask_task"}`, oldest first,
+`ask_task` the key of the decision's own question task (null with none); absent with none. It is part of the same
+column. The task read (`GET /api/tasks/{key}`) carries `pending` too in this case, and `follow_ups`: each linked
+decision's view (as in `decisions`) plus `ask_task`, which the task page asks in its Actions panel and answers through
+`POST /api/decisions/{reply_code}/answer`. Each open `ask_task` in the same epic folds into the row of the task it
+follows: `GET /api/epics/{key}` leaves it out of `tasks`, out of the epic's `progress`, and names the merge task in
+place of it in `needs_input` and `next_up`; the board card (`GET /api/board`), `GET /api/projects/{key}/epics`
+(`progress`, `on_you`) and `GET /api/projects/{key}/tasks` (the Tasks board: the lane's `progress` and its tasks) leave it out the
+same way. Needs you is unchanged: the question keeps its own row there.
+
 `goal` is the task's written goal (1-100 characters) or null; it is never derived from the
 description. `labels` is the sorted list of the task's label names. `acceptance_criteria` is
 the done when outcomes: `done_when` split into lines, one item per non-empty line with a leading `- ` or `* `

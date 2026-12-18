@@ -333,6 +333,17 @@ export interface TaskPending {
   at: number
   // The pull request it was sent about (`github:owner/repo#n`), from the queue (task page only); absent on rows.
   pr?: string | null
+  // The open questions an agent asked after it about the same work (loopboard#57 part 2): on the task or its pull
+  // request, oldest first. Absent with none. The epic page folds each one's own question task (`ask_task`) into
+  // this row; the task page asks them in its Merge panel.
+  follow_ups?: PendingFollowUp[]
+}
+
+export interface PendingFollowUp {
+  code: string
+  question: string
+  asked_at: number
+  ask_task: string | null
 }
 
 // What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just
@@ -575,6 +586,8 @@ export interface TaskDetailResponse extends TaskView {
   not_before?: number | null
   epic_next_step?: string | null
   epic_next_up?: NextUp | null  // the epic's next step by the epic page's rule; null with none or no epic
+  // The questions asked after his Merge, Close or Send back (its `pending.follow_ups`), each as its decision view.
+  follow_ups?: (Decision & { ask_task: string | null })[]
   ask?: Ask | null
   decisions?: Decision[]
   work_kind?: 'code' | 'other' | null

@@ -238,6 +238,7 @@ section.panel-you { border-color: var(--you); }
 .td-acts .panel-t { display: flex; align-items: center; gap: 6px; }
 .td-acts.panel-you .panel-t { color: var(--you); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
 .td-acts .panel-t svg { flex: none; width: 14px; height: 14px; }
+.td-acts .panel-t .ta-nw { white-space: nowrap; }
 .ta-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ta-row { flex-wrap: nowrap; }
 .ta-btn.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; box-sizing: border-box;
@@ -258,6 +259,18 @@ section.panel-you { border-color: var(--you); }
 .ta-why a { color: var(--td-blue); font-weight: 600; }
 .ta-source { margin: 2px 0 0 20px; font-size: 13px; line-height: 1.45; color: var(--mute); }
 .ta-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+/* An agent's question after his Merge (loopboard#57 part 2, design A): the send's line, the question, its options as
+   buttons that wrap their text (the pick tagged under it), its context; then the actions left, under a rule. */
+.fu-step { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ta-step { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.fu + .fu { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.fu .q { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.fu-opts { margin-top: 10px; }
+.fu-opts .ta-btn.btn { height: auto; min-height: 36px; padding: 6px 12px; flex: 0 1 auto; max-width: 100%; white-space: normal;
+  text-align: left; flex-direction: column; align-items: flex-start; gap: 2px; }
+.fu-opts .ta-btn.btn[aria-pressed="true"] { outline: 2px solid var(--you); outline-offset: 1px; }
+.fu-opts .rec-tag { background: transparent; border: 0; padding: 0; color: inherit; font-size: 12px; font-weight: 400; opacity: .8; }
+.fu .dctx { margin-top: 10px; }
 @media (max-width: 640px) {
   .ta-btn.btn { height: 40px; }
 }
@@ -392,6 +405,8 @@ section.panel-you { border-color: var(--you); }
 .et-link.narrow { grid-template-columns: minmax(0, 1fr) 16px; }
 .et-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .et-summary { font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+/* An agent's question after his Merge, under its merge row (loopboard#57 part 2): his turn, so amber. */
+.et-ask { font-size: 13px; line-height: 1.4; color: var(--you); overflow-wrap: anywhere; }
 .et-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--mute); }
 .et-key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .et-agent { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; }

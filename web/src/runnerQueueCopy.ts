@@ -84,6 +84,12 @@ export const NOBODY = 'the agent'
 export const ACTIONS = {
   heading: (agent: string) => (agent && agent !== NOBODY ? `Send to ${agent}` : 'Agent actions'),
   waiting: 'Waiting on you',
+  // An agent's question after his Merge, Close or Send back (loopboard#57 part 2, design A): the panel asks it.
+  followUp: (about: string, codes: string[], at: string) => ['Waiting on you', about, codes.join(', '), at].join(' · '),
+  // Answering one of its options (one tap opens this, Send answer sends it).
+  followUpAsk: (code: string, option: string, agent: string) => `Answer ${code} with “${option}”? ${agent} gets it on its next turn.`,
+  followUpOff: (code: string) => `Answering here is switched off: reply ${code} in the chat that asked it.`,
+  followUpAt: 'Answer it at',
   more: 'More', less: 'Less',
   label: { nudge: 'Nudge', validate: 'Ask to validate', send_back: 'Send back', revise: 'Ask for revision', merge: 'Merge',
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,

@@ -45,7 +45,7 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
   // A booked check (#7) shows Waiting in place of Not working.
   const marker = waitMarker(agentMarker(links, t.agent_state, now), t.wait, now)
   const bar = prBar(links, sent)
-  const next = nextOf(t, links, pending, now)
+  const next = nextOf(t, links, pending)
   // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
   // Not over a review action in flight: Next then names the runner that has it, not the agent's run.
   const beat = pendingHoldsNext(t, pending) ? null : beatWords(marker, next, now)

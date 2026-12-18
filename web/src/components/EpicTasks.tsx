@@ -32,6 +32,8 @@ function TaskRow({ task: t, narrow, now }: { task: EpicTask; narrow: boolean; no
             {agent && !named && <span className="et-agent"><Bot aria-hidden="true" />{agent}</span>}
             <RowSign sign={sign} />
           </span>
+          {/* The questions its agent asked after his Merge (loopboard#57 part 2): their own rows fold into this one. */}
+          {t.pending?.follow_ups?.map((f) => <span key={f.code} className="et-ask">{`${f.code}: ${f.question}`}</span>)}
         </span>
         <ChevronRight className="et-chev" aria-hidden="true" />
       </a>

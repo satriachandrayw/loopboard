@@ -69,8 +69,17 @@ NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 
 # A review action in flight (loopboard#57): the task's newest Merge, Close or Send back the agent has not acted on
 # yet, as {kind, state: queued | delivered, runner, at}; `at` is when the owner sent it. A column of the same tasks
 # select (load_tasks `with_notes`), so it costs no extra D1 call either.
+# Its `follow_ups` (loopboard#57 part 2): the open decisions asked after it about the same work, which follow it as
+# its next step: a decision whose task is the message's task, or whose target is the message's pull request or
+# target. Each as {code, question, asked_at, ask_task}, `ask_task` the decision's own question task (its mirror, the
+# row the epic page folds into this one). Same column, same select.
+FOLLOW_UPS_SQL = ("json((select json_group_array(json_object('code', d.reply_code, 'question', d.question, "
+                  "'asked_at', d.created_at, 'ask_task', (select a.key from tasks a where a.reply_code = d.reply_code "
+                  "and a.id != m.task_id order by a.id limit 1))) from decisions d where d.status = 'open' "
+                  "and d.created_at > m.created_at and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
 PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
-               "else 'delivered' end, 'runner', m.runner, 'at', m.created_at) from runner_messages m "
+               "else 'delivered' end, 'runner', m.runner, 'at', m.created_at, 'follow_ups', " + FOLLOW_UPS_SQL + ") "
+               "from runner_messages m "
                "where m.task_id = t.id and m.kind in ('merge', 'close', 'send_back') and m.acted_at is null "
                "order by m.id desc limit 1) as pending_flight")
 # When the task's newest runner progress line was written (status.last_real_progress, the forgotten rule, GitHub
@@ -319,6 +328,42 @@ def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
     }, (dc or {}).get("epics", {}).get(e["id"]))
 
 
+def folded_asks(rows) -> dict[str, str]:
+    """{question task key: merge task key} over load_tasks rows read with the pending (loopboard#57 part 2, design A):
+    an open task's follow-up question (PENDING_SQL `follow_ups`) whose own question task is among `rows` and open
+    folds into that task's row: the epic page lists one row per pull request, the question under it, and the task
+    page asks it in the Merge panel. Display only; the derived epic, Needs you and the stored rows are unchanged."""
+    by_key = {r["task"]["key"]: r for r in rows}
+    out: dict[str, str] = {}
+    for r in rows:
+        if r["derived"].status not in OPEN_TASK:
+            continue
+        for f in (pending_of(r["task"]) or {}).get("follow_ups", []):
+            a = by_key.get(f.get("ask_task") or "")
+            if a is not None and a is not r and a["derived"].status in OPEN_TASK:
+                out.setdefault(a["task"]["key"], r["task"]["key"])
+    return {k: v for k, v in out.items() if v not in out}  # never a chain: a folded row holds no other
+
+
+def fold_card(card: dict, rows, fold: dict[str, str]) -> dict:
+    """An epic card past its folded question tasks (folded_asks): its progress leaves them out, its "needs your
+    input" questions name the merge task they fold into, and so does its Next step."""
+    if not fold:
+        return card
+    gone = [r for r in rows if r["task"]["key"] in fold]
+    p = card["progress"]
+    card["progress"] = {"done": p["done"] - sum(1 for r in gone if r["derived"].status == "done"),
+                        "total": p["total"] - len(gone)}
+    if card.get("needs_input"):
+        card["needs_input"] = [{**a, "task_key": fold.get(a["task_key"], a["task_key"])} for a in card["needs_input"]]
+    up = card.get("next_up")
+    if up and up["task_key"] in fold:
+        merge = next(r for r in rows if r["task"]["key"] == fold[up["task_key"]])
+        card["next_up"] = {**up, "task_key": merge["task"]["key"],
+                           "title": (merge["task"].get("goal") or "").strip() or merge["task"]["summary"]}
+    return card
+
+
 def _past_sent_reviews(row, d):
     """The board card's "needs your input" list leaves out a task's "PR #n waiting for your review" while his Merge,
     Close or Send back is with its agent (loopboard#57), as the epic page does; with nothing left to answer, the card
@@ -448,10 +493,24 @@ def _note(task, derived) -> dict:
         return {}
     out = {"note": json.loads(raw) if isinstance(raw, str) else raw} if raw else {}
     # A Merge, Close or Send back its agent has not acted on yet (PENDING_SQL, loopboard#57), on the same terms.
-    sent = task.get("pending_flight")
-    if sent:
-        out["pending"] = json.loads(sent) if isinstance(sent, str) else sent
+    if (sent := pending_of(task)) is not None:
+        out["pending"] = sent
     return out
+
+
+def pending_of(task) -> dict | None:
+    """The task's review action in flight (PENDING_SQL) as views carry it: {kind, state, runner, at}, plus
+    `follow_ups` (oldest first) only when an agent asked something after it; None with none or when not read."""
+    raw = task.get("pending_flight")
+    if not raw:
+        return None
+    p = dict(json.loads(raw) if isinstance(raw, str) else raw)
+    ups = p.pop("follow_ups", None) or []
+    if isinstance(ups, str):
+        ups = json.loads(ups)
+    if ups:
+        p["follow_ups"] = sorted(ups, key=lambda f: (f["asked_at"], f["code"]))
+    return p
 
 
 def _agent(items, now) -> dict:
@@ -518,7 +577,8 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
     docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
     for row, d in shown:
         e = row["epic"]
-        cols[d.board_column].append(_card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince))
+        card = _card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince)
+        cols[d.board_column].append(fold_card(card, row["tasks"], folded_asks(row["tasks"])))
     out = []
     for c, label in COLUMNS:
         cards = sorted(cols[c], key=lambda x: x["id"])
@@ -538,12 +598,16 @@ async def project_epics(repo, *, project_key, now) -> dict | None:
         return None
     th = await thresholds(repo)
     out = []
-    for row in await load_epics(repo, project_key=project_key, with_parked=False):
+    for row in await load_epics(repo, project_key=project_key, with_parked=False, with_pending=True):
         e = row["epic"]
         d = _derive(row, now)
-        you = sum(1 for t in row["tasks"] if waits_on_you(t["task"], t["items"], t["derived"], now))
+        # a follow-up question folded into its merge task's row (loopboard#57 part 2) counts once, as that row
+        fold = folded_asks(row["tasks"])
+        you = sum(1 for t in row["tasks"] if t["task"]["key"] not in fold
+                  and waits_on_you(t["task"], t["items"], t["derived"], now))
+        card = fold_card({"progress": {"done": d.done, "total": d.total}}, row["tasks"], fold)
         out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": e["stage"],
-                    "progress": {"done": d.done, "total": d.total}, "on_you": you,
+                    "progress": card["progress"], "on_you": you,
                     "stalled": epic_stalled(e, row["items"], row["tasks"], d, now, th)})
     return {"project": {"key": p["key"], "name": p["name"]}, "epics": out,
             "open": sum(1 for e in out if e["column"] in OPEN_TASK)}
@@ -1287,9 +1351,12 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     card["next_up"] = epic_next(row["tasks"], skip_sent=True)
     # Since when it is stalled (#40): the time the stall pass stored, shown only while the epic reads as stalled.
     card["stalled_since"] = e["stalled_since"] if card["stalled"] else None
+    # An agent's follow-up question on a merge he sent folds into that task's row (loopboard#57 part 2, design A).
+    fold = folded_asks(row["tasks"])
+    fold_card(card, row["tasks"], fold)
     tasks = []
     for t in row["tasks"]:
-        if t["derived"].status == "canceled":
+        if t["derived"].status == "canceled" or t["task"]["key"] in fold:
             continue
         v = _view(t, now, th, dc, since, fsince)
         if (quiet := _no_progress_since(t, v, d, now)) is not None:
@@ -1413,10 +1480,10 @@ def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
 
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
                       changes="default"):
-    rows = await load_tasks(repo, keys=[key], with_docs=True)
+    rows = await load_tasks(repo, keys=[key], with_docs=True, with_pending=True)
     redirected = None
     if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
-        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True), key
+        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True, with_pending=True), key
     if not rows:
         return None
     row = rows[0]
@@ -1434,9 +1501,18 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
     # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
     # epics select this replaces read the hand-written line, which now comes with the task row).
-    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False,
-                                                      with_notes=True), skip_sent=True)
-                           if t["epic_id"] else None)
+    out["epic_next_up"] = None
+    if t["epic_id"]:
+        epic_rows = await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False, with_notes=True)
+        up = {"next_up": epic_next(epic_rows, skip_sent=True), "progress": {"done": 0, "total": 0}}
+        out["epic_next_up"] = fold_card(up, epic_rows, folded_asks(epic_rows))["next_up"]
+    # The questions an agent asked after his Merge, Close or Send back (loopboard#57 part 2, design A): the task page
+    # asks them in its Merge panel, each as its decision view (options, pick, context) with its own question task.
+    ups = (out.get("pending") or {}).get("follow_ups", [])
+    if ups:
+        views = {v["reply_code"]: v for v in await decision_views(
+            repo, "d.reply_code in (select value from json_each(?))", (json.dumps([f["code"] for f in ups]),))}
+        out["follow_ups"] = [{**views[f["code"]], "ask_task": f["ask_task"]} for f in ups if f["code"] in views]
     out["ask"] = await _detail_ask(repo, row, now, (dc["asks"].get(t["id"]) if "decision_ask" in out else None))
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
@@ -1531,10 +1607,21 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
         lanes.append(lane_of[eid])
     lane_of[None] = {"epic": None, "tasks": {c: [] for c in TASK_COLUMNS}}
     lanes.append(lane_of[None])
-    for row in await load_tasks(repo, project_id=p["id"], with_docs=True, with_notes=True):
+    rows = await load_tasks(repo, project_id=p["id"], with_docs=True, with_notes=True)
+    # A follow-up question folds into its merge task's card within the same epic (loopboard#57 part 2), as on the
+    # epic page: the lane's progress leaves it out.
+    by_epic: dict = {}
+    for row in rows:
+        by_epic.setdefault(row["task"]["epic_id"], []).append(row)
+    fold = {k: v for eid, rs in by_epic.items() if eid is not None for k, v in folded_asks(rs).items()}
+    for row in rows:
+        t = row["task"]
+        if t["key"] in fold and (lane := lane_of.get(t["epic_id"])) is not None and lane["epic"]:
+            lane["epic"]["progress"] = fold_card({"progress": lane["epic"]["progress"]}, [row], {t["key"]: ""})["progress"]
+    for row in rows:
         t, d = row["task"], row["derived"]
         lane = lane_of.get(t["epic_id"])
-        if lane is None or d.status not in TASK_COLUMNS:
+        if lane is None or d.status not in TASK_COLUMNS or t["key"] in fold:
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue

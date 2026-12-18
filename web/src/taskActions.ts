@@ -4,10 +4,13 @@
 import { sourceLine } from './bump'
 import { nowSeconds } from './format'
 import { nudgeClosed, nudgeShown } from './nudge'
-import { followUpOf, pendingLine, pendingSends } from './pendingSend'
+import { shortTime } from './brief'
+import { asksAbout, followUpOf, pendingLine, pendingSends } from './pendingSend'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
-import type { TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
+import type { Decision, TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
+
+export type FollowUpDecision = Decision & { ask_task: string | null }
 
 export type ActionId = 'nudge' | 'validate' | 'send_back' | 'revise' | 'merge' | 'close' | 'confirm' | 'confirm_linked'
   | 'move' | 'cancel'
@@ -34,6 +37,9 @@ export interface ActionPlan {
   // The newest Merge, Close or Send back its agent has not acted on yet (loopboard#57): the task waits on the agent,
   // so the panel no longer asks the review; null with none.
   pending: TaskPending | null
+  // The questions its agent asked after it (loopboard#57 part 2, design A), oldest first: the panel asks them, their
+  // options as its buttons, and the sent action leaves the row. Empty with none.
+  follow: FollowUpDecision[]
 }
 
 const CLOSED = new Set(['done', 'canceled'])
@@ -128,14 +134,23 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     list = [...status, nudge, validate]
   }
   // A review action in flight puts the review with the agent: the panel stops asking it (no amber, no question).
-  const pending = review ? sent[0] ?? null : null
-  const asks = (!!review && !pending) || awaiting
+  // A question its agent asked after it (the Worker's link rule) is his again: the panel asks that instead.
+  const sent0 = review ? sent[0] ?? null : null
+  const ups = sent0 && t.pending?.kind === sent0.kind ? t.pending.follow_ups ?? [] : []
+  const pending = sent0 && ups.length ? { ...sent0, follow_ups: ups } : sent0
+  const follow = (t.follow_ups ?? []).filter((d) => d.status === 'open' && ups.some((f) => f.code === d.reply_code))
+  if (follow.length) list = list.filter((a) => a.id !== pending!.kind)
+  const asks = (!!review && (!pending || follow.length > 0)) || awaiting
+  const asked = follow[0]?.asked_at ?? ups[0]?.asked_at
   return {
-    heading: asks ? ACTIONS.waiting : ACTIONS.heading(agent),
+    heading: follow.length ? ACTIONS.followUp(asksAbout(pending!), follow.map((d) => d.reply_code), asked ? shortTime(asked, now) : '')
+      : asks ? ACTIONS.waiting : ACTIONS.heading(agent),
     you: asks,
     pending,
-    row: list.slice(0, 2),
-    more: list.slice(2),
+    follow,
+    // Under a question the panel asks, one action stays in the row (design A): the rest are under More.
+    row: list.slice(0, follow.length ? 1 : 2),
+    more: list.slice(follow.length ? 1 : 2),
     cancel: { id: 'cancel', label: ACTIONS.label.cancel },
     // A cancel already on its way (queued or delivered, not yet acted on) is not sent twice.
     tellsOnCancel: kinds.includes('cancel') && !q!.messages.some((m) => m.kind === 'cancel' && m.state !== 'acted'),

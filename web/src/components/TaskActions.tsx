@@ -3,10 +3,12 @@ import { Ban, ChevronDown, ChevronUp, CircleCheck, GitMerge, GitPullRequestClose
   User } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
-import { TASK_COLUMNS } from '../format'
+import { nowSeconds, TASK_COLUMNS } from '../format'
 import { ACTIONS, QUEUE, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import { reasonsOf, type Action, type ActionId, type ActionPlan } from '../taskActions'
 import type { TaskDetailResponse, TaskMessagesResponse } from '../types'
+import { runnerName, sentStep } from '../pendingSend'
+import FollowUpAsk from './FollowUpAsk'
 import Menu from './Menu'
 import NudgeForm from './NudgeForm'
 import Panel from './Panel'
@@ -199,13 +201,28 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
       </div>
     )
   }
-  const title = question ? `${plan.heading} · ${question}` : plan.heading
+  const text = question ? `${plan.heading} · ${question}` : plan.heading
+  // A heading that names a question's code keeps each part whole when it wraps (never `D-` on one line, `12` on the next).
+  const title = plan.follow.length
+    ? <span>{text.split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="ta-nw">{part}</span></Fragment>)}</span>
+    : text
   return (
     <Panel title={plan.you ? <><User aria-hidden="true" />{title}</> : title} label="Actions" tone={plan.you ? 'you' : undefined}
       className="td-acts">
       <div className="panel-body">
+        {/* The agent's question after his Merge (loopboard#57 part 2, design A): the panel asks it first, as that
+            merge's next step, then the actions left. */}
+        {plan.pending && plan.follow.length > 0 && (
+          <div className="fu-step">
+            <p className="ta-step">{sentStep(plan.pending, nowSeconds())}</p>
+            {plan.follow.map((d) => (
+              <FollowUpAsk key={d.reply_code} decision={d} agent={runnerName(plan.pending!.runner)} onAnswered={onSent} onAuth={onAuth} />
+            ))}
+          </div>
+        )}
         <div className="ta-line ta-row" role="group" aria-label="Main actions">
-          {plan.row.map((a, i) => button(a, i === 0))}
+          {/* Under a question the panel asks, its recommended answer is the one main button. */}
+          {plan.row.map((a, i) => button(a, i === 0 && !plan.follow.length))}
           {(plan.more.length > 0 || plan.cancel) && (
             <button type="button" className="btn g ta-btn" aria-expanded={more} onClick={() => setMore(!more)}>
               {more ? ACTIONS.less : ACTIONS.more}{more ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
@@ -233,7 +250,8 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
         ))}
         {error && <p className="ta-why nudge-refused" role="alert">{error}</p>}
         {/* Where a send goes, once: not while a reason above already says it, nor under an open note (it has its own). */}
-        {plan.hint && open !== 'nudge' && why.length === 0 && !error && <p className="ta-hint">{plan.hint}</p>}
+        {/* Not under a question the panel asks (design A): its line already says where the Merge went. */}
+        {plan.hint && open !== 'nudge' && why.length === 0 && !error && !plan.follow.length && <p className="ta-hint">{plan.hint}</p>}
       </div>
     </Panel>
   )

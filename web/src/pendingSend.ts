@@ -36,10 +36,13 @@ const WORD: Record<PendingKind, string> = { merge: 'Merge', close: 'Close', send
 // A pull request's tag on the task page while his action on it is with the agent, in place of "Your review".
 export const SENT_TAG: Record<PendingKind, string> = { merge: 'Merge sent', close: 'Close sent', send_back: 'Sent back' }
 
-// A row's Merge, Close or Send back is still with its agent and nothing was asked on the task since: the review it
-// answered is not his turn any more. A question asked after it (a follow-up) is.
+// A row's Merge, Close or Send back is still with its agent and nothing was asked since, on the task or its pull
+// request: the review it answered is not his turn any more. A question asked after it (a follow-up) is.
 export const sentToAgent = (t: { pending?: TaskPending; decision_ask?: { asked_at: number } }): boolean =>
-  !!t.pending && (t.decision_ask?.asked_at ?? 0) <= t.pending.at
+  !!t.pending && !t.pending.follow_ups?.length && (t.decision_ask?.asked_at ?? 0) <= t.pending.at
+
+// What the agent's follow-up question is about (loopboard#57 part 2, design A): `Hermes asks about your Merge`.
+export const asksAbout = (p: TaskPending) => `${runnerName(p.runner)} asks about your ${WORD[p.kind]}`
 
 // A task's "needs your input" (its asks and the `blocked_needs_input` flag) past a review already sent: the "PR #n
 // waiting for your review" ask goes, as on the epic page and the board's epic card; with nothing left, so does the
@@ -55,9 +58,13 @@ export const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
 export interface FollowUp { reply_code: string; question: string; asked_at: number }
 
-// The decision asked on the task after the send (the agent's follow-up question), else null.
-export const followUpOf = (p: TaskPending, asked: FollowUp | null | undefined): FollowUp | null =>
-  asked && asked.asked_at > p.at ? asked : null
+// The agent's follow-up question: the oldest the Worker linked to the send (on the task or its pull request), else
+// the decision asked on the task after it; null with none.
+export function followUpOf(p: TaskPending, asked: FollowUp | null | undefined): FollowUp | null {
+  const f = p.follow_ups?.[0]
+  if (f) return { reply_code: f.code, question: f.question, asked_at: f.asked_at }
+  return asked && asked.asked_at > p.at ? asked : null
+}
 
 // The one line (the disabled action's reason, the epic row's sign): `Merge sent to Hermes at 18:51 · waiting for its
 // answer`; still queued, it says the runner has not picked it up; with a question asked on the task since, it names
@@ -69,8 +76,14 @@ export function pendingLine(p: TaskPending, now: number, asked: FollowUp | null 
   return `${SENT[p.kind]} ${who} ${sentWhen(p.at, now)} · ${wait}`
 }
 
-// The brief's Next while it is in flight: the runner's pill, then this.
-export function pendingNext(p: TaskPending, now: number): string {
-  const verb = p.state === 'queued' ? 'picks up' : 'answers'
-  return `${verb} your ${WORD[p.kind]}, sent ${sentWhen(p.at, now)}`
+// The brief's Next while it is in flight: the runner's pill, then this. When it went is said once, in the Actions
+// panel's line under it (loopboard#57 part 2).
+export function pendingNext(p: TaskPending): string {
+  return `${p.state === 'queued' ? 'picks up' : 'answers'} your ${WORD[p.kind]}`
+}
+
+// The Actions panel's line over a follow-up question: `Merge sent to Hermes at 18:51 · delivered` (the question's own
+// time is in the panel's heading).
+export function sentStep(p: TaskPending, now: number): string {
+  return `${SENT[p.kind]} ${runnerName(p.runner)} ${sentWhen(p.at, now)} · ${p.state === 'queued' ? 'not picked up yet' : 'delivered'}`
 }

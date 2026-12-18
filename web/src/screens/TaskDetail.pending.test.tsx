@@ -77,7 +77,7 @@ it('test_a_delivered_merge_is_not_offered_again_and_says_it_waits_for_its_answer
     expect(screen.queryByText('Merge PR shop#14?')).toBeNull()
     // the brief's Next names who has it
     const next = screen.getByText('Next').closest('.brief-row')!
-    expect(next.textContent).toBe('NextHermes answers your Merge, sent at 18:51')
+    expect(next.textContent).toBe('NextHermes answers your Merge') // when it went is said once, in the panel
     expect(prTags()).toEqual([['Merge sent', 'prtag tone-draft']])
     expect(document.body.textContent).not.toContain('Your review')
     expect(document.body.textContent).not.toContain('(Waiting on you, above)') // nor the Activity's ask row
@@ -109,7 +109,7 @@ it('test_a_follow_up_question_after_the_merge_is_named_in_its_place', async () =
   const p = await actionsPanel()
   await waitFor(() => expect(button(p, 'Merge').disabled).toBe(true))
   expect(reasons(p)).toEqual(['Merge sent to Hermes at 18:51 · Hermes asked you D-12 at 18:53'])
-  expect(screen.getByText('Next').closest('.brief-row')!.textContent).toBe(`NextYou D-12: ${q}`)
+  expect(screen.getByText('Next').closest('.brief-row')!.textContent).toBe('NextYou answer D-12 in Actions below')
   expect(prTags()).toEqual([['Merge sent', 'prtag tone-draft']]) // the question does not bring Your review back
 })
 
