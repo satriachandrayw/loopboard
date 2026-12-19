@@ -122,21 +122,26 @@ async def _tasks_by_key(repo, keys) -> dict:
     return out
 
 
+# Per project, its highest task seq (keys that moved away, key_redirects, still count, so a project never reuses one),
+# then its open tasks with refs, oldest first. Each project's highest seq is one index read (#56): the last entry of
+# tasks (project_id, seq) and of key_redirects_seq; a project with neither gives no row. The refs rows come from the
+# partial index tasks_refs, which the `refs != '[]'` term names. `{q}`: one `?` per project id, used twice.
+REFS_AND_SEQS_SQL = (
+    "select 'seq' as kind, project_id, m, null as id, null as key, null as epic_id, null as refs from ("
+    "select p.id as project_id, (select max(x) from (select max(seq) as x from tasks where project_id = p.id "
+    "union all select max(seq) from key_redirects k where k.subject_type = 'task' and k.project_id = p.id)) as m "
+    "from projects p where p.id in ({q})) where m is not null "
+    "union all select 'ref', project_id, null, id, key, epic_id, refs from tasks "
+    "where status != 'canceled' and refs != '[]' and project_id in ({q}) order by id")
+
+
 async def _refs_and_seqs(repo, project_ids) -> tuple[dict[int, list], dict[int, int]]:
     """One select per 49 projects: per project (pattern, task) for each ref of its open tasks
     (oldest task first), and the highest task seq."""
     refs: dict[int, list] = {}
     seqs: dict[int, int] = {}
     for part in chunks(sorted(project_ids), 49):
-        q = _qs(len(part))
-        for r in await repo.query(
-                # Keys that moved away (key_redirects) still count, so a project never reuses one.
-                "select 'seq' as kind, project_id, max(seq) as m, null as id, null as key, null as epic_id, "
-                "null as refs from (select project_id, seq from tasks union all select project_id, seq "
-                f"from key_redirects where subject_type = 'task') where project_id in ({q}) group by project_id "
-                "union all select 'ref', project_id, null, id, key, epic_id, refs from tasks "
-                f"where status != 'canceled' and refs != '[]' and project_id in ({q}) order by id",
-                [*part, *part]):
+        for r in await repo.query(REFS_AND_SEQS_SQL.format(q=_qs(len(part))), [*part, *part]):
             if r["kind"] == "seq":
                 seqs[r["project_id"]] = r["m"] or 0
             else:
@@ -537,9 +542,13 @@ def _by_title_key(key, *, tasks, epics, project_id, out):
 CLAIMED_SQL = (
     "select i.id, i.source, i.external_id, i.filing, i.project_id, i.epic_id, i.task_id, "
     "t.key as task_key, t.project_id as task_project_id, t.epic_id as task_epic_id, t.status as task_status, "
-    "o.source as origin_source from items i left join tasks t on t.id = i.task_id "
-    "left join items o on o.id = t.origin_item_id "
-    "where i.source || ':' || i.external_id in (select value from json_each(?))")
+    "o.source as origin_source "
+    # Driven from the list (#56): each `<source>:<external_id>` is one lookup on the items key. Matching the glued
+    # `i.source || ':' || i.external_id` read every item. `distinct`, so a ref sent twice still gives one row.
+    "from (select distinct value from json_each(?)) j cross join items i "
+    "on i.source = substr(j.value, 1, instr(j.value, ':') - 1) "
+    "and i.external_id = substr(j.value, instr(j.value, ':') + 1) "
+    "left join tasks t on t.id = i.task_id left join items o on o.id = t.origin_item_id")
 
 
 async def _claimed(repo, refs) -> dict:
