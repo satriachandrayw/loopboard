@@ -1,7 +1,9 @@
-# Loopboard CI/CD on the Woodpecker server. Every push runs the test gate and the local acceptance
-# check; a push to main that passes both deploys to production (scripts/deploy-ci.sh), applying any
-# pending D1 migration first. Pull requests never run here (the project does not allow them).
-# Deploy secrets are push-only and limited to the pinned step image; the clone uses a read-only key.
+# Loopboard checks on the Woodpecker server. Every push runs the test gate and the local acceptance
+# check; a push to development then uploads a preview version (scripts/preview-ci.sh).
+# Production deploys of main run on GitHub Actions (.github/workflows/ci.yml), not here, so this
+# server's copy of the deploy config can never ship to production.
+# Pull requests never run here (the project does not allow them).
+# Preview secrets are push-only; the clone uses a read-only key.
 
 when:
   - event: [push, manual]
@@ -60,21 +62,3 @@ steps:
       # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
       - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
       - bash scripts/preview-ci.sh
-
-  - name: deploy
-    image: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
-    depends_on: [acceptance]
-    when:
-      - event: push
-        branch: main
-    environment:
-      CLOUDFLARE_API_TOKEN:
-        from_secret: cloudflare_api_token
-      WRANGLER_LOCAL:
-        from_secret: loopboard_wrangler_local
-      LOOPBOARD_READ_TOKEN:
-        from_secret: loopboard_read_token
-    commands:
-      # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
-      - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
-      - bash scripts/deploy-ci.sh
