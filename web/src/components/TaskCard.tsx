@@ -5,6 +5,7 @@ import { DECISION_OPEN_MANY, DECISION_OPEN_ONE } from '../decisionCopy'
 import { evidenceLabel } from '../evidence'
 import { ageSince, FLAG_TEXT, initials, linksText, onYou as waitsOnYou, parkedText, quietWait, RED_FLAGS, taskHref, waitKind, who } from '../format'
 import { projectBadgeColor } from '../labelColor'
+import { pastSentReview, sentToAgent } from '../pendingSend'
 import type { DecisionAsk as DecisionAskView, TaskView } from '../types'
 import { waitLabel, waitTail } from '../waitLabel'
 import CardGoal from './CardGoal'
@@ -44,7 +45,7 @@ function linksLine(task: TaskView): string {
   return task.refs.length ? `${base} · ref ${task.refs.join(', ')}` : base
 }
 
-function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
+export function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number }) {
   if (task.status === 'done') {
     const age = ageSince(task.last_activity_at, nowSeconds)
     return age ? <span className="wait-done">{`done ${age}`}</span> : null
@@ -72,6 +73,8 @@ function Waiting({ task, nowSeconds }: { task: ParkedTask; nowSeconds: number })
   if (!kind) return null
   // A stored human waiter with no question of its own is not "on you" (quiet board): say what it waits for.
   if (kind === 'human' && !waitsOnYou(task)) return <span className="wait-quiet">{quietWait(task.flags)}</span>
+  // His Merge, Close or Send back is with its agent (loopboard#57): the card's sign says so, and nothing here is his.
+  if (kind === 'human' && sentToAgent(task)) return null
   return (
     <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>
       {`${who(task.waiting_on)}${age ? ' · ' : ''}`}
@@ -105,7 +108,10 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
   // The goal is the task's own field: it is never derived from the description.
   const goal = task.goal?.trim() ?? ''
   const labels = task.labels ?? []
-  const onYou = waitsOnYou(task)
+  // A Merge, Close or Send back he sent is with its agent (loopboard#57): not his turn until a question is asked after it.
+  const onYou = waitsOnYou(task) && !sentToAgent(task)
+  // ...and its "PR #n waiting for your review" (with the "needs you" chip, when nothing else is asked) goes too.
+  const { flags, needs_input: asks } = pastSentReview(task)
   const stalled = Boolean(task.stalled && !task.parked)
   const badge = projectBadgeColor(task.project_key)
   // The epic row's sign (#37), where the card does not already say it in the same words.
@@ -154,7 +160,7 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
       </div>
       {task.decision_ask ? <DecisionAsk ask={task.decision_ask} />
         : (task.decisions_open ?? 0) > 0 && <p className="decisions-open">{task.decisions_open === 1 ? DECISION_OPEN_ONE : DECISION_OPEN_MANY.replace('{n}', String(task.decisions_open))}</p>}
-      {(task.owner || onYou || stalled || task.flags.length > 0) && (
+      {(task.owner || onYou || stalled || flags.length > 0) && (
         <div className="foot">
           {task.owner && (
             <span className="who">
@@ -164,14 +170,14 @@ export default function TaskCard({ task, nowSeconds, draggable, epicTitle }: Pro
           )}
           {onYou && <span className="flag flag-you">On you</span>}
           {stalled && <span className="flag flag-stalled">Stalled</span>}
-          {task.flags.map((f) => (
+          {flags.map((f) => (
             <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>
               {FLAG_TEXT[f] ?? f.replaceAll('_', ' ')}
             </span>
           ))}
         </div>
       )}
-      {task.flags.includes('blocked_needs_input') && <NeedsInput asks={task.needs_input} keys={false} />}
+      {flags.includes('blocked_needs_input') && <NeedsInput asks={asks} keys={false} />}
     </article>
   )
 }

@@ -210,6 +210,12 @@ async def test_100_decisions_linking_across_projects_keep_the_d1_budget(client_f
     counter.calls = 0
     r = await post(client_for, app, t, batch(100, "d", True))
     assert r.status_code == 200 and r.json()["decisions_created"] == 100, r.text
-    assert counter.calls <= plain + 3, (counter.calls, plain)
+    # The 75 open asks name OTHER-1, so their tasks are made in OTHER (#54) and join OTHER-E1 (#44): that one epic
+    # is recomputed, four more calls (epic, tasks, items, and its write as its column moves), the same for 1
+    # decision or 100.
+    assert counter.calls <= plain + 3 + 4, (counter.calls, plain)
+    homes = await repo.query("select p.key, count(*) as n from tasks t join projects p on p.id = t.project_id "
+                             "where t.reply_code is not null group by p.key")
+    assert {x["key"]: x["n"] for x in homes} == {"DEMO": 100, "OTHER": 75}  # the plain asks stay in DEMO
     linked = await repo.query("select link_how, count(*) as n from decisions group by link_how order by link_how")
     assert {x["link_how"]: x["n"] for x in linked} == {"card_id": 25, "task": 50, "text": 25}

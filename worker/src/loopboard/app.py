@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 from fastapi import FastAPI, Request
@@ -32,7 +33,7 @@ class ApiHeaders:
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
-              nudge_enabled=None, bump_agents=None) -> FastAPI:
+              nudge_enabled=None, bump_agents=None, telegram_topic_url=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -48,6 +49,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.obsidian = obsidian
     app.state.nudge_enabled = nudge_enabled
     app.state.bump_agents = bump_agents
+    app.state.telegram_topic_url = telegram_topic_url
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -60,6 +62,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
             out["nudge_enabled"] = True  # only while switched on, so the off response is the one before the nudge
         if get_bump_agents(request) is not None:
             out["bump_enabled"] = True  # the same for the bump box (issue #30)
+        topic_url = get_telegram_topic_url(request)
+        if topic_url:
+            out["telegram_topic_url"] = topic_url  # only when set: where a Telegram topic's link starts
         return out
 
     from loopboard.routes import ingest as ingest_routes
@@ -170,6 +175,24 @@ def get_obsidian(request) -> tuple[str, str]:
         return v.strip() if isinstance(v, str) else ""
 
     return var("OBSIDIAN_VAULT"), var("OBSIDIAN_PREFIX")
+
+
+TOPIC_URL_RE = re.compile(r"https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*")
+
+
+def parse_topic_url(value) -> str:
+    """TELEGRAM_TOPIC_URL as the start of a topic link (`https://t.me/c/<chat>`; a topic's thread id is added after a
+    slash), or "" when unset or not a plain https URL. The chat is private config, so it stays out of this repo."""
+    v = value.strip().rstrip("/") if isinstance(value, str) else ""
+    return v if TOPIC_URL_RE.fullmatch(v) else ""
+
+
+def get_telegram_topic_url(request) -> str:
+    """Where a decision's Telegram topic links to (LOOPBOARD-181); "" (no link) unless TELEGRAM_TOPIC_URL is set."""
+    override = getattr(request.app.state, "telegram_topic_url", None)
+    if override is not None:
+        return parse_topic_url(override)
+    return parse_topic_url(getattr(request.scope.get("env"), "TELEGRAM_TOPIC_URL", None))
 
 
 def parse_since(value) -> int | None:

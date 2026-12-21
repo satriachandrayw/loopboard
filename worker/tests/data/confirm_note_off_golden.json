@@ -1,0 +1,6890 @@
+{
+ "nudge=None bump=False": {
+  "health": {
+   "ok": true,
+   "principal": "owner@example.com",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": ""
+  },
+  "before": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  },
+  "POST comment unlinked": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment card": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment paper": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment ghost": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment human": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment confirmed": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "after": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  }
+ },
+ "nudge=True bump=False": {
+  "health": {
+   "ok": true,
+   "principal": "owner@example.com",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": "",
+   "nudge_enabled": true
+  },
+  "before": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  },
+  "POST comment unlinked": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment card": [
+   201,
+   {
+    "id": 1,
+    "runner": "hermes",
+    "kind": "comment",
+    "target": "kanban:t_9",
+    "pr": null,
+    "pr_url": null,
+    "relay": null,
+    "task_key": "DEMO-2",
+    "task_summary": "Card work",
+    "decision_code": null,
+    "text": "The empty state is still missing.",
+    "created_by": "human:owner@example.com",
+    "created_at": 1800000000,
+    "delivered_at": null,
+    "delivered_evidence": null,
+    "acted_at": null,
+    "acted_evidence": null,
+    "reply": null,
+    "task_criteria": [
+     "w"
+    ],
+    "state": "queued"
+   }
+  ],
+  "POST comment paper": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment ghost": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment human": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "POST comment confirmed": [
+   409,
+   {
+    "detail": "no_runner"
+   }
+  ],
+  "after": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": [
+     {
+      "id": 1,
+      "runner": "hermes",
+      "kind": "comment",
+      "target": "kanban:t_9",
+      "pr": null,
+      "pr_url": null,
+      "relay": null,
+      "task_key": "DEMO-2",
+      "task_summary": "Card work",
+      "decision_code": null,
+      "text": "The empty state is still missing.",
+      "created_by": "human:owner@example.com",
+      "created_at": 1800000000,
+      "delivered_at": null,
+      "delivered_evidence": null,
+      "acted_at": null,
+      "acted_evidence": null,
+      "reply": null,
+      "task_criteria": [
+       "w"
+      ],
+      "state": "queued"
+     }
+    ]
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [
+     {
+      "id": 1,
+      "at": 1800000000,
+      "actor": "owner@example.com",
+      "via": "api",
+      "subject_type": "task",
+      "subject_id": 2,
+      "kind": "task.message_queued",
+      "payload": {
+       "kind": "comment",
+       "message": 1,
+       "runner": "hermes",
+       "target": "kanban:t_9"
+      }
+     }
+    ],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 1,
+    "activity": [
+     {
+      "type": "event",
+      "id": 1,
+      "at": 1800000000,
+      "actor": "owner@example.com",
+      "via": "api",
+      "subject_type": "task",
+      "subject_id": 2,
+      "kind": "task.message_queued",
+      "payload": {
+       "kind": "comment",
+       "message": 1,
+       "runner": "hermes",
+       "target": "kanban:t_9"
+      },
+      "message": {
+       "kind": "comment",
+       "text": "The empty state is still missing.",
+       "runner": "hermes",
+       "delivered_at": null,
+       "acted_at": null,
+       "reply": null
+      }
+     }
+    ],
+    "last": {
+     "type": "event",
+     "id": 1,
+     "at": 1800000000,
+     "actor": "owner@example.com",
+     "via": "api",
+     "subject_type": "task",
+     "subject_id": 2,
+     "kind": "task.message_queued",
+     "payload": {
+      "kind": "comment",
+      "message": 1,
+      "runner": "hermes",
+      "target": "kanban:t_9"
+     },
+     "message": {
+      "kind": "comment",
+      "text": "The empty state is still missing.",
+      "runner": "hermes",
+      "delivered_at": null,
+      "acted_at": null,
+      "reply": null
+     }
+    }
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000,
+         "note": {
+          "state": "queued",
+          "runner": "hermes",
+          "at": 1800000000
+         }
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  }
+ },
+ "nudge=None bump=True": {
+  "health": {
+   "ok": true,
+   "principal": "owner@example.com",
+   "answer_enabled": false,
+   "obsidian_vault": "",
+   "obsidian_prefix": "",
+   "bump_enabled": true
+  },
+  "before": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  },
+  "POST comment unlinked": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment card": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment paper": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment ghost": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment human": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "POST comment confirmed": [
+   409,
+   {
+    "detail": "nudge_off"
+   }
+  ],
+  "after": {
+   "GET messages unlinked": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task unlinked": {
+    "id": 1,
+    "key": "DEMO-1",
+    "type": "task",
+    "summary": "Fix the copy",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages card": {
+    "runner": "hermes",
+    "target": "kanban:t_9",
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task card": {
+    "id": 2,
+    "key": "DEMO-2",
+    "type": "task",
+    "summary": "Card work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [
+     {
+      "id": 1,
+      "ref": "kanban:t_9",
+      "source": "kanban",
+      "external_id": "t_9",
+      "title": "t",
+      "url": null,
+      "status_category": "canceled",
+      "category": "canceled",
+      "owner": null,
+      "waiting_on": "agent:a",
+      "next_step": null,
+      "last_activity_at": 1800000000,
+      "merged_at": null,
+      "live_at": null,
+      "filing": "epic",
+      "stalled": false,
+      "format_missing": []
+     }
+    ],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages paper": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task paper": {
+    "id": 3,
+    "key": "DEMO-3",
+    "type": "task",
+    "summary": "Paper work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:planner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages ghost": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task ghost": {
+    "id": 4,
+    "key": "DEMO-4",
+    "type": "task",
+    "summary": "Ghost work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:ghostbot",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages human": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task human": {
+    "id": 5,
+    "key": "DEMO-5",
+    "type": "task",
+    "summary": "Mine",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "review",
+    "flags": [
+     "awaiting_confirmation"
+    ],
+    "reason": "Done by an agent; waiting for a human to confirm",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "human:owner",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": true,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [
+     "design",
+     "plan",
+     "pr_or_artifact"
+    ],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [
+     "goal",
+     "type",
+     "description_plain",
+     "done_plain"
+    ],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": {
+     "stage": "review",
+     "missing": [
+      "design",
+      "plan",
+      "pr_or_artifact"
+     ],
+     "checks": [
+      {
+       "rule": "design",
+       "ok": false
+      },
+      {
+       "rule": "plan",
+       "ok": false
+      },
+      {
+       "rule": "pr_or_artifact",
+       "ok": false
+      }
+     ],
+     "exempt": [
+      {
+       "rule": "tracker",
+       "why": "no_repo"
+      }
+     ]
+    },
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": null,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": {
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false
+    },
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "GET messages confirmed": {
+    "runner": null,
+    "target": null,
+    "tracked_only": false,
+    "source_url": null,
+    "review": null,
+    "can_send": true,
+    "messages": []
+   },
+   "GET task confirmed": {
+    "id": 6,
+    "key": "DEMO-6",
+    "type": "task",
+    "summary": "Old work",
+    "description": "d",
+    "done_when": "w",
+    "acceptance_criteria": [
+     "w"
+    ],
+    "end_check": null,
+    "goal": null,
+    "labels": [],
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "status": "done",
+    "flags": [],
+    "reason": "Moved by hand",
+    "priority": "medium",
+    "owner": "owner",
+    "waiting_on": "agent:builder",
+    "waiting_since": 1800000000,
+    "stalled": false,
+    "parked": false,
+    "in_backlog": false,
+    "waits_on_you": false,
+    "refs": [],
+    "reporter": "tester",
+    "links_summary": {},
+    "evidence_missing": [],
+    "change_type": null,
+    "change_class": null,
+    "change_type_source": null,
+    "change_type_confidence": null,
+    "format_missing": [],
+    "likely_duplicate_of": null,
+    "last_activity_at": 1800000000,
+    "docs": [],
+    "epic_docs": [],
+    "work_kind": null,
+    "evidence": null,
+    "merged_into": null,
+    "created_at": 1,
+    "updated_at": 1,
+    "done_confirmed_at": 5,
+    "question": null,
+    "answer_how": null,
+    "reply_code": null,
+    "ask_kind": null,
+    "not_before": null,
+    "epic_next_step": null,
+    "epic_next_up": null,
+    "ask": null,
+    "links": [],
+    "events": [],
+    "decisions": [],
+    "sync_hidden": 0,
+    "activity_total": 0,
+    "activity": [],
+    "last": null
+   },
+   "needs-you": [
+    {
+     "kind": "task",
+     "id": 1,
+     "ref": "DEMO-1",
+     "title": "Fix the copy",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 2,
+     "ref": "DEMO-2",
+     "title": "Card work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:builder",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 3,
+     "ref": "DEMO-3",
+     "title": "Paper work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:planner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 4,
+     "ref": "DEMO-4",
+     "title": "Ghost work",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "agent:ghostbot",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    },
+    {
+     "kind": "task",
+     "id": 5,
+     "ref": "DEMO-5",
+     "title": "Mine",
+     "project_key": "DEMO",
+     "epic_key": "DEMO-E1",
+     "url": null,
+     "waiting_on": "human:owner",
+     "waiting_since": 1800000000,
+     "reasons": [
+      "waiting on you",
+      "awaiting your confirmation"
+     ],
+     "ask_kind": "confirm",
+     "question": "The agent says this is done. Is it?",
+     "answer_how": "Press Confirm done, or tell your agent what is missing.",
+     "reply_code": null,
+     "auto": true,
+     "missing_question": false,
+     "context": "d",
+     "items": null,
+     "decision": null
+    }
+   ],
+   "board": {
+    "project": "DEMO",
+    "columns": [
+     "todo",
+     "in_progress",
+     "review",
+     "done"
+    ],
+    "lanes": [
+     {
+      "epic": {
+       "key": "DEMO-E1",
+       "title": "E",
+       "progress": {
+        "done": 1,
+        "total": 6
+       }
+      },
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [
+        {
+         "id": 1,
+         "key": "DEMO-1",
+         "type": "task",
+         "summary": "Fix the copy",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 2,
+         "key": "DEMO-2",
+         "type": "task",
+         "summary": "Card work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 3,
+         "key": "DEMO-3",
+         "type": "task",
+         "summary": "Paper work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:planner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 4,
+         "key": "DEMO-4",
+         "type": "task",
+         "summary": "Ghost work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:ghostbot",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        },
+        {
+         "id": 5,
+         "key": "DEMO-5",
+         "type": "task",
+         "summary": "Mine",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "review",
+         "flags": [
+          "awaiting_confirmation"
+         ],
+         "reason": "Done by an agent; waiting for a human to confirm",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "human:owner",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": true,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [
+          "design",
+          "plan",
+          "pr_or_artifact"
+         ],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [
+          "goal",
+          "type",
+          "description_plain",
+          "done_plain"
+         ],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ],
+       "done": [
+        {
+         "id": 6,
+         "key": "DEMO-6",
+         "type": "task",
+         "summary": "Old work",
+         "description": "d",
+         "done_when": "w",
+         "acceptance_criteria": [
+          "w"
+         ],
+         "end_check": null,
+         "goal": null,
+         "labels": [],
+         "project_key": "DEMO",
+         "epic_key": "DEMO-E1",
+         "status": "done",
+         "flags": [],
+         "reason": "Moved by hand",
+         "priority": "medium",
+         "owner": "owner",
+         "waiting_on": "agent:builder",
+         "waiting_since": 1800000000,
+         "stalled": false,
+         "parked": false,
+         "in_backlog": false,
+         "waits_on_you": false,
+         "refs": [],
+         "reporter": "tester",
+         "links_summary": {},
+         "evidence_missing": [],
+         "change_type": null,
+         "change_class": null,
+         "change_type_source": null,
+         "change_type_confidence": null,
+         "format_missing": [],
+         "likely_duplicate_of": null,
+         "last_activity_at": 1800000000
+        }
+       ]
+      }
+     },
+     {
+      "epic": null,
+      "tasks": {
+       "todo": [],
+       "in_progress": [],
+       "review": [],
+       "done": []
+      }
+     }
+    ]
+   }
+  }
+ }
+}

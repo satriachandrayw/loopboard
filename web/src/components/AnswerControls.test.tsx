@@ -2,10 +2,10 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AnswerBox from './AnswerBox'
-import AnswerControls from './AnswerControls'
+import AnswerControls, { SEND_TIMEOUT_MS } from './AnswerControls'
 import DecisionRow from './DecisionRow'
 import { resetAnswerFlag } from '../answerFlag'
-import { ANSWER_AT, ANSWER_POSTED_TO } from '../decisionCopy'
+import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO } from '../decisionCopy'
 import { json, posts, stubApi, urls } from '../test/api'
 import type { Decision } from '../types'
 
@@ -41,13 +41,53 @@ it('shows no controls when the decision is not open', async () => {
   expect(container.querySelector('form')).toBeNull()
 })
 
-it('hides the controls when the route answers 404', async () => {
+it('a 404 on send says the answer is not saved instead of quietly hiding the form (loopboard#58)', async () => {
   const f = stub({ 'POST /api/decisions/D-1/answer': json({ detail: 'not found' }, 404) })
   const { container } = render(<AnswerControls code="D-1" />)
   await userEvent.click(await screen.findByLabelText('b) JSON'))
   await userEvent.click(send())
-  await waitFor(() => expect(container.innerHTML).toBe(''))
+  expect((await screen.findByRole('alert')).textContent).toBe(ANSWER.gone)
+  expect(container.querySelector('form')).toBeNull()
+  expect(screen.queryByRole('status')).toBeNull()
   expect(posts(f)).toHaveLength(1)
+})
+
+// A failed send never looks saved (loopboard#58): each keeps the form and his pick, says why, and calls no onAnswered.
+for (const [name, reply, line] of [
+  ['a server error', () => json({ detail: 'boom' }, 500), ANSWER.failed],
+  ['a lost sign-in', () => json({}, 401), ANSWER.signedOut],
+  ['a 200 that is not the saved decision', () => json({ ok: true }), ANSWER.failed],
+  ['a 200 that still reads open', () => json(dec()), ANSWER.failed],
+  ['a network failure', () => Promise.reject(new TypeError('Failed to fetch')), ANSWER.failed],
+] as const) {
+  it(`${name} says the answer did not save and keeps the form`, async () => {
+    const onAnswered = vi.fn()
+    stub({ 'POST /api/decisions/D-1/answer': reply })
+    render(<AnswerControls code="D-1" onAnswered={onAnswered} />)
+    await userEvent.click(await screen.findByLabelText('b) JSON'))
+    await userEvent.click(send())
+    expect((await screen.findByRole('alert')).textContent).toBe(line)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect((screen.getByLabelText('b) JSON') as HTMLInputElement).checked).toBe(true)
+    expect((send() as HTMLButtonElement).disabled).toBe(false)
+    expect(onAnswered).not.toHaveBeenCalled()
+  })
+}
+
+it('a send with no reply in time says it may not be saved', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    stub({ 'POST /api/decisions/D-1/answer': () => new Promise<Response>(() => {}) })
+    render(<AnswerControls code="D-1" />)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(await screen.findByLabelText('b) JSON'))
+    await user.click(send())
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 10)
+    expect((await screen.findByRole('alert')).textContent).toBe(ANSWER.timeout)
+    expect(screen.queryByRole('status')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('selecting an option sends nothing', async () => {

@@ -5,10 +5,14 @@ import AskedIn from './AskedIn'
 import DecisionContext from './DecisionContext'
 import DecisionRow from './DecisionRow'
 import { resetAnswerFlag } from '../answerFlag'
+import { resetTopicUrl, topicHref } from '../topicLinks'
 import { askedInText } from '../decisionCopy'
 import type { Ask, Decision } from '../types'
 
-beforeEach(() => resetAnswerFlag())
+beforeEach(() => {
+  resetAnswerFlag()
+  resetTopicUrl()
+})
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -72,4 +76,39 @@ it('the task page question card says where it was asked, even with no context', 
   } as unknown as Ask
   const { container } = render(<AnswerBox ask={ask} controls={false} title="Question" />)
   expect(within(container).getAllByText('Asked by the Orca worker “Build the export”')).toHaveLength(1)
+})
+
+// LOOPBOARD-181: a Telegram topic links to the topic when the Worker gives the link's start.
+const health = (body: object) => vi.fn(async (url: string) =>
+  new Response(JSON.stringify(String(url).endsWith('/api/health') ? body : {}), { status: 200 }))
+
+it('a Telegram topic links to the topic when the Worker gives the link start', async () => {
+  const fetch = health({ ok: true, telegram_topic_url: 'https://t.me/c/123' })
+  vi.stubGlobal('fetch', fetch)
+  render(<AskedIn decision={dec({ asked_in: { kind: 'telegram', name: 'Owner desk', topic: '501' } })} />)
+  const link = await screen.findByRole('link', { name: /Asked in the Telegram topic “Owner desk”/ })
+  expect(link.getAttribute('href')).toBe('https://t.me/c/123/501')
+  expect(link.getAttribute('target')).toBe('_blank')
+})
+
+it('without the link start, or for a place with no web address, the line stays text and reads nothing', async () => {
+  const fetch = health({ ok: true })
+  vi.stubGlobal('fetch', fetch)
+  render(<AskedIn decision={dec({ asked_in: { kind: 'telegram', name: 'Machine', topic: '1747' } })} />)
+  expect(await screen.findByText('Asked in the Telegram topic “Machine”')).toBeTruthy()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  expect(screen.queryByRole('link')).toBeNull()
+  cleanup()
+  fetch.mockClear()
+  render(<AskedIn decision={dec({ asked_in: { kind: 'orca_chat', name: 'Home' } })} />)
+  expect(screen.getByText('Asked in the Orca chat “Home”')).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('builds a topic link only from a thread id', () => {
+  expect(topicHref('https://t.me/c/1', '22')).toBe('https://t.me/c/1/22')
+  expect(topicHref(null, '22')).toBeNull()
+  expect(topicHref('https://t.me/c/1', null)).toBeNull()
+  expect(topicHref('https://t.me/c/1', '../x')).toBeNull()
 })

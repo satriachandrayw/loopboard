@@ -74,6 +74,9 @@ async def seed(repo):
     e_agent = await mk_epic(repo, key="DEMO-E8", title="Agent work", waiting_on="agent:a", last=NOW - 50 * H)
     s_epic = await mk_epic(repo, key="SAMPLE-E1", project="SAMPLE", title="Sample epic", waiting_on="human:owner",
                            last=NOW - 2 * H)
+    # Unasked with nothing open: its own wait still lists, with no question recorded (issue #47; DEMO-E2's agent
+    # task now holds that epic's next step).
+    await mk_epic(repo, key="DEMO-E9", title="Unasked, nothing open", waiting_on="human:owner", last=NOW - 4 * H)
     await repo.execute("update epics set question='Sample go?', answer_how='Reply:', reply_code='D-9' where id=?",
                        (s_epic,))
 

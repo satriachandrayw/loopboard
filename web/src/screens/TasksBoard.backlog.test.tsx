@@ -63,6 +63,7 @@ it('test_merged_not_live_work_is_not_counted_as_waiting_on_you', async () => {
 
 it('test_phone_tabs_count_only_the_default_view_until_backlog_opens', async () => {
   mockMatchMedia(true)
+  localStorage.setItem('loopboard.phoneView', 'board') // the Board form on the phone (#52, round 3)
   stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data() })
   render(<TasksBoard />)
   await screen.findByText('Planned with a goal')

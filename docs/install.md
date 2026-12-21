@@ -45,6 +45,13 @@ Set the Worker vars `ACCESS_TEAM_DOMAIN` (`<your-team>.cloudflareaccess.com`) an
   Loopboard bearer tokens instead.
 - Bearer tokens keep working either way, so connectors do not need Access.
 
+## Telegram topic links
+
+A decision asked in a Telegram topic says so under its question ("Asked in the Telegram topic …"). Set the
+Worker var `TELEGRAM_TOPIC_URL` to the start of that group's topic links, e.g. `https://t.me/c/1234567890`, and
+the line becomes a link to the topic (`<url>/<thread id>`). It opens only for members of the group. Unset (the
+default), the line stays plain text.
+
 ## Wiki note links (Obsidian)
 
 Doc links of kind `note` and evidence notes are wiki-relative paths such as `designs/Checkout - Design.md`.

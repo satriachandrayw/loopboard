@@ -230,12 +230,19 @@ export interface EpicDetailResponse {
     home_url?: string | null
     spec_url?: string | null
     plan_url?: string | null
+    // Since when the epic is stalled (issue #40): set only while it reads as stalled; absent from older servers.
+    stalled_since?: number | null
   }
   tasks: TaskView[]
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]
   docs?: DocLink[]  // the epic's own doc links
+  // Events, decisions and runner lines, newest first, each with the task it is about (`task_key`) and `sync` on the
+  // sync changes the page folds (issue #40); absent from older servers.
+  activity?: ActivityRow[]
+  // The newest row that says where the epic's work stands (the task page's Last rule); null when none.
+  last?: ActivityRow | null
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
@@ -303,6 +310,12 @@ export interface TaskView {
   // A note in flight (GitHub issue #37): the open task's newest nudge its agent has not acted on, on the epic page
   // and the tasks board only; absent otherwise.
   note?: TaskNote
+  // A review action in flight (loopboard#57): the open task's newest Merge, Close or Send back its agent has not acted
+  // on, on the epic page and the tasks board only; absent otherwise.
+  pending?: TaskPending
+  // The epic read only (issue #40): when an open task of an open epic last made real progress, set when that is
+  // longer ago than the status page's forgotten window; absent otherwise.
+  no_progress_since?: number
 }
 
 // `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
@@ -310,6 +323,27 @@ export interface TaskNote {
   state: 'queued' | 'delivered'
   runner: string
   at: number
+}
+
+// `at` is when the owner sent it; `queued`: no runner has taken it yet, `delivered`: the runner has it.
+export interface TaskPending {
+  kind: 'merge' | 'close' | 'send_back'
+  state: 'queued' | 'delivered'
+  runner: string
+  at: number
+  // The pull request it was sent about (`github:owner/repo#n`), from the queue (task page only); absent on rows.
+  pr?: string | null
+  // The open questions an agent asked after it about the same work (loopboard#57 part 2): on the task or its pull
+  // request, oldest first. Absent with none. The epic page folds each one's own question task (`ask_task`) into
+  // this row; the task page asks them in its Merge panel.
+  follow_ups?: PendingFollowUp[]
+}
+
+export interface PendingFollowUp {
+  code: string
+  question: string
+  asked_at: number
+  ask_task: string | null
 }
 
 // What the task waits on and its next wake: `booked` (a future wake; `event` what can wake it sooner), `due` (just
@@ -402,6 +436,8 @@ export interface DecisionTrailEntry {
 export interface AskedInPlace {
   kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job'
   name: string | null
+  // A Telegram topic's thread id (LOOPBOARD-181), linked with the Worker's telegram_topic_url.
+  topic?: string | null
 }
 
 export interface Decision {
@@ -472,6 +508,8 @@ export interface TaskLink {
   last_activity_at: number
   merged_at: number | null
   live_at: number | null
+  // What a merged PR changes (#46): docs, tests or both have nothing to release. Absent from older servers.
+  change_scope?: 'docs' | 'tests' | 'docs_tests' | 'code' | null
   stalled: boolean
   format_missing?: string[]
   // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.
@@ -495,11 +533,13 @@ export type ActivityRow =
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
         reply?: string | null }
-      // Set on a sync change only while the read shows them (`changes=all`).
+      // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
+      // The epic read: the task the row is about (null for the epic's own rows).
+      task_key?: string | null
     } & EpicEvent)
   | ({ type: 'decision'; at: number } & Decision)
-  | ProgressRow
+  | (ProgressRow & { task_key?: string | null })
 
 // One line a runner wrote on its own record (an Orca comment or report, a Kanban comment, result or block reason),
 // shown as the runner wrote it (docs/design-task-page-f.md, Part A).
@@ -548,7 +588,12 @@ export interface TaskDetailResponse extends TaskView {
   not_before?: number | null
   epic_next_step?: string | null
   epic_next_up?: NextUp | null  // the epic's next step by the epic page's rule; null with none or no epic
+  // The questions asked after his Merge, Close or Send back (its `pending.follow_ups`), each as its decision view.
+  follow_ups?: (Decision & { ask_task: string | null })[]
   ask?: Ask | null
+  // Every open decision of the task, oldest asked first, each as an ask with its decision view (and `seq`), so the
+  // page answers them all at once (loopboard#58). Absent from older servers: the page then shows `ask` alone.
+  open_asks?: Ask[]
   decisions?: Decision[]
   work_kind?: 'code' | 'other' | null
   docs?: DocLink[]
@@ -600,9 +645,10 @@ export interface TaskMessagesResponse {
   can_send: boolean
   messages: RunnerMessage[]
   // The bump box (issue #30), only while BUMP_AGENTS is on: a task with no runner record that goes to Hermes as
-  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why.
+  // itself (`unlinked`, target `task:<KEY>`), or one whose agent no runner reaches (`no_runner`) and why;
+  // `no_agent` (issue #36): a task waiting for his Confirm done that names no agent at all.
   unlinked?: boolean
-  no_runner?: 'paperclip' | 'unknown'
+  no_runner?: 'paperclip' | 'unknown' | 'no_agent'
   agent?: string | null
   // Where the work stands at its source (Paperclip issue, else GitHub PR or issue), from the board's own record.
   source_status?: SourceStatus | null
@@ -679,4 +725,20 @@ export interface ProjectStatusResponse {
   not_started: { key: string; summary: string }[]
   release: number
   parked_epics: number
+}
+
+// GET /api/projects/{key}/epics (navigation D2, issue #41): every epic of one project.
+export interface ProjectEpic {
+  key: string
+  title: string
+  column: string
+  stage: string | null
+  progress: { done: number; total: number }
+  on_you: number
+  stalled: boolean
+}
+export interface ProjectEpicsResponse {
+  project: { key: string; name: string }
+  open: number
+  epics: ProjectEpic[]
 }

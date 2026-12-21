@@ -340,6 +340,46 @@ html, body, .app { touch-action: manipulation; }
 .dark .task-card .pbadge, .dark .task-detail .pbadge { color: #fff; }
 .pcol { padding: 10px; }
 .plane { font-size: 11.5px; font-weight: 600; margin: 6px 2px; color: var(--foreground); }
+/* Phone board list (#52): at <= 640 px both boards can be one list grouped by column (List, the default, or Board
+   for the column tabs). The base rules lay the rows out; the look block below sets the list apart from the page. */
+.blist { padding-bottom: 16px; }
+.blist-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 12px 6px; border-bottom: 1px solid var(--line);
+  font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.blist-h button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; background: transparent; border: 0;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
+.blist-h .count { color: var(--text); font-variant-numeric: tabular-nums; }
+.blist-h .count .warn { color: var(--red); }
+.blist-caret { width: 10px; }
+.blist-you { margin-left: auto; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--you); }
+.blist-lane { margin: 0; padding: 8px 12px 4px; font-size: 12px; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--line); }
+.blist-r { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.blist-main { flex: 1; min-width: 0; }
+.blist-t { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blist-t a { color: inherit; text-decoration: none; }
+.blist-m { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 3px; overflow: hidden; white-space: nowrap;
+  font-size: 13px; color: var(--mute); }
+.blist-m .key { flex: none; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.blist-pg { flex: none; font-variant-numeric: tabular-nums; }
+.blist-m .flag { flex: none; margin-top: 0; font-size: 12px; border-color: var(--line); color: var(--mute); }
+.blist-m .flag.flag-you { border-color: var(--you-line); color: var(--you); }
+.blist-m .flag.flag-red { border-color: var(--red-line); color: var(--red); }
+.blist-m .row-sign.marker, .blist-m .row-sign.flag { flex: none; white-space: nowrap; }
+.blist-m .marker { font-size: 12px; }
+.blist-m > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.blist-m .wait-sched { flex-direction: row; }
+.blist-m .wait-sep { display: inline; }
+.blist-r .move { flex: none; font-size: 12px; padding: 4px 8px; }
+/* Look S1 · Panels (#52 round 3): each group is its own panel on the page, as the epic page's task groups: rounded,
+   bordered, a tinted head, rows inside on thin lines. Look S2 (cards) is a patch beside the branch. */
+.blist { display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; }
+.blist-g { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.blist-h { min-height: 36px; padding: 4px 12px; background: var(--muted); }
+.blist-g > .blist-h:last-child, .blist-g > .blist-r:last-child, .blist-g > div:last-child > .blist-r:last-child { border-bottom: 0; }
+/* The Board | List switch, phone only, at the right of the board's title bar. */
+.board-top { display: flex; align-items: center; gap: 8px; padding-top: 10px; padding-bottom: 8px; }
+.view-switch { display: inline-flex; flex: none; margin-left: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.view-switch button { min-height: 30px; padding: 3px 12px; border: 0; background: transparent; font-size: 13px; color: var(--mute); cursor: pointer; }
+.view-switch button.on { background: var(--chip-on); color: var(--text); }
 
 /* Menus (Move, File to epic, Standalone) */
 .menu { position: relative; display: inline-block; }
@@ -473,6 +513,8 @@ table.t a { color: var(--text); }
 .copy { font-size: 11px; color: var(--btn-text); background: transparent; border: 1px solid var(--chip-on-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
 .more { display: inline-block; font-size: 12px; color: var(--acc); margin-top: 7px; background: transparent; border: 0; padding: 0; cursor: pointer; }
 .src-link { display: block; width: fit-content; font-size: 12px; color: var(--acc); margin-top: 7px; }
+/* A Confirm done row's link to the task page sits on the button's line (issue #36). */
+.btns .more.confirm-tell { margin-top: 0; }
 .flag.nq { display: inline-block; margin-top: 7px; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; color: var(--you); border: 1px solid var(--you-line); }
 .flag.check-due { display: inline-block; margin-top: 7px; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; color: var(--red); border: 1px solid var(--red-line); }
 .collapsed { display: block; width: 100%; text-align: left; color: var(--mute); font-size: 12px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 10px; margin: 4px 0 8px; background: transparent; cursor: pointer; }
@@ -527,6 +569,7 @@ table.t a { color: var(--text); }
 
 /* Epic strip (task board of one epic) and the page shell with the sidebar. */
 .epic-strip { display: flex; gap: 12px; align-items: center; padding: 8px 16px; font-size: 12px; color: var(--mute); border-bottom: 1px solid var(--line); }
+.epic-strip .epic-page-link { height: 30px; padding: 0 10px; font-size: 12.5px; }
 .epic-strip .pbx { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .epic-strip .pbx i { display: block; height: 100%; background: var(--green); }
 .shell { flex: 1; display: flex; min-height: 0; }
@@ -647,3 +690,71 @@ table.t a { color: var(--text); }
   border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .ct-src { font-size: 11px; color: var(--mute); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .ct-edit select { min-height: 44px; font-size: 16px; } }
+
+/* Navigation D2 (issue #41): the slim bar of a project screen, the project picker on the left and one Epics button
+   on the right, and the plain lists that open over the page under it. Amber only for "on you", red only for
+   "Stalled". */
+.pbar { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 48px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pb-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 8px; margin-left: -8px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.pb-pick:hover { background: var(--accent); }
+.pb-pick svg { flex: none; width: 16px; height: 16px; color: var(--mute); }
+.pb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-epics { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; }
+.pb-epics:hover { background: var(--accent); }
+.pb-epics.on { background: var(--text); border-color: var(--text); color: var(--panel); }
+.pb-epics svg { width: 15px; height: 15px; }
+.pb-scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.32); }
+/* The lists float as panels clear of every edge (Satria, 18 Dec: "too tight with viewport's margin"): `--pb-m` is the
+   page's own side margin (the status page's `.sp-body` padding: 20 px, 12 px on a phone), kept from the screen's
+   sides, under the bar (past its 1 px border) and above the bottom bar (and its 1 px top border); a long list
+   scrolls inside. */
+/* --pb-bar-h: the bar's height, its 40 px picker, 2 x 4 px padding and 1 px border. */
+.pbar { --pb-m: 20px; --pb-bar-h: 49px; }
+.pb-over { position: absolute; top: calc(100% + 1px + var(--pb-m)); z-index: 41; display: flex; flex-direction: column;
+  width: 560px; max-width: calc(100% - 2 * var(--pb-m));
+  max-height: min(640px, calc(100dvh - var(--pb-bar-h) - 2 * var(--pb-m) - var(--bottom-nav-h, 0px) - 1px)); overflow: hidden;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.24); outline: none; }
+.pb-right { right: var(--pb-m); }
+.pb-left { left: var(--pb-m); width: 320px; }
+.pb-over-h { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line); }
+.pb-over-t { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
+.pb-link { flex: none; min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--td-blue, #2563eb);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pb-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
+.pb-close:hover { background: var(--accent); color: var(--text); }
+.pb-close svg { width: 18px; height: 18px; }
+.pb-none { margin: 0; padding: 14px; font-size: 13px; color: var(--mute); }
+.pb-foot { padding: 10px 12px; border-top: 1px solid var(--line); }
+.el-list { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.el-list > li + li { border-top: 1px solid var(--line); }
+.el-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 14px; color: var(--text);
+  text-decoration: none; }
+.el-row:hover, .el-row[aria-current='page'] { background: var(--accent); text-decoration: none; }
+.el-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.el-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.el-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--mute); }
+.el-col { font-weight: 600; }
+.el-pill { padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; }
+.el-you { background: var(--tint-you); color: var(--you); }
+.el-red { background: var(--tint-red); color: var(--red); }
+.el-chev { flex: none; width: 15px; height: 15px; color: var(--mute); }
+.pk-row { min-height: 44px; }
+.pk-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; }
+@media (max-width: 640px) {
+  .pbar { --pb-m: 12px; }
+  .pb-over, .pb-left { left: var(--pb-m); right: var(--pb-m); width: auto; max-width: none; }
+}
+
+/* The epic's board (D2): the task page's top bar, with the path up and the one Epic page button. */
+.eb-path { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 4px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.eb-path .tp-crumbs a { color: inherit; }
+.eb-path .tp-proj { color: var(--td-blue, #2563eb); }
+.epic-detail .tp-crumbs .tp-proj { color: var(--td-blue, #2563eb); }

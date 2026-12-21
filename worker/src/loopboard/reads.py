@@ -1,5 +1,6 @@
 """Read API logic: board, needs-you, stalled, unfiled, epic and task detail, tasks board, projects."""
 import json
+from dataclasses import replace
 import re
 
 from . import evidence as ev
@@ -8,7 +9,9 @@ from . import status as st
 from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
-from .derive import derive_epic, derive_task, effective_category, live_links, open_items
+from . import runner_queue as rq
+from .derive import REASONS, Derived, derive_epic, derive_task, effective_category, live_links, open_items
+from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
@@ -63,6 +66,28 @@ NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 
             "'runner', m.runner, 'at', coalesce(m.delivered_at, m.created_at)) from runner_messages m "
             "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
             "as note_flight")
+# A review action in flight (loopboard#57): the task's newest Merge, Close or Send back the agent has not acted on
+# yet, as {kind, state: queued | delivered, runner, at}; `at` is when the owner sent it. A column of the same tasks
+# select (load_tasks `with_notes`), so it costs no extra D1 call either.
+# Its `follow_ups` (loopboard#57 part 2): the open decisions asked after it about the same work, which follow it as
+# its next step: a decision whose task is the message's task, or whose target is the message's pull request or
+# target. Each as {code, question, asked_at, ask_task}, `ask_task` the decision's own question task (its mirror, the
+# row the epic page folds into this one). Same column, same select.
+FOLLOW_UPS_SQL = ("json((select json_group_array(json_object('code', d.reply_code, 'question', d.question, "
+                  "'asked_at', d.created_at, 'ask_task', (select a.key from tasks a where a.reply_code = d.reply_code "
+                  "and a.id != m.task_id order by a.id limit 1))) from decisions d where d.status = 'open' "
+                  "and d.created_at > m.created_at and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
+PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
+               "else 'delivered' end, 'runner', m.runner, 'at', m.created_at, 'follow_ups', " + FOLLOW_UPS_SQL + ") "
+               "from runner_messages m "
+               "where m.task_id = t.id and m.kind in ('merge', 'close', 'send_back') and m.acted_at is null "
+               "order by m.id desc limit 1) as pending_flight")
+# When the task's newest runner progress line was written (status.last_real_progress, the forgotten rule, GitHub
+# issue #40): the owner's own lines and lines on ignored or canceled links do not count, as on the status page. A
+# column of the tasks select (load_tasks `with_line_at`, the epic page only), so it costs no extra D1 call.
+LINE_AT_SQL = ("(select max(p.at) from progress p join items i on i.id = p.item_id where i.task_id = t.id "
+               "and i.filing != 'ignored' and i.status_category != 'canceled' and p.by not like 'human:%') "
+               "as line_at")
 LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
@@ -88,7 +113,8 @@ async def thresholds(repo) -> dict:
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
-                     with_epic=False, with_docs=False, with_notes=False) -> list[dict]:
+                     with_epic=False, with_docs=False, with_notes=False, with_line_at=False,
+                     with_pending=False) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
@@ -96,8 +122,12 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     tasks in an epic). `with_docs` (only for reads that show evidence; the ingest path never sets it) adds
     `docs`, `epic_docs` and `has_repo` to each row: one doc_links select and one select of the projects
     that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
-    note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call."""
-    tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {NOTE_SQL} from tasks t ", 1) if with_notes else TASKS_SQL
+    note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call; `with_line_at`
+    (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL). `with_notes`
+    also adds the review action in flight (PENDING_SQL, loopboard#57); `with_pending` (Needs you) adds only that."""
+    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes or with_pending), (LINE_AT_SQL, with_line_at))
+            if on]
+    tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
     if epic_ids is not None or keys is not None:
         col, vals = ("t.epic_id", sorted(set(epic_ids))) if epic_ids is not None else ("t.key", sorted(set(keys)))
         parts = [([f"{col} in ({_qs(len(p))})"], p) for p in chunks(vals)]
@@ -196,16 +226,18 @@ async def _epics(repo, project_key=None) -> list[dict]:
     return await repo.query(sql + " order by e.id", args)
 
 
-async def load_epics(repo, *, project_key=None, with_parked=True) -> list[dict]:
+async def load_epics(repo, *, project_key=None, with_parked=True, with_pending=False) -> list[dict]:
     """Epics (with project_key), each with its tasks (load_tasks rows), their derived states and
-    the items linked to its non-canceled tasks. Only tasks in an epic are read."""
+    the items linked to its non-canceled tasks. Only tasks in an epic are read. `with_pending`: the tasks carry
+    their review action in flight (load_tasks)."""
     epics = await _epics(repo, project_key)
     if project_key and epics:
-        tasks = await load_tasks(repo, project_id=epics[0]["project_id"], with_epic=True, with_parked=with_parked)
+        tasks = await load_tasks(repo, project_id=epics[0]["project_id"], with_epic=True, with_parked=with_parked,
+                                 with_pending=with_pending)
     elif project_key:
         tasks = []
     else:
-        tasks = await load_tasks(repo, with_epic=True, with_parked=with_parked)
+        tasks = await load_tasks(repo, with_epic=True, with_parked=with_parked, with_pending=with_pending)
     return _epic_rows(epics, tasks)
 
 
@@ -224,7 +256,26 @@ def _epic_row(e, tasks) -> dict:
 
 
 def _derive(row, now):
-    return derive_epic(row["epic"], [t["derived"] for t in row["tasks"]], now)
+    """The epic's derived column and flags, with `state`: the stage and waiting-on worked out from its tasks and
+    linked work (epic_state, GitHub issue #47). \"Awaiting your approval\" holds only while the derived stage is
+    spec or plan and the epic's own (hand-set) wait is on the owner."""
+    e, tasks = row["epic"], [t["derived"] for t in row["tasks"]]
+    s = epic_state(e, row["tasks"], derive_epic(e, tasks, now).board_column)
+    own = s["waiting_on"] if s["waiting_from"] in OWN_WAIT else None
+    d = derive_epic({**e, "stage": s["stage"], "waiting_on": own}, tasks, now)
+    d.state = s
+    return d
+
+
+def _set_fields(e, s) -> dict:
+    """The stored (hand-set) stage and waiter beside the derived ones, only where they differ, so a card whose
+    values did not change reads as before."""
+    out = {}
+    if s["stage"] != e["stage"]:
+        out["stage_set"] = e["stage"]
+    if s["waiting_on"] != e["waiting_on"]:
+        out["waiting_on_set"] = e["waiting_on"]
+    return out
 
 
 def _waiting_since(epic, items, tasks) -> int:
@@ -260,19 +311,81 @@ def _needs_input(asks) -> dict:
 def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
     """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
     shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
+    s = d.state or {"stage": e["stage"], "waiting_on": e["waiting_on"]}
     return _marker({
         "id": e["id"], "key": e["key"], "title": e["title"], "goal": e["goal"],
         "project_key": e["project_key"],
-        "column": d.board_column, "stage": e["stage"],
+        "column": d.board_column, "stage": s["stage"],
         "progress": {"done": d.done, "total": d.total},
-        "owner": e["owner"], "waiting_on": e["waiting_on"],
+        "owner": e["owner"], "waiting_on": s["waiting_on"],
         "waiting_since": _waiting_since(e, items, tasks),
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
         **change_type_fields(e),
         "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
         **_needs_input(d.needs_input),
+        **_set_fields(e, s),
     }, (dc or {}).get("epics", {}).get(e["id"]))
+
+
+def folded_asks(rows) -> dict[str, str]:
+    """{question task key: merge task key} over load_tasks rows read with the pending (loopboard#57 part 2, design A):
+    an open task's follow-up question (PENDING_SQL `follow_ups`) whose own question task is among `rows` and open
+    folds into that task's row: the epic page lists one row per pull request, the question under it, and the task
+    page asks it in the Merge panel. Display only; the derived epic, Needs you and the stored rows are unchanged."""
+    by_key = {r["task"]["key"]: r for r in rows}
+    out: dict[str, str] = {}
+    for r in rows:
+        if r["derived"].status not in OPEN_TASK:
+            continue
+        for f in (pending_of(r["task"]) or {}).get("follow_ups", []):
+            a = by_key.get(f.get("ask_task") or "")
+            if a is not None and a is not r and a["derived"].status in OPEN_TASK:
+                out.setdefault(a["task"]["key"], r["task"]["key"])
+    return {k: v for k, v in out.items() if v not in out}  # never a chain: a folded row holds no other
+
+
+def fold_card(card: dict, rows, fold: dict[str, str]) -> dict:
+    """An epic card past its folded question tasks (folded_asks): its progress leaves them out, its "needs your
+    input" questions name the merge task they fold into, and so does its Next step."""
+    if not fold:
+        return card
+    gone = [r for r in rows if r["task"]["key"] in fold]
+    p = card["progress"]
+    card["progress"] = {"done": p["done"] - sum(1 for r in gone if r["derived"].status == "done"),
+                        "total": p["total"] - len(gone)}
+    if card.get("needs_input"):
+        card["needs_input"] = [{**a, "task_key": fold.get(a["task_key"], a["task_key"])} for a in card["needs_input"]]
+    up = card.get("next_up")
+    if up and up["task_key"] in fold:
+        merge = next(r for r in rows if r["task"]["key"] == fold[up["task_key"]])
+        card["next_up"] = {**up, "task_key": merge["task"]["key"],
+                           "title": (merge["task"].get("goal") or "").strip() or merge["task"]["summary"]}
+    return card
+
+
+def _past_sent_reviews(row, d):
+    """The board card's "needs your input" list leaves out a task's "PR #n waiting for your review" while his Merge,
+    Close or Send back is with its agent (loopboard#57), as the epic page does; with nothing left to answer, the card
+    drops `blocked_needs_input` too. Display only: the derived epic is unchanged."""
+    sent = {t["task"]["key"] for t in row["tasks"] if t["task"].get("pending_flight")}
+    if not sent:
+        return d
+    keep = [a for a in d.needs_input if not (a["kind"] == "pr" and a["task_key"] in sent)]
+    flags = d.flags if keep else [f for f in d.flags if f != "blocked_needs_input"]
+    # "review · you" (Your review on the phone list): only a review task he has not answered with a send keeps it
+    # his; Confirm done stays his whatever was sent (derive_epic's review_owner rule, minus the sent tasks).
+    owner = d.review_owner
+    if owner == "human":
+        def his(t) -> bool:
+            x = t["derived"]
+            x = replace(x, status=x.epic_status, flags=x.epic_flags or []) if x.epic_status else x
+            return x.status == "review" and ("awaiting_confirmation" in x.flags
+                                             or (_human(x.waiting_on) and t["task"]["key"] not in sent))
+        owner = "human" if any(his(t) for t in row["tasks"]) else "agent"
+    if keep == d.needs_input and flags == d.flags and owner == d.review_owner:
+        return d
+    return replace(d, needs_input=keep, flags=flags, review_owner=owner)
 
 
 def link_state(i: dict) -> str:
@@ -376,9 +489,28 @@ def _note(task, derived) -> dict:
     """The open task's note in flight (NOTE_SQL, issue #37); absent with none, or when the read did not ask for it,
     so a task reads as before."""
     raw = task.get("note_flight")
-    if not raw or derived.status not in OPEN_TASK:
+    if derived.status not in OPEN_TASK:
         return {}
-    return {"note": json.loads(raw) if isinstance(raw, str) else raw}
+    out = {"note": json.loads(raw) if isinstance(raw, str) else raw} if raw else {}
+    # A Merge, Close or Send back its agent has not acted on yet (PENDING_SQL, loopboard#57), on the same terms.
+    if (sent := pending_of(task)) is not None:
+        out["pending"] = sent
+    return out
+
+
+def pending_of(task) -> dict | None:
+    """The task's review action in flight (PENDING_SQL) as views carry it: {kind, state, runner, at}, plus
+    `follow_ups` (oldest first) only when an agent asked something after it; None with none or when not read."""
+    raw = task.get("pending_flight")
+    if not raw:
+        return None
+    p = dict(json.loads(raw) if isinstance(raw, str) else raw)
+    ups = p.pop("follow_ups", None) or []
+    if isinstance(ups, str):
+        ups = json.loads(ups)
+    if ups:
+        p["follow_ups"] = sorted(ups, key=lambda f: (f["asked_at"], f["code"]))
+    return p
 
 
 def _agent(items, now) -> dict:
@@ -434,24 +566,51 @@ async def board(repo, *, now, project_key=None, waiting_on=None, fsince=None) ->
     dc = await decision_counts(repo)
     cols = {c: [] for c, _ in COLUMNS}
     shown = []
-    for row in await load_epics(repo, project_key=project_key, with_parked=False):
+    for row in await load_epics(repo, project_key=project_key, with_parked=False, with_pending=True):
         e = row["epic"]
         d = _derive(row, now)
         if d.hidden or d.board_column not in cols:
             continue
-        if waiting_on and group_of(e["waiting_on"]) != waiting_on:
+        if waiting_on and group_of(d.state["waiting_on"]) != waiting_on:
             continue
-        shown.append((row, d))
+        shown.append((row, _past_sent_reviews(row, d)))
     docs = await _epic_doc_links(repo, [row["epic"]["id"] for row, _ in shown])
     for row, d in shown:
         e = row["epic"]
-        cols[d.board_column].append(_card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince))
+        card = _card(e, row["items"], row["tasks"], d, now, th, dc, docs[e["id"]], fsince)
+        cols[d.board_column].append(fold_card(card, row["tasks"], folded_asks(row["tasks"])))
     out = []
     for c, label in COLUMNS:
         cards = sorted(cols[c], key=lambda x: x["id"])
         warn = c == "review" and len(cards) > REVIEW_WARN_AT
         out.append({"column": c, "label": label, "count": len(cards), "warn": warn, "cards": cards})
     return {"columns": out}
+
+
+async def project_epics(repo, *, project_key, now) -> dict | None:
+    """Every epic of one project for the Epics list (navigation D2, GitHub issue #41): open, backlog, done (also
+    the ones the board hides after 7 days) and canceled, by id. Each has its derived column, stage, progress,
+    `on_you` (its open tasks that wait on the owner, the Needs you rule) and `stalled`. The project, the
+    thresholds, its epics, its tasks and their links: the same few selects whatever the number of epics.
+    None for an unknown project."""
+    p = await repo.first("select key, name from projects where key = ?", (project_key,))
+    if p is None:
+        return None
+    th = await thresholds(repo)
+    out = []
+    for row in await load_epics(repo, project_key=project_key, with_parked=False, with_pending=True):
+        e = row["epic"]
+        d = _derive(row, now)
+        # a follow-up question folded into its merge task's row (loopboard#57 part 2) counts once, as that row
+        fold = folded_asks(row["tasks"])
+        you = sum(1 for t in row["tasks"] if t["task"]["key"] not in fold
+                  and waits_on_you(t["task"], t["items"], t["derived"], now))
+        card = fold_card({"progress": {"done": d.done, "total": d.total}}, row["tasks"], fold)
+        out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": e["stage"],
+                    "progress": card["progress"], "on_you": you,
+                    "stalled": epic_stalled(e, row["items"], row["tasks"], d, now, th)})
+    return {"project": {"key": p["key"], "name": p["name"]}, "epics": out,
+            "open": sum(1 for e in out if e["column"] in OPEN_TASK)}
 
 
 async def decision_counts(repo) -> dict:
@@ -512,9 +671,12 @@ def decision_ask(dc, task_id, derived) -> dict | None:
 
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
+    with_seq: bool = False,
 ) -> list[dict]:
     """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `delivered_at`, `too_late_at`, `answer_at`,
-    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
+    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them.
+    `with_seq`: each view also carries `seq`, the value the answer route takes as `expected_seq` (the task page answers
+    several open decisions from one read, loopboard#58)."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
@@ -548,15 +710,23 @@ async def decision_views(
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
              "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
              "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
-             "events": events.get(r["id"], [])}
+             "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
             for r in rows]
 
 
 def asked_in(r) -> dict | None:
     """Where the decision was asked, as reads show it: `{kind, name}` (an Orca chat or worker, a Telegram topic,
-    a job; the name may be null), or None when not known. The reference stays inside the Worker."""
+    a job; the name may be null), or None when not known. A Telegram topic also carries its thread id as `topic`,
+    which the web turns into a link with TELEGRAM_TOPIC_URL (LOOPBOARD-181); every other reference (an Orca chat or
+    dispatch id, a job id) stays inside the Worker."""
     kind = r.get("asked_kind")
-    return {"kind": kind, "name": r.get("asked_name")} if kind else None
+    if not kind:
+        return None
+    out = {"kind": kind, "name": r.get("asked_name")}
+    ref = r.get("asked_ref")
+    if kind == "telegram" and isinstance(ref, str) and ref.isdigit():
+        out["topic"] = ref
+    return out
 
 
 # The connector sources that are each target system itself: only a decision one of them sent is owned by its target.
@@ -836,6 +1006,12 @@ def _computed(task, items, flags):
     return None
 
 
+def review_ask(a: dict) -> bool:
+    """The ask is the review question the board computes for an open PR or a card in review ("Merge PR …?",
+    "Approve card …?"), not a question someone asked in words. A Merge, Close or Send back answers it (loopboard#57)."""
+    return bool(a["auto"]) and a["ask_kind"] == "review"
+
+
 def _merged(i) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
@@ -996,6 +1172,10 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
         d = _derive(row, now)
         if d.hidden or d.board_column in ("done", "canceled"):
             continue
+        # Only the epic's own wait lists (GitHub issue #47): an ask of one of its tasks has that task's row, and an
+        # epic whose next step an agent holds is not his turn, whatever was set on it.
+        if d.state["waiting_from"] not in OWN_WAIT or not _human(d.state["waiting_on"]):
+            continue
         reasons = ["waiting on you"]
         if "awaiting_approval" in d.flags:
             reasons.append("awaiting your approval")
@@ -1003,14 +1183,14 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
              else _missing(e["key"]))
         rows.append({"kind": "epic", "id": e["id"], "ref": e["key"], "title": e["title"],
                      "project_key": e["project_key"], "epic_key": e["key"], "url": None,
-                     "waiting_on": e["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
+                     "waiting_on": d.state["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
                      "reasons": reasons, **{k: v for k, v in a.items() if k != "url"},
                      "context": e["goal"], "items": None})
     # Tasks of hidden epics don't list. An epic is hidden when canceled, or done and old; a done epic has no
     # open task (derive_epic), so for open tasks only canceled epics of the project filter hide them.
     hidden = {e["id"] for e in epics if e["manual_column"] == "canceled"}
     open_tasks = []
-    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False):
+    for row in await load_tasks(repo, project_id=pid, open_only=True, with_parked=False, with_pending=True):
         t, d = row["task"], row["derived"]
         if t["epic_id"] in hidden or d.status not in OPEN_TASK:
             continue
@@ -1021,6 +1201,8 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
         a = resolve_ask(t, row["items"], d.flags, now)
         if a is None or a["missing_question"]:
             continue
+        if t.get("pending_flight") and review_ask(a):
+            continue  # his Merge, Close or Send back answered it and is with the agent (loopboard#57)
         rows.append({"kind": "task", "id": t["id"], "ref": t["key"], "title": t["summary"],
                      "project_key": t["project_key"], "epic_key": t["epic_key"], "url": a["url"],
                      "waiting_on": t["waiting_on"], "waiting_since": task_waiting_since(t, row["items"]),
@@ -1082,7 +1264,7 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
             canceled.add(e["id"])
         d = _derive(row, now)
         if epic_stalled(e, items, row["tasks"], d, now, th):
-            add("epic", e["id"], e["key"], e["title"], e["waiting_on"],
+            add("epic", e["id"], e["key"], e["title"], d.state["waiting_on"],
                 _waiting_since(e, items, row["tasks"]), {})
     # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
     # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.
@@ -1142,13 +1324,16 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     fmt = ff.pr_gaps(i, since=fsince) if _open_pr(i, cat) else []
     if cat == "backlog":
         cat = "todo"
-    return {
+    entry = {
         "id": i["id"], "ref": item_ref(i), "source": i["source"], "external_id": i["external_id"],
         "title": i["title"], "url": i["url"], "status_category": i["status_category"],
         "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
         "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}
+    if i.get("change_scope"):  # only when known (#46), so a link without one reads as before
+        entry["change_scope"] = i["change_scope"]
+    return entry
 
 
 def _events(rows):
@@ -1166,15 +1351,28 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     if e is None:
         return None
     th = await thresholds(repo)
-    rows = await load_tasks(repo, epic_ids=[e["id"]], with_notes=True)
+    rows = await load_tasks(repo, epic_ids=[e["id"]], with_notes=True, with_line_at=True)
     epic_docs = await _attach_docs(repo, rows, epic_ids=[e["id"]])
     row = _epic_row(e, rows)
     d = _derive(row, now)
     dc = await decision_counts(repo)
     card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
-    card["next_up"] = epic_next(row["tasks"])  # what the page shows as Next step (#10); next_step stays for agents
-    tasks = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].status != "canceled"]
+    # what the page shows as Next step (#10; past a review action in flight, #57); next_step stays for agents
+    card["next_up"] = epic_next(row["tasks"], skip_sent=True)
+    # Since when it is stalled (#40): the time the stall pass stored, shown only while the epic reads as stalled.
+    card["stalled_since"] = e["stalled_since"] if card["stalled"] else None
+    # An agent's follow-up question on a merge he sent folds into that task's row (loopboard#57 part 2, design A).
+    fold = folded_asks(row["tasks"])
+    fold_card(card, row["tasks"], fold)
+    tasks = []
+    for t in row["tasks"]:
+        if t["derived"].status == "canceled" or t["task"]["key"] in fold:
+            continue
+        v = _view(t, now, th, dc, since, fsince)
+        if (quiet := _no_progress_since(t, v, d, now)) is not None:
+            v["no_progress_since"] = quiet
+        tasks.append(v)
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -1190,10 +1388,62 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     decisions = await decision_views(
         repo, f"(d.task_id is null and d.epic_id = ?) or d.task_id in ({tsub} and status != 'canceled')",
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
+    # The runner's progress lines on the epic's tasks (#40): one select for the whole epic, never one per task.
+    lines = await repo.query(
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        f"join items i on i.id = p.item_id where i.task_id in ({tsub}) order by p.at desc, p.id desc limit ?",
+        (e["id"], EPIC_LINES))
     events = _events(events)
+    activity = _epic_activity(_activity(events, decisions, lines), rows)
+    last = next((r for r in activity if _says_where_it_stands(r, r.get("sync", False))), None)
     return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
-            "events": events, "decisions": decisions, "activity": _activity(events, decisions),
+            "events": events, "decisions": decisions, "activity": redact(activity),
+            "last": redact(last) if last else None,
             **({"redirected_from": redirected} if redirected else {})}
+
+
+EPIC_LINES = 50
+
+
+def _no_progress_since(row: dict, view: dict, epic: Derived, now: int) -> int | None:
+    """When an open task of an open epic last made real progress, when that is longer ago than the status page's
+    forgotten window (status.group: not his turn, not only waiting for the release); else None. A parked
+    (Backlog), done or canceled epic marks none, as its work never stalls (#40)."""
+    if epic.board_column not in OPEN_TASK or row["derived"].status not in OPEN_TASK:
+        return None
+    t, items = row["task"], row["items"]
+    line = {"at": t["line_at"]} if t.get("line_at") else None
+    if st.group(t, items, row["derived"], line, now, waits=bool(view.get("waits_on_you"))) != "forgotten":
+        return None
+    return st.last_real_progress(t, items, line)
+
+
+def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
+    """The epic's activity rows with the key of the task each is about (`task_key`, None for the epic's own rows),
+    the item an item's row or a runner's line is about (as the task page's rows carry it), and `sync: true` on the
+    sync changes the task page folds (#40). Built from the loaded tasks and links: no D1 call."""
+    items = {i["id"]: i for r in rows for i in r["items"]}
+    keys = {r["task"]["id"]: r["task"]["key"] for r in rows}
+    sources = {i: it["source"] for i, it in items.items()}
+    out = []
+    for r in activity:
+        sync = _sync_change(r, sources)
+        item = None
+        if r["type"] == "progress":
+            item = items.get(r["item_id"])
+            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT} if item
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+        elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in items:
+            item = items[r["subject_id"]]
+            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT}}
+        if r["type"] == "decision":
+            key = r.get("task_key")
+        elif r["type"] == "event" and r["subject_type"] == "task":
+            key = keys.get(r["subject_id"])
+        else:
+            key = keys.get(item["task_id"]) if item else None
+        out.append({**r, "task_key": key, **({"sync": True} if sync else {})})
+    return out
 
 
 def text_source_item(t: dict, items: list[dict]) -> dict | None:
@@ -1223,12 +1473,28 @@ def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> 
     return {"by": by, "at": flip["at"], "item": {k: origin.get(k) for k in ITEM_CONTEXT}}
 
 
+def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
+    """Now after a note sent a task that waited for Confirm done back to its agent (GitHub issue #36): it reads In
+    progress with no link deciding it, which derive words "Moved by hand", but no hand moved it. Only while the
+    task's newest status change is that note's (runner_queue.reopen_stmts); a hand's move after it, the agent's next
+    done or a link that decides it brings the usual line back. Reads the task's events the page loads anyway."""
+    if reason != REASONS["manual"]:
+        return None
+    last = next((e for e in events if e["subject_type"] == "task" and e["kind"] == "task.status_changed"), None)
+    p = last.get("payload") if last else None
+    if not isinstance(p, dict) or p.get("reason") != rq.REOPEN_REASON or p.get("to") != t.get("status"):
+        return None
+    name = rq.waiting_agent(t)
+    who = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[\s_-]+", name) if w) if name else "its agent"
+    return f"Sent back to {who} with your note"
+
+
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
                       changes="default"):
-    rows = await load_tasks(repo, keys=[key], with_docs=True)
+    rows = await load_tasks(repo, keys=[key], with_docs=True, with_pending=True)
     redirected = None
     if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
-        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True), key
+        rows, redirected = await load_tasks(repo, keys=[new], with_docs=True, with_pending=True), key
     if not rows:
         return None
     row = rows[0]
@@ -1246,8 +1512,18 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
     # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
     # epics select this replaces read the hand-written line, which now comes with the task row).
-    out["epic_next_up"] = (epic_next(await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False))
-                           if t["epic_id"] else None)
+    out["epic_next_up"] = None
+    if t["epic_id"]:
+        epic_rows = await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False, with_notes=True)
+        up = {"next_up": epic_next(epic_rows, skip_sent=True), "progress": {"done": 0, "total": 0}}
+        out["epic_next_up"] = fold_card(up, epic_rows, folded_asks(epic_rows))["next_up"]
+    # The questions an agent asked after his Merge, Close or Send back (loopboard#57 part 2, design A): the task page
+    # asks them in its Merge panel, each as its decision view (options, pick, context) with its own question task.
+    ups = (out.get("pending") or {}).get("follow_ups", [])
+    if ups:
+        views = {v["reply_code"]: v for v in await decision_views(
+            repo, "d.reply_code in (select value from json_each(?))", (json.dumps([f["code"] for f in ups]),))}
+        out["follow_ups"] = [{**views[f["code"]], "ask_task": f["ask_task"]} for f in ups if f["code"] in views]
     out["ask"] = await _detail_ask(repo, row, now, (dc["asks"].get(t["id"]) if "decision_ask" in out else None))
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
@@ -1261,7 +1537,12 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["events"] = events[:50]
     if (note := stopped_following_source(t, row["items"], events)) is not None:  # only then: other reads stay as they were
         out["stopped_following_source"] = note
-    out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
+    if (why := sent_back_reason(t, out["reason"], events)) is not None:
+        out["reason"] = why
+    views = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc", with_seq=True)
+    out["decisions"] = [{k: v for k, v in d.items() if k != "seq"} for d in views]
+    if asks := open_asks(row["derived"], out["ask"], views):  # only then: other task reads stay as they were
+        out["open_asks"] = asks
     # The runner's progress lines (Part A): one query, on the task page only.
     lines = await repo.query(
         "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
@@ -1289,6 +1570,30 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     if redirected:
         out["redirected_from"] = redirected
     return out
+
+
+def open_asks(derived, ask: dict | None, decisions: list[dict]) -> list[dict]:
+    """Every decision of an open task still `open` for the owner, each as an ask with its decision view (and its
+    `seq`), oldest asked first (loopboard#58): the task page answers all of them at once instead of one at a time.
+    The task's own ask counts when it is a decision (an ask's mirror task); its other decisions are the ones linked
+    to it (`decisions`, read with seq). Empty for a closed task, as the page's `ask` is."""
+    if derived.status not in OPEN_TASK:
+        return []
+    out: dict[str, dict] = {}
+    if ask and ask.get("decision") and ask["decision"]["status"] == "open":
+        out[ask["reply_code"]] = ask  # the page's own ask, as it shows it
+    for v in decisions:
+        if v["status"] == "open" and v["reply_code"] not in out:
+            out[v["reply_code"]] = {**_ask("decide", v["question"], v["answer_how"], v["reply_code"], auto=False),
+                                    "decision": v}
+    out = {k: {kk: vv for kk, vv in a.items() if kk != "url"} for k, a in out.items()}
+    return sorted(out.values(), key=lambda a: (a["decision"].get("asked_at") or 0, _code_order(a["reply_code"])))
+
+
+def _code_order(code: str) -> tuple:
+    """`D-13` sorts after `D-2`: by the number at the end, then the text."""
+    m = re.search(r"(\d+)$", code or "")
+    return (int(m.group(1)) if m else 0, code or "")
 
 
 async def _detail_ask(repo, row, now, asked=None):
@@ -1340,10 +1645,21 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
         lanes.append(lane_of[eid])
     lane_of[None] = {"epic": None, "tasks": {c: [] for c in TASK_COLUMNS}}
     lanes.append(lane_of[None])
-    for row in await load_tasks(repo, project_id=p["id"], with_docs=True, with_notes=True):
+    rows = await load_tasks(repo, project_id=p["id"], with_docs=True, with_notes=True)
+    # A follow-up question folds into its merge task's card within the same epic (loopboard#57 part 2), as on the
+    # epic page: the lane's progress leaves it out.
+    by_epic: dict = {}
+    for row in rows:
+        by_epic.setdefault(row["task"]["epic_id"], []).append(row)
+    fold = {k: v for eid, rs in by_epic.items() if eid is not None for k, v in folded_asks(rs).items()}
+    for row in rows:
+        t = row["task"]
+        if t["key"] in fold and (lane := lane_of.get(t["epic_id"])) is not None and lane["epic"]:
+            lane["epic"]["progress"] = fold_card({"progress": lane["epic"]["progress"]}, [row], {t["key"]: ""})["progress"]
+    for row in rows:
         t, d = row["task"], row["derived"]
         lane = lane_of.get(t["epic_id"])
-        if lane is None or d.status not in TASK_COLUMNS:
+        if lane is None or d.status not in TASK_COLUMNS or t["key"] in fold:
             continue
         if d.status == "done" and now - task_activity(t, row["items"]) > DONE_HIDE_SECONDS:
             continue
@@ -1575,7 +1891,9 @@ async def decision_mirror(repo, *, since, limit):
     last one (or `since` when none): the cursor."""
     rows = await repo.query(
         "select d.reply_code, d.status, d.status_at, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
-        "d.link_how, d.target, d.answer, d.answered_by, d.answered_via, d.outcome_evidence, d.updated_at, d.seq "
+        "d.link_how, d.target, d.answer, d.answered_by, d.answered_via, d.outcome_evidence, d.updated_at, "
+        # Where it was asked (loopboard#58): the Hermes router sends an Orca ask's answer to the asking chat or worker.
+        "d.asked_kind, d.asked_name, d.asked_ref, d.seq "
         "from decisions d left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
         "left join epics e on e.id = d.epic_id where d.seq > ? order by d.seq limit ?", (since, limit))
     cursor = rows[-1]["seq"] if rows else since

@@ -23,11 +23,13 @@ export const QUEUE = {
   replyHeading: 'Agent\u2019s reply',
   prName: (pr: string) => pr.replace(/^github:/, ''),
   reviewLink: (pr: string) => `Review PR ${QUEUE.prName(pr)} ↗`,
-  reviewGoesTo: (r: TaskReview) => r.relay
-    ? `Merge, Send back and Close go to Hermes, which relays them to ${r.relay.replace(/^paperclip:/, 'Paperclip issue ')}. Loopboard never merges.`
-    : `Merge, Send back and Close go to ${QUEUE.runner[r.runner] ?? r.runner} (${r.target}). Loopboard never merges.`,
-  goesTo: (runner: string, target: string) =>
-    `Goes to ${QUEUE.runner[runner] ?? runner} (${targetName(target)}). The agent reopens its own record when it acts.`,
+  // Where the PR actions go, in plain words: no record ids (loopboard#55).
+  goesTo: (runner: string) => `Goes to ${QUEUE.runner[runner] ?? runner}. The agent reopens its own record when it acts.`,
+  // The review's question as the actions panel heads it when no question card asks it in words.
+  mergeAsk: (pr: string) => `Merge PR ${QUEUE.prName(pr)}?`,
+  reviewGoesTo: (r: TaskReview, agent?: string) => r.relay
+    ? 'Merge, Send back and Close go to Hermes, which passes them on to the Paperclip issue. Loopboard never merges.'
+    : `Merge, Send back and Close go to ${agent && agent !== NOBODY ? `${agent} through ` : ''}${QUEUE.runner[r.runner] ?? r.runner}. Loopboard never merges.`,
   tracked: 'Tracked only: Paperclip runs this work, so nothing is sent from here.',
   answerAt: 'Answer at its source ↗',
   noMessages: 'Nothing sent back yet.',
@@ -46,7 +48,7 @@ export const NUDGE = {
   placeholderOne: (agent: string) => `Nudge ${agent}\u2026`,
   send: 'Send',
   working: (agent: string) => `${agent} is working: it reads this on its next step. Shows Delivered, then Acted.`,
-  goesTo: (runner: string, target: string) => `Goes to ${runner} (${targetName(target)}). Shows Delivered, then Acted.`,
+  goesTo: (runner: string) => `Goes to ${runner}. Shows Delivered, then Acted.`,
   notWorking: (agent: string) => `No agent is working: a nudge reopens ${agent}\u2019s record.`,
   off: QUEUE.refused.nudge_off,
   // The bump box (issue #30): a task with no agent record, a stalled one, and an agent no runner reaches.
@@ -61,6 +63,52 @@ export const NUDGE = {
   sourceStatus: (where: string, status: string, ago: string | null) =>
     `${where}: ${status}.${ago ? ` Last change synced ${ago}.` : ''}`,
   noSource: 'No Paperclip issue, GitHub issue or PR is linked.',
+  // A task waiting for his Confirm done (issue #36): the box takes what is missing; the confirm card's line says where
+  // the note goes, or where to tell the agent when no runner carries one.
+  placeholderMissing: (agent: string) => `Tell ${agent} what is missing\u2026`,
+  confirmHere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in the box below.`,
+  confirmAt: (agent: string, where: string) => `Press Confirm done, or tell ${agent} what is missing on its ${where}.`,
+  confirmInPaperclip: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in Paperclip.`,
+  confirmElsewhere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing where it runs: Loopboard can\u2019t send it a note.`,
+  // One that names no agent (R2 a): the box shows disabled with why, and the line promises no note.
+  noAgent: 'No agent is named on this task, so there is no one to send a note to.',
+  noAgentPlaceholder: 'No agent to send a note to',
+  confirmNoAgent: 'Press Confirm done if the work is finished. No agent is named on this task.',
+  // The Needs you row of such a task leads to the task page, where the box is.
+  confirmRow: 'Tell the agent what is missing',
+}
+
+// The task page's actions panel (loopboard#55, design A3): a main action, a second one and More; every other action
+// under More, Cancel task apart at its right end. Reasons are plain words, never a record id.
+export const NOBODY = 'the agent'
+export const ACTIONS = {
+  heading: (agent: string) => (agent && agent !== NOBODY ? `Send to ${agent}` : 'Agent actions'),
+  waiting: 'Waiting on you',
+  // An agent's question after his Merge, Close or Send back (loopboard#57 part 2, design A): the panel asks it.
+  followUp: (about: string, codes: string[], at: string) => ['Waiting on you', about, codes.join(', '), at].join(' · '),
+  // Answering one of its options (one tap opens this, Send answer sends it).
+  followUpAsk: (code: string, option: string, agent: string) => `Answer ${code} with “${option}”? ${agent} gets it on its next turn.`,
+  followUpOff: (code: string) => `Answering here is switched off: reply ${code} in the chat that asked it.`,
+  followUpAt: 'Answer it at',
+  more: 'More', less: 'Less',
+  label: { nudge: 'Nudge', validate: 'Ask to validate', send_back: 'Send back', revise: 'Ask for revision', merge: 'Merge',
+    close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
+  noAgent: 'No agent is named on this task, so there is no one to send it to.',
+  closed: 'This task is closed, so there is nothing to send its agent.',
+  noCard: (agent: string, runner: string) =>
+    `${agent} has no card yet. A nudge makes ${runner} open one; Ask to validate works once the card is there.`,
+  validateQueued: (agent: string) => `Asked to validate. Waiting for ${agent} to pick it up.`,
+  linkedConfirm: 'Links stop moving this task once you confirm it.',
+  keepOpen: 'Keep it open',
+  confirmYes: (key: string) => `Yes, ${key} is done`,
+  // One Cancel task: it asks once more, then tells the agent (when one takes it) and sets the status.
+  cancelAsk: (agent: string | null) => agent ? `${agent} is told to stop, then the task is canceled.` : 'The task is canceled.',
+  cancelYes: (key: string) => `Yes, cancel ${key}`,
+  keep: 'Keep it',
+  cancelNotTold: (agent: string) => `Could not tell ${agent} to stop, so the task was not canceled. Try again.`,
+  cancelHalf: (agent: string) => `${agent} was told to stop, but the task's status did not change. Press Cancel task again to set it.`,
+  cancelFailed: 'Cancel failed.',
+  noteOptional: 'Note for the agent (optional)',
 }
 
 // A runner-queue target as the page names it: a task with no agent record (`task:<KEY>`) is a card Hermes opens.

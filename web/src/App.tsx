@@ -4,10 +4,12 @@ import BottomNav from './components/BottomNav'
 import Sidebar from './components/Sidebar'
 import SidebarResizer from './components/SidebarResizer'
 import { redirectFor } from './nav'
+import { projectOfKey, rememberProject } from './projectNav'
 import { useHash, useRoute } from './project'
 import Board from './screens/Board'
 import EpicDetail from './screens/EpicDetail'
 import Inbox from './screens/Inbox'
+import ChooseProject from './screens/ChooseProject'
 import ProjectStatus from './screens/ProjectStatus'
 import Stalled from './screens/Stalled'
 import TaskDetail from './screens/TaskDetail'
@@ -27,6 +29,10 @@ function useRedirects(): void {
 export default function App() {
   useRedirects()
   const route = useRoute()
+  // The project last opened, for the Projects tab (navigation D2): any screen of a project counts.
+  const opened = route.screen === 'status' || route.screen === 'board' ? route.project
+    : (route.screen === 'epic' || route.screen === 'task') && route.key ? projectOfKey(route.key) : ''
+  useEffect(() => { if (opened) rememberProject(opened) }, [opened])
   const narrow = useNarrow()
   const nav = useNav()
   const sidebar = useSidebarWidth()
@@ -35,6 +41,7 @@ export default function App() {
   if (route.screen === 'inbox') screen = <Inbox nav={nav} />
   else if (route.screen === 'stalled') screen = <Stalled />
   else if (route.screen === 'status' && route.project) screen = <ProjectStatus key={route.project} />
+  else if (route.screen === 'projects') screen = <ChooseProject />
   else if (route.screen === 'epic' && route.key) screen = <EpicDetail key={route.key} epicKey={route.key} />
   else if (route.screen === 'task' && route.key) screen = <TaskDetail key={route.key} taskKey={route.key} />
   else screen = <Board />

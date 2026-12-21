@@ -53,7 +53,6 @@
 .epic-detail .flag:not(.flag-red) { border-color: var(--line); color: var(--mute); }
 /* A task row's On you and confirm signs stay amber: his turn (issue #37). */
 .epic-detail .flag.row-sign.flag-you { border-color: var(--you-line); color: var(--you); }
-.epic-tasks td.own { overflow-wrap: anywhere; }
 .td-docs { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 12px; }
 .td-docs a { color: var(--acc); text-decoration: underline; }
 .td-docs + .td-doclinks { margin-top: 10px; }
@@ -181,6 +180,7 @@ section.panel-you { border-color: var(--you); }
 .side-dec-code { font-weight: 700; }
 .side-dec-line { margin: 2px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
 .side-dec-line.tone-you { color: var(--you); font-weight: 600; }
+.side-dec-moved { margin: 0; padding-top: 8px; padding-bottom: 4px; font-size: 12.5px; color: var(--mute); }
 .side-dec-src { margin: 2px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
 .side-epic-title { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 700; line-height: 1.35; }
 .side-epic-title svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--mute); }
@@ -210,10 +210,6 @@ section.panel-you { border-color: var(--you); }
 .tp-crumbs .td-epic { flex: 0 1 auto; min-width: 0; display: inline-flex; gap: 4px; color: inherit; }
 .tp-crumbs .td-epic .etitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tp-key { color: var(--text); font-weight: 700; }
-.tp-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
-  border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
-.tp-more:hover { background: var(--accent); color: var(--text); }
-.tp-more svg { width: 18px; height: 18px; }
 .tp-error { margin: 12px 20px 0; }
 
 /* One column below 840 px of the page's own width; two from 840 (sidebar 300 px, 20 px gap), wider from 1400. */
@@ -238,19 +234,52 @@ section.panel-you { border-color: var(--you); }
 .td-q .answer-option { border: 1px solid var(--line); border-radius: 8px; background: var(--muted); font-size: 14px; }
 .td-q .btns { margin-top: 10px; }
 
-/* Actions (slice 1: the runner queue's task actions, where the nudge box will go) and the PR row's review actions. */
-.td-actions .panel-body > .td-none + .rq-form { margin-top: 8px; }
-.td-actions .panel-body > .rq-form + .td-none, .td-actions .panel-body > .rq-form + .rq-list { margin-top: 10px; }
-.pr-goes { margin-top: 6px; font-size: 12px; }
-/* The Details sheet's queue panel (while the nudge is on): Ask to validate, Cancel and what was sent. */
-.td-menu-queue { margin-top: 12px; }
+/* The actions panel (loopboard#55, design A3): one row of a filled main action, a second one and More; More opens the
+   rest in place under the row, Cancel task apart at its right end. Amber only when the task waits on him. */
+.td-acts .panel-t { display: flex; align-items: center; gap: 6px; }
+.td-acts.panel-you .panel-t { color: var(--you); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+.td-acts .panel-t svg { flex: none; width: 14px; height: 14px; }
+.td-acts .panel-t .ta-nw { white-space: nowrap; }
+.ta-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ta-row { flex-wrap: nowrap; }
+.ta-btn.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ta-btn.btn.g { background: var(--panel); color: var(--text); border-color: var(--line); }
+.ta-btn.btn.ta-main { background: var(--text); border-color: var(--text); color: var(--panel); }
+.ta-btn.btn.danger { background: var(--panel); color: var(--red); border-color: var(--red-line); }
+.ta-btn.btn:disabled { opacity: .45; }
+.ta-btn svg { flex: none; width: 16px; height: 16px; }
+.ta-line .menu ul { left: 0; right: auto; }
+.ta-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ta-more .ta-cancel { margin-left: auto; }
+.ta-form { margin-top: 10px; }
+.ta-form .ta-line { margin-top: 8px; }
+.ta-ask { margin: 0; font-size: 14px; line-height: 1.45; }
+.ta-why { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.ta-why svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.ta-why a { color: var(--td-blue); font-weight: 600; }
+.ta-source { margin: 2px 0 0 20px; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.ta-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+/* An agent's question after his Merge (loopboard#57 part 2, design A): the send's line, the question, its options as
+   buttons that wrap their text (the pick tagged under it), its context; then the actions left, under a rule. */
+.fu-step { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ta-step { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.fu + .fu { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.fu .q { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.fu-opts { margin-top: 10px; }
+.fu-opts .ta-btn.btn { height: auto; min-height: 36px; padding: 6px 12px; flex: 0 1 auto; max-width: 100%; white-space: normal;
+  text-align: left; flex-direction: column; align-items: flex-start; gap: 2px; }
+.fu-opts .ta-btn.btn[aria-pressed="true"] { outline: 2px solid var(--you); outline-offset: 1px; }
+.fu-opts .rec-tag { background: transparent; border: 0; padding: 0; color: inherit; font-size: 12px; font-weight: 400; opacity: .8; }
+.fu .dctx { margin-top: 10px; }
+@media (max-width: 640px) {
+  .ta-btn.btn { height: 40px; }
+}
 
-/* The nudge box (slice 3): a text box and Send on one row, one hint line under them. One line high under an open
-   question (`nudge-one`), three lines when it takes the question's place. Never amber: amber is waiting on you. */
+/* The nudge's note (slice 3): a text box and Send on one row, one hint line under them, opened by Nudge. */
 .nudge-row { display: flex; align-items: flex-end; gap: 8px; }
 .nudge-text { flex: 1; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
   background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; resize: vertical; }
-.nudge-one .nudge-text { resize: none; }
 .nudge-text:focus { outline: 2px solid color-mix(in oklab, var(--td-blue) 45%, transparent); outline-offset: 0; border-color: var(--td-blue); }
 .nudge-text:disabled { opacity: .6; }
 .nudge-send.btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
@@ -296,8 +325,11 @@ section.panel-you { border-color: var(--you); }
 .act-row.wrap > .act-tag, .act-row.open > .act-tag, .act-row.wrap > .act-icon, .act-row.open > .act-icon { align-self: start; margin-top: 1px; }
 .act-row.wrap > .act-icon, .act-row.open > .act-icon { margin-top: 3px; }
 
-/* The `…` Details sheet: every property, the description and criteria, Move, Cancel task and Confirm done. */
-.td-sheet.td-details-sheet { max-height: none; height: 100%; }
+/* The Details panel (loopboard#55): key facts, and All details opening the description, criteria and every property in
+   place. Its actions are in the actions panel. */
+.td-facts { padding: 10px 12px; }
+.td-all { display: flex; align-items: center; gap: 6px; }
+.td-all svg { flex: none; width: 15px; height: 15px; }
 .td-details-body { display: flex; flex-direction: column; gap: 14px; }
 .td-details-body .td-sec { margin: 0; }
 .td-props .note.reason { flex-basis: 100%; font-size: 12px; color: var(--mute); }
@@ -323,3 +355,85 @@ section.panel-you { border-color: var(--you); }
 .log-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--td-blue); cursor: pointer; }
 .log-orig { margin: 4px 0 2px; padding-left: 8px; border-left: 2px solid var(--line); max-width: 80ch; }
 .log-orig p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The epic page in design F (issue #40): the task page's bar, panels and brief, with a Board button in the bar, the
+   tasks grouped by status and an activity log that names each row's task. Amber only for what waits on him, red
+   only for stalled or quiet work. */
+.tp-board { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 13px;
+  font-weight: 600; text-decoration: none; white-space: nowrap; }
+.tp-board:hover { background: var(--accent); text-decoration: none; }
+.tp-board svg { width: 15px; height: 15px; color: var(--mute); }
+.epic-detail .tp-crumbs .td-epic { gap: 6px; }
+.epic-detail .tp-crumbs .ekey { flex: none; font-size: 12px; font-weight: 600; }
+.ep-head .td-title { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ep-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
+.epic-brief .panel-t { display: flex; align-items: center; gap: 6px; }
+.col-icon { flex: none; width: 14px; height: 14px; color: var(--mute); }
+.eb-stalled { display: inline-flex; align-items: center; gap: 5px; color: var(--red); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.eb-stalled svg { width: 13px; height: 13px; flex: none; }
+.epic-bar { margin-top: 2px; }
+.epic-bar .prseg.eb-done { background: var(--green); }
+.epic-bar .prseg.eb-rest { background: color-mix(in oklab, var(--mute) 30%, transparent); }
+.eb-counts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 13px; }
+.eb-counts b { font-weight: 700; }
+.eb-line { display: block; margin-top: 4px; font-size: 13px; line-height: 1.45; }
+.eb-line a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.eb-you { color: var(--you); font-weight: 600; }
+.eb-red { color: var(--red); font-weight: 600; }
+.eb-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.eb-flags .flag { margin-top: 6px; }
+.epic-brief .needs-input { margin-top: 6px; }
+.eb-next a { color: var(--text); text-decoration: none; }
+.eb-next a:hover { color: var(--td-blue); text-decoration: underline; }
+.eb-action { border-top: 1px solid var(--line); }
+.eb-action .btn { font-size: 13px; padding: 6px 14px; }
+.eb-confirm-q { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; }
+.eb-confirm-q a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Tasks: a head per status, then one row per task, all of it a link to the task. */
+.et-list { margin: 0; padding: 0; list-style: none; }
+.et-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 4px 12px;
+  background: var(--muted); font-size: 12px; font-weight: 700; color: var(--mute); }
+.et-list > li + li, .et-group:first-child + li { border-top: 1px solid var(--line); }
+.et-fold { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; cursor: pointer; }
+.et-fold svg { width: 14px; height: 14px; }
+.et-n { font-variant-numeric: tabular-nums; }
+.et-link { display: grid; grid-template-columns: 104px minmax(0, 1fr) 16px; align-items: center; gap: 10px; padding: 9px 12px;
+  color: var(--text); text-decoration: none; }
+.et-link:hover { background: var(--accent); text-decoration: none; }
+.et-link.narrow { grid-template-columns: minmax(0, 1fr) 16px; }
+.et-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.et-summary { font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+/* An agent's question after his Merge, under its merge row (loopboard#57 part 2): his turn, so amber. */
+.et-ask { font-size: 13px; line-height: 1.4; color: var(--you); overflow-wrap: anywhere; }
+.et-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--mute); }
+.et-key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.et-agent { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; }
+.et-agent svg { width: 13px; height: 13px; flex: none; }
+.et-meta .flag.row-sign { margin-top: 0; }
+.et-chev { width: 15px; height: 15px; color: var(--mute); }
+.et-pill { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 1px 8px 1px 6px;
+  border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--mute);
+  white-space: nowrap; }
+.et-pill .col-icon { width: 12px; height: 12px; color: inherit; }
+.et-pill.st-in_progress { color: var(--td-blue); border-color: color-mix(in oklab, var(--td-blue) 40%, transparent); }
+.et-pill.st-review { color: var(--td-purple); border-color: color-mix(in oklab, var(--td-purple) 40%, transparent); }
+.et-pill.st-done { color: var(--green); border-color: var(--ok-line); background: var(--tint-green); }
+.et-add { display: flex; align-items: center; gap: 6px; }
+.et-add svg { width: 14px; height: 14px; }
+
+/* The epic's activity: time, the task's key, a tag or an icon, then the words, one line each. */
+.act-keyed .act-log > li.act-row { grid-template-columns: 40px 100px auto minmax(0, 1fr); }
+.act-key { overflow: hidden; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute);
+  text-decoration: none; white-space: nowrap; text-overflow: ellipsis; }
+a.act-key:hover { color: var(--td-blue); }
+.act-keyed .act-detail { grid-column: 4; }
+.ep-details .props { padding: 12px; }
+@media (max-width: 640px) {
+  .act-keyed .act-log > li.act-row { grid-template-columns: 40px 30px auto minmax(0, 1fr); }
+  .ep-head .td-title { font-size: 19px; }
+  .epic-detail .tp-crumbs .td-epic .etitle { display: block; }
+  .tp-board { height: 36px; padding: 0 10px; }
+}

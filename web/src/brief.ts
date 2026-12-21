@@ -3,7 +3,8 @@
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, nowSeconds } from './format'
-import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskWait } from './types'
+import { followUpOf, pendingNext, runnerName, SENT_TAG } from './pendingSend'
+import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
 import { waitBooked, waitTail } from './waitLabel'
 
 const STAGE: Record<string, string> = {
@@ -22,11 +23,19 @@ export interface PrTag { word: string; tone: PrTone }
 // The bar's and the list's order.
 export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', 'draft']
 
-// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge.
-export function prTag(l: TaskLink): PrTag | null {
+// A merged PR that only changes docs or tests (#46): nothing waits for a release, so it counts as live.
+export const nothingToRelease = (l: { change_scope?: string | null }) =>
+  l.change_scope === 'docs' || l.change_scope === 'tests' || l.change_scope === 'docs_tests'
+
+// A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge. `sent`: his
+// Merge, Close or Send back still with the agent (loopboard#57); an open PR one is about reads `Merge sent` (neutral)
+// in place of "Your review", whatever was asked since: the question shows on the Merge panel, not on the PR.
+export function prTag(l: TaskLink, sent: TaskPending[] = []): PrTag | null {
   if (l.source !== 'github' || l.category === 'canceled') return null
-  if (l.merged_at && l.live_at) return { word: 'Live', tone: 'live' }
+  if (l.merged_at && l.live_at) return { word: nothingToRelease(l) ? 'Merged, nothing to release' : 'Live', tone: 'live' }
   if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
+  const p = sent.find((s) => s.pr === l.ref)
+  if (p) return { word: SENT_TAG[p.kind], tone: 'draft' }
   if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
   const w = l.waiting_on ?? ''
   if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }
@@ -39,8 +48,8 @@ export function prTag(l: TaskLink): PrTag | null {
 export interface PrBar { segments: PrTone[]; label: string }
 
 // One segment per listed PR in tag order, and the count on its right; null without PRs.
-export function prBar(links: TaskLink[]): PrBar | null {
-  const tones = links.map(prTag).filter((t): t is PrTag => t !== null).map((t) => t.tone)
+export function prBar(links: TaskLink[], sent: TaskPending[] = []): PrBar | null {
+  const tones = links.map((l) => prTag(l, sent)).filter((t): t is PrTag => t !== null).map((t) => t.tone)
   if (!tones.length) return null
   const segments = [...tones].sort((a, b) => PR_TONES.indexOf(a) - PR_TONES.indexOf(b))
   const n = tones.length
@@ -76,9 +85,29 @@ export interface Next { who: NextWho; name: string; text: string }
 
 const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
 
+// A Merge, Close or Send back already with the agent (loopboard#57) answers the review question the page computed,
+// so its runner holds the next step; a question asked in words still waits on him.
+export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: TaskPending | null): pending is TaskPending =>
+  !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
+
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on'>, links: TaskLink[]): Next {
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks'>,
+  links: TaskLink[], pending: TaskPending | null = null): Next {
   const ask = t.ask
+  // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
+  const open = t.open_asks ?? []
+  if (open.length > 1 && !pendingHoldsNext(t, pending)) {
+    const codes = open.map((a) => a.reply_code).filter(Boolean)
+    const list = codes.length > 3 ? `${codes.slice(0, 2).join(', ')} and ${codes.length - 2} more` : codes.join(', ')
+    return { who: 'you', name: 'You', text: `answer ${list} below` }
+  }
+  if (pendingHoldsNext(t, pending)) {
+    // The agent asked him something after it (its follow-up, loopboard#57 part 2): the Actions panel asks it.
+    const asked = followUpOf(pending, t.decision_ask)
+    const codes = pending.follow_ups?.length ? pending.follow_ups.map((f) => f.code).join(', ') : asked?.reply_code
+    if (asked) return { who: 'you', name: 'You', text: `answer ${codes} in Actions below` }
+    return { who: 'agent', name: runnerName(pending.runner), text: pendingNext(pending) }
+  }
   if (ask && ask.ask_kind !== 'release') {
     if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${ask.reply_code} below` }
     return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
@@ -116,7 +145,7 @@ export interface LastLine { at: number | null; text: string; plain: boolean }
 // the task read; worker/src/loopboard/reads.py `_says_where_it_stands`), in the activity's own one-line wording.
 // When that row only says the work opened or stalled, or there is none, Last says so plainly (`plain`), with its age.
 export function lastOf(last: ActivityRow | null | undefined, createdAt: number | null | undefined, repos = 1,
-  agent?: string, now = nowSeconds()): LastLine {
+  agent?: string, now = nowSeconds(), said?: Set<string>): LastLine {
   if (!last) {
     return { at: null, text: createdAt ? `No progress since it was created, ${agoWords(now - createdAt)}` : 'No progress yet',
       plain: true }
@@ -127,7 +156,7 @@ export function lastOf(last: ActivityRow | null | undefined, createdAt: number |
   if (last.type === 'event' && last.kind === 'stall.started') {
     return { at: last.at, text: `Stalled since ${shortTime(last.at, now)}`, plain: true }
   }
-  const r = rowLine(last, { repos, agent })
+  const r = rowLine(last, { repos, agent, said })
   // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
   const who = last.type === 'progress' || (isNudge(last) && r.tag)
   return { at: last.at, text: who ? `${r.tag}: ${r.line}` : r.line, plain: false }

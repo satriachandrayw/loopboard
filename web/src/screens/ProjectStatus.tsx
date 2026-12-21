@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import ContextPanel from '../components/ContextPanel'
+import ProjectBar from '../components/ProjectBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { nowSeconds, taskHref } from '../format'
 import { navHref } from '../nav'
@@ -174,10 +175,7 @@ export default function ProjectStatus() {
 
   return (
     <main className="screen status-page" ref={setRoot}>
-      <header className="sp-bar">
-        <span className="sp-crumbs">{`${s?.project.name ?? project} /`}</span>
-        <b>Status</b>
-      </header>
+      <ProjectBar project={project} name={s?.project.name} screen="status" />
       <div className="sp-body">
         <h1 className="sp-title">{s?.project.name ?? project}</h1>
         {error && <p className="error" role="alert">{error}</p>}

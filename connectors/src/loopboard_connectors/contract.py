@@ -153,6 +153,12 @@ class Item:
     decision_codes: list[str] | None = None
     # Codes the item's bot asked earlier, each with the chat that posted it: `[{code, chat}]` (Orca, GitHub #33).
     asked_codes: list[dict] | None = None
+    # The Orca chat that is the item's own (no other item of its bot shares it; with `send_chat = true`,
+    # LOOPBOARD-181): the Worker links a decision asked in that chat to the item's task.
+    own_chat: str | None = None
+    # The owner's answers given on the item to its coded questions (Orca, with `send_answers = true`; loopboard#58):
+    # `[{code, text, at, by, ref}]`, oldest first. The Worker answers each open Hermes ask on the board.
+    decision_answers: list[dict] | None = None
     # The source's own ids for the work (Paperclip identifiers), refs of the task made for it.
     task_refs: list[str] | None = None
     # Filing hints (GitHub PRs with `filing_hints`): the head branch and the issue numbers the body closes.
@@ -163,6 +169,11 @@ class Item:
     # The source's own text (GitHub issue and Kanban card bodies, with `send_body = true`): the Worker reads
     # the task's goal, description and done when from it (docs/design-source-text.md).
     body: str | None = None
+    # Agent follow-ups (hermes-threads, GitHub issue #43): the row is a step an agent owes, placed by the Worker on
+    # the task it is `about` (`<source>:<external_id>` refs), else on the task of the source's `standing` row.
+    follow_up: bool | None = None
+    about: list[str] | None = None
+    standing: bool | None = None
     # The runner's newest progress lines (Orca and Kanban, with `send_progress = true`), newest first, at most 5:
     # `{ref, at, by, kind, text}` (docs/design-task-page-f.md, Part A).
     progress: list[dict] | None = None
@@ -177,13 +188,18 @@ class Item:
     # `send_wait = true`; GitHub issue #7): `{"until": <ISO time> | None, "event": <short phrase> | None}`; an empty
     # wait (both None) says nothing is booked. Omitted when None, so other payloads are unchanged.
     wait: dict | None = None
+    # What a merged GitHub pull request changes, from its file list (with `change_scope = true`; GitHub issue #46):
+    # `docs`, `tests`, `docs_tests` or `code`. Omitted when None (unknown), so the Worker keeps today's rule.
+    change_scope: str | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
-                  "task_description", "task_done_when", "claims", "decision_codes", "asked_codes", "task_refs", "branch",
-                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait"):
+                  "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
+                  "own_chat", "decision_answers", "task_refs", "branch",
+                  "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
+                  "follow_up", "about", "standing", "change_scope"):
             if d[k] is None:
                 del d[k]
         return d

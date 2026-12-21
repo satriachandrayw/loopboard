@@ -26,6 +26,9 @@ it('test_stage_words', () => {
 it('test_pr_tags_first_match_wins', () => {
   expect(prTag(link(1, 'github', { merged_at: 5, live_at: 6, waiting_on: 'human:owner' }))).toEqual({ word: 'Live', tone: 'live' })
   expect(prTag(link(2, 'github', { merged_at: 5, waiting_on: 'human:owner' }))).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  // #46: a merged PR that only changes docs or tests has nothing to release
+  expect(prTag(link(9, 'github', { merged_at: 5, live_at: 5, change_scope: 'docs' })))
+    .toEqual({ word: 'Merged, nothing to release', tone: 'live' })
   expect(prTag(link(3, 'github', { category: 'in_progress', waiting_on: 'agent:bot' }))).toEqual({ word: 'Draft', tone: 'draft' })
   expect(prTag(link(4, 'github', { waiting_on: 'human:owner' }))).toEqual({ word: 'Your review', tone: 'you' })
   expect(prTag(link(5, 'github', { waiting_on: 'source:CI' }))).toEqual({ word: 'Checks', tone: 'checks' })
@@ -40,6 +43,19 @@ it('test_pr_tags_first_match_wins', () => {
 it('test_closed_pr_is_not_listed', () => {
   expect(prTag(link(1, 'github', { category: 'canceled', status_category: 'canceled' }))).toBeNull()
   expect(prBar([link(1, 'github', { category: 'canceled' })])).toBeNull()
+})
+
+// loopboard#57: his Merge, Close or Send back still with the agent tags that open PR neutrally; the count is unchanged.
+it('test_a_pr_he_sent_reads_merge_sent_not_your_review', () => {
+  const sent = (kind: 'merge' | 'close' | 'send_back', pr: string) => ({ kind, state: 'delivered' as const, runner: 'hermes', at: 1, pr })
+  const mine = link(4, 'github', { waiting_on: 'human:owner' })
+  expect(prTag(mine, [sent('merge', 'github:4')])).toEqual({ word: 'Merge sent', tone: 'draft' })
+  expect(prTag(mine, [sent('close', 'github:4')])).toEqual({ word: 'Close sent', tone: 'draft' })
+  expect(prTag(mine, [sent('send_back', 'github:4')])).toEqual({ word: 'Sent back', tone: 'draft' })
+  expect(prTag(mine, [sent('merge', 'github:5')])).toEqual({ word: 'Your review', tone: 'you' }) // another PR's send
+  // merged since: the merge happened, the tag follows the PR
+  expect(prTag(link(4, 'github', { merged_at: 5 }), [sent('merge', 'github:4')])).toEqual({ word: 'Merged, not live', tone: 'merged' })
+  expect(prBar([mine], [sent('merge', 'github:4')])).toEqual({ segments: ['draft'], label: '0 of 1 PRs live' })
 })
 
 it('test_pr_bar_labels_open_and_all_merged', () => {
@@ -102,6 +118,19 @@ it('test_next_order', () => {
   expect(nextOf(task({ waiting_on: 'human:owner' }), [])).toEqual({ who: 'owner', name: 'You', text: 'nothing to answer' })
   // 6. nobody
   expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
+})
+
+it('test_next_names_every_open_ask_when_there_are_several', () => {
+  // loopboard#58: each open ask has its own card below, so Next names them all, oldest first, not only the newest
+  const a = (code: string) => ({ ask_kind: 'decide', question: 'Q?', answer_how: null, reply_code: code, auto: false,
+    missing_question: false })
+  const t = (codes: string[]) => task({ ask: a(codes[codes.length - 1]) as never, open_asks: codes.map(a) as never,
+    waiting_on: 'agent:bot' })
+  expect(nextOf(t(['D-11', 'D-19']), []).text).toBe('answer D-11, D-19 below')
+  expect(nextOf(t(['D-11', 'D-12', 'D-13']), []).text).toBe('answer D-11, D-12, D-13 below')
+  expect(nextOf(t(['D-11', 'D-12', 'D-13', 'D-19']), []).text).toBe('answer D-11, D-12 and 2 more below')
+  // one open ask reads as before
+  expect(nextOf(t(['D-19']), []).text).toBe('answer D-19 below')
 })
 
 // Issue #29: Last is the row the Worker picked (the newest that says where the work stands), in the activity's own

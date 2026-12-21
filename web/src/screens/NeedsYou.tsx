@@ -8,7 +8,10 @@ import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
+import { selectedHref, sortOf } from '../inboxLinks'
 import { navHref } from '../nav'
+import { useBumpOn, useNudgeOn } from '../nudgeFlag'
+import { NUDGE } from '../runnerQueueCopy'
 import { setProject, useHash, useProjects, useRoute } from '../project'
 
 import { useWide } from '../useNarrow'
@@ -19,8 +22,7 @@ const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
 
 // The sort is a URL word (`sort=oldest|newest`, oldest is the default and is left out of the URL); the server
 // reads it as asc|desc. Oldest first is the server default, so only `newest` adds a parameter.
-export type SortName = 'oldest' | 'newest'
-const sortOf = (hash: string): SortName => (new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '').get('sort') === 'newest' ? 'newest' : 'oldest')
+export type { SortName } from '../inboxLinks'
 
 // Sets or clears one query word of the current hash route, keeping the rest of the URL. Empty clears it.
 export function setListParam(name: 'project' | 'sort', value: string): void {
@@ -34,6 +36,7 @@ export function setListParam(name: 'project' | 'sort', value: string): void {
   window.location.hash = qs ? `${path}?${qs}` : path
 }
 
+// A link to one row from elsewhere: the list in its default order, across every project.
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
@@ -71,14 +74,28 @@ const isDecision = (r: NeedsYouRow) =>
 function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
   const [open, setOpen] = useState(false)
   const [live, setLive] = useState(false)
+  // A Confirm done row (issue #36): with the nudge and the bump box on, it leads to the task page, whose box takes
+  // what is missing (on a wide screen the split's task page). Switched off, the row is the one before.
+  const confirmRow = r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
+  const nudgeOn = useNudgeOn(confirmRow)
+  const bumpOn = useBumpOn(confirmRow)
+  const tell = nudgeOn && bumpOn
+  // One that names no agent: no link to a box that cannot send, and a line that promises no note.
+  const noAgent = tell && confirmRow && !r.waiting_on?.startsWith('agent:')
+  // Only the standard confirm line changes: a question of his own (a stored decide) keeps its reply line.
+  const ask = noAgent && r.ask_kind === 'confirm' ? { ...r, answer_how: NUDGE.confirmNoAgent } : r
   const age = ageSince(r.waiting_since)
-  const href = wide ? needsYouHref(r.ref) : pageHref(r)
+  const hash = useHash()
+  const href = wide ? selectedHref(r.ref, hash) : pageHref(r)
   // Clicks on the answer controls (and any other control) never change the selection.
   const select = (e: MouseEvent) => {
     if (!wide || (e.target as HTMLElement).closest('a, button, input, label, textarea, select, fieldset')) return
-    window.location.hash = needsYouHref(r.ref)
+    window.location.hash = selectedHref(r.ref, window.location.hash)
   }
   const n = r.items?.length ?? 0
+  // The task the decision belongs to, when its row is the ask's own task (loopboard#58): several asks of one task
+  // each list as a row, and this names the task they share.
+  const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== r.ref ? r.decision.task_key : null
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
       <div className="h">
@@ -90,7 +107,8 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         {r.kind === 'release' ? (
           <><span className="src">{r.project_key}</span>{` ${n} merged, waiting for the release`}</>
         ) : (
-          <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
+          <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
+            {forTask && <>{' · for '}<a className="for-task" href={taskHref(forTask)}>{forTask}</a></>}</>
         )}
       </div>
       {isDecision(r) ? (
@@ -103,7 +121,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
           </Question>
         </ControlsHere.Provider>
       ) : (
-        <Question ask={r}>{r.context && <p className="ctx">{r.context}</p>}</Question>
+        <Question ask={ask}>{r.context && <p className="ctx">{r.context}</p>}</Question>
       )}
       {r.url && r.kind !== 'release' && (
         <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
@@ -111,6 +129,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
       {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
         <div className="btns">
           <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
+          {tell && !noAgent && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
         </div>
       )}
       {r.kind === 'release' ? (

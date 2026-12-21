@@ -77,6 +77,15 @@ async def project_status(project_key: str, p: Principal = require("read"), repo=
     return out
 
 
+@router.get("/api/projects/{project_key}/epics")
+async def project_epics(project_key: str, p: Principal = require("read"), repo=Depends(get_repo),
+                        now: int = Depends(get_now)):
+    out = await reads.project_epics(repo, project_key=project_key, now=now)
+    if out is None:
+        raise HTTPException(404, f"project {project_key} not found")
+    return out
+
+
 @router.get("/api/projects/{project_key}/context")
 async def project_context(project_key: str, p: Principal = require("read"), repo=Depends(get_repo)):
     out = await contexts.project_context(repo, project_key=project_key)

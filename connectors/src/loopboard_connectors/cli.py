@@ -119,10 +119,12 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         if not isinstance(hints, bool):
             raise ConfigError("[github] filing_hints must be true or false")
         send_labels = labels_flag(gcfg)
+        scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _emit({"connector": "github", "error": str(e)})
         return 2
+    scope_cache = _read_scope_cache(scope_path) if scope_path else None
     if fetch_json is None:
         fetch_json = github.default_fetch_json(gtoken)
     human = cfg.get("general", {}).get("human", "owner")
@@ -130,10 +132,12 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
-                               send_labels=send_labels, route=route)
+                               send_labels=send_labels, route=route, scope_cache=scope_cache)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
+    if scope_path and not args.dry_run:
+        _write_scope_cache(scope_path, scope_cache)
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:
@@ -147,6 +151,37 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
+
+
+def scope_cache_path(gcfg: dict, config_path) -> Path | None:
+    """`[github] change_scope`: send what each merged, not yet live PR changes (GitHub issue #46). Off by default;
+    switch it on only once the Worker that accepts `change_scope` is live (it refuses unknown item fields).
+    `change_scope_cache` (default `github-change-scope.json` beside the config) keeps each PR's answer by merge
+    commit, so its file list is read once."""
+    v = gcfg.get("change_scope", False)
+    if not isinstance(v, bool):
+        raise ConfigError("[github] change_scope must be true or false")
+    if not v:
+        return None
+    name = gcfg.get("change_scope_cache", "github-change-scope.json")
+    if not isinstance(name, str) or not name:
+        raise ConfigError("[github] change_scope_cache must be a file path")
+    p = Path(name).expanduser()
+    return p if p.is_absolute() else Path(config_path).expanduser().resolve().parent / p
+
+
+def _read_scope_cache(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}  # none yet, or unreadable: each PR's list is read again
+    return data if isinstance(data, dict) else {}
+
+
+def _write_scope_cache(path: Path, cache: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(cache, sort_keys=True))
+    tmp.replace(path)
 
 
 def labels_flag(gcfg: dict) -> bool:
@@ -199,6 +234,20 @@ def own_flag(section: dict) -> bool:
     """`[orca] send_own_comments`: also send the owner's own comments and answers on an item as his lines (GitHub
     issue #9). Off by default; it needs `send_progress`, and the Worker that takes 10 lines per item."""
     return switch(section, "orca", "send_own_comments")
+
+
+def answers_flag(section: dict) -> bool:
+    """`[orca] send_answers`: also send the owner's answers to an item's coded questions as `decision_answers`, so the
+    Worker answers those decisions on the board (loopboard#58). Off by default; it needs `send_own_comments`, and
+    switch it on only once the Worker that accepts `decision_answers` is live (it refuses unknown item fields)."""
+    return switch(section, "orca", "send_answers")
+
+
+def chat_flag(section: dict) -> bool:
+    """`[orca] send_chat`: also send each item's own Orca chat (one no other item shares) as `own_chat`, so the Worker
+    links a decision asked in that chat to the item's task (LOOPBOARD-181). Off by default; switch it on only once
+    the Worker that accepts `own_chat` is live (it refuses unknown item fields)."""
+    return switch(section, "orca", "send_chat")
 
 
 def switch(section: dict, name: str, key: str) -> bool:
@@ -450,10 +499,13 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
     own = own_flag(ocfg)
     if own and not progress:
         raise ConfigError("[orca] send_own_comments needs send_progress = true")
+    answers = answers_flag(ocfg)
+    if answers and not own:
+        raise ConfigError("[orca] send_answers needs send_own_comments = true")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
             "progress": progress, "beat": beat_flag(ocfg, "orca"),
-            "wait": wait_flag(ocfg, "orca"), "own": own}
+            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg)}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -481,7 +533,7 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"])
+                             own=o["own"], answers=o["answers"], chat=o["chat"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1
@@ -530,30 +582,39 @@ def _sync_hermes_threads(args, env, post, now) -> int:
         threshold = hcfg.get("consecutive_runs", 2)
         if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold < 1:
             raise ConfigError("[hermes_threads] consecutive_runs must be a positive integer")
+        # The standing task (#43): the task the follow-ups that name no task go on. Named here, the standing row
+        # joins it; unset, the Worker makes one task of its own for the row, once.
+        standing_task = hcfg.get("standing_task")
+        if standing_task is not None and not (isinstance(standing_task, str)
+                                              and re.fullmatch(r"[A-Z][A-Z0-9]{1,9}-[0-9]+", standing_task)):
+            raise ConfigError("[hermes_threads] standing_task must be a task key")
+        standing_title = hcfg.get("standing_title")
+        if standing_title is not None and not (isinstance(standing_title, str) and standing_title.strip()):
+            raise ConfigError("[hermes_threads] standing_title must be text")
     except ConfigError as e:
         _emit({"connector": "hermes-threads", "error": str(e)})
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        items = hermes_threads.collect(
+        run = hermes_threads.collect_run(
             paths["signals_file"], paths["state_file"], human=human, project_key=project,
             threshold=threshold, now=int(time.time()) if now is None else now,
-            write_state=not args.dry_run)
+            write_state=not args.dry_run, standing_task=standing_task, standing_title=standing_title)
     except SourceError as e:
         _emit({"connector": "hermes-threads", "error": _scrub(str(e), token)})
         return 1
     totals = {k: 0 for k in COUNTS}
     posts = 0
-    if items and not args.dry_run:
+    if not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("hermes-threads", items)
+            totals = client.send("hermes-threads", run.items, lead=run.standing, still_open=run.still_open)
         except IngestRejected as e:
             _emit({"connector": "hermes-threads", "error": f"ingest rejected (HTTP {e.status})"})
             return 3
         posts = client.posts
-    _emit({"connector": "hermes-threads", "collected": len(items), **totals, "posts": posts,
-           "dry_run": bool(args.dry_run)})
+    _emit({"connector": "hermes-threads", "collected": len(run.items), "full_listing": run.still_open is not None,
+           **totals, "posts": posts, "dry_run": bool(args.dry_run)})
     return 0
 
 

@@ -121,12 +121,12 @@ def test_dry_run_does_not_write_state(tmp_path):
     assert code == 0 and calls == [] and not (tmp_path / "state.json").exists()
 
 
-def test_owner_is_agent_for_cron_failed_and_midturn():
-    assert ht.owner_for("cron_failed", "owner") == "agent:hermes"
-    assert ht.owner_for("midturn_stopped", "owner") == "agent:hermes"
-    assert ht.owner_for("promise_forgotten", "owner") == "human:owner"
-    agent = ht.row_for(sig(), human="owner", project_key="DEMO")
-    assert agent.status_category == "in_progress" and agent.blocked_reason is None
-    human = ht.row_for(sig(kind="card_idle"), human="owner", project_key="DEMO")
-    assert human.status_category == "blocked" and human.blocked_reason == "needs_input"
-    assert human.waiting_on == "human:owner" and human.last_activity_at == "2026-12-10T01:00:00Z"
+def test_owner_is_the_agent_unless_the_row_needs_his_input():
+    # every follow-up is the agent's step (#43); before, card reviews and promises waited on the owner
+    for kind in ht.KINDS:
+        assert ht.owner_for(kind, "owner") == "agent:hermes"
+    assert ht.owner_for("card_idle", "owner", needs_input=True) == "human:owner"
+    agent = ht.row_for(ht._clean(sig()), human="owner", project_key="DEMO")
+    assert agent.status_category == "todo" and agent.blocked_reason is None
+    card = ht.row_for(ht._clean(sig(kind="card_idle")), human="owner", project_key="DEMO")
+    assert card.waiting_on == "agent:hermes" and card.last_activity_at == "2026-12-10T01:00:00Z"
