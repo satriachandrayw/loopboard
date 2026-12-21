@@ -654,6 +654,14 @@ and the task reads as before. Every task view carries it (boards, epic page, tas
 Needs-you list is unchanged, so the decision lists once, as its ask's own row. The Stalled list and the project
 status page do not read it yet.
 
+Every open ask at once (loopboard#58): the task page also carries `open_asks`, the list of every decision of the
+open task still `open`, oldest asked first (by `asked_at`, then the number in the reply code). Each entry is shaped
+like `ask` (`{ask_kind, question, answer_how, reply_code, auto, missing_question, decision}`); the task's own ask
+comes as `ask` shows it when its reply code has an open decision, the decisions linked to the task as `decide`
+asks. Each `decision` carries `seq`, the value [the answer route](#post-apidecisionsreply_codeanswer) takes as
+`expected_seq`, so the page can answer them one after the other from one read. A closed task, or one with no open
+decision, has no `open_asks` key, so its read is as before. `ask` stays the single newest one for older readers.
+
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows
 them: any in progress → `in_progress`; else any in review → `review` (flag `merged_not_live` when a

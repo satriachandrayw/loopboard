@@ -671,9 +671,12 @@ def decision_ask(dc, task_id, derived) -> dict | None:
 
 async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
+    with_seq: bool = False,
 ) -> list[dict]:
     """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `delivered_at`, `too_late_at`, `answer_at`,
-    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them."""
+    `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them.
+    `with_seq`: each view also carries `seq`, the value the answer route takes as `expected_seq` (the task page answers
+    several open decisions from one read, loopboard#58)."""
     sql = DECISIONS_SQL + (f" where {where}" if where else "") + f" order by {order}"
     if limit is not None:
         sql += f" limit {int(limit)}" + (f" offset {int(offset)}" if offset else "")
@@ -707,7 +710,7 @@ async def decision_views(
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
              "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
              "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
-             "events": events.get(r["id"], [])}
+             "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
             for r in rows]
 
 
@@ -1528,7 +1531,10 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         out["stopped_following_source"] = note
     if (why := sent_back_reason(t, out["reason"], events)) is not None:
         out["reason"] = why
-    out["decisions"] = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc")
+    views = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc", with_seq=True)
+    out["decisions"] = [{k: v for k, v in d.items() if k != "seq"} for d in views]
+    if asks := open_asks(row["derived"], out["ask"], views):  # only then: other task reads stay as they were
+        out["open_asks"] = asks
     # The runner's progress lines (Part A): one query, on the task page only.
     lines = await repo.query(
         "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
@@ -1556,6 +1562,30 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     if redirected:
         out["redirected_from"] = redirected
     return out
+
+
+def open_asks(derived, ask: dict | None, decisions: list[dict]) -> list[dict]:
+    """Every decision of an open task still `open` for the owner, each as an ask with its decision view (and its
+    `seq`), oldest asked first (loopboard#58): the task page answers all of them at once instead of one at a time.
+    The task's own ask counts when it is a decision (an ask's mirror task); its other decisions are the ones linked
+    to it (`decisions`, read with seq). Empty for a closed task, as the page's `ask` is."""
+    if derived.status not in OPEN_TASK:
+        return []
+    out: dict[str, dict] = {}
+    if ask and ask.get("decision") and ask["decision"]["status"] == "open":
+        out[ask["reply_code"]] = ask  # the page's own ask, as it shows it
+    for v in decisions:
+        if v["status"] == "open" and v["reply_code"] not in out:
+            out[v["reply_code"]] = {**_ask("decide", v["question"], v["answer_how"], v["reply_code"], auto=False),
+                                    "decision": v}
+    out = {k: {kk: vv for kk, vv in a.items() if kk != "url"} for k, a in out.items()}
+    return sorted(out.values(), key=lambda a: (a["decision"].get("asked_at") or 0, _code_order(a["reply_code"])))
+
+
+def _code_order(code: str) -> tuple:
+    """`D-13` sorts after `D-2`: by the number at the end, then the text."""
+    m = re.search(r"(\d+)$", code or "")
+    return (int(m.group(1)) if m else 0, code or "")
 
 
 async def _detail_ask(repo, row, now, asked=None):
