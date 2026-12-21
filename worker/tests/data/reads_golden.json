@@ -1,29 +1,6 @@
 {
  "/api/needs-you": [
   {
-   "kind": "epic",
-   "id": 4,
-   "ref": "DEMO-E4",
-   "title": "Parked",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E4",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799222400,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E4?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
-  },
-  {
    "kind": "task",
    "id": 16,
    "ref": "DEMO-16",
@@ -160,11 +137,11 @@
   },
   {
    "kind": "epic",
-   "id": 3,
-   "ref": "DEMO-E3",
-   "title": "Spec",
+   "id": 10,
+   "ref": "DEMO-E9",
+   "title": "Unasked, nothing open",
    "project_key": "DEMO",
-   "epic_key": "DEMO-E3",
+   "epic_key": "DEMO-E9",
    "url": null,
    "waiting_on": "human:owner",
    "waiting_since": 1799985600,
@@ -174,30 +151,7 @@
    "ask_kind": "decide",
    "question": "No question recorded yet.",
    "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E3?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
-  },
-  {
-   "kind": "epic",
-   "id": 2,
-   "ref": "DEMO-E2",
-   "title": "Unasked",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E2",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799989200,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E2?",
+   "reply_code": "DEMO-E9?",
    "auto": true,
    "missing_question": true,
    "context": null,
@@ -1032,34 +986,11 @@
   },
   {
    "kind": "epic",
-   "id": 2,
-   "ref": "DEMO-E2",
-   "title": "Unasked",
+   "id": 10,
+   "ref": "DEMO-E9",
+   "title": "Unasked, nothing open",
    "project_key": "DEMO",
-   "epic_key": "DEMO-E2",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799989200,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E2?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
-  },
-  {
-   "kind": "epic",
-   "id": 3,
-   "ref": "DEMO-E3",
-   "title": "Spec",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E3",
+   "epic_key": "DEMO-E9",
    "url": null,
    "waiting_on": "human:owner",
    "waiting_since": 1799985600,
@@ -1069,7 +1000,7 @@
    "ask_kind": "decide",
    "question": "No question recorded yet.",
    "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E3?",
+   "reply_code": "DEMO-E9?",
    "auto": true,
    "missing_question": true,
    "context": null,
@@ -1187,29 +1118,6 @@
     ],
     "seq": 2
    }
-  },
-  {
-   "kind": "epic",
-   "id": 4,
-   "ref": "DEMO-E4",
-   "title": "Parked",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E4",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799222400,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E4?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
   },
   {
    "kind": "task",
@@ -1501,29 +1409,6 @@
  ],
  "/api/needs-you?project=DEMO": [
   {
-   "kind": "epic",
-   "id": 4,
-   "ref": "DEMO-E4",
-   "title": "Parked",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E4",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799222400,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E4?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
-  },
-  {
    "kind": "task",
    "id": 16,
    "ref": "DEMO-16",
@@ -1660,11 +1545,11 @@
   },
   {
    "kind": "epic",
-   "id": 3,
-   "ref": "DEMO-E3",
-   "title": "Spec",
+   "id": 10,
+   "ref": "DEMO-E9",
+   "title": "Unasked, nothing open",
    "project_key": "DEMO",
-   "epic_key": "DEMO-E3",
+   "epic_key": "DEMO-E9",
    "url": null,
    "waiting_on": "human:owner",
    "waiting_since": 1799985600,
@@ -1674,30 +1559,7 @@
    "ask_kind": "decide",
    "question": "No question recorded yet.",
    "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E3?",
-   "auto": true,
-   "missing_question": true,
-   "context": null,
-   "items": null,
-   "decision": null
-  },
-  {
-   "kind": "epic",
-   "id": 2,
-   "ref": "DEMO-E2",
-   "title": "Unasked",
-   "project_key": "DEMO",
-   "epic_key": "DEMO-E2",
-   "url": null,
-   "waiting_on": "human:owner",
-   "waiting_since": 1799989200,
-   "reasons": [
-    "waiting on you"
-   ],
-   "ask_kind": "decide",
-   "question": "No question recorded yet.",
-   "answer_how": "Ask your agent about this task:",
-   "reply_code": "DEMO-E2?",
+   "reply_code": "DEMO-E9?",
    "auto": true,
    "missing_question": true,
    "context": null,
@@ -2257,35 +2119,6 @@
  "/api/needs-you?limit=1": {
   "rows": [
    {
-    "kind": "epic",
-    "id": 4,
-    "ref": "DEMO-E4",
-    "title": "Parked",
-    "project_key": "DEMO",
-    "epic_key": "DEMO-E4",
-    "url": null,
-    "waiting_on": "human:owner",
-    "waiting_since": 1799222400,
-    "reasons": [
-     "waiting on you"
-    ],
-    "ask_kind": "decide",
-    "question": "No question recorded yet.",
-    "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E4?",
-    "auto": true,
-    "missing_question": true,
-    "context": null,
-    "items": null,
-    "decision": null
-   }
-  ],
-  "total": 19,
-  "to_answer": 18
- },
- "/api/needs-you?limit=2&offset=1": {
-  "rows": [
-   {
     "kind": "task",
     "id": 16,
     "ref": "DEMO-16",
@@ -2307,7 +2140,13 @@
     "context": "d",
     "items": null,
     "decision": null
-   },
+   }
+  ],
+  "total": 17,
+  "to_answer": 16
+ },
+ "/api/needs-you?limit=2&offset=1": {
+  "rows": [
    {
     "kind": "task",
     "id": 2,
@@ -2372,10 +2211,34 @@
      ],
      "seq": 2
     }
+   },
+   {
+    "kind": "task",
+    "id": 5,
+    "ref": "DEMO-5",
+    "title": "t",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799942400,
+    "reasons": [
+     "waiting on you",
+     "blocked: needs your input"
+    ],
+    "ask_kind": "decide",
+    "question": "What should card t_blocked do next?",
+    "answer_how": "Read the block reason on the card, then reply to your agent:",
+    "reply_code": "t_blocked: <answer>",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
    }
   ],
-  "total": 19,
-  "to_answer": 18
+  "total": 17,
+  "to_answer": 16
  },
  "/api/needs-you?limit=3&offset=2&sort=desc": {
   "rows": [
@@ -2405,34 +2268,11 @@
    },
    {
     "kind": "epic",
-    "id": 2,
-    "ref": "DEMO-E2",
-    "title": "Unasked",
+    "id": 10,
+    "ref": "DEMO-E9",
+    "title": "Unasked, nothing open",
     "project_key": "DEMO",
-    "epic_key": "DEMO-E2",
-    "url": null,
-    "waiting_on": "human:owner",
-    "waiting_since": 1799989200,
-    "reasons": [
-     "waiting on you"
-    ],
-    "ask_kind": "decide",
-    "question": "No question recorded yet.",
-    "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E2?",
-    "auto": true,
-    "missing_question": true,
-    "context": null,
-    "items": null,
-    "decision": null
-   },
-   {
-    "kind": "epic",
-    "id": 3,
-    "ref": "DEMO-E3",
-    "title": "Spec",
-    "project_key": "DEMO",
-    "epic_key": "DEMO-E3",
+    "epic_key": "DEMO-E9",
     "url": null,
     "waiting_on": "human:owner",
     "waiting_since": 1799985600,
@@ -2442,42 +2282,42 @@
     "ask_kind": "decide",
     "question": "No question recorded yet.",
     "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E3?",
-    "auto": true,
-    "missing_question": true,
-    "context": null,
-    "items": null,
-    "decision": null
-   }
-  ],
-  "total": 19,
-  "to_answer": 18
- },
- "/api/needs-you?limit=100": {
-  "rows": [
-   {
-    "kind": "epic",
-    "id": 4,
-    "ref": "DEMO-E4",
-    "title": "Parked",
-    "project_key": "DEMO",
-    "epic_key": "DEMO-E4",
-    "url": null,
-    "waiting_on": "human:owner",
-    "waiting_since": 1799222400,
-    "reasons": [
-     "waiting on you"
-    ],
-    "ask_kind": "decide",
-    "question": "No question recorded yet.",
-    "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E4?",
+    "reply_code": "DEMO-E9?",
     "auto": true,
     "missing_question": true,
     "context": null,
     "items": null,
     "decision": null
    },
+   {
+    "kind": "task",
+    "id": 26,
+    "ref": "DEMO-26",
+    "title": "no epic",
+    "project_key": "DEMO",
+    "epic_key": null,
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799974800,
+    "reasons": [
+     "waiting on you"
+    ],
+    "ask_kind": "decide",
+    "question": "Standalone?",
+    "answer_how": "Reply:",
+    "reply_code": "D-5",
+    "auto": false,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
+   }
+  ],
+  "total": 17,
+  "to_answer": 16
+ },
+ "/api/needs-you?limit=100": {
+  "rows": [
    {
     "kind": "task",
     "id": 16,
@@ -2615,11 +2455,11 @@
    },
    {
     "kind": "epic",
-    "id": 3,
-    "ref": "DEMO-E3",
-    "title": "Spec",
+    "id": 10,
+    "ref": "DEMO-E9",
+    "title": "Unasked, nothing open",
     "project_key": "DEMO",
-    "epic_key": "DEMO-E3",
+    "epic_key": "DEMO-E9",
     "url": null,
     "waiting_on": "human:owner",
     "waiting_since": 1799985600,
@@ -2629,30 +2469,7 @@
     "ask_kind": "decide",
     "question": "No question recorded yet.",
     "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E3?",
-    "auto": true,
-    "missing_question": true,
-    "context": null,
-    "items": null,
-    "decision": null
-   },
-   {
-    "kind": "epic",
-    "id": 2,
-    "ref": "DEMO-E2",
-    "title": "Unasked",
-    "project_key": "DEMO",
-    "epic_key": "DEMO-E2",
-    "url": null,
-    "waiting_on": "human:owner",
-    "waiting_since": 1799989200,
-    "reasons": [
-     "waiting on you"
-    ],
-    "ask_kind": "decide",
-    "question": "No question recorded yet.",
-    "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E2?",
+    "reply_code": "DEMO-E9?",
     "auto": true,
     "missing_question": true,
     "context": null,
@@ -3204,8 +3021,8 @@
     }
    }
   ],
-  "total": 19,
-  "to_answer": 18
+  "total": 17,
+  "to_answer": 16
  },
  "/api/needs-you?limit=5&project=DEMO&sort=desc": {
   "rows": [
@@ -3467,34 +3284,11 @@
    },
    {
     "kind": "epic",
-    "id": 2,
-    "ref": "DEMO-E2",
-    "title": "Unasked",
+    "id": 10,
+    "ref": "DEMO-E9",
+    "title": "Unasked, nothing open",
     "project_key": "DEMO",
-    "epic_key": "DEMO-E2",
-    "url": null,
-    "waiting_on": "human:owner",
-    "waiting_since": 1799989200,
-    "reasons": [
-     "waiting on you"
-    ],
-    "ask_kind": "decide",
-    "question": "No question recorded yet.",
-    "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E2?",
-    "auto": true,
-    "missing_question": true,
-    "context": null,
-    "items": null,
-    "decision": null
-   },
-   {
-    "kind": "epic",
-    "id": 3,
-    "ref": "DEMO-E3",
-    "title": "Spec",
-    "project_key": "DEMO",
-    "epic_key": "DEMO-E3",
+    "epic_key": "DEMO-E9",
     "url": null,
     "waiting_on": "human:owner",
     "waiting_since": 1799985600,
@@ -3504,7 +3298,7 @@
     "ask_kind": "decide",
     "question": "No question recorded yet.",
     "answer_how": "Ask your agent about this task:",
-    "reply_code": "DEMO-E3?",
+    "reply_code": "DEMO-E9?",
     "auto": true,
     "missing_question": true,
     "context": null,
@@ -3533,15 +3327,39 @@
     "context": "d",
     "items": null,
     "decision": null
+   },
+   {
+    "kind": "task",
+    "id": 5,
+    "ref": "DEMO-5",
+    "title": "t",
+    "project_key": "DEMO",
+    "epic_key": "DEMO-E1",
+    "url": null,
+    "waiting_on": "human:owner",
+    "waiting_since": 1799942400,
+    "reasons": [
+     "waiting on you",
+     "blocked: needs your input"
+    ],
+    "ask_kind": "decide",
+    "question": "What should card t_blocked do next?",
+    "answer_how": "Read the block reason on the card, then reply to your agent:",
+    "reply_code": "t_blocked: <answer>",
+    "auto": true,
+    "missing_question": false,
+    "context": "d",
+    "items": null,
+    "decision": null
    }
   ],
-  "total": 15,
-  "to_answer": 14
+  "total": 13,
+  "to_answer": 12
  },
  "/api/needs-you?limit=5&offset=99": {
   "rows": [],
-  "total": 19,
-  "to_answer": 18
+  "total": 17,
+  "to_answer": 16
  },
  "/api/needs-you?limit=1&project=EMPTY": {
   "rows": [
@@ -3736,7 +3554,7 @@
    {
     "column": "todo",
     "label": "Todo",
-    "count": 1,
+    "count": 2,
     "warn": false,
     "cards": [
      {
@@ -3752,8 +3570,38 @@
        "total": 1
       },
       "owner": null,
-      "waiting_on": "human:owner",
+      "waiting_on": "agent:a",
       "waiting_since": 1799989200,
+      "stalled": false,
+      "flags": [],
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "waiting_on_set": "human:owner"
+     },
+     {
+      "id": 10,
+      "key": "DEMO-E9",
+      "title": "Unasked, nothing open",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "todo",
+      "stage": "build",
+      "progress": {
+       "done": 0,
+       "total": 0
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
       "review_owner": null,
@@ -3856,7 +3704,7 @@
        "total": 1
       },
       "owner": null,
-      "waiting_on": "human:owner",
+      "waiting_on": "agent:a",
       "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
@@ -3870,7 +3718,8 @@
        "design",
        "plan",
        "type"
-      ]
+      ],
+      "waiting_on_set": "human:owner"
      },
      {
       "id": 9,
@@ -3919,13 +3768,13 @@
       "goal": null,
       "project_key": "DEMO",
       "column": "review",
-      "stage": "build",
+      "stage": "review",
       "progress": {
        "done": 8,
        "total": 11
       },
       "owner": null,
-      "waiting_on": "agent:a",
+      "waiting_on": "human:owner",
       "waiting_since": 1799999910,
       "stalled": false,
       "flags": [
@@ -3960,7 +3809,9 @@
         "ref": null,
         "url": null
        }
-      ]
+      ],
+      "stage_set": "build",
+      "waiting_on_set": "agent:a"
      }
     ]
    },
@@ -4056,20 +3907,20 @@
     "warn": false,
     "cards": [
      {
-      "id": 2,
-      "key": "DEMO-E2",
-      "title": "Unasked",
+      "id": 10,
+      "key": "DEMO-E9",
+      "title": "Unasked, nothing open",
       "goal": null,
       "project_key": "DEMO",
       "column": "todo",
       "stage": "build",
       "progress": {
        "done": 0,
-       "total": 1
+       "total": 0
       },
       "owner": null,
       "waiting_on": "human:owner",
-      "waiting_since": 1799989200,
+      "waiting_since": 1799985600,
       "stalled": false,
       "flags": [],
       "review_owner": null,
@@ -4089,7 +3940,7 @@
    {
     "column": "in_progress",
     "label": "In progress",
-    "count": 3,
+    "count": 2,
     "warn": false,
     "cards": [
      {
@@ -4160,35 +4011,6 @@
       "decisions_open": 3
      },
      {
-      "id": 3,
-      "key": "DEMO-E3",
-      "title": "Spec",
-      "goal": null,
-      "project_key": "DEMO",
-      "column": "in_progress",
-      "stage": "spec",
-      "progress": {
-       "done": 0,
-       "total": 1
-      },
-      "owner": null,
-      "waiting_on": "human:owner",
-      "waiting_since": 1799985600,
-      "stalled": false,
-      "flags": [],
-      "review_owner": null,
-      "change_type": null,
-      "change_class": null,
-      "change_type_source": null,
-      "change_type_confidence": null,
-      "format_missing": [
-       "goal",
-       "design",
-       "plan",
-       "type"
-      ]
-     },
-     {
       "id": 9,
       "key": "SAMPLE-E1",
       "title": "Sample epic",
@@ -4225,9 +4047,62 @@
    {
     "column": "review",
     "label": "Review",
-    "count": 0,
+    "count": 1,
     "warn": false,
-    "cards": []
+    "cards": [
+     {
+      "id": 8,
+      "key": "DEMO-E8",
+      "title": "Agent work",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "review",
+      "stage": "review",
+      "progress": {
+       "done": 8,
+       "total": 11
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799999910,
+      "stalled": false,
+      "flags": [
+       "merged_not_live",
+       "blocked_needs_input"
+      ],
+      "review_owner": "human",
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-9",
+        "kind": "pr",
+        "text": "PR #3 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#3",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-11",
+        "kind": "question",
+        "text": "Ignored?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ],
+      "stage_set": "build",
+      "waiting_on_set": "agent:a"
+     }
+    ]
    },
    {
     "column": "done",

@@ -19,6 +19,9 @@ const NOTE_ROLES = ['design', 'plan']
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const answered = (d: Decision) => d.status !== 'open' && !!d.answer?.trim()
 
+const movedWords = (n: number) =>
+  `${n === 1 ? 'Its open question shows' : `${n} open questions show`} under ${n === 1 ? 'its task' : 'their tasks'} in Tasks`
+
 // Open decisions first, then the rest in the order the task gives them (newest first).
 function ordered(decisions: Decision[]): Decision[] {
   return [...decisions.filter((d) => d.status === 'open'), ...decisions.filter((d) => d.status !== 'open')]
@@ -45,16 +48,19 @@ function noteDocs(t: TaskDetailResponse): DocLink[] {
   return [...(t.docs ?? []), ...(t.epic_docs ?? [])].filter((d) => NOTE_ROLES.includes(d.role))
 }
 
-function DecisionsPanel({ decisions }: { decisions: Decision[] }) {
+// `list`: the decisions it lists when the page shows some elsewhere (the epic page, loopboard#57: an open question
+// under its task's row); `moved` of them are left out, and one line says where they are. The counts cover them all.
+export function DecisionsPanel({ decisions, list: only, moved = 0 }: { decisions: Decision[]; list?: Decision[]; moved?: number }) {
   const [all, setAll] = useState(false)
-  const list = ordered(decisions)
+  const list = ordered(only ?? decisions)
   const { open, ans, closed } = counts(decisions)
   const aside = [open && `${open} open`, ans && `${ans} answered`, closed && `${closed} closed`].filter(Boolean).join(' · ')
   const rest = list.slice(SHOWN)
   const shown = all ? list : list.slice(0, SHOWN)
   return (
     <Panel title="Decisions" aside={aside || undefined} className="side-decisions">
-      {list.length === 0 ? <p className="panel-body td-none">No decisions</p> : (
+      {moved > 0 && <p className="panel-body side-dec-moved">{movedWords(moved)}</p>}
+      {list.length === 0 ? (moved ? null : <p className="panel-body td-none">No decisions</p>) : (
         <ul className="side-list">
           {shown.map((d) => {
             const line = decisionLine(d)
@@ -97,7 +103,7 @@ function EpicPanel({ epicKey, epic }: { epicKey: string | null; epic: Epic }) {
   )
 }
 
-function NotesPanel({ docs, notes }: { docs: DocLink[]; notes: NoteConfig | null }) {
+export function NotesPanel({ docs, notes }: { docs: DocLink[]; notes: NoteConfig | null }) {
   return (
     <Panel title="Notes" aside={docs.length ? String(docs.length) : undefined} className="side-notes">
       {docs.length === 0 ? <p className="panel-body td-none">No notes</p> : (

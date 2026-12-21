@@ -117,7 +117,7 @@ it('test_comment_row_shows_delivered_acted_and_reply', () => {
     { delivered_at: 200, acted_at: 300, reply: 'Done: the phone copy is short now.' })
   // The nudge: a You row, its text on one line; opened, where it went and how far it got.
   expect(rowLine(sent, { agent: 'Bot' })).toMatchObject({ line: 'Nudge · Use the short copy on the phone.', tag: 'You', wrap: false })
-  expect(rowLine(sent, { agent: 'Bot' }).detail).toEqual(['Use the short copy on the phone.', 'Goes to Orca (orca:bot#3)'])
+  expect(rowLine(sent, { agent: 'Bot' }).detail).toEqual(['Use the short copy on the phone.', 'Goes to Orca'])
   // Until the agent acted, the opened row says what it waits for.
   const waiting = nudge('task.message_queued', { kind: 'comment', message: 9, runner: 'orca', target: 'orca:bot#3' })
   expect(rowLine(waiting, { agent: 'Bot' }).detail[2]).toBe('Waiting to be delivered')
@@ -180,4 +180,25 @@ it('test_an_undone_rewrite_says_the_original_text_is_back', () => {
 it('test_a_person_edit_still_reads_as_before', () => {
   const r = rowLine(ev('task.updated', { description: { from: 'a', to: 'b' } }, { actor: 'owner@example.com' }))
   expect(r.line).toBe('Description: changed · b')
+})
+
+// A merged PR with nothing to release (#46): its row says merged, and why the task is finished.
+it('test_a_docs_only_merge_says_why_nothing_waits', () => {
+  const p = { merged_at: { from: null, to: 400 }, live_at: { from: null, to: 400 }, change_scope: { from: null, to: 'docs' },
+    raw_status: { from: 'open', to: 'merged' } }
+  expect(rowLine(ev('item.updated', p, { item: pr(5) }))).toMatchObject({
+    line: 'PR #5 merged · Store parties as rows',
+    detail: ['Source status: open → merged', 'Done: it only changes docs, so nothing waits for a release'] })
+  const tests = { live_at: { from: null, to: 400 }, change_scope: { from: null, to: 'tests' } }
+  expect(rowLine(ev('item.updated', tests, { item: pr(5) })).detail)
+    .toEqual(['Done: it only changes tests, so nothing waits for a release'])
+  // first seen already merged: the new PR's row says why too; an open one with a scope says nothing
+  const created = { merged_at: 400, live_at: 400, change_scope: 'docs_tests', status_category: 'review' }
+  expect(rowLine(ev('item.created', created, { item: pr(5) })).detail)
+    .toContain('Done: it only changes docs and tests, so nothing waits for a release')
+  expect(rowLine(ev('item.created', { change_scope: 'docs' }, { item: pr(5) })).detail ?? [])
+    .not.toContain('Done: it only changes docs, so nothing waits for a release')
+  // a PR that touches code still goes live the usual way, and says nothing about its scope
+  const code = { live_at: { from: null, to: 400 }, change_scope: 'code' }
+  expect(rowLine(ev('item.updated', code, { item: pr(5) })).line).toBe('PR #5 went live · Store parties as rows')
 })

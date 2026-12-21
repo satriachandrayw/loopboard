@@ -122,14 +122,28 @@ def waiting_agent(task: dict) -> str | None:
     return w.removeprefix("agent:").strip() or None
 
 
-def bump_of(task: dict, agents: dict[str, str] | None) -> dict | None:
+def awaits_confirm(task: dict, links: list[dict]) -> bool:
+    """An agent marked the task done and it waits for the owner's Confirm done (derive's `awaiting_confirmation`):
+    stored done, not confirmed, no live link deciding. Its stored status is closed, but its work may not be finished,
+    so a note still reaches its agent (GitHub issue #36). `task` needs the columns derive reads (`status`,
+    `done_confirmed_at`, `done_over_links_at`, `origin_item_id`), `links` their `filing` and `status_category`."""
+    from .derive import derive_task
+    return task.get("merged_into") is None and "awaiting_confirmation" in derive_task(task, links).flags
+
+
+def bump_of(task: dict, agents: dict[str, str] | None, *, awaiting: bool = False) -> dict | None:
     """Who a nudge reaches on an open task no runner record owns, from the agent it waits on and the private
     BUMP_AGENTS map: a name mapped to a runner -> Hermes, with the task itself as target (Orca can only reach an
     existing item, so it has no path here); one mapped to `paperclip` or missing from the map -> nobody, and why.
-    None while switched off, or for a task that waits on no agent, is closed or was merged away."""
+    None while switched off, or for a task that waits on no agent, is closed or was merged away. `awaiting`: a task
+    stored done that waits for the owner's confirm (awaits_confirm) counts as open; one that names no agent gets no
+    runner, `no_runner` `no_agent`, so the page shows the box disabled with why (issue #36, R2 a)."""
     name = waiting_agent(task)
-    if agents is None or name is None or task.get("merged_into") is not None or task.get("status") in CLOSED:
+    closed = task.get("status") in CLOSED and not awaiting
+    if agents is None or task.get("merged_into") is not None or closed:
         return None
+    if name is None:
+        return {"runner": None, "target": None, "no_runner": "no_agent", "agent": None} if awaiting else None
     runner = agents.get(name.lower())
     if runner in RUNNERS:
         return {"runner": "hermes", "target": f"{TASK_TARGET}{task['key']}", "unlinked": True, "agent": name}
@@ -151,15 +165,17 @@ def source_status(items: list[dict]) -> dict | None:
     return None
 
 
-def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str] | None) -> tuple[dict, dict]:
+def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str] | None, *,
+              awaiting: bool = False) -> tuple[dict, dict]:
     """(owner, extra keys) of a task's messages read while the bump is on; switched off, the owner unchanged and no
-    extra keys, so the read is the one before the bump."""
+    extra keys, so the read is the one before the bump. `awaiting`: see bump_of (the caller passes it only while the
+    nudge is on too, issue #36)."""
     if agents is None:
         return owner, {}
     marked = [{**i, "is_origin": i["id"] == task.get("origin_item_id")} for i in links]
     if owner["tracked_only"]:
         return owner, {"agent": waiting_agent(task), "source_status": source_status(marked)}
-    b = bump_of(task, agents) if owner["runner"] is None else None
+    b = bump_of(task, agents, awaiting=awaiting) if owner["runner"] is None else None
     if b is None:
         return owner, {}
     if b["runner"]:
@@ -171,7 +187,7 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 async def task_links(repo, task: dict) -> list[dict]:
     return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at, "
-                            "waiting_on, raw_status, updated_at "
+                            "waiting_on, raw_status, updated_at, filing, live_at "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 
@@ -237,6 +253,23 @@ def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: 
     return ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
             f"select ?, ?, ?, 'task', ?, ?, ? {'where changes() > 0' if guard else ''}",
             (now, actor, via, task_id, kind, json.dumps(payload, sort_keys=True)))
+
+
+REOPEN_REASON = "a note says what is missing"
+
+
+def reopen_stmts(task: dict, mid: int, *, actor: str, now: int) -> list:
+    """A note on a task waiting for the owner's Confirm done (issue #36) moves it back to in progress, waiting on its
+    agent; only while it still waits (stored done, unconfirmed), and the status row only when that changed a row.
+    The agent's next done brings the confirm back (writes.set_task_status). The note's id goes in `note`, never
+    `message`: the activity read draws any event with a `message` as that message's row (a second nudge row)."""
+    return [("update tasks set status = 'in_progress', last_activity_at = ?, updated_at = ? "
+             "where id = ? and status = 'done' and done_confirmed_at is null and merged_into is null",
+             (now, now, task["id"])),
+            event_stmt(task["id"], "task.status_changed",
+                       {"from": "done", "to": "in_progress", "reason": REOPEN_REASON, "note": mid},
+                       actor=actor, via="api", now=now, guard=True),
+            ("update epics set last_activity_at = ?, updated_at = ? where id = ?", (now, now, task.get("epic_id")))]
 
 
 def answer_stmt(decision_id: int, *, who: str, now: int):

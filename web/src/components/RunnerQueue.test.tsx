@@ -8,6 +8,7 @@ import TaskDetail from '../screens/TaskDetail'
 import type { TaskReview } from '../types'
 import RunnerQueue from './RunnerQueue'
 import { QUEUE } from '../runnerQueueCopy'
+import { actionsPanel } from '../test/taskPage'
 
 beforeEach(() => clearToken())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -39,7 +40,7 @@ it('test_send_back_queues_one_message_and_shows_it_queued', async () => {
   const changed = vi.fn()
   render(<RunnerQueue taskKey="DEMO-41" onChanged={changed} />)
   const r = await region()
-  expect(within(r).getByText(QUEUE.goesTo('orca', 'orca:helper#7'))).toBeTruthy()
+  expect(within(r).getByText(QUEUE.goesTo('orca'))).toBeTruthy()
   expect(within(r).getByText(QUEUE.noMessages)).toBeTruthy()
   await userEvent.click(within(r).getByRole('button', { name: 'Send back' }))
   const submit = within(r).getByRole('button', { name: QUEUE.send.send_back })
@@ -137,7 +138,9 @@ it('test_task_page_loads_the_queue_only_for_a_task_an_agent_or_a_pr_owns', async
   cleanup()
   stubApi({ 'GET /api/tasks/DEMO-41': detail([{ ...LINK, source: 'orca' }]), 'GET /api/tasks/DEMO-41/messages': queue() })
   render(<TaskDetail taskKey="DEMO-41" />)
-  expect(await region()).toBeTruthy()
+  // The task page's actions panel (loopboard#55) sends what this queue offers.
+  const panel = await actionsPanel()
+  await waitFor(() => expect(within(panel).getByRole('button', { name: 'Ask to validate' }).matches(':disabled')).toBe(false))
 })
 
 it('test_activity_words_for_the_queue', () => {

@@ -3,10 +3,16 @@ import type { DragEvent } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
+import { usePhoneView } from '../boardList'
+import { TasksList, ViewSwitch } from '../components/BoardList'
 import TaskCard from '../components/TaskCard'
+import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
-import { announceChange, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
+import { FileText } from 'lucide-react'
+import { announceChange, epicHref, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
+import { sentToAgent } from '../pendingSend'
+import { navHref } from '../nav'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
@@ -67,6 +73,7 @@ export default function TasksBoard() {
   const [folded, setFolded] = useState<string[]>(() => (project ? readFolded(project) : []))
   const [tab, setTab] = useState(0)
   const [adding, setAdding] = useState(false)
+  const [view, setView] = usePhoneView()
   // Quiet board: tasks the worker marks `in_backlog` show only while Backlog is open.
   const [backlogOpen, setBacklogOpen] = useState(false)
   const seq = useRef(0)
@@ -124,7 +131,7 @@ export default function TasksBoard() {
 
   const now = nowSeconds()
   // "you" means a question of its own on Needs you (onYou), not the stored waiter.
-  const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) : waitKind(t.waiting_on) === waiting)
+  const keep = (t: TaskView) => !waiting || (waiting === 'human' ? onYou(t) && !sentToAgent(t) : waitKind(t.waiting_on) === waiting)
   const matching = (lane: TaskLane, col: string) => (lane.tasks[col] ?? []).filter(keep)
   // An opened Backlog follows the default cards, so what was already there stays on top.
   const cell = (lane: TaskLane, col: string) => {
@@ -135,8 +142,10 @@ export default function TasksBoard() {
   const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
   const lanes = epic ? allLanes.filter((l) => l.epic?.key === epic) : allLanes
   const epicLane = epic ? lanes[0] : undefined
+  const projectName = projects?.find((p) => p.key === project)?.name ?? project
+  const epicTitle = allLanes.find((l) => l.epic?.key === epic)?.epic?.title ?? null
   const waitingOnYou = epicLane
-    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter(onYou).length
+    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
     : 0
   const backlog = lanes.reduce((n, l) => n + TASK_COLUMNS.reduce((m, [c]) => m + matching(l, c).filter((t) => t.in_backlog).length, 0), 0)
   const card = (t: TaskView, epicTitle: string | null) => (
@@ -145,7 +154,29 @@ export default function TasksBoard() {
 
   return (
     <main className="screen board tasks-board">
-      {narrow && <div className="top"><h1 className="t">{project ? `${project} tasks` : 'Tasks'}</h1></div>}
+      {epic ? (
+        // The epic's board (navigation D2): the path up to its project's status and its epic's page, and the one
+        // Epic page button back (issue #40).
+        <header className="tp-bar eb-path">
+          <nav className="tp-crumbs" aria-label="Breadcrumb">
+            <a className="tp-proj" href={navHref({ screen: 'status', project })}>{projectName}</a>
+            <span className="tp-sep" aria-hidden="true">/</span>
+            <a className="td-epic" href={epicHref(epic)}>
+              <span className="ekey">{shortEpicKey(epic)}</span>
+              {epicTitle && <span className="etitle">{epicTitle}</span>}
+            </a>
+            <span className="tp-sep" aria-hidden="true">/</span>
+            <span className="tp-key">Board</span>
+          </nav>
+          <a className="tp-board epic-page-link" href={epicHref(epic)}><FileText aria-hidden="true" />Epic page</a>
+        </header>
+      ) : <Breadcrumb screen="board" project={project} projects={projects} />}
+      {narrow && (
+        <div className="top board-top">
+          <h1 className="t">{project ? `${project} tasks` : 'Tasks'}</h1>
+          <ViewSwitch view={view} onChange={setView} />
+        </div>
+      )}
       <div className="filters">
         <label className="chip select">
           <span>Waiting on:</span>
@@ -165,14 +196,17 @@ export default function TasksBoard() {
         )}
         {project && <button type="button" className="btn add-task" onClick={() => setAdding(true)}>+ Task</button>}
       </div>
-      <Breadcrumb screen="board" project={project} epic={epic} epicTitle={allLanes.find((l) => l.epic?.key === epic)?.epic?.title} projects={projects} />
-      {epicLane?.epic && (
+      {epic && epicLane?.epic && (
         <div className="epic-strip">
-          <span>{`${epicLane.epic.progress.done} of ${epicLane.epic.progress.total} tasks done`}</span>
-          {waitingOnYou > 0 && <span className="text-you">{`${waitingOnYou} waiting on you`}</span>}
-          <span className="pbx" aria-hidden="true">
-            <i style={{ width: epicLane.epic.progress.total ? `${Math.round((100 * epicLane.epic.progress.done) / epicLane.epic.progress.total)}%` : '0%' }} />
-          </span>
+          {epicLane?.epic && (
+            <>
+              <span>{`${epicLane.epic.progress.done} of ${epicLane.epic.progress.total} tasks done`}</span>
+              {waitingOnYou > 0 && <span className="text-you">{`${waitingOnYou} waiting on you`}</span>}
+              <span className="pbx" aria-hidden="true">
+                <i style={{ width: epicLane.epic.progress.total ? `${Math.round((100 * epicLane.epic.progress.done) / epicLane.epic.progress.total)}%` : '0%' }} />
+              </span>
+            </>
+          )}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -182,6 +216,9 @@ export default function TasksBoard() {
           <h1 className="t">Pick a project to see its tasks</h1>
           <p className="s">A Tasks board always shows one project, one lane per epic.</p>
         </section>
+      ) : narrow && view === 'list' ? (
+        // Phone (#52): one list grouped by column; Board keeps the column tabs below.
+        <TasksList columns={TASK_COLUMNS} lanes={lanes} cell={cell} nowSeconds={now} />
       ) : narrow ? (
         <>
           <div role="tablist" className="stabs">

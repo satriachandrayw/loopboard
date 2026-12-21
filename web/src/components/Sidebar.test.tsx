@@ -57,19 +57,17 @@ it('test_theme_toggle_has_three_options', async () => {
   await userEvent.click(group.getByRole('button', { name: 'System' }))
 })
 
-it('test_tree_groups_parked_and_done_epics', async () => {
-  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
-  render(<Sidebar nav={NAV} route={route()} />)
-  expect(screen.getByRole('link', { name: /Epic 1/ }).getAttribute('href')).toBe('#/board?project=DEMO&epic=DEMO-E1')
-  await userEvent.click(screen.getByRole('button', { name: 'Backlog 1' }))
-  expect(screen.getByRole('link', { name: /Epic 2/ }).getAttribute('href')).toBe('#/epic/DEMO-E2')
-})
-
-it('test_project_without_open_epics_says_so', () => {
-  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
-  const nav = { ...NAV, projects: [{ key: 'DEMO', name: 'Demo', open: 0, parked: 0, done: 0, epics: [] }] }
-  render(<Sidebar nav={nav} route={route()} />)
-  expect(screen.getByText('No open epics.')).toBeTruthy()
+// Navigation D2 (issue #41): the sidebar lists projects only. A project opens its status; its epics are behind the
+// project bar's Epics button. Projects no longer expand into epics, and no epic row opens a board from here.
+it('test_sidebar_lists_projects_only_and_each_opens_its_status', () => {
+  render(<Sidebar nav={NAV} route={route({ screen: 'status', project: 'DEMO' })} />)
+  const projects = within(screen.getByRole('navigation', { name: 'Projects' }))
+  const link = projects.getByRole('link', { name: /^Demo/ })
+  expect(link.getAttribute('href')).toBe('#/status?project=DEMO')
+  expect(link.getAttribute('aria-current')).toBe('page')
+  expect(projects.getAllByRole('link')).toHaveLength(1)
+  expect(projects.queryByRole('button')).toBeNull()
+  expect(screen.queryByRole('link', { name: /Epic 1/ })).toBeNull()
 })
 
 // ---- the tree wired into the app
@@ -93,10 +91,12 @@ it('test_project_link_opens_status', async () => {
   expect(link.getAttribute('href')).toBe('#/status?project=DEMO')
   await userEvent.click(link)
   expect(window.location.hash).toBe('#/status?project=DEMO')
-  expect(localStorage.getItem('loopboard.project')).toBe('DEMO')
   expect(await screen.findByRole('heading', { level: 1, name: 'Demo' })).toBeTruthy()
   expect(screen.getByTestId('status-headline')).toBeTruthy()
-  expect(await screen.findByRole('button', { name: 'Collapse Demo' })).toBeTruthy()
+  // the project bar of D2: the picker and Epics, nothing else
+  const bar = screen.getByRole('navigation', { name: 'Project' })
+  expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Demo', 'Epics'])
+  expect(within(bar).queryAllByRole('link')).toHaveLength(0)
   expect(within(document.querySelector('aside')!).getByRole('link', { name: /^Demo/ }).getAttribute('aria-current')).toBe('page')
 })
 
@@ -112,22 +112,12 @@ it('test_status_board_link_opens_epics_board', async () => {
   expect(within(main).queryByTestId('status-headline')).toBeNull()
 })
 
-it('test_epic_row_click_shows_that_epics_tasks', async () => {
-  app()
-  render(<App />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Expand Demo' }))
-  await userEvent.click(await within(document.querySelector('aside')!).findByRole('link', { name: /Epic 1/ }))
-  expect(window.location.hash).toBe('#/board?project=DEMO&epic=DEMO-E1')
-  expect(await screen.findByText('Task 1')).toBeTruthy()
-  expect(screen.queryByText('Task 2')).toBeNull()
-})
-
 it('test_no_view_switch', async () => {
   app()
   for (const h of ['#/board', '#/board?project=DEMO&epic=DEMO-E1', '#/stalled', '#/inbox?tab=needs']) {
     window.location.hash = h
     const r = render(<App />)
-    await screen.findByRole('button', { name: /^(Expand|Collapse) Demo/ })
+    await within(document.querySelector('aside')!).findByRole('link', { name: /^Demo/ })
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Epics' })).toBeNull()
     r.unmount()
@@ -150,9 +140,12 @@ it('test_filters_restored_from_url_on_reload', async () => {
   app()
   window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
   render(<App />)
-  expect(await screen.findByText('Demo › Epic 1')).toBeTruthy()
+  // the epic's board (D2): the path up, the project to its status and the epic to its page
+  const path = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+  expect(await within(path).findByRole('link', { name: 'Demo' })).toBeTruthy()
+  expect(within(path).getByRole('link', { name: 'Demo' }).getAttribute('href')).toBe('#/status?project=DEMO')
+  expect(within(path).getByRole('link', { name: 'E1 Epic 1' }).getAttribute('href')).toBe('#/epic/DEMO-E1')
   expect(await screen.findByText('Task 1')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Collapse Demo' })).toBeTruthy()
 })
 
 it('test_url_wins_over_the_stored_project', async () => {
@@ -160,8 +153,8 @@ it('test_url_wins_over_the_stored_project', async () => {
   app()
   window.location.hash = '#/board?project=DEMO'
   render(<App />)
-  expect(await screen.findByRole('button', { name: 'Clear project filter' })).toBeTruthy()
-  expect(screen.getByText('Demo', { selector: 'nav[aria-label="Filter"] span' })).toBeTruthy()
+  const bar = await screen.findByRole('navigation', { name: 'Project' })
+  expect(await within(bar).findByText('Demo')).toBeTruthy()
 })
 
 it('test_no_project_chips_on_any_screen', async () => {
@@ -171,7 +164,7 @@ it('test_no_project_chips_on_any_screen', async () => {
   for (const h of ['#/board', '#/board?project=DEMO&epic=DEMO-E1', '#/stalled', '#/inbox?tab=needs', '#/inbox?tab=unfiled']) {
     window.location.hash = h
     const r = render(<App />)
-    await screen.findByRole('button', { name: /^(Expand|Collapse) Demo/ })
+    await within(document.querySelector('aside')!).findByRole('link', { name: /^Demo/ })
     expect(screen.queryByRole('group', { name: 'Project' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'All projects' })).toBeNull()
     r.unmount()
@@ -184,31 +177,6 @@ it('test_tasks_lane_filter_by_epic_empty_message', async () => {
   render(<App />)
   expect(await screen.findByText('No tasks in this epic yet.')).toBeTruthy()
   await waitFor(() => expect(screen.queryByText('Task 1')).toBeNull())
-})
-
-it('test_epic_key_is_short_and_never_wraps', () => {
-  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
-  try {
-    render(<Sidebar nav={NAV} route={route()} />)
-    const link = screen.getByRole('link', { name: /Epic 1/ })
-    expect(link.getAttribute('title')).toBe('DEMO-E1')
-    const key = within(link).getByText('E1')
-    expect(key.className).toContain('whitespace-nowrap')
-    expect(key.className).toContain('shrink-0')
-  } finally {
-    localStorage.removeItem('loopboard.nav.open')
-  }
-})
-
-it('test_project_overflow_footer', () => {
-  localStorage.setItem('loopboard.nav.open', JSON.stringify(['DEMO']))
-  try {
-    const epics = Array.from({ length: 7 }, (_, i) => ({ key: `DEMO-E${i + 1}`, title: `Epic ${i + 1}`, column: 'todo' }))
-    render(<Sidebar nav={{ ...NAV, projects: [{ key: 'DEMO', name: 'Demo', open: 7, parked: 0, done: 2, epics }] }} route={route()} />)
-    expect(screen.getByRole('link', { name: '2 more open · Done 2' })).toBeTruthy()
-  } finally {
-    localStorage.removeItem('loopboard.nav.open')
-  }
 })
 
 it('test_no_root_zoom', () => {

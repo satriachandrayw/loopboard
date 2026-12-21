@@ -14,7 +14,9 @@ export interface NextUpLine { text: string; href: string; external: boolean }
 
 // The epic's Next step as one short line: what to do, the task's key and its goal (or summary, or the question
 // asked), and where it links: the task (its answer box), the PR, or the item that asks.
-export function nextUpLine(n: NextUp): NextUpLine {
+// `said`: the questions the page already shows (the epic page, loopboard#57: under its task's row, in the Decisions
+// panel or in the brief's list): Next then names the task and where to answer, not the question again.
+export function nextUpLine(n: NextUp, said?: Set<string>): NextUpLine {
   const task = taskHref(n.task_key)
   const go = (text: string, url?: string | null): NextUpLine =>
     url ? { text, href: url, external: true } : { text, href: task, external: false }
@@ -24,7 +26,9 @@ export function nextUpLine(n: NextUp): NextUpLine {
   if (a?.kind === 'pr') return go(`Review ${a.ref ? shortRef(a.ref) : 'the PR'} for ${n.task_key}: ${n.title}`, a.url)
   if (a?.kind === 'input') {
     const where = WHERE[a.source ?? '']
-    return go(`Answer ${n.task_key}${where ? ` ${where}` : ''}: ${a.text ?? n.title}`, a.url)
+    const shown = said?.has((a.text ?? n.title).trim())
+    return go(`Answer ${n.task_key}${where ? ` ${where}` : ''}${shown ? '' : `: ${a.text ?? n.title}`}`, a.url)
   }
+  if (said?.has((a?.text ?? n.title).trim())) return go(`Answer the question on ${n.task_key}`)
   return go(`Answer ${n.task_key}: ${a?.text ?? n.title}`)
 }

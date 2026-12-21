@@ -10,6 +10,7 @@ import { LIVE_REFRESH_MS } from '../liveRefresh'
 import { resetNudgeFlag } from '../nudgeFlag'
 import { clearToken } from '../token'
 import { mockWidth, stubApi, taskView } from '../test/api'
+import { openDetails, openNudge } from '../test/taskPage'
 
 let visibility: DocumentVisibilityState = 'visible'
 beforeEach(() => {
@@ -71,8 +72,7 @@ it('test_page_shows_a_new_decision_when_the_tab_shows_again', async () => {
   const brief = screen.getByRole('region', { name: 'Brief' })
   expect(within(brief).getByText('answer D-7 below')).toBeTruthy()
   // The Details sheet's Waiting on says the same as the brief, not the agent the source names.
-  await userEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const side = within(await screen.findByRole('dialog', { name: 'Details' })).getByRole('complementary', { name: 'Properties' })
+  const side = within(await openDetails()).getByRole('complementary', { name: 'Properties' })
   expect(side.querySelector('.wait-human')!.textContent).toBe('you')
   expect(side.querySelector('.wait-agent')).toBeNull()
 })
@@ -100,6 +100,7 @@ it('test_timer_keeps_going_while_a_message_is_on_the_way_or_a_decision_is_open',
     render(<TaskDetail taskKey="DEMO-41" />)
     await screen.findByText('Part 3 spec')
     await waitFor(() => expect(queueReads(f)).toBe(1))
+    await new Promise((done) => setTimeout(done, 50)) // the queue's answer rendered: its message keeps the timer on
     const before = taskReads(f)
     await act(async () => { vi.advanceTimersByTime(LIVE_REFRESH_MS) })
     await waitFor(() => expect(taskReads(f)).toBe(before + 1))
@@ -153,7 +154,7 @@ it('test_refresh_keeps_earlier_rows_an_opened_row_and_typed_text', async () => {
   const row = document.querySelector('[data-id="e5"] .act-line') as HTMLElement
   await userEvent.click(row)
   expect(row.getAttribute('aria-expanded')).toBe('true')
-  const box = await screen.findByRole('region', { name: 'Nudge Bot' })
+  const box = await openNudge('Bot')
   await userEvent.type(within(box).getByRole('textbox'), 'Half a thought')
   // Two new rows push 2 and 1 off the first page; they stay on screen, above the earlier page.
   state.task = task({ activity: page([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]), activity_total: 16 })
@@ -165,6 +166,6 @@ it('test_refresh_keeps_earlier_rows_an_opened_row_and_typed_text', async () => {
   expect(ids).toEqual(['e-4', 'e-3', 'e-2', 'e-1', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e9', 'e10', 'e11', 'e12'])
   expect(screen.queryByRole('button', { name: /earlier update/ })).toBeNull()
   expect(document.querySelector('[data-id="e5"] .act-line')!.getAttribute('aria-expanded')).toBe('true')
-  expect((within(screen.getByRole('region', { name: 'Nudge Bot' })).getByRole('textbox') as HTMLTextAreaElement).value)
+  expect((within(screen.getByRole('form', { name: 'Nudge Bot' })).getByRole('textbox') as HTMLTextAreaElement).value)
     .toBe('Half a thought')
 })

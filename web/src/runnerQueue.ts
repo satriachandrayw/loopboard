@@ -5,10 +5,12 @@ import type { SendKind } from './runnerQueueCopy'
 import type { TaskMessagesResponse } from './types'
 
 // The queue of a task: what was sent back and who would get a new message. `on` false makes no read (a task
-// no agent or PR owns has no queue).
+// no agent or PR owns has no queue). `settled`: the first read answered (or failed), so the task page's actions do not
+// show reasons from a queue still on its way.
 export function useQueue(taskKey: string, on = true) {
   const k = encodeURIComponent(taskKey)
   const [data, setData] = useState<TaskMessagesResponse | null>(null)
+  const [read, setRead] = useState<string | null>(null)
   const [needsAuth, setNeedsAuth] = useState(false)
   const load = useCallback(async () => {
     if (!on) return
@@ -16,11 +18,13 @@ export function useQueue(taskKey: string, on = true) {
       setData(await apiGet<TaskMessagesResponse>(`/api/tasks/${k}/messages`))
     } catch (e) {
       if (e instanceof AuthError) setNeedsAuth(true)
+    } finally {
+      setRead(k)
     }
   }, [k, on])
   useEffect(() => { void load() }, [load])
   const q = data && !Array.isArray(data) ? data : null
-  return { q, load, needsAuth, setNeedsAuth }
+  return { q, load, needsAuth, setNeedsAuth, settled: !on || read === k }
 }
 
 export const REVIEW_KINDS: SendKind[] = ['merge', 'send_back', 'close']

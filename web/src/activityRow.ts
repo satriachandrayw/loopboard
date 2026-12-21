@@ -78,12 +78,24 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   // Only a human may send one, so the queued row is always the owner's. Opened, it says where it went and, until the
   // agent acted, what it waits for (the delivered and acted rows follow it in the log).
   // A task with no agent record is nudged as itself (`task:<KEY>`): Hermes opens a card for it, so it reads "new card".
-  const goes = said(p.target) ? `Goes to ${runner} (${targetName(String(p.target))})` : null
+  // Where it went in plain words: the runner, and `new card` when it opens one; never the record's id (loopboard#55).
+  const target = said(p.target)
+  const goes = target ? `Goes to ${runner}${targetName(target) !== target ? ` (${targetName(target)})` : ''}` : null
   const waits = m.acted_at ? null : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
-export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
+// `said`: the open questions the page already shows (the epic page, loopboard#57): a row's line leaves such a question
+// out (`D-12 asked`, `D-12 added`), so the page says it once. Opened, the row still shows it.
+export function rowLine(row: ActivityRow, opts: { repos?: number; agent?: string; said?: Set<string> } = {}): RowLine {
+  const r = lineOf(row, opts)
+  const said = opts.said
+  if (!said?.size) return r
+  const line = r.line.split(' · ').filter((part) => !said.has(part.trim())).join(' · ')
+  return line === r.line ? r : { ...r, line, detail: [...said].some((q) => r.line.includes(q)) && !r.detail.length ? [r.line] : r.detail }
+}
+
+function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
   if (row.type === 'progress') {
     // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
     const name = shortName(row.source, row.external_id, repos)
@@ -121,7 +133,8 @@ export function rowLine(row: ActivityRow, { repos = 1, agent }: { repos?: number
       case 'item.filed': head = `${name} ${p.filing === 'ignored' ? 'ignored' : 'filed'}`; break
       case 'item.deployed': head = `${name} went live`; break
       default:
-        head = toValue(p.live_at) ? `${name} went live` : toValue(p.merged_at) ? `${name} merged` : join([name, d.changes[0]])
+        head = toValue(p.live_at) && !d.changes.some((c) => c.startsWith('Done: it only changes ')) ? `${name} went live`
+          : toValue(p.merged_at) || toValue(p.live_at) ? `${name} merged` : join([name, d.changes[0]])
     }
     const extra = row.kind === 'item.updated' && !toValue(p.live_at) && !toValue(p.merged_at) ? d.changes.slice(1) : d.changes
     return {

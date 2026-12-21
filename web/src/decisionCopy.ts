@@ -87,6 +87,10 @@ export const ANSWER = {
   other: 'Other (type your answer)',
   counter: (n: number) => `${n}/300`,
   failed: 'The answer did not send. Try again.',
+  // Each says the answer is not saved (loopboard#58): a failed send never looks saved.
+  timeout: 'No reply from the server, so the answer may not be saved. Send it again to check.',
+  signedOut: 'Your sign-in ran out, so the answer is not saved. Copy your answer, reload the page to sign in, then send it again.',
+  gone: 'Not saved: answering is off here, or this question is gone. Reload the page to see where it stands.',
   invalid: 'That answer was not accepted.',
   stale: 'This decision changed. Reload to see it.',
   reload: 'Reload',

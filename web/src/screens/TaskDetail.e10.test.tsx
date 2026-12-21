@@ -6,6 +6,7 @@ import { activityText, fmtWib } from '../format'
 import { clearToken } from '../token'
 import { stubApi, taskView, urls } from '../test/api'
 import TaskDetail from './TaskDetail'
+import { openDetails } from '../test/taskPage'
 
 beforeEach(() => clearToken())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -14,10 +15,6 @@ const ev = (id: number, at: number, kind: string, payload: Record<string, unknow
   ({ type: 'event', id, at, actor: 'owner', via: 'api', kind, payload })
 
 // Every property and the description and criteria sit in the Details sheet behind the `…` (Details) button.
-const openDetails = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
-  return screen.findByRole('dialog', { name: 'Details' })
-}
 
 function detail(extra: Record<string, unknown> = {}) {
   return {

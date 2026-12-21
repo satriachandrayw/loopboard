@@ -59,6 +59,18 @@ live. On the first sync with the switch on, each item's history is read once aga
 stored once); after that a quiet sync reads nothing. With the switch off, the payloads and the cache are
 byte-for-byte what they were.
 
+#### His answers close their decisions (`[orca] send_answers`)
+
+With `[orca] send_answers = true` as well (default `false`; it needs `send_own_comments`; loopboard#58), each
+answer of his to a coded question on an item also rides as `decision_answers` (`{code, text, at, by, ref}`, oldest
+first, the newest 20 the cache keeps): his words whole (not the one plain line), the code from the `→` line, or
+the question's one code when the answer has no `→` lines (an answer to a question with several codes and no `→`
+lines names no code and is not sent). The Worker answers each matching Hermes ask that is still open on the board
+([Ingest](api.md#post-apiingest)), so the board never asks him again what he answered on the item. Each sync sends
+the kept answers again; a decision already answered is left as it is. A Worker older than this release refuses
+`decision_answers` (422): switch it on only once that Worker is live. On the first sync with the switch on, each
+item's history is read once again. With the switch off, the payloads and the cache are what they were.
+
 ### Heartbeats (`send_beat`)
 
 With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
@@ -257,6 +269,44 @@ rules read them ([design-filing-format.md](design-filing-format.md)). Default of
 the Worker that accepts `labels` is live (an older Worker refuses it, 422).
 
 Failing checks win over pending, pending over changes requested. Reviews decide only the changes-requested rule, using each reviewer's latest non-comment review. A merge into a branch not listed stays in Review until a live branch contains it or the item is marked deployed.
+
+Nothing to release (GitHub issue #46): with `[github] change_scope = true`, each merged PR that is still not
+live after the release check below also sends `change_scope`: what its files change, `docs`, `tests`,
+`docs_tests` (both) or `code`. The Worker reads a merged PR that changes only docs, only tests, or both as live
+at its merge, so its task leaves Review by the rule every link follows. It says why: `Done: its pull request
+only changes docs, so nothing waits for a release`. A PR that touches any other file sends `code` and keeps
+today's rule.
+
+- **Files.** The connector reads them from `GET /repos/{repo}/pulls/{n}/files?per_page=100&page=N`. A renamed
+  file counts both its old and new path.
+- **Docs.** A file counts as docs if it is under a top-level `docs/` folder, is a Markdown file (`.md`, `.mdx`)
+  at the repo root, or is named `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE` or `LICENSE.md` at
+  any depth.
+- **Tests.** A file counts as tests if it sits under a folder named `tests`, `test`, `__tests__`, `e2e` or
+  `__snapshots__` at any depth, or is named like a test: `*.test.*`, `*.spec.*`, `*.snap`, `test_*.py`,
+  `*_test.py`, `*_test.go` or `conftest.py`.
+- **Code.** Everything else is code. That includes Markdown that ships or steers an agent: `AGENTS.md` and
+  `CLAUDE.md` in any folder (the repo root too), skills, prompts, `.claude/`, `.agents/` and other agent folders,
+  the pull request template, and site content. It also includes CI files, lockfiles and scripts.
+- **Unknown.** The scope is unknown when GitHub answers 404 or 422, or the PR has 3,000 files or more (GitHub
+  lists no more than that). The connector then sends nothing, and the Worker keeps today's rule; an unknown
+  list never reads as done. Any other error from the files call fails the run, as the other calls do.
+- **Cost.** One request per 100 changed files, and only for a merged PR into a base that is not live. A
+  merged PR into a live branch is done already, and an open PR is not asked. The answer is kept by merge
+  commit in `change_scope_cache` (default `github-change-scope.json` beside the config, rewritten each run with
+  the PRs still waiting). So each PR's list is read once, and a steady sync adds no request.
+- **Release order.** It is off by default. Switch it on only once the Worker that accepts `change_scope` is live:
+  the ingest refuses unknown item fields.
+
+How the rules read in common layouts (in each, "root `*.md`" leaves out `AGENTS.md` and `CLAUDE.md`, which are
+code):
+
+| Layout | Docs | Tests |
+| --- | --- | --- |
+| Monorepo with `apps/` and `packages/` | `docs/`, root `*.md` | a top `tests/` or `e2e/`, `*.test.*` and `*.spec.*` beside the code |
+| Worker, web and connectors, like this repo | `docs/`, root `*.md` | `worker/tests/`, `connectors/tests/`, `*.test.ts(x)` in `web/src/` |
+| Python package or scripts | `docs/`, root `*.md`, any `README.md` | `tests/`, `scripts/tests/`, `test_*.py`, `conftest.py` |
+| Site with content in Markdown | `docs/`, root `*.md` (content folders are code: they ship) | `src/test/`, `e2e/`, `*.test.*` |
 
 Releases (D23a): for each repo with `live_branches`, the connector takes the merged PRs whose base `B` is not a live branch, that have a `merge_commit_sha` and were merged within `lookback_days`. For each such `B` and each live branch `L` it asks `GET /repos/{repo}/compare/{L}...{B}?per_page=250&page=N`, paging until a page has fewer than 250 commits; more than 20 pages fails the run. The commits listed are those `B` has and `L` lacks, so a PR into `B` is live in `L` when its `merge_commit_sha` is not among them. A PR without a `merge_commit_sha` stays merged-not-live. A live PR's `live_at` is the `merged_at` of the earliest PR in the same listing merged into that `L` at or after the PR's own `merged_at` (the release PR, for example `development → main`), or the run time if the listing has none; with several live branches the earliest such time wins, and `merged_at` is kept. A 404 or 422 from compare (for example a deleted `B`) means no PR into that `B` is live in that `L`. Any other compare error fails the run, which posts nothing. The connector keeps no state, so every run checks every PR in the window.
 
@@ -478,6 +528,30 @@ the repo's recorded remote identity, its upstream, or its folder's `origin` remo
 A closed item is sent until `closed_days` after it closed; `--closed-days 0` sends every item (the
 first import).
 
+## Hermes thread follow-ups
+
+`loopboard sync hermes-threads` reads a signals file the host writes (`{"signals": [...], "errors": [...],
+"written_at": <epoch>}`) and sends one row per owed follow-up: a lost background check, an idle card review, an
+owed reply or promise, a failing scheduled job. Only `id`, `kind`, `title`, `next_step`, `link`, `seen_at`,
+`about` and `needs_input` leave the host. A signal becomes a row after `consecutive_runs` runs in a row.
+
+These rows are steps an agent owes, not filing work (GitHub issue #43):
+- **Where a row goes.** Every row is a `follow_up`. The Worker puts it on the task its card names (a `card_idle`
+  row is `about` `kanban:<card id>`; the feed may name other items in `about` as `<source>:<external_id>`), else
+  on the **standing task**. No row stays in Unfiled while the standing task exists.
+- **The standing task** is the task of the source's one standing row (`external_id` `standing`), which leads
+  every request. With `standing_task = "<KEY>"` in `[hermes_threads]` the row joins that task; unset, the Worker
+  makes the row a task of its own in `project_key`, once, and keeps using it. Moving the standing row to another
+  task moves where new unnamed rows go.
+- **Whose step.** A row is the agent's (`todo`, owner and waiting on `agent:hermes`), so a task it sits on does not
+  read as waiting on the owner. A signal with `needs_input: true` waits on him (`blocked`, `needs_input`).
+- **Closing.** A feed that lists its source errors, has none, and was written within the last hour is a full
+  listing: the run sends `still_open` (every signal id in the feed, rows below the threshold included, plus
+  `standing`), and the Worker closes (`done`) the source's other open rows. A feed with an error, an old
+  `written_at` or no `errors` list closes nothing; a run whose feed or ingest fails sends nothing.
+- **Housekeeping.** A row the feed still reports is placed again on every run, whatever its filing: an `ignored`
+  set by a housekeeping job lasts until the next sync at most. A row closes only when the feed stops reporting it.
+
 ## Paperclip issues and approvals
 
 ```
@@ -663,6 +737,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[loopboard] url`: base URL; posts go to `<url>/api/ingest`. Must be `https://`; plain `http://` is accepted only for `localhost` and `127.0.0.1` (otherwise exit 2).
 - `[loopboard] token_env`: name of the environment variable holding the bearer token.
 - `[general] human`: name used in `human:<human>` (for example `owner`).
+- `[github] change_scope`: send what each merged, not yet live PR changes (see [GitHub pull requests](#github-pull-requests));
+  default false. `[github] change_scope_cache`: the file that keeps each answer by merge commit; default
+  `github-change-scope.json`, relative to the config file.
 - `[general] routing_file`: a TOML file of `[[routing]]` rules (see [Routing rules](#routing-rules));
   a relative path is relative to the config file. `[[routing]]`: rules in the config itself, each
   `from`, `to` and `words`.
@@ -682,6 +759,10 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[orca] send_own_comments`: `true` also sends the owner's own comments and answers as his lines (see
   [The owner's own lines](#the-owners-own-lines-orca-send_own_comments); default `false`). Needs
   `send_progress = true` (else the run stops with a config error) and a Worker that takes 10 lines per item.
+- `[orca] send_answers`: `true` also sends his answers to coded questions as `decision_answers` (see
+  [His answers close their decisions](#his-answers-close-their-decisions-orca-send_answers); default `false`).
+  Needs `send_own_comments = true` (else the run stops with a config error) and a Worker that takes
+  `decision_answers`.
 - `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends

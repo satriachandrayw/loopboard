@@ -33,12 +33,14 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - No pull requests: the owner fast-forwards `main` after reviewing. Never push to `main`; ask before
   the first push of any branch. Conventional Commits, with the card key in parentheses when there is
   one, e.g. `feat: ... (LOOPBOARD-E11)`.
-- A push to `main` is a production deploy. CI (`.woodpecker/ci.yml`) runs the full gate and the
-  acceptance check on every push; on `main` it then runs `scripts/deploy-ci.sh`, which applies any pending
-  D1 migration (after logging a D1 Time Travel restore point) and deploys. So a push to `main` needs the
-  owner's OK, and a migration must be expand-only: it applies before the new code ships, so the code
-  that is live must keep working with it. The private wrangler config lives only outside the repo and in
-  the CI secret store (never commit it). Agents never deploy or run remote migrations by hand.
+- A push to `main` is a production deploy. CI (GitHub Actions, `.github/workflows/ci.yml`) runs the full
+  gate and the acceptance check on every push and pull request; on a push to `main` it then runs
+  `scripts/deploy-ci.sh` in the `production` environment, which applies any pending D1 migration (after
+  logging a D1 Time Travel restore point) and deploys. So a push to `main` needs the owner's OK, and a
+  migration must be expand-only: it applies before the new code ships, so the code that is live must keep
+  working with it. The private wrangler config lives only outside the repo and in the `production`
+  environment's secrets (never commit it). Agents never deploy or run remote migrations by hand.
+  `.woodpecker/ci.yml` still runs the checks and the `development` preview, but never deploys `main`.
 - The owner's sync runs the connectors from `main`, so a connector change is live once merged.
 
 ## Public repo
@@ -58,9 +60,10 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - jsdom has no pointer capture: call `setPointerCapture?.(...)`. Vitest "unhandled errors" make
   `scripts/test.sh` exit 1 even when every test passes; read the `Errors` line.
 - The same text rendered twice (header and properties panel) breaks `getByText`; scope queries to a region.
-- Web tests flake under heavy host load (`NeedsYou.test.tsx > test_copy_copies_reply_code` is timer-based;
-  the New epic/task form tests can hit the 5 s timeout): rerun the file alone, then the whole gate.
-  Only a green full run counts.
+- Web tests wait 5 s for `findBy*`/`waitFor` (`web/src/test/setup.ts`) and 15 s per test (`web/vite.config.ts`),
+  because a file's first render is cold and slow when several gates share the machine (issue #53). Keep both
+  there; don't add per-test timeouts. If a web test still flakes under load (`NeedsYou.test.tsx >
+  test_copy_copies_reply_code` is timer-based), rerun the file alone, then the whole gate. Only a green full run counts.
 - Port 8799 is used by `acceptance-local.sh`; a leftover `wrangler dev`/`workerd` on it fails acceptance.
 - Every Python HTTP client of Loopboard sends a real `User-Agent` (see `USER_AGENT` in
   `connectors/src/loopboard_connectors/client.py`) with a test; Cloudflare blocks the urllib default.

@@ -453,6 +453,8 @@ async def test_needs_you_hides_tasks_of_canceled_epics(repo):
 async def _stall_setup(repo):
     await repo.execute("insert into sources(name, stall_hours, updated_at) values('kanban', 1, 1)")
     e = await mk_epic(repo, waiting_on="human:owner", last=NOW - 9 * H)
+    # Its own question keeps the epic on the owner while an agent runs its task (issue #47: else it follows the task).
+    await repo.execute("update epics set question = 'Go?', answer_how = 'Reply:' where id = ?", (e,))
     await mk_item(repo, "1", e, "in_progress", waiting_on="agent:a", last=NOW - 5 * H)
     # in progress: a todo task with no epic sits in the quiet Backlog and never stalls (#16)
     await mk_item(repo, "2", None, "in_progress", filing="standalone", waiting_on=None, last=NOW - 3 * H)

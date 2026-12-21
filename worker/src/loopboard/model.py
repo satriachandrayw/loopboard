@@ -91,6 +91,21 @@ class AskedCodeIn(BaseModel):
     chat: str | None = Field(default=None, max_length=100)
 
 
+ITEM_ANSWER_MAX = 2000  # his words as sent; the Worker keeps the first decisions.TEXT_MAX of them
+
+
+class ItemAnswerIn(BaseModel):
+    """The owner's answer to one coded question, given on the item itself (an Orca item; loopboard#58): it answers
+    the open decision `code` on the board, so the board never asks him again."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(pattern=r"^D-[0-9]{1,6}$")
+    text: str = Field(min_length=1, max_length=ITEM_ANSWER_MAX)
+    at: StrictInt = Field(ge=0)
+    by: str = Field(max_length=80, pattern=r"^human:[^\s][^\x00-\x1f]*$")
+    ref: str = Field(min_length=1, max_length=80)
+
+
 class DecisionIn(BaseModel):
     """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
     answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
@@ -186,6 +201,9 @@ class ItemIn(BaseModel):
     last_activity_at: str
     merged_at: str | None = None
     live_at: str | None = None
+    # What a pull request changes, from its file list (GitHub issue #46): a merged one that changes only docs or
+    # tests has nothing to release, so it reads live once merged (NO_RELEASE). None: unknown, today's rule.
+    change_scope: Literal["docs", "tests", "docs_tests", "code"] | None = None
     # An item that is itself a question for the human (asks connector): ingest gives a new open one
     # its own standalone task carrying these (docs/api.md).
     question: str | None = Field(default=None, min_length=1, max_length=300)
@@ -205,6 +223,9 @@ class ItemIn(BaseModel):
     # Codes this item's bot asked earlier (Orca, newest first), each with the chat that posted it: linked only to
     # a decision asked in that same chat (GitHub issue #33).
     asked_codes: list[AskedCodeIn] | None = Field(default=None, max_length=20)
+    # The owner's answers given on this item to its coded questions (Orca, oldest first; loopboard#58): each answers
+    # its open decision on the board. Only the orca source sends them.
+    decision_answers: list[ItemAnswerIn] | None = Field(default=None, max_length=20)
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)
@@ -231,6 +252,16 @@ class ItemIn(BaseModel):
     # The item's scheduled wait (Orca, Kanban, with `send_wait = true`; GitHub issue #7): live state like
     # `beat_idle`, so each payload says it afresh and one without it clears a stored one.
     wait: WaitIn | None = None
+    # A step an agent owes (the hermes-threads follow-ups, GitHub issue #43; docs/api.md § Follow-ups): placed by
+    # the source on every ingest, whatever its filing, on the task its `task_key` or `about` names, else on the
+    # task of this request's `standing` item; never left in Unfiled while a place exists.
+    follow_up: StrictBool | None = None
+    # Items of any source (`<source>:<external_id>`) the follow-up is about; the first one filed to an open task
+    # gives the follow-up its task.
+    about: list[Annotated[str, Field(pattern=CLAIM)]] | None = Field(default=None, max_length=10)
+    # The source's one standing item: its task is where a follow-up naming no known task goes. It is placed like
+    # any item (its `task_key`, else its own task with `own_task`).
+    standing: StrictBool | None = None
 
     _url = field_validator("url")(_http_url)
 
@@ -329,6 +360,10 @@ class IngestIn(BaseModel):
     items: list[ItemIn] = Field(max_length=100)
     # Project contexts (issue #42), stored after the items; absent or empty, the request is the one before them.
     contexts: list[ProjectContextIn] = Field(default_factory=list, max_length=100)
+    # The source's full set of still-open external ids (a full listing, GitHub issue #43): every open item of this
+    # source outside it and outside this request's items is closed. Absent, nothing is closed (a partial run).
+    still_open: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None,
+                                                                                       max_length=5000)
 
 
 # --- write API models ---

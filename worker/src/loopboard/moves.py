@@ -247,6 +247,57 @@ def _stmts(p: dict, *, actor: str, now: int, back: bool) -> list:
     return stmts
 
 
+# The next free task seq of the target project, counting keys that moved away (like NEXT_TASK_SEQ).
+_DST = "(select dst from {m})"
+_NEXT_SEQ = ("(select coalesce(max(x), 0) + 1 from (select max(seq) as x from tasks where project_id = " + _DST +
+             " union all select max(seq) from key_redirects where subject_type = 'task' and project_id = " + _DST + "))")
+_TO_KEY = "(select key from projects where id = " + _DST + ") || '-' || " + _NEXT_SEQ
+_FOLLOW = [
+    ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+     "select ?, ?, ?, 'task', t.id, 'task.moved', json_object('from', t.key, 'to', " + _TO_KEY + ", "
+     "'from_project', (select key from projects where id = t.project_id), "
+     "'to_project', (select key from projects where id = " + _DST + "), 'undo', json('false'), "
+     "'why', (select why from {m}), 'follows', (select follows from {m})) "
+     "from tasks t where t.id = (select id from {m})", ("now", "actor", "via")),
+    ("insert into key_redirects(old_key, subject_type, subject_id, project_id, seq, created_at) "
+     "select t.key, 'task', t.id, t.project_id, t.seq, ? from tasks t where t.id = (select id from {m})", ("now",)),
+    ("update items set project_id = " + _DST + ", epic_id = null, "
+     "filing = case when filing = 'epic' then 'standalone' else filing end, updated_at = ? "
+     "where task_id = (select id from {m})", ("now",)),
+    ("update decisions set project_id = " + _DST + ", updated_at = ?, "
+     "seq = (select coalesce(max(seq), 0) + 1 from decisions) "
+     "where task_id = (select id from {m}) and project_id is not " + _DST, ("now",)),
+    # The task's own update goes last: until it runs, `pick` still returns the task.
+    ("update tasks set project_id = " + _DST + ", seq = " + _NEXT_SEQ + ", key = " + _TO_KEY + ", epic_id = null, "
+     "last_activity_at = ?, updated_at = ? where id = (select id from {m})", ("now", "now")),
+]
+_PART = re.compile(r"(\{m\}|\?)")
+
+
+def follow_stmts(pick: str, args, *, actor: str, via: str, now: int) -> list:
+    """Move one task to another project by itself, as statements for a write batch (no read of their own): the
+    writes `apply` makes for one task with no epic. It gets the next free key of the target project; its old key
+    goes to `key_redirects`, so it keeps resolving; one `task.moved` event carries `why` and `follows`; it leaves
+    its epic; its items follow it (an epic filing becomes standalone), and so do decisions linked to it. `pick` is a
+    select of `id, dst, why, follows` (`args` its parameters) that returns the task while it has not moved and
+    nothing after, so the statements are a no-op when there is nothing to move."""
+    m, own = f"(select * from ({pick}) limit 1)", {"now": now, "actor": actor, "via": via}
+    out = []
+    for template, names in _FOLLOW:
+        sql, vals, names = [], [], list(names)
+        for part in _PART.split(template):
+            if part == "{m}":
+                sql.append(m)
+                vals.extend(args)
+            elif part == "?":
+                sql.append("?")
+                vals.append(own[names.pop(0)])
+            else:
+                sql.append(part)
+        out.append(("".join(sql), tuple(vals)))
+    return out
+
+
 def _touched(p: dict) -> set:
     return ({e["id"] for e in p["epics"]} | {t["old_epic_id"] for t in p["tasks"]}
             | {k["old_epic_id"] for k in p["kept"]}) - {None}

@@ -4,11 +4,13 @@
 import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
 import { ageSince, FLAG_TEXT, nowSeconds, onYou } from './format'
+import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
 import { QUEUE } from './runnerQueueCopy'
 import type { TaskView } from './types'
 
 // Most urgent first. `confirm` is last: only a done task has it, and nothing else applies to one.
-export const SIGN_ORDER = ['you', 'stalled', 'quiet', 'working', 'note', 'waiting', 'not_working', 'confirm'] as const
+// `pending` (a review action in flight) goes before `you` while the task waits on him, else beside `note`.
+export const SIGN_ORDER = ['pending', 'you', 'stalled', 'quiet', 'working', 'note', 'waiting', 'not_working', 'confirm'] as const
 export type SignKind = (typeof SIGN_ORDER)[number]
 
 export interface RowSign {
@@ -47,6 +49,11 @@ function agentOf(t: SignTask, m: Marker | null): string | null {
   return t.waiting_on?.startsWith('agent:') ? personName(t.waiting_on) : null
 }
 
+// The agent a task row names beside its sign (the epic page, issue #40): the same agent the sign's words name.
+export function rowAgent(t: SignTask, now = nowSeconds()): string | null {
+  return agentOf(t, rowMarker(t, now))
+}
+
 const named = (word: string, agent: string | null) => (agent ? `${word} · ${agent}` : word)
 
 export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
@@ -59,6 +66,17 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   if (!OPEN.has(t.status)) return null
   const stalled = Boolean(t.stalled && !t.parked)
   if (t.flags.includes('awaiting_confirmation') && onYou(t)) return confirm
+  // A Merge, Close or Send back he sent that its agent has not acted on (loopboard#57): the row says it is with the
+  // agent, in the task page's words, rather than On you; a question asked on the task after it is his again.
+  const p = t.pending
+  const sent: RowSign | null = p ? { kind: 'pending', text: pendingLine(p, now), look: 'marker',
+    tone: p.state === 'queued' ? 'note-queued' : 'note-delivered' } : null
+  if (sent && onYou(t) && sentToAgent(t)) return sent
+  // Its agent asked him something about it since (loopboard#57 part 2, design A): his turn, named as that send's next
+  // step; the row lists the question under it, and the question's own row folds into this one.
+  if (p?.follow_ups?.length) {
+    return { kind: 'you', text: `On you · ${asksAbout(p)}`, look: 'flag-you', title: p.follow_ups[0].question }
+  }
   if (onYou(t)) {
     // A stalled task waiting on him keeps its one sign; the word says it is also why the epic is stalled.
     return { kind: 'you', text: stalled ? 'On you · stalled' : 'On you', look: 'flag-you', title: t.decision_ask?.question }
@@ -70,6 +88,7 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   if (m?.state === 'working' || m?.state === 'running') {
     return { kind: 'working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'working' }
   }
+  if (sent) return sent
   const n = t.note
   if (n) {
     const runner = QUEUE.runner[n.runner] ?? n.runner
@@ -91,4 +110,4 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
 
 // The kinds a board card shows as its sign: the others it already says in the same words (the On you and Stalled
 // flags, the confirm flag, the `Waiting:` line), so the card and the epic row agree without saying it twice.
-export const CARD_SIGN = new Set<SignKind>(['quiet', 'working', 'note', 'not_working'])
+export const CARD_SIGN = new Set<SignKind>(['pending', 'quiet', 'working', 'note', 'not_working'])

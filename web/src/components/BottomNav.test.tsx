@@ -10,6 +10,7 @@ import { clearToken } from '../token'
 import { board, epicCard, mockWidth, projectStatus, PROJECTS, stubApi } from '../test/api'
 import type { Nav } from '../useNav'
 import BottomNav from './BottomNav'
+import { projectOfKey } from '../projectNav'
 
 const unfiled = (id: number, category: string) => ({
   id, source: 'kanban', external_id: String(id), title: `I${id}`, url: null, owner: null, waiting_on: null,
@@ -43,7 +44,7 @@ it.each([390, 744, 1133])('test_bottom_bar_replaces_sidebar_at_%ipx', async (px)
   expect(await nav.findByRole('link', { name: 'Inbox 4' })).toBeTruthy()
   expect(nav.getByRole('link', { name: 'All work' }).getAttribute('href')).toBe('#/board')
   expect(nav.getByRole('link', { name: 'Stalled 0' }).getAttribute('href')).toBe('#/stalled')
-  expect(nav.getByRole('button', { name: 'Projects' })).toBeTruthy()
+  expect(nav.getByRole('link', { name: 'Projects' })).toBeTruthy()
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
   expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull()
@@ -73,7 +74,7 @@ it('test_all_work_is_current_only_without_a_project_or_epic', () => {
   r.unmount()
   render(<BottomNav nav={NAV} route={route({ project: 'DEMO' })} />)
   expect(within(bar()).getByRole('link', { name: 'All work' }).getAttribute('aria-current')).toBeNull()
-  expect(within(bar()).getByRole('button', { name: 'Projects' }).getAttribute('data-current')).toBe('true')
+  expect(within(bar()).getByRole('link', { name: 'Projects' }).getAttribute('aria-current')).toBe('page')
 })
 
 it('test_all_work_clears_the_stored_project', async () => {
@@ -101,46 +102,38 @@ it('test_failed_count_shows_the_tab_without_a_badge', () => {
   expect(within(bar()).getByRole('link', { name: 'Stalled' })).toBeTruthy()
 })
 
-it('test_projects_sheet_lists_projects_epics_and_theme_then_closes_on_navigation', async () => {
-  mockWidth(390)
-  stubApi(routes)
-  render(<App />)
-  await userEvent.click(within(bar()).getByRole('button', { name: 'Projects' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Projects' })
-  expect(within(sheet).getByRole('group', { name: 'Theme' })).toBeTruthy()
-  await userEvent.click(await within(sheet).findByRole('button', { name: 'Expand Demo' }))
-  expect(within(sheet).getByRole('link', { name: 'DEMO-E1 Epic 1' })).toBeTruthy()
-  await userEvent.click(within(sheet).getByRole('link', { name: /^Demo/ }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(window.location.hash).toBe('#/status?project=DEMO')
+// Navigation D2 (issue #41): Projects opens the last project's status at once, no sheet in between.
+it('test_projects_tab_opens_the_last_projects_status', async () => {
+  localStorage.setItem('loopboard.lastProject', 'SAMPLE')
+  render(<BottomNav nav={NAV} route={route({ screen: 'stalled' })} />)
+  const tab = within(bar()).getByRole('link', { name: 'Projects' })
+  expect(tab.getAttribute('href')).toBe('#/status?project=SAMPLE')
+  await userEvent.click(tab)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  localStorage.removeItem('loopboard.lastProject')
 })
 
-it('test_projects_sheet_opens_status', async () => {
-  mockWidth(390)
-  stubApi({ ...routes, '/api/projects/DEMO/status': projectStatus() })
-  render(<App />)
-  await userEvent.click(within(bar()).getByRole('button', { name: 'Projects' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Projects' })
-  const link = within(sheet).getByRole('link', { name: /^Demo/ })
-  expect(link.getAttribute('href')).toBe('#/status?project=DEMO')
-  await userEvent.click(link)
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(await screen.findByTestId('status-headline')).toBeTruthy()
-  // The Projects tab reads as current on a project's status page.
-  expect(within(bar()).getByRole('button', { name: 'Projects' }).getAttribute('data-current')).toBe('true')
+// Before any project was opened on the device (Q3 b): the tab opens the project picker, not a project chosen for him.
+it('test_projects_tab_opens_the_picker_before_any_project_was_opened', () => {
+  localStorage.removeItem('loopboard.lastProject')
+  // the board's old project filter is no remembered project
+  localStorage.setItem('loopboard.project', 'DEMO')
+  render(<BottomNav nav={NAV} route={route()} />)
+  expect(within(bar()).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('#/projects')
+  localStorage.removeItem('loopboard.project')
 })
 
-it('test_projects_sheet_closes_on_escape_and_close_button', async () => {
-  mockWidth(744)
-  stubApi(routes)
+it('test_opening_a_project_screen_makes_it_the_last_project', async () => {
+  localStorage.removeItem('loopboard.lastProject')
+  mockWidth(390)
+  stubApi({ ...routes, '/api/projects/SAMPLE/status': projectStatus() })
+  window.location.hash = '#/status?project=SAMPLE'
   render(<App />)
-  await userEvent.click(within(bar()).getByRole('button', { name: 'Projects' }))
-  await screen.findByRole('dialog', { name: 'Projects' })
-  await userEvent.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  await userEvent.click(within(bar()).getByRole('button', { name: 'Projects' }))
-  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(localStorage.getItem('loopboard.lastProject')).toBe('SAMPLE'))
+  expect(within(bar()).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('#/status?project=SAMPLE')
+  // the board's own project filter is left alone (All work still shows every project)
+  expect(localStorage.getItem('loopboard.project')).toBeNull()
+  localStorage.removeItem('loopboard.lastProject')
 })
 
 // The bar sits in the page flow (sticky), so the last row of a list scrolls clear of it, and it pads the
@@ -158,4 +151,8 @@ it('test_bar_css_keeps_lists_clear_and_pads_the_safe_area', () => {
 it('test_split_detail_pane_stops_above_the_bar', () => {
   expect(css).toContain('.split .r { position: sticky; top: 0; align-self: flex-start; max-height: calc(100dvh - var(--bottom-nav-h, 0px));')
   expect(/\.app\.with-bottom-nav \{[^}]*--bottom-nav-h: calc\(56px \+ env\(safe-area-inset-bottom\)\)/.test(css)).toBe(true)
+})
+
+it('test_a_task_or_epic_key_names_its_project', () => {
+  expect(['DEMO-41', 'DEMO-E1', 'MY-APP-E3', 'x'].map(projectOfKey)).toEqual(['DEMO', 'DEMO', 'MY-APP', ''])
 })

@@ -60,7 +60,7 @@ it('test_no_free_text_project_input_on_any_screen', async () => {
   for (const h of ['#/board', '#/inbox?tab=needs', '#/stalled', '#/inbox?tab=unfiled']) {
     window.location.hash = h
     const r = render(<App />)
-    await screen.findByRole('button', { name: 'Expand Demo' })
+    await within(document.querySelector('aside')!).findByRole('link', { name: /^Demo/ })
     expect(screen.queryByRole('textbox', { name: /project/i })).toBeNull()
     expect(screen.queryAllByRole('textbox')).toHaveLength(0)
     r.unmount()
