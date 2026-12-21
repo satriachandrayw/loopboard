@@ -236,6 +236,13 @@ def own_flag(section: dict) -> bool:
     return switch(section, "orca", "send_own_comments")
 
 
+def answers_flag(section: dict) -> bool:
+    """`[orca] send_answers`: also send the owner's answers to an item's coded questions as `decision_answers`, so the
+    Worker answers those decisions on the board (loopboard#58). Off by default; it needs `send_own_comments`, and
+    switch it on only once the Worker that accepts `decision_answers` is live (it refuses unknown item fields)."""
+    return switch(section, "orca", "send_answers")
+
+
 def switch(section: dict, name: str, key: str) -> bool:
     v = section.get(key, False)
     if not isinstance(v, bool):
@@ -485,10 +492,13 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
     own = own_flag(ocfg)
     if own and not progress:
         raise ConfigError("[orca] send_own_comments needs send_progress = true")
+    answers = answers_flag(ocfg)
+    if answers and not own:
+        raise ConfigError("[orca] send_answers needs send_own_comments = true")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
             "progress": progress, "beat": beat_flag(ocfg, "orca"),
-            "wait": wait_flag(ocfg, "orca"), "own": own}
+            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -516,7 +526,7 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"])
+                             own=o["own"], answers=o["answers"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1

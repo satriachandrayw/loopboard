@@ -59,6 +59,18 @@ live. On the first sync with the switch on, each item's history is read once aga
 stored once); after that a quiet sync reads nothing. With the switch off, the payloads and the cache are
 byte-for-byte what they were.
 
+#### His answers close their decisions (`[orca] send_answers`)
+
+With `[orca] send_answers = true` as well (default `false`; it needs `send_own_comments`; loopboard#58), each
+answer of his to a coded question on an item also rides as `decision_answers` (`{code, text, at, by, ref}`, oldest
+first, the newest 20 the cache keeps): his words whole (not the one plain line), the code from the `→` line, or
+the question's one code when the answer has no `→` lines (an answer to a question with several codes and no `→`
+lines names no code and is not sent). The Worker answers each matching Hermes ask that is still open on the board
+([Ingest](api.md#post-apiingest)), so the board never asks him again what he answered on the item. Each sync sends
+the kept answers again; a decision already answered is left as it is. A Worker older than this release refuses
+`decision_answers` (422): switch it on only once that Worker is live. On the first sync with the switch on, each
+item's history is read once again. With the switch off, the payloads and the cache are what they were.
+
 ### Heartbeats (`send_beat`)
 
 With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
@@ -747,6 +759,10 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[orca] send_own_comments`: `true` also sends the owner's own comments and answers as his lines (see
   [The owner's own lines](#the-owners-own-lines-orca-send_own_comments); default `false`). Needs
   `send_progress = true` (else the run stops with a config error) and a Worker that takes 10 lines per item.
+- `[orca] send_answers`: `true` also sends his answers to coded questions as `decision_answers` (see
+  [His answers close their decisions](#his-answers-close-their-decisions-orca-send_answers); default `false`).
+  Needs `send_own_comments = true` (else the run stops with a config error) and a Worker that takes
+  `decision_answers`.
 - `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends

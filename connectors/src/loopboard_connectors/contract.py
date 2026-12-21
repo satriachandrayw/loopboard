@@ -153,6 +153,9 @@ class Item:
     decision_codes: list[str] | None = None
     # Codes the item's bot asked earlier, each with the chat that posted it: `[{code, chat}]` (Orca, GitHub #33).
     asked_codes: list[dict] | None = None
+    # The owner's answers given on the item to its coded questions (Orca, with `send_answers = true`; loopboard#58):
+    # `[{code, text, at, by, ref}]`, oldest first. The Worker answers each open Hermes ask on the board.
+    decision_answers: list[dict] | None = None
     # The source's own ids for the work (Paperclip identifiers), refs of the task made for it.
     task_refs: list[str] | None = None
     # Filing hints (GitHub PRs with `filing_hints`): the head branch and the issue numbers the body closes.
@@ -190,7 +193,8 @@ class Item:
         d = asdict(self)
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
-                  "task_description", "task_done_when", "claims", "decision_codes", "asked_codes", "task_refs", "branch",
+                  "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
+                  "decision_answers", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
                   "follow_up", "about", "standing", "change_scope"):
             if d[k] is None:
