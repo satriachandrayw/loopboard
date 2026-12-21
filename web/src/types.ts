@@ -589,6 +589,9 @@ export interface TaskDetailResponse extends TaskView {
   // The questions asked after his Merge, Close or Send back (its `pending.follow_ups`), each as its decision view.
   follow_ups?: (Decision & { ask_task: string | null })[]
   ask?: Ask | null
+  // Every open decision of the task, oldest asked first, each as an ask with its decision view (and `seq`), so the
+  // page answers them all at once (loopboard#58). Absent from older servers: the page then shows `ask` alone.
+  open_asks?: Ask[]
   decisions?: Decision[]
   work_kind?: 'code' | 'other' | null
   docs?: DocLink[]

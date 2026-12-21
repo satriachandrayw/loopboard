@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
-import { ApiError, apiGet, apiPost } from '../api'
+import { ApiError, AuthError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
 import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
@@ -14,6 +14,7 @@ type Outcome =
   | { kind: 'answered'; line: string }
   | { kind: 'already'; line: string }
   | { kind: 'stale' }
+  | { kind: 'gone' }
 
 const letter = (i: number) => String.fromCharCode(97 + i)
 // The pick value of the Other choice: never a letter, so it can't name an option.
@@ -115,6 +116,9 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   if (outcome.kind === 'already') {
     return <p className="s answer-done" role="alert">{outcome.line}</p>
   }
+  if (outcome.kind === 'gone') {
+    return <p className="s answer-failed" role="alert">{ANSWER.gone}</p>
+  }
   if (outcome.kind === 'stale') {
     return (
       <div className="answer-stale">
@@ -140,6 +144,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       : { option: pick, text: null, expected_seq: view.seq }
     try {
       const out = await withTimeout(apiPost<Decision>(`/api/decisions/${enc}/answer`, body), SEND_TIMEOUT_MS)
+      // Only a decision the server says is no longer open reads as saved; any other body is a failed send.
+      if (!out || typeof out !== 'object' || !out.status || out.status === 'open') throw new Error('not saved')
       const age = nowSeconds() - (out.answered_at ?? nowSeconds())
       const when = age < 60 ? ANSWER.justNow : `${formatAge(age)} ago`
       const { answered_by: by, answered_via: via } = out
@@ -161,9 +167,13 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       } else if (status === 409 && b.error === 'stale_seq') {
         setOutcome({ kind: 'stale' })
       } else if (status === 404) {
-        setEnabled(false)
+        setOutcome({ kind: 'gone' })
       } else if (status === 422) {
         setMessage(typeof b.detail === 'string' ? b.detail : ANSWER.invalid)
+      } else if (e instanceof AuthError) {
+        setMessage(ANSWER.signedOut)
+      } else if (e instanceof Error && e.message === 'timeout') {
+        setMessage(ANSWER.timeout)
       } else {
         setMessage(ANSWER.failed)
       }

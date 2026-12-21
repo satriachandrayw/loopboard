@@ -18,6 +18,7 @@ import { projectBadgeColor } from '../labelColor'
 import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
+import { orderAsks } from '../openAsks'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
 import { pendingSends } from '../pendingSend'
@@ -26,7 +27,7 @@ import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
 import { taskActions } from '../taskActions'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
-import type { ActivityRow, EpicDetailResponse, TaskDetailResponse } from '../types'
+import type { ActivityRow, Ask, EpicDetailResponse, TaskDetailResponse } from '../types'
 import './taskDetail.css'
 
 const PAGE = 10
@@ -66,6 +67,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const [earlier, setEarlier] = useState<ActivityRow[]>([])
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The asks he answered on this page, as they were when he answered (loopboard#58): their cards stay.
+  const [answeredHere, setAnsweredHere] = useState<Record<string, Ask>>({})
   const notes = useNoteConfig()
   const epic = useEpic(data?.epic_key ?? null)
   // The bump box (issue #30): while BUMP_AGENTS is on, every open task that waits on an agent loads its queue, record
@@ -161,7 +164,24 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // review's question and its buttons answer it, so no second card asks it. A decision asked in words keeps its card.
   // A Merge, Close or Send back already with the agent (loopboard#57) answered that computed question: no card asks it.
   const folded = !!ask?.auto && (!!plan?.you || !!plan?.pending)
-  const shownAsk = folded ? null : ask && missing && ask.ask_kind === 'confirm' ? { ...ask, answer_how: confirmHow(nudge, agent) ?? ask.answer_how } : ask
+  const oneAsk = folded ? null : ask && missing && ask.ask_kind === 'confirm' ? { ...ask, answer_how: confirmHow(nudge, agent) ?? ask.answer_how } : ask
+  // Every open decision at once (loopboard#58), each its own card with its own form, oldest asked first; one asked
+  // in the Merge panel stays there. One he answered on this page keeps its card (and its Answered line) until he
+  // leaves, so the cards under his finger do not jump when the page re-reads. An older server sends no list: `ask`.
+  // Until the actions settle, every follow-up question the task carries counts as the Merge panel's.
+  const follow = new Set<string>(plan ? plan.follow.map((d) => d.reply_code) : (t?.follow_ups ?? []).map((d) => d.reply_code))
+  // The server sends `open_asks` only while one is open; after his last answer here it is gone, and the list is empty.
+  const serverAsks = t?.open_asks ?? (Object.keys(answeredHere).length ? [] : null)
+  const decisionAsks = serverAsks ? orderAsks([...serverAsks, ...Object.values(answeredHere)
+    .filter((a) => !serverAsks.some((o) => o.reply_code === a.reply_code))]).filter((a) => !follow.has(a.reply_code!)) : null
+  const listed = new Set((decisionAsks ?? []).map((a) => a.reply_code))
+  const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
+    ? oneAsk : null
+  const askTitle = (a: Ask, i: number, n: number) => (
+    <><User aria-hidden="true" />{[a.reply_code && answeredHere[a.reply_code] ? 'Answered here' : 'Waiting on you', a.reply_code,
+      a.decision?.asked_at ? shortTime(a.decision.asked_at) : null, n > 1 ? `${i + 1} of ${n}` : null]
+      .filter(Boolean).join(' · ')}</>
+  )
   const details = t && (
     <TaskDetails task={t} badge={badge} notes={notes} onChanged={refresh} onAuth={() => setNeedsAuth(true)}
       epicChip={t.epic_key && (
@@ -204,6 +224,14 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
+            {decisionAsks?.map((a, i) => (
+              <AnswerBox key={a.reply_code} ask={a} controls={!embedded} compact={!wide && !embedded}
+                title={askTitle(a, i, decisionAsks.length)}
+                onAnswered={() => {
+                  setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
+                  void reread()
+                }} />
+            ))}
             {plan && (
               <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}

@@ -120,6 +120,19 @@ it('test_next_order', () => {
   expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
 })
 
+it('test_next_names_every_open_ask_when_there_are_several', () => {
+  // loopboard#58: each open ask has its own card below, so Next names them all, oldest first, not only the newest
+  const a = (code: string) => ({ ask_kind: 'decide', question: 'Q?', answer_how: null, reply_code: code, auto: false,
+    missing_question: false })
+  const t = (codes: string[]) => task({ ask: a(codes[codes.length - 1]) as never, open_asks: codes.map(a) as never,
+    waiting_on: 'agent:bot' })
+  expect(nextOf(t(['D-11', 'D-19']), []).text).toBe('answer D-11, D-19 below')
+  expect(nextOf(t(['D-11', 'D-12', 'D-13']), []).text).toBe('answer D-11, D-12, D-13 below')
+  expect(nextOf(t(['D-11', 'D-12', 'D-13', 'D-19']), []).text).toBe('answer D-11, D-12 and 2 more below')
+  // one open ask reads as before
+  expect(nextOf(t(['D-19']), []).text).toBe('answer D-19 below')
+})
+
 // Issue #29: Last is the row the Worker picked (the newest that says where the work stands), in the activity's own
 // one-line wording; when that row only says the work opened or stalled, or there is none, Last says so plainly.
 it('test_last_uses_activity_wording', () => {

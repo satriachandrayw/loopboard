@@ -91,9 +91,16 @@ export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: Ta
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask'>, links: TaskLink[],
-  pending: TaskPending | null = null): Next {
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks'>,
+  links: TaskLink[], pending: TaskPending | null = null): Next {
   const ask = t.ask
+  // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
+  const open = t.open_asks ?? []
+  if (open.length > 1 && !pendingHoldsNext(t, pending)) {
+    const codes = open.map((a) => a.reply_code).filter(Boolean)
+    const list = codes.length > 3 ? `${codes.slice(0, 2).join(', ')} and ${codes.length - 2} more` : codes.join(', ')
+    return { who: 'you', name: 'You', text: `answer ${list} below` }
+  }
   if (pendingHoldsNext(t, pending)) {
     // The agent asked him something after it (its follow-up, loopboard#57 part 2): the Actions panel asks it.
     const asked = followUpOf(pending, t.decision_ask)

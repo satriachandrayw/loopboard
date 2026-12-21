@@ -93,6 +93,9 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
     window.location.hash = selectedHref(r.ref, window.location.hash)
   }
   const n = r.items?.length ?? 0
+  // The task the decision belongs to, when its row is the ask's own task (loopboard#58): several asks of one task
+  // each list as a row, and this names the task they share.
+  const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== r.ref ? r.decision.task_key : null
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
       <div className="h">
@@ -104,7 +107,8 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         {r.kind === 'release' ? (
           <><span className="src">{r.project_key}</span>{` ${n} merged, waiting for the release`}</>
         ) : (
-          <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}</>
+          <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
+            {forTask && <>{' · for '}<a className="for-task" href={taskHref(forTask)}>{forTask}</a></>}</>
         )}
       </div>
       {isDecision(r) ? (
