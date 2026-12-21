@@ -91,6 +91,21 @@ class AskedCodeIn(BaseModel):
     chat: str | None = Field(default=None, max_length=100)
 
 
+ITEM_ANSWER_MAX = 2000  # his words as sent; the Worker keeps the first decisions.TEXT_MAX of them
+
+
+class ItemAnswerIn(BaseModel):
+    """The owner's answer to one coded question, given on the item itself (an Orca item; loopboard#58): it answers
+    the open decision `code` on the board, so the board never asks him again."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(pattern=r"^D-[0-9]{1,6}$")
+    text: str = Field(min_length=1, max_length=ITEM_ANSWER_MAX)
+    at: StrictInt = Field(ge=0)
+    by: str = Field(max_length=80, pattern=r"^human:[^\s][^\x00-\x1f]*$")
+    ref: str = Field(min_length=1, max_length=80)
+
+
 class DecisionIn(BaseModel):
     """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
     answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
@@ -208,6 +223,9 @@ class ItemIn(BaseModel):
     # Codes this item's bot asked earlier (Orca, newest first), each with the chat that posted it: linked only to
     # a decision asked in that same chat (GitHub issue #33).
     asked_codes: list[AskedCodeIn] | None = Field(default=None, max_length=20)
+    # The owner's answers given on this item to its coded questions (Orca, oldest first; loopboard#58): each answers
+    # its open decision on the board. Only the orca source sends them.
+    decision_answers: list[ItemAnswerIn] | None = Field(default=None, max_length=20)
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)

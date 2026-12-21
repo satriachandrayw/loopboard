@@ -6,7 +6,9 @@ from tests.test_reads_decisions import mk_decision
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
 ROW_KEYS = {"reply_code", "status", "status_at", "task_key", "epic_key", "link_how", "target", "answer",
-            "answered_by", "answered_via", "outcome_evidence", "updated_at"}
+            "answered_by", "answered_via", "outcome_evidence", "updated_at",
+            # where it was asked (loopboard#58): the Hermes router sends an Orca ask's answer there
+            "asked_kind", "asked_name", "asked_ref"}
 
 
 async def get(client_for, app, h, path):

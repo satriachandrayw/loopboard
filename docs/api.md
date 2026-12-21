@@ -166,6 +166,17 @@ with its dispatch id as the reference, to the task of the worker's own item (`wh
 <source>:<external_id>`). In each case the first link wins (`decision_codes`, then `asked_codes`, then
 workers), and the project rule above applies; a decision with a task or an epic is never moved.
 
+`decision_answers` (Orca source only, at most 20 objects `{code, text, at, by, ref}`, no other keys; loopboard#58)
+carries the owner's answers given on the item to its coded questions: `code` a reply code (`D-<n>`), `text` his
+words (1–2000 chars, the decision keeps the first 300), `at` when he answered (epoch seconds), `by`
+`human:<login>`, `ref` the source's own id for the answer. Each answers its decision when that decision is a
+Hermes ask (source `hermes-asks`) still `open`: status `answered`, his words as `answer`, `answered_by` and
+`answered_at` from the answer, `answered_via` null, and one `decision.answered` event with `via` `orca` and the
+payload `{from, status, answer, answered_by, item, ref}`; the ask's own task closes as on any answer. Nothing is
+queued for the asker, who asked in that same place. The first answer per code wins; a decision already answered
+anywhere is left as it is, so a resend changes nothing. The response counts them as `decisions_answered_on_item`.
+Another source's `decision_answers` are ignored.
+
 **Filing hints** (the [GitHub connector](connectors.md) sends them with `filing_hints = true`; optional):
 `branch` (the PR's head branch, 1–200 chars) and `closes` (at most 20 issue numbers ≥ 1 that the PR
 body closes; stored sorted, without repeats). Both are stored on the item and read only by the
@@ -945,7 +956,10 @@ characters, an unknown option, `expected_seq` missing for Access, `answered_by` 
 Scope `read`. The mirror: `?since=<int>` (default 0), `?limit=` (1 to 200, default 200). Returns
 `{"decisions": [row...], "cursor": <int>}`, rows with a change sequence above `since`, oldest change
 first, every stored status included. A row is `reply_code, status, status_at, task_key, epic_key,
-link_how, target, answer, answered_by, answered_via, outcome_evidence, updated_at`. `cursor` is the
+link_how, target, answer, answered_by, answered_via, outcome_evidence, updated_at, asked_kind, asked_name,
+asked_ref` (where it was asked, as the asks connector sent `asked_in`, or null: the Hermes router sends an Orca
+ask's answer to that chat or worker; loopboard#58). An answer given on an Orca item (`decision_answers`) has
+`answered_via` null. `cursor` is the
 sequence of the last row returned, or `since` when none; send it back as `since`, and treat it as
 opaque. Every insert and every change to a row moves its sequence up, so rows that share an
 `updated_at` are never skipped. `?unsorted=1` returns `{"decisions": [view...], "total": N}` instead (decisions with no

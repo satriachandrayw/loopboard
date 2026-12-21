@@ -1883,7 +1883,9 @@ async def decision_mirror(repo, *, since, limit):
     last one (or `since` when none): the cursor."""
     rows = await repo.query(
         "select d.reply_code, d.status, d.status_at, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
-        "d.link_how, d.target, d.answer, d.answered_by, d.answered_via, d.outcome_evidence, d.updated_at, d.seq "
+        "d.link_how, d.target, d.answer, d.answered_by, d.answered_via, d.outcome_evidence, d.updated_at, "
+        # Where it was asked (loopboard#58): the Hermes router sends an Orca ask's answer to the asking chat or worker.
+        "d.asked_kind, d.asked_name, d.asked_ref, d.seq "
         "from decisions d left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
         "left join epics e on e.id = d.epic_id where d.seq > ? order by d.seq limit ?", (since, limit))
     cursor = rows[-1]["seq"] if rows else since

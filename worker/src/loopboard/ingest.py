@@ -28,6 +28,7 @@ import re
 
 from . import ask_tasks
 from . import decisions as dec
+from .runner_queue import ANSWER_SOURCE
 from .derive import NO_RELEASE, effective_category, live_links
 from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
@@ -208,7 +209,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "decisions_created": 0, "decisions_updated": 0, "unknown_decision_task": 0,
            "decision_rejected": 0, "decision_fields_dropped": 0,
            "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
-           "decision_link_refused": 0, "follow_ups_placed": 0, "follow_ups_unplaced": 0, "closed_gone": 0}
+           "decision_link_refused": 0, "decisions_answered_on_item": 0, "follow_ups_placed": 0,
+           "follow_ups_unplaced": 0, "closed_gone": 0}
     # The decisions' links are resolved before any item (#54): a new ask whose decision names a card in another
     # project gets its task made there. Same selects as before, only earlier.
     dctx = await _resolve_decisions(repo, items=items, projects=projects, out=out)
@@ -693,7 +695,8 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
 
 
 DECISIONS_NAMED_SQL = (
-    "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, d.asked_kind, d.asked_ref, "
+    "select d.reply_code, d.project_id, d.task_id, d.epic_id, d.link_how, d.asked_kind, d.asked_ref, d.status, "
+    "d.source, "
     f"p.key as project_key, {ask_tasks.MIRROR_EPIC} from decisions d left join projects p on p.id = d.project_id "
     "where d.reply_code in (select value from json_each(?)) "
     "or (d.asked_kind = 'orca_worker' and d.asked_ref in (select value from json_each(?)))")
@@ -711,14 +714,17 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     - each code the item names now (`decision_codes`: its open question and description);
     - each code its bot asked earlier (`asked_codes`), only for a decision asked in the chat that posted it;
     - for an Orca worker item, each decision that worker asked (`asked_in` orca_worker with its dispatch id).
-    The first link wins. One select, only when some item names codes or is an Orca worker."""
+    The first link wins. Then the owner's answers given on an Orca item (`decision_answers`) answer their open
+    decisions (`_answer_on_items`). One select, only when some item names codes, answers or is an Orca worker."""
     named_now = {it.external_id: it for it in items if it.decision_codes}
     asked = {it.external_id: it for it in items if it.asked_codes}
     workers = {it.external_id: d for it in items if source == "orca" and (d := _dispatch_of(it.external_id))}
-    if not (named_now or asked or workers):
+    answering = [it for it in items if source == "orca" and it.decision_answers]
+    if not (named_now or asked or workers or answering):
         return
     codes = {c.strip() for it in named_now.values() for c in it.decision_codes} | {
-        a.code.strip() for it in asked.values() for a in it.asked_codes}
+        a.code.strip() for it in asked.values() for a in it.asked_codes} | {
+        a.code for it in answering for a in it.decision_answers}
     rows = await repo.query(DECISIONS_NAMED_SQL, (_json_list(codes), _json_list(set(workers.values()))))
     named = {r["reply_code"]: r for r in rows}
     by_dispatch: dict[str, list] = {}
@@ -766,6 +772,40 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     # links in the same batch.
     stmts += ask_tasks.project_stmts(linked, actor=actor, via=via, now=now)
     stmts += ask_tasks.epic_stmts(linked, actor=actor, via=via, now=now)
+    _answer_on_items(answering, named, stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
+
+
+ITEM_ANSWER_VIA = "orca"  # the decision event's `via` for an answer given on an Orca item
+
+
+def _answer_on_items(items, named, *, stmts, out, touched, actor, via, now):
+    """The owner's answers given on Orca items (loopboard#58): each answers its decision when that is a Hermes ask
+    still open on the board, so the board never asks him again what he answered on the item. His first answer per
+    code wins; one already answered (on the board, on Telegram, or here) is left as it is. The answer is his words
+    cut to the board's own limit; `answered_via` stays empty (its stored vocabulary is the board's and Telegram's)
+    and the `decision.answered` event says where: `via` orca, with the item and the answer's ref. Nothing is queued
+    for the asker: he answered the asker's own question in place. The ask's mirror task closes as on any answer."""
+    done: set[str] = set()
+    for it in items:
+        for a in sorted(it.decision_answers, key=lambda a: a.at):
+            d = named.get(a.code)
+            if d is None or a.code in done or d["status"] != "open" or d["source"] != ANSWER_SOURCE:
+                continue
+            done.add(a.code)
+            text = a.text if len(a.text) <= dec.TEXT_MAX else a.text[:dec.TEXT_MAX - 1].rstrip() + "…"
+            payload = {"from": "open", "status": "answered", "answer": text, "answered_by": a.by,
+                       "item": f"orca:{it.external_id}", "ref": a.ref}
+            stmts += [
+                (f"update decisions set status = 'answered', answer = ?, answered_by = ?, answered_at = ?, "
+                 f"status_at = ?, updated_at = ?, seq = {SEQ} where reply_code = ? and status = 'open'",
+                 (text, a.by, a.at, a.at, now, a.code)),
+                (DECISION_EVENT + "select id, ?, ?, ?, 'decision.answered', ? from decisions where reply_code = ? "
+                 "and changes() > 0", (now, actor, ITEM_ANSWER_VIA, json.dumps(payload, sort_keys=True), a.code)),
+                *ask_tasks.task_stmts(a.code, actor=actor, via=via, now=now),
+            ]
+            named[a.code] = {**d, "status": "answered"}
+            out["decisions_answered_on_item"] += 1
+            touched.update(e for e in (d["mirror_epic_id"],) if e)
 
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
