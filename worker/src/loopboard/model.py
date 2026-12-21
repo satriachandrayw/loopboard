@@ -223,6 +223,9 @@ class ItemIn(BaseModel):
     # Codes this item's bot asked earlier (Orca, newest first), each with the chat that posted it: linked only to
     # a decision asked in that same chat (GitHub issue #33).
     asked_codes: list[AskedCodeIn] | None = Field(default=None, max_length=20)
+    # The Orca chat that is this item's own (no other item of its bot shares it; LOOPBOARD-181): a decision asked in
+    # that chat, still open or asked within the last day, links to this item's task. Only the orca source sends it.
+    own_chat: str | None = Field(default=None, min_length=1, max_length=100)
     # The owner's answers given on this item to its coded questions (Orca, oldest first; loopboard#58): each answers
     # its open decision on the board. Only the orca source sends them.
     decision_answers: list[ItemAnswerIn] | None = Field(default=None, max_length=20)

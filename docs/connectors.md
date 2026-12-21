@@ -71,6 +71,17 @@ the kept answers again; a decision already answered is left as it is. A Worker o
 `decision_answers` (422): switch it on only once that Worker is live. On the first sync with the switch on, each
 item's history is read once again. With the switch off, the payloads and the cache are what they were.
 
+#### Decisions asked in an item's own chat (`[orca] send_chat`)
+
+With `[orca] send_chat = true` (default `false`; LOOPBOARD-181), each item whose Orca chat no other item of the bot
+shares sends that chat's id as `own_chat`. Uniqueness is counted over every listed item, closed long ago or not: a
+project's main chat, where many items were made, names no single item and is never sent; a worker item never sends
+one. The Worker links each decision asked in that chat (`asked_in` `orca_chat` with the chat as its reference) to
+the item's task while it is open, or when it was asked within the last day ([Ingest](api.md#post-apiingest)); a
+decision that has a card keeps it. No extra Orca call: the chat comes with the item list. A Worker older than this
+release refuses `own_chat` (422): switch it on only once that Worker is live. With the switch off, the payloads
+are what they were.
+
 ### Heartbeats (`send_beat`)
 
 With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
@@ -763,6 +774,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   [His answers close their decisions](#his-answers-close-their-decisions-orca-send_answers); default `false`).
   Needs `send_own_comments = true` (else the run stops with a config error) and a Worker that takes
   `decision_answers`.
+- `[orca] send_chat`: `true` also sends each item's own Orca chat as `own_chat` (see
+  [Decisions asked in an item's own chat](#decisions-asked-in-an-items-own-chat-orca-send_chat); default `false`).
+  Needs a Worker that takes `own_chat`.
 - `[kanban] send_beat`, `[orca] send_beat`: `true` sends each agent run's heartbeat (see
   [Heartbeats](#heartbeats-send_beat); default `false`). A Worker older than the heartbeat release refuses
   `beat_at` and `beat_note` (422): switch it on only once that Worker is live. The Orca one also sends

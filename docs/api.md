@@ -163,8 +163,12 @@ is an `orca_chat` with that same chat as its reference (an ask born in that chat
 an item without registering it there links nothing (`why` `asked on <source>:<external_id>`). And on the Orca
 source, a worker item (`<bot>#<n>/<dispatch id>`) links each decision whose `asked_in` is an `orca_worker`
 with its dispatch id as the reference, to the task of the worker's own item (`why` `asked by
-<source>:<external_id>`). In each case the first link wins (`decision_codes`, then `asked_codes`, then
-workers), and the project rule above applies; a decision with a task or an epic is never moved.
+<source>:<external_id>`). An Orca item may also send `own_chat` (its Orca chat id, at most 100 characters, only
+when no other item of its bot shares that chat; LOOPBOARD-181): each decision whose `asked_in` is an `orca_chat`
+with that chat as its reference links to the item's task while it is open, or when it was asked within the last
+day (`why` `asked in the chat of <source>:<external_id>`); a worker item's `own_chat` and one from another source are
+ignored. In each case the first link wins (`decision_codes`, then `asked_codes`, then workers, then the own chat),
+and the project rule above applies; a decision with a task or an epic is never moved.
 
 `decision_answers` (Orca source only, at most 20 objects `{code, text, at, by, ref}`, no other keys; loopboard#58)
 carries the owner's answers given on the item to its coded questions: `code` a reply code (`D-<n>`), `text` his
@@ -263,6 +267,9 @@ as Obsidian deep links ([install](install.md#wiki-note-links-obsidian)).
 the response is the one before the nudge. The web shows the nudge box only when it is true.
 `bump_enabled: true` is added the same way, only while the Worker var `BUMP_AGENTS` holds an agent map (the bump
 box, [Runner queue](#runner-queue)); the web then loads the queue of every open task that waits on an agent.
+`telegram_topic_url` is added only while the Worker var `TELEGRAM_TOPIC_URL` holds a plain https URL (the start of
+a Telegram topic link, e.g. `https://t.me/c/<chat>`, trailing slash dropped); the web links a decision asked in a
+Telegram topic to `<telegram_topic_url>/<topic>` ([install](install.md#telegram-topic-links)).
 
 ### GET /api/projects
 
@@ -871,9 +878,13 @@ names a live task or epic of any project (`task`); one known Loopboard key of an
 or options, or, when they name several, exactly one of the item's project (`text`); the item the `target`
 names, when it is stored with a live task in any project: a `kanban` card (`card_id`), a `github` pull
 request or `github-issues` issue (`pr`), a `paperclip` issue (`tracker_key`); then, within the item's
-project only, one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); one `PR #n` or `#n`
-matching a `github` item of the project (`pr`); one tracker key such as `ABC-123` in the title of one item
-of the project (`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match. A
+project only, one kanban card id (`t_` and 8 hex) matching a `kanban` item (`card_id`); when the text names
+exactly one `PR #n` or `#n`, that number matching a `github` item of the project, or else, when the text calls it
+an issue (`issue #n`), a `github-issues` item of the project (`pr`); one tracker key such as `ABC-123` in the
+title of one item of the project (`tracker_key`); an ask's own item (whose task is its decision's mirror) is never
+one of these items; then, in any project, the `paperclip`
+issues the question or options name by key (`CLIP-9315`), when they belong to exactly one live task
+(`tracker_key`). Else `project`. Two matches, or an unknown key, count as no match. A
 decision linked to a task or epic of another project takes that project (the asker's project is often a
 guess). The rule runs once, when the decision is created, so a decision that has a task, an epic or a
 project set by filing keeps it.
@@ -903,7 +914,9 @@ answered_via, answered_at, target, link_how, outcome_evidence, status_at, projec
 epic_key, context, context_source, context_drafted, asked_at, asked_in, delivered_at, too_late_at, answer_at,
 answer_posted_to, events` (`context`
 and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
-real created time; `asked_in` is `{kind, name}` (where it was asked, `name` possibly null) or null when not known; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
+real created time; `asked_in` is `{kind, name}` (where it was asked, `name` possibly null; a Telegram topic adds
+`topic`, its thread id, which the web links with `telegram_topic_url` from [GET /api/health](#get-apihealth)) or
+null when not known; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
 that the answer reached the agent that asked (see
 [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`

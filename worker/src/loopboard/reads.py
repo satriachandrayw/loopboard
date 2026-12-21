@@ -716,9 +716,17 @@ async def decision_views(
 
 def asked_in(r) -> dict | None:
     """Where the decision was asked, as reads show it: `{kind, name}` (an Orca chat or worker, a Telegram topic,
-    a job; the name may be null), or None when not known. The reference stays inside the Worker."""
+    a job; the name may be null), or None when not known. A Telegram topic also carries its thread id as `topic`,
+    which the web turns into a link with TELEGRAM_TOPIC_URL (LOOPBOARD-181); every other reference (an Orca chat or
+    dispatch id, a job id) stays inside the Worker."""
     kind = r.get("asked_kind")
-    return {"kind": kind, "name": r.get("asked_name")} if kind else None
+    if not kind:
+        return None
+    out = {"kind": kind, "name": r.get("asked_name")}
+    ref = r.get("asked_ref")
+    if kind == "telegram" and isinstance(ref, str) and ref.isdigit():
+        out["topic"] = ref
+    return out
 
 
 # The connector sources that are each target system itself: only a decision one of them sent is owned by its target.

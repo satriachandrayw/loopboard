@@ -436,6 +436,8 @@ export interface DecisionTrailEntry {
 export interface AskedInPlace {
   kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job'
   name: string | null
+  // A Telegram topic's thread id (LOOPBOARD-181), linked with the Worker's telegram_topic_url.
+  topic?: string | null
 }
 
 export interface Decision {

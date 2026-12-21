@@ -153,6 +153,9 @@ class Item:
     decision_codes: list[str] | None = None
     # Codes the item's bot asked earlier, each with the chat that posted it: `[{code, chat}]` (Orca, GitHub #33).
     asked_codes: list[dict] | None = None
+    # The Orca chat that is the item's own (no other item of its bot shares it; with `send_chat = true`,
+    # LOOPBOARD-181): the Worker links a decision asked in that chat to the item's task.
+    own_chat: str | None = None
     # The owner's answers given on the item to its coded questions (Orca, with `send_answers = true`; loopboard#58):
     # `[{code, text, at, by, ref}]`, oldest first. The Worker answers each open Hermes ask on the board.
     decision_answers: list[dict] | None = None
@@ -194,7 +197,7 @@ class Item:
         d.pop("source")
         for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
-                  "decision_answers", "task_refs", "branch",
+                  "own_chat", "decision_answers", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
                   "follow_up", "about", "standing", "change_scope"):
             if d[k] is None:

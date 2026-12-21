@@ -38,6 +38,8 @@ ANSWERED_BY_RE = re.compile(r"(human|agent)(:.+)?", re.DOTALL)
 KEY_RE = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]{1,9}-E?\d{1,6})(?![A-Za-z0-9_-])")
 CARD_RE = re.compile(r"(?<![A-Za-z0-9_])(t_[0-9a-f]{8})(?![A-Za-z0-9_])")
 PR_RE = re.compile(r"(?:PR\s*)?#(\d{1,7})(?!\d)")
+# An issue named as one ("issue #6", "Issue #6"): the issue step links only a number the text calls an issue.
+ISSUE_RE = re.compile(r"\bissues?\s*#(\d{1,7})(?!\d)", re.I)
 
 _TRANSITIONS = {
     "open": ("answered", "moot", "expired", "dropped"),
@@ -195,6 +197,10 @@ def card_ids_in(text: str) -> list[str]:
 
 def pr_numbers_in(text: str) -> list[str]:
     return list(dict.fromkeys(PR_RE.findall(text or "")))
+
+
+def issue_numbers_in(text: str) -> list[str]:
+    return list(dict.fromkeys(ISSUE_RE.findall(text or "")))
 
 
 def link_for(task_arg, text, known_keys, own_keys=None) -> tuple[str | None, str]:

@@ -7,7 +7,8 @@ done-means, the wait text, the question's first prompt and its decision codes, w
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
 subject, each cut to one plain line (`plainline.plain_line`), and the decision codes in the bot's comments with
 the chat that posted each, kept in the cache and sent as `asked_codes`, so the item names every decision its bot
-asked on it, not only the open one (the Worker links such a code only to an ask born in that chat). With `send_beat` (§ The heartbeat marker), each
+asked on it, not only the open one (the Worker links such a code only to an ask born in that chat). With `send_chat`,
+the id of an item's chat when no other item shares it (`own_chat`, LOOPBOARD-181). With `send_beat` (§ The heartbeat marker), each
 working dispatch's `worker-show` liveness and last activity, read on every sync, give the worker and its item a
 beat, with the dispatch title as its note, and `beat_idle` when the worker sits idle at its prompt; a settled
 dispatch's beat is its settle time (no read, no note). With `send_wait` (GitHub issue #7, docs/design-waiting-label.md),
@@ -64,6 +65,7 @@ ALLOWED = (
 MAX_SHOW_PAGES = 40
 MAX_CLAIMS = 50
 MAX_CODES = 20
+CHAT_MAX = 100  # the Worker's `own_chat` limit
 MAX_PAGES = 50
 
 
@@ -536,6 +538,16 @@ def item_progress(st: dict, own: bool) -> list[dict] | None:
     return lines or None
 
 
+def own_chats(raws) -> dict:
+    """Item number -> its Orca chat id, for each item whose chat no other listed item shares (LOOPBOARD-181). An item
+    made in a project's main chat shares it with every other item made there, so that chat names no single item."""
+    def chat_of(r):
+        c = (r.get("chat") or {}).get("id") if isinstance(r.get("chat"), dict) else None
+        return c if isinstance(c, str) and c.strip() and len(c) <= CHAT_MAX else None
+    counts = Counter(c for r in raws if (c := chat_of(r)))
+    return {r.get("number"): c for r in raws if (c := chat_of(r)) and counts[c] == 1}
+
+
 def asked_codes(asked, *, skip) -> list[dict] | None:
     """The `asked_codes` payload: the bot's earlier codes `[{code, chat}]`, newest first, at most MAX_CODES, without
     the codes in `skip` (named now by this item or by another item's open question or description)."""
@@ -546,7 +558,7 @@ def asked_codes(asked, *, skip) -> list[dict] | None:
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
             route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
-            wait: bool = False, own: bool = False, answers: bool = False) -> list[Item]:
+            wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
@@ -566,7 +578,11 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
 
     With `answers` too (loopboard#58), his answers to the bot's coded questions ride as `decision_answers` (the newest
     20, whole), so the Worker answers those decisions on the board. A cache kept without them reads the history
-    again once."""
+    again once.
+
+    With `chat` (LOOPBOARD-181), each item whose Orca chat no other item of the bot shares sends it as `own_chat`
+    (`own_chats`), so the Worker links a decision asked in that chat to the item's task. A chat several items
+    share (a project's main chat) names no single card and is never sent."""
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -579,6 +595,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             break
     else:
         raise SourceError("too many item pages")
+    mine = own_chats(raws) if chat else {}  # over every listed item, closed long ago or not
     if closed_days:
         raws = [r for r in raws if not r.get("closedAt") or now - r["closedAt"] / 1000 <= closed_days * 86400]
     seen: dict = _load_cache(cache)
@@ -653,6 +670,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
+            it.own_chat = mine.get(r.get("number"))
             # Every Waiting item, with or without a project: one filed by hand has a task all the same.
             if wait and r.get("status") == "waiting":
                 it.wait = item_wait(r, automations(), now)

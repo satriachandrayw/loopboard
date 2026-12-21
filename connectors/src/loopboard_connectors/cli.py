@@ -243,6 +243,13 @@ def answers_flag(section: dict) -> bool:
     return switch(section, "orca", "send_answers")
 
 
+def chat_flag(section: dict) -> bool:
+    """`[orca] send_chat`: also send each item's own Orca chat (one no other item shares) as `own_chat`, so the Worker
+    links a decision asked in that chat to the item's task (LOOPBOARD-181). Off by default; switch it on only once
+    the Worker that accepts `own_chat` is live (it refuses unknown item fields)."""
+    return switch(section, "orca", "send_chat")
+
+
 def switch(section: dict, name: str, key: str) -> bool:
     v = section.get(key, False)
     if not isinstance(v, bool):
@@ -498,7 +505,7 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
             "progress": progress, "beat": beat_flag(ocfg, "orca"),
-            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers}
+            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg)}
 
 
 def _sync_orca(args, env, post, run_cli, now) -> int:
@@ -526,7 +533,7 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"], answers=o["answers"])
+                             own=o["own"], answers=o["answers"], chat=o["chat"])
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1

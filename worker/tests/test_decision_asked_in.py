@@ -48,7 +48,7 @@ async def test_asked_in_is_stored_and_every_read_shows_it(make_app, client_for):
                for code in ("D-1", "D-2", "D-3", "D-4")}
         unsorted = (await c.get("/api/decisions?unsorted=1", headers=bearer(rt))).json()
     assert got["D-1"]["asked_in"] == {"kind": "orca_chat", "name": "Loopboard"}
-    assert got["D-2"]["asked_in"] == {"kind": "telegram", "name": "Machine"}
+    assert got["D-2"]["asked_in"] == {"kind": "telegram", "name": "Machine", "topic": "1747"}  # its link (LOOPBOARD-181)
     assert got["D-3"]["asked_in"] == {"kind": "job", "name": "Nightly drift check"}
     assert got["D-4"]["asked_in"] is None
     assert unsorted["decisions"] == []
