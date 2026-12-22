@@ -156,15 +156,16 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
     payload = {"kind": body.kind, "message": mid, "runner": route["runner"], "target": route["target"]}
     if route["pr"]:
         payload["pr"] = route["pr"]
-    queued = rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now)
+    queued = [rq.event_stmt(t["id"], "task.message_queued", payload, actor=p.name, via="api", now=now),
+              rq.moved_stmt(t["id"], now)]
     if body.kind == "comment" and _awaiting(request, t, links):
         # A note on a task waiting for his Confirm done says it is not done (issue #36): the task goes back to in
         # progress, waiting on its agent, until the agent reports done again. The status row goes first, so the
         # note stays the newest row of the task.
-        await repo.batch([*rq.reopen_stmts(t, mid, actor=p.name, now=now), queued])
+        await repo.batch([*rq.reopen_stmts(t, mid, actor=p.name, now=now), *queued])
         await recompute_epics(repo, {t["epic_id"]} - {None}, actor=p.name, via="api", now=now)
     else:
-        await repo.execute(*queued)
+        await repo.batch(queued)
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request))
     return out
 
@@ -198,6 +199,8 @@ async def ack(runner: str, mid: int, body: AckIn, request: Request, p: Principal
             payload["reply"] = body.reply
         stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}", payload, actor=p.name, via="api",
                                    now=now, guard=True))
+        if body.state == "acted":  # the agent's step, unlike a delivery; right after the event, on its change count
+            stmts.append(rq.moved_stmt(m["task_id"], now, guard=True))
     await repo.batch(stmts)
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request))
     return out

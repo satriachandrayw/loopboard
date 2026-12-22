@@ -87,6 +87,44 @@ def live_links(items: list[dict]) -> list[dict]:
     return [i for i in items if i.get("filing") != "ignored" and i["status_category"] != "canceled"]
 
 
+ASK_SOURCES = ("asks", "hermes-asks")  # a question to the owner, never work
+
+
+def untriaged(i: dict) -> bool:
+    """An open GitHub issue with no triage label and no assignee: the connector sends only those as `backlog`. Its
+    `waiting_on` is the connector's triage default (who would sort it), never someone who took it (loopboard#64)."""
+    return i.get("source") == "github-issues" and i.get("status_category") == "backlog"
+
+
+def untouched(items: list[dict]) -> bool:
+    """Only GitHub issues stand behind the task: no run, card or pull request, finished or not (a closed ask is no
+    work), and nobody is assigned. Triaged or not, nobody has started on it."""
+    links = [i for i in live_links(items) if not (i["source"] in ASK_SOURCES and effective_category(i) == "done")]
+    return bool(links) and all(i["source"] == "github-issues" and effective_category(i) != "done" and not i.get("owner")
+                               for i in links)
+
+
+def not_taken(task: dict, items: list[dict]) -> bool:
+    """An open task that only untriaged issues stand behind and nobody took: it reads Not started, with no owner and
+    no waiter. Taken: any other live link (a run, a card, a pull request, finished or not; a closed ask is no work), a
+    question of its own, an owner it names itself, or a waiter other than the issue's triage default."""
+    if task.get("status") == "canceled" or task.get("done_over_links_at") or task.get("question"):
+        return False
+    links = [i for i in live_links(items) if i["source"] == "github-issues"]
+    if not untouched(items) or not all(untriaged(i) for i in links):
+        return False
+    return ((task.get("owner") or "github-issues") == "github-issues"
+            and task.get("waiting_on") in {None, *(i.get("waiting_on") for i in links)})
+
+
+def moved_at(task: dict, links: list[dict]) -> int:
+    """When work on the task last moved: its own clock (`last_activity_at`: status changes, questions, answers, notes
+    and the agent's replies; plain edits never move it, loopboard#64) or a link's. A task that only was created has no
+    work of its own, so with links theirs count alone: filing an old issue does not make it fresh."""
+    own, at = task["last_activity_at"], [i["last_activity_at"] for i in links]
+    return max(at) if at and own == task.get("created_at") else max([own, *at])
+
+
 def _issue_left_open(links: list[dict], cats: list[str]) -> str | None:
     """The reason when a task's pull requests are all finished, at least one merged, and the only links not done are
     GitHub issues still open (loopboard#46): its work is in, the issue just isn't closed. Else None."""

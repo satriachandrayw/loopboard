@@ -55,6 +55,10 @@ export function onYou(t: { waiting_on: string | null; waits_on_you?: boolean }):
   return t.waits_on_you ?? waitKind(t.waiting_on) === 'human'
 }
 
+// Nobody has taken it (loopboard#64), in the words every page uses.
+export const NOT_STARTED = 'Not started'
+export const NOBODY_TOOK = 'nobody has taken it'
+
 // What a task card says instead of "you" when it waits on the owner with no question of its own.
 export const quietWait = (flags: string[]) => (flags.includes('merged_not_live') ? 'waiting for the release' : 'nothing to answer')
 

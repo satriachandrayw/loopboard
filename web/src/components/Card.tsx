@@ -23,6 +23,8 @@ export function Waiting({ card, nowSeconds }: { card: CardT; nowSeconds: number 
   if (card.column === 'backlog') return <span className="wait-parked">{card.waiting_since == null ? 'parked' : parkedText(card.waiting_since, nowSeconds)}</span>
   if (card.column === 'done') return age ? <span className="wait-done">{`done ${age}`}</span> : null
   const kind = waitKind(card.waiting_on)
+  // Its next task is one nobody has taken (loopboard#64), whatever waiter was set by hand.
+  if (!card.waiting_on && card.waiting_on_set) return <span className="wait-quiet">nobody yet</span>
   if (!kind) return null
   return (
     <span className={`wait-${kind}${kind === 'human' ? ' text-you' : ''}`}>

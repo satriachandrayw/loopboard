@@ -73,7 +73,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const epic = useEpic(data?.epic_key ?? null)
   // The bump box (issue #30): while BUMP_AGENTS is on, every open task that waits on an agent loads its queue, record
   // or not; switched off, only a task with a runner, Paperclip or GitHub link does, as before.
-  const agentTask = !!data && !CLOSED.has(data.status) && !!data.waiting_on?.startsWith('agent:')
+  const agentTask = !!data && !CLOSED.has(data.status) && (!!data.waiting_on?.startsWith('agent:') || !!data.not_started)
   // A task waiting for his Confirm done reads the bump switch too, even with no agent named (issue #36): its box
   // then shows disabled with why.
   const confirmWait = !!data && data.status !== 'canceled' && data.flags.includes('awaiting_confirmation')
@@ -158,7 +158,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const agent = nudgeAgent(marker, q ? { runner: q.runner, agent: q.agent ?? waitAgent } : waitAgent ? { runner: null, agent: waitAgent } : null)
   // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the note asks what is missing.
   const missing = awaiting && bumpOn && !!nudge
-  const plan = t && settled ? taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent: !!marker?.agent || !!t.waiting_on?.startsWith('agent:'),
+  const plan = t && settled ? taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent: !!marker?.agent || !!waitAgent || (!!t.not_started && !!q?.agent),
     hint: nudge && !nudge.no_runner ? nudgeHint(marker, nudge, agent, t.links) : null }) : null
   // A computed question (the PR's review, his Confirm done) is the actions panel itself: its heading carries the
   // review's question and its buttons answer it, so no second card asks it. A decision asked in words keeps its card.

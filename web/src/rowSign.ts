@@ -1,16 +1,16 @@
 // Where a task stands, as one sign (GitHub issue #37): the epic page's task rows and the tasks board's cards show
 // the most urgent one that applies, in the words the board card and the task page already use. A task with nothing
-// going on (a plain Todo, an In progress task no agent works on) shows none, so the signs stand out.
+// going on (a planned Todo, an In progress task no agent works on) shows none, so the signs stand out.
 import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
-import { ageSince, FLAG_TEXT, nowSeconds, onYou } from './format'
+import { ageSince, FLAG_TEXT, NOBODY_TOOK, NOT_STARTED, nowSeconds, onYou } from './format'
 import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
 import { QUEUE } from './runnerQueueCopy'
 import type { TaskView } from './types'
 
 // Most urgent first. `confirm` is last: only a done task has it, and nothing else applies to one.
 // `pending` (a review action in flight) goes before `you` while the task waits on him, else beside `note`.
-export const SIGN_ORDER = ['pending', 'you', 'stalled', 'quiet', 'working', 'note', 'waiting', 'not_working', 'confirm'] as const
+export const SIGN_ORDER = ['pending', 'you', 'stalled', 'quiet', 'working', 'note', 'waiting', 'not_working', 'not_started', 'confirm'] as const
 export type SignKind = (typeof SIGN_ORDER)[number]
 
 export interface RowSign {
@@ -64,7 +64,8 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
     return t.status === 'done' && t.flags.includes('awaiting_confirmation') ? confirm : null
   }
   if (!OPEN.has(t.status)) return null
-  const stalled = Boolean(t.stalled && !t.parked)
+  // Nobody has taken it (loopboard#64): it says so below, never a red Stalled.
+  const stalled = Boolean(t.stalled && !t.parked && !t.not_started)
   if (t.flags.includes('awaiting_confirmation') && onYou(t)) return confirm
   // A Merge, Close or Send back he sent that its agent has not acted on (loopboard#57): the row says it is with the
   // agent, in the task page's words, rather than On you; a question asked on the task after it is his again.
@@ -105,6 +106,7 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   if (m?.state === 'not_working' || m?.state === 'not_running') {
     return { kind: 'not_working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'not-working' }
   }
+  if (t.not_started) return { kind: 'not_started', text: NOT_STARTED, look: 'marker', tone: 'not-working', title: NOBODY_TOOK }
   return null
 }
 

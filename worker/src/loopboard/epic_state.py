@@ -22,10 +22,9 @@ links is owned by an agent, that agent.
 
 The stored `epics.stage` and `epics.waiting_on` stay in the table and are written as before; the reads show these.
 """
-from .derive import effective_category, live_links
+from .derive import ASK_SOURCES, effective_category, live_links
 from .next_step import _moved, epic_next
 
-ASK_SOURCES = ("asks", "hermes-asks")  # a question to the owner, never work
 TRACKER_SOURCES = ("github-issues",)  # an issue is work once started (or closed); before, it only says what is wanted
 NOT_STARTED = ("backlog", "todo")
 SHUT = ("done", "canceled")

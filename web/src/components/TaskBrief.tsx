@@ -66,7 +66,7 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
           {note && <span className="marker-note">{note}</span>}
         </BriefRow>
         <BriefRow name="Next">
-          {next.who === 'nobody' ? <span className="td-none">Nobody</span> : (
+          {next.who === 'nobody' ? <span className="td-none">{next.text ? `${next.name}: ${next.text}` : next.name}</span> : (
             <>
               <span className={`npill tone-${next.who}`}>
                 {next.who === 'you' || next.who === 'owner' ? <User aria-hidden="true" />

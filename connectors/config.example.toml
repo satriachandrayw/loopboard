@@ -33,7 +33,8 @@ builder-bot = "builder"
 [github.issues]              # `loopboard sync github-issues`: the same repos' issues, source github-issues
 token_env = "LOOPBOARD_TOKEN_ISSUES"  # its own ingest token, bound to source github-issues
 # lookback_days = 14         # closed issues are sent this many days after closing; open ones always
-# triage_waiting_on = "human:owner"  # who untriaged issues wait on; defaults to human:<[general] human>
+# triage_waiting_on = "human:owner"  # who sorts untriaged issues (a nudge goes there; the board shows Not started);
+#                                    # defaults to human:<[general] human>
 # needs_info_waiting_on = "agent:triager"  # needs-info filed by an agent or the owner; defaults to the triage waiter
 # send_body = true           # read and send each issue body: the task's goal, description and done when come from it
 # [github.issues.triage_by_project]       # a project whose triage runs elsewhere gets its own triage waiter

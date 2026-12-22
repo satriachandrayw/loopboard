@@ -24,6 +24,18 @@ TASK_ASK_RULE = "A task waiting on a human needs a question and how to answer."
 EPIC_ASK_RULE = "An epic waiting on a human needs a question and how to answer."
 
 
+# The stalled clock, `last_activity_at` (loopboard#64): only real work moves it (a status change, a question, an answer,
+# a note, the agent's reply; a link brings its source's own activity). Filing, linking, merging, words, labels, types,
+# owners and waiters are edits: they move `updated_at` alone, through the _edited helpers.
+TASK_WORK = ("question",)
+EPIC_WORK = ("manual_column", "question")
+
+
+def _clock(changed: dict, work: tuple) -> str:
+    """The set clause that moves the clock, when a patch changed a field that is work; else empty."""
+    return "last_activity_at = ?, " if any(changed.get(k) for k in work) else ""
+
+
 def _waits_without_ask(row) -> bool:
     """True when the row waits on a human but lacks a question or how to answer."""
     return (row.get("waiting_on") or "").startswith("human:") and not (row.get("question") and row.get("answer_how"))
@@ -165,8 +177,8 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)
         stmts = [
-            (f"update epics set {sets}, last_activity_at = ?, updated_at = ? where id = ?",
-             [*changed.values(), now, now, epic["id"]]),
+            (f"update epics set {sets}, {_clock(changed, EPIC_WORK)}updated_at = ? where id = ?",
+             [*changed.values(), *([now] if _clock(changed, EPIC_WORK) else []), now, epic["id"]]),
             _ev(now, actor, "epic", epic["id"], "epic.updated", changed),
         ]
         if epic["manual_column"] == "backlog" and "manual_column" in changed:
@@ -251,10 +263,10 @@ async def _endpoint(repo, typ, id_):
 def _touch(typ, row, now):
     out = []
     if typ == "task":
-        out.append(("update tasks set last_activity_at = ?, updated_at = ? where id = ?", (now, now, row["id"])))
+        out.append(("update tasks set updated_at = ? where id = ?", (now, row["id"])))
     eid = row["id"] if typ == "epic" else row["epic_id"]
     if eid:
-        out.append(("update epics set last_activity_at = ?, updated_at = ? where id = ?", (now, now, eid)))
+        out.append(("update epics set updated_at = ? where id = ?", (now, eid)))
     return out
 
 
@@ -347,8 +359,12 @@ def _touch_epic(eid, now):
     return [("update epics set last_activity_at = ?, updated_at = ? where id = ?", (now, now, eid))] if eid else []
 
 
-def _touch_task(tid, now):
-    return [("update tasks set last_activity_at = ?, updated_at = ? where id = ?", (now, now, tid))]
+def _edited_epic(eid, now):
+    return [("update epics set updated_at = ? where id = ?", (now, eid))] if eid else []
+
+
+def _edited_task(tid, now):
+    return [("update tasks set updated_at = ? where id = ?", (now, tid))]
 
 
 def item_origin(item: dict) -> str:
@@ -404,8 +420,8 @@ def _link_stmts(item, *, task_sql, task_args, epic_id, project_id, actor, now, p
         (f"update items set task_id = {task_sql}, epic_id = ?, project_id = ?, filing = ?, updated_at = ? "
          "where id = ?", (*task_args, epic_id, project_id, filing, now, item["id"])),
         _ev(now, actor, "item", item["id"], "item.linked", payload),
-        (f"update tasks set last_activity_at = ?, updated_at = ? where id = {task_sql}", (now, now, *task_args)),
-        *_touch_epic(epic_id, now), *_touch_epic(item["epic_id"] if item["epic_id"] != epic_id else None, now),
+        (f"update tasks set updated_at = ? where id = {task_sql}", (now, *task_args)),
+        *_edited_epic(epic_id, now), *_edited_epic(item["epic_id"] if item["epic_id"] != epic_id else None, now),
     ]
 
 
@@ -465,7 +481,7 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
         (f"insert into tasks({', '.join(cols)}) values ({', '.join('?' * len(cols))})", vals),
         (EVENT_BY_SQL.format(table="tasks", where="key = ?"),
          (now, actor, "task", "task.created", json.dumps(payload), key)),
-        *_touch_epic(epic_id, now),
+        *_edited_epic(epic_id, now),
         *(_label_stmts(project["id"], TASK_BY_KEY, (key,), labels, now) if labels else []),
     ]
     if item is not None:
@@ -483,12 +499,11 @@ async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
         if task["epic_id"] else None
     changed = {**(extra or {}), "epic_key": {"from": old_key, "to": epic_key}}
     stmts = [
-        ("update tasks set epic_id = ?, last_activity_at = ?, updated_at = ? where id = ?",
-         (epic_id, now, now, task["id"])),
+        ("update tasks set epic_id = ?, updated_at = ? where id = ?", (epic_id, now, task["id"])),
         ("update items set epic_id = ?, filing = ?, updated_at = ? where task_id = ?",
          (epic_id, "epic" if epic_id else "standalone", now, task["id"])),
         _ev(now, actor, "task", task["id"], "task.updated", changed),
-        *_touch_epic(task["epic_id"], now), *_touch_epic(epic_id, now),
+        *_edited_epic(task["epic_id"], now), *_edited_epic(epic_id, now),
     ]
     if task["epic_id"] is not None and task["epic_id"] != epic_id:
         stmts.append(filed_away_stmt("task", task["id"], "epic", task["epic_id"], actor=actor, now=now))
@@ -529,12 +544,13 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
         sets = "".join(f"{k} = ?, " for k in changed)
         if changed.keys() & SOURCE_TEXT_FIELDS:  # a person's words: the source no longer changes them
             sets += "text_from_source = 0, "
+        clock = _clock(changed, TASK_WORK)
         await repo.batch([
-            (f"update tasks set {sets}last_activity_at = ?, updated_at = ? where id = ?",
-             [*changed.values(), now, now, task["id"]]),
+            (f"update tasks set {sets}{clock}updated_at = ? where id = ?",
+             [*changed.values(), *([now] if clock else []), now, task["id"]]),
             *(_label_stmts(task["project_id"], "?", (task["id"],), labels, now) if labels_changed else []),
             *([] if moving else [_ev(now, actor, "task", task["id"], "task.updated", payload)]),
-            *_touch_epic(task["epic_id"], now),
+            *(_touch_epic if clock else _edited_epic)(task["epic_id"], now),
         ])
     if moving:
         await _move_task(repo, task, new_epic_id, actor=actor, now=now, extra=payload)
@@ -631,14 +647,13 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
          (now, actor, json.dumps({"task_key": b["key"], "from_task_key": a["key"], "merge": True}), a["id"])),
         ("update items set task_id = ?, epic_id = ?, project_id = ?, filing = ?, updated_at = ? where task_id = ?",
          (b["id"], b["epic_id"], b["project_id"], filing, now, a["id"])),
-        ("update tasks set refs = ?, last_activity_at = ?, updated_at = ? where id = ?",
-         (json.dumps(refs), now, now, b["id"])),
+        ("update tasks set refs = ?, updated_at = ? where id = ?", (json.dumps(refs), now, b["id"])),
         ("update tasks set status = 'canceled', merged_into = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (b["id"], now, now, a["id"])),
         _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"]}),
         _ev(now, actor, "task", b["id"], "task.updated",
             {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}),
-        *_touch_epic(a["epic_id"], now), *_touch_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
+        *_edited_epic(a["epic_id"], now), *_edited_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
     ])
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, into)
@@ -675,10 +690,10 @@ async def unlink_item(repo, *, item_id, actor, now, filing="unfiled") -> dict:
          (filing, now, item_id)),
         _ev(now, actor, "item", item_id, "item.unlinked" if filing == "unfiled" else "item.filed",
             {"task_key": old and old["key"], "filing": filing}),
-        *_touch_epic(item["epic_id"], now),
+        *_edited_epic(item["epic_id"], now),
     ]
     if item["task_id"]:
-        stmts += _touch_task(item["task_id"], now)
+        stmts += _edited_task(item["task_id"], now)
         stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"]} - {None}, actor=actor, via="api", now=now)

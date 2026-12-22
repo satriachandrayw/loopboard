@@ -31,7 +31,8 @@ export function statusCounts(tasks: EpicTask[]): Record<Group, number> {
 // Open tasks with a question of their own for him (the amber "On you"), and open tasks that are stalled. A task whose
 // Merge, Close or Send back is still with its agent (loopboard#57) is not his turn: its row says so instead.
 export const waitingOnYou = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && onYou(t) && !sentToAgent(t))
-export const stalledTasks = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && t.stalled && !t.parked)
+// One nobody has taken says Not started on its row, so the red line leaves it out too (loopboard#64).
+export const stalledTasks = (tasks: EpicTask[]) => tasks.filter((t) => isOpen(t) && t.stalled && !t.parked && !t.not_started)
 
 // Open tasks with no real progress for the status page's forgotten window (the read's `no_progress_since`), and the
 // newest of their last moves: none of them has moved since then. A stalled task is left out: the stalled line names

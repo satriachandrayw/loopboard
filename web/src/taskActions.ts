@@ -76,7 +76,8 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const canSend = !!q?.can_send
   const kinds = q && canSend ? queueKinds(q) : []
   const review = q && canSend ? q.review : null
-  const agentTask = !closed && !!t.waiting_on?.startsWith('agent:')
+  // A task nobody has taken (loopboard#64) can still be started from here: the queue names who would open its card.
+  const agentTask = !closed && (!!t.waiting_on?.startsWith('agent:') || !!t.not_started)
   const named = agent !== NOBODY
   const runner = q?.runner ? (QUEUE.runner[q.runner] ?? q.runner) : null
 

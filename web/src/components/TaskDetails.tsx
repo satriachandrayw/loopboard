@@ -143,11 +143,11 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, onChanged
               <ChangeTypeSelect path={`/api/tasks/${k}`} v={t} onAuth={onAuth} onChanged={onChanged} />
             </Prop>
             <Prop name="Priority">{priority}</Prop>
-            <Prop name="Owner">{t.owner || '—'}</Prop>
+            <Prop name="Owner">{t.owner || (t.not_started ? 'Nobody yet' : '—')}</Prop>
             <Prop name="Waiting on">
               {/* An open decision for the owner (#35): the task waits on him, whatever waiter its source stored. */}
               {t.decision_ask ? <span className="wait-human">you</span>
-                : t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : '—'}
+                : t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : t.not_started ? 'Nobody yet' : '—'}
             </Prop>
             <Prop name="Project"><span className="pbadge" style={{ background: badge }} aria-hidden="true">{t.project_key.slice(0, 1)}</span>{` ${t.project_key}`}</Prop>
             <Prop name="Epic">{t.epic_key ? epicChip : 'No epic'}</Prop>
@@ -176,9 +176,9 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, onChanged
           </dl>
         </aside>
         {t.epic_key && <NextUpLine next={t.epic_next_up} label={`Epic ${t.epic_key} · next step`} />}
-        {(t.flags.length > 0 || t.stalled) && (
+        {(t.flags.length > 0 || (t.stalled && !t.not_started)) && (
           <div className="foot">
-            {t.stalled && <span className="flag flag-red">stalled</span>}
+            {t.stalled && !t.not_started && <span className="flag flag-red">stalled</span>}
             {t.flags.map((f) => (
               <span key={f} className={`flag flag-${f}${RED_FLAGS.has(f) ? ' flag-red' : ''}`}>{FLAG_TEXT[f] ?? f.replaceAll('_', ' ')}</span>
             ))}

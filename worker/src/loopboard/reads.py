@@ -11,7 +11,8 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import REASONS, Derived, derive_epic, derive_task, effective_category, live_links, open_items
+from .derive import (REASONS, Derived, derive_epic, derive_task, effective_category, live_links, moved_at, not_taken,
+                     open_items, untouched, untriaged)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
@@ -100,6 +101,8 @@ MAYBE_OPEN = (f"t.status != 'canceled' and (not exists (select 1 from items l wh
 
 
 def group_of(waiting_on) -> str:
+    if not waiting_on:
+        return "nobody"  # nobody has taken it (loopboard#64)
     prefix = (waiting_on or "").split(":", 1)[0]
     return prefix if prefix in GROUPS else "source"
 
@@ -150,6 +153,9 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     by_task: dict[int, list[dict]] = {}
     for i in items:
         by_task.setdefault(i["task_id"], []).append(i)
+    # Nobody has taken it (loopboard#64): every read sees no waiter. The stored one, the triage default, stays, so a
+    # nudge (runner_queue, which reads the table) still knows which agent would open the card.
+    tasks = [{**t, "waiting_on": None, "not_started": True} if not_taken(t, by_task.get(t["id"], [])) else t for t in tasks]
     rows = [{"task": t, "items": by_task.get(t["id"], []),
              "derived": derive_task(t, by_task.get(t["id"], []), t.get("merged_into_key"))} for t in tasks]
     parked_epics = await _parked_epics(repo, rows, partial=keys is not None) if with_parked else set()
@@ -285,7 +291,7 @@ def _waiting_since(epic, items, tasks) -> int:
     op = open_items(items)
     if op:
         return max([epic["last_activity_at"]] + [i["last_activity_at"] for i in op])
-    return max([epic["last_activity_at"]] + [t["task"]["last_activity_at"] for t in tasks
+    return max([epic["last_activity_at"]] + [task_activity(t["task"], t["items"]) for t in tasks
                                              if t["derived"].status in OPEN_TASK_STATUSES])
 
 
@@ -424,8 +430,8 @@ def links_summary(items) -> dict:
 
 
 def task_activity(task, items) -> int:
-    """When the task last moved: itself or any live link."""
-    return max([task["last_activity_at"]] + [i["last_activity_at"] for i in live_links(items)])
+    """When work on the task last moved: itself or any live link."""
+    return moved_at(task, live_links(items))
 
 
 def acceptance_criteria(done_when) -> list[str]:
@@ -452,7 +458,7 @@ def end_check(done_when) -> str | None:
 def task_waiting_since(task, items) -> int:
     """The newest of the task and its open live links."""
     open_links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled")]
-    return max([task["last_activity_at"]] + [i["last_activity_at"] for i in open_links])
+    return moved_at(task, open_links)
 
 
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
@@ -466,7 +472,8 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "goal": task["goal"], "labels": sorted(json.loads(task["label_names"] or "[]")),
         "project_key": project_key, "epic_key": epic_key,
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
-        "priority": task["priority"], "owner": task["owner"], "waiting_on": task["waiting_on"],
+        "priority": task["priority"], "owner": None if task.get("not_started") else task["owner"],
+        "waiting_on": task["waiting_on"], **({"not_started": True} if task.get("not_started") else {}),
         "waiting_since": task_waiting_since(task, items),
         "stalled": task_stalled(task, items, derived, now, th, parked),
         "parked": parked,
@@ -1288,6 +1295,8 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
     # A task waiting on the human with nothing to answer (derive.task_asks) lists at once, marked `no_question`
     # ("waiting on you, no question"): it raises no "needs your input" label, so this is where it shows.
     # Backlog tasks (row_in_backlog) never list, like parked ones: the quiet board keeps them one click away.
+    # `untouched` marks a task only an issue stands behind, not on the human: the screen folds those under one count
+    # (loopboard#64), so quiet issues nobody started never bury stalled work.
     for row in tasks:
         t = row["task"]
         if row["parked"] or t["epic_id"] in canceled or row_in_backlog(row, now):
@@ -1296,7 +1305,9 @@ async def stalled(repo, *, now, waiting_on=None, project_key=None) -> list[dict]
         if not stale and not task_stalled(t, row["items"], row["derived"], now, th):
             continue
         add("task", t["id"], t["key"], t["summary"], t["waiting_on"], task_activity(t, row["items"]),
-            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {}), **_check_due(row["items"], now)})
+            {"epic_key": t["epic_key"], **({"no_question": True} if stale else {}),
+             **({"untouched": True} if untouched(row["items"]) and group_of(t["waiting_on"]) != "human" else {}),
+             **_check_due(row["items"], now)})
     return sorted(rows, key=lambda r: (r["waiting_since"], r["kind"], r["id"]))
 
 
@@ -1326,7 +1337,7 @@ async def unfiled(repo, *, now, project_key=None, state="open", fsince=None) -> 
         cat = effective_category(r)
         fmt = ff.pr_gaps(r, since=fsince) if _open_pr(r, cat) else []
         out.append({**{k: v for k, v in r.items() if k not in ("named_key", "closes", "created_at")},
-                    "category": cat, "format_missing": fmt})
+                    "waiting_on": None if untriaged(r) else r["waiting_on"], "category": cat, "format_missing": fmt})
     return out
 
 
@@ -1346,7 +1357,7 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     entry = {
         "id": i["id"], "ref": item_ref(i), "source": i["source"], "external_id": i["external_id"],
         "title": i["title"], "url": i["url"], "status_category": i["status_category"],
-        "category": cat, "owner": i["owner"], "waiting_on": i["waiting_on"],
+        "category": cat, "owner": i["owner"], "waiting_on": None if untriaged(i) else i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
         "merged_at": i["merged_at"], "live_at": i["live_at"], "filing": i["filing"],
         "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}

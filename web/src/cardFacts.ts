@@ -52,11 +52,11 @@ export function cardNext(t: CardTask, now: number): CardNext {
   // nextOf reads the running link's own words from the links; a board view carries them as `next_hint`.
   const running = marker?.state === 'working' || marker?.state === 'quiet' || marker?.state === 'running'
   const run = { source: 'orca', category: 'in_progress', next_step: t.next_hint ?? null, last_activity_at: 0 } as TaskLink
-  const next = nextOf({ ask: null, flags: t.flags, waiting_on: t.waiting_on }, running || t.next_hint ? [run] : [])
+  const next = nextOf({ ask: null, flags: t.flags, waiting_on: t.waiting_on, not_started: t.not_started }, running || t.next_hint ? [run] : [])
   if (next.who === 'agent') return { who: personName(t.waiting_on), text: beatWords(marker, next, now)?.next ?? next.text, tone: 'agent' }
   if (next.who === 'source') return quiet(next.text)
   if (next.who === 'owner') return quiet(next.text)
-  return quiet(next.name)
+  return quiet(next.text ? `${next.name}: ${next.text}` : next.name)
 }
 
 // The newest change with its age: the link that moved last, else the task's own last edit.

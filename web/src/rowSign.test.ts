@@ -25,6 +25,7 @@ it('test_each_kind_has_its_sign_in_the_words_in_use', () => {
     [t('todo', delivered), 'note', 'Delivered to Coder · 6m'],
     [t('todo', booked), 'waiting', 'Waiting: the nightly build'],
     [t('in_progress', beat('not_working', 600)), 'not_working', 'Not working · Coder'],
+    [t('todo', { not_started: true, waiting_on: null, stalled: true }), 'not_started', 'Not started'],
     [t('review', { flags: ['awaiting_confirmation'], waits_on_you: true }), 'confirm', 'awaiting your confirmation'],
   ]
   for (const [v, kind, text] of cases) expect([sign(v)?.kind, sign(v)?.text]).toEqual([kind, text])

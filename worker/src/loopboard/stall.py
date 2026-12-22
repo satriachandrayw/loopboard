@@ -1,5 +1,5 @@
 """Stall rules (D10)."""
-from .derive import Derived, TaskDerived, effective_category, live_links, open_items
+from .derive import Derived, TaskDerived, effective_category, live_links, moved_at, open_items
 from .model import OPEN_CATEGORIES, PLANNED_SOURCE, PLANNED_STALL_HOURS, STALL_DEFAULT_HOURS
 from .waits import wake_stalled
 
@@ -37,10 +37,10 @@ def epic_stalled(epic: dict, items: list[dict], tasks: list[dict], derived: Deri
         limit = min(threshold_hours(thresholds, i["source"]) for i in op)
         newest = max(i["last_activity_at"] for i in op)
         return now - newest > limit * 3600
-    open_tasks = [t["task"] for t in tasks if t["derived"].status in OPEN_TASK_STATUSES]
+    open_tasks = [moved_at(t["task"], live_links(t["items"])) for t in tasks if t["derived"].status in OPEN_TASK_STATUSES]
     if open_tasks:
         limit = float(thresholds.get(PLANNED_SOURCE, PLANNED_STALL_HOURS))
-        newest = max([epic["last_activity_at"]] + [t["last_activity_at"] for t in open_tasks])
+        newest = max([epic["last_activity_at"]] + open_tasks)
         return now - newest > limit * 3600
     return now - epic["last_activity_at"] > STALL_DEFAULT_HOURS * 3600
 
@@ -62,5 +62,4 @@ def task_stalled(task: dict, items: list[dict], derived: TaskDerived, now: int,
         limit = min(threshold_hours(thresholds, i["source"]) for i in links)
     else:
         limit = float(thresholds.get(PLANNED_SOURCE, PLANNED_STALL_HOURS))
-    newest = max([task["last_activity_at"]] + [i["last_activity_at"] for i in links])
-    return now - newest > limit * 3600
+    return now - moved_at(task, links) > limit * 3600

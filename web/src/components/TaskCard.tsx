@@ -78,7 +78,8 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
   const goal = task.goal?.trim() ?? ''
   const sent = sentToAgent(task)
   const next = cardNext(task, nowSeconds)
-  const stalled = Boolean(task.stalled && !task.parked)
+  // Red is for work that stopped: a task nobody has taken says Not started instead (loopboard#64).
+  const stalled = Boolean(task.stalled && !task.parked && !task.not_started)
   const sign = rowSign(task, nowSeconds)
   const bar = prBarFromCounts(task.pr_counts, sent)
   const last = cardLast(task, nowSeconds)

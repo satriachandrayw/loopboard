@@ -18,7 +18,7 @@ export interface Nav {
   inbox: number | null // needs + unfiled; null when either is null
   evidence: number | null // /api/evidence rows (its own Inbox tab count; not in `inbox`)
   format: number | null // /api/format rows (its own Inbox tab count; not in `inbox`)
-  stalled: number | null // /api/stalled rows
+  stalled: number | null // /api/stalled rows, without the untouched ones
   projects: NavProject[] | null
 }
 
@@ -106,7 +106,7 @@ export function useNav(): Nav {
         inbox: needs === null || unfiled === null ? null : needs + unfiled,
         evidence: evidenceCount(evidenceBody),
         format: evidenceCount(formatBody),
-        stalled: sr ? sr.length : null,
+        stalled: sr ? sr.filter((r) => !r.untouched).length : null, // the fold's quiet issues are no alarm (loopboard#64)
         projects: buildProjects(rows(projects), board),
       })
     })

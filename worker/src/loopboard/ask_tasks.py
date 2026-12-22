@@ -110,14 +110,15 @@ def epic_stmts(codes, *, actor: str, via: str, now: int) -> list:
          f"filing = case when {new_epic.format(row='items.task_id')} is null then 'standalone' else 'epic' end, "
          f"updated_at = ? where task_id in {moving} and filing in ('epic', 'standalone')",
          (arg, arg, now, arg)),
-        (f"update tasks set epic_id = {new_epic.format(row='tasks.id')}, last_activity_at = ?, updated_at = ? "
+        (f"update tasks set epic_id = {new_epic.format(row='tasks.id')}, updated_at = ? "
          f"where id in {moving}",
-         (arg, now, now, arg)),
+         (arg, now, arg)),
     ]
 
 
 def task_stmts(code: str, *, actor: str, via: str, now: int) -> list:
-    """Event, then update: the event reads the task's status before it moves."""
+    """Event, then update: the event reads the task's status before it moves. Last, the answer moves the clock of the
+    task the decision is about (loopboard#64)."""
     to = f"(select {TO} from decisions d where d.reply_code = ?)"
     return [
         ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -128,4 +129,6 @@ def task_stmts(code: str, *, actor: str, via: str, now: int) -> list:
         (f"update tasks set status = {to}, done_confirmed_at = case when {to} = 'done' then ? end, "
          f"last_activity_at = ?, updated_at = ? where id in ({MOVING})",
          (code, code, now, now, now, code)),
+        ("update tasks set last_activity_at = max(last_activity_at, (select answered_at from decisions where reply_code = ?)) "
+         "where id = (select task_id from decisions where reply_code = ? and answered_at is not null)", (code, code)),
     ]

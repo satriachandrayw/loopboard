@@ -255,6 +255,11 @@ def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: 
             (now, actor, via, task_id, kind, json.dumps(payload, sort_keys=True)))
 
 
+def moved_stmt(task_id, now: int, *, guard: bool = False):
+    """The task moved (loopboard#64): the owner's note, or the agent acting on one."""
+    return (f"update tasks set last_activity_at = ? where id = ?{' and changes() > 0' if guard else ''}", (now, task_id))
+
+
 REOPEN_REASON = "a note says what is missing"
 
 

@@ -269,7 +269,7 @@ _FOLLOW = [
      "where task_id = (select id from {m}) and project_id is not " + _DST, ("now",)),
     # The task's own update goes last: until it runs, `pick` still returns the task.
     ("update tasks set project_id = " + _DST + ", seq = " + _NEXT_SEQ + ", key = " + _TO_KEY + ", epic_id = null, "
-     "last_activity_at = ?, updated_at = ? where id = (select id from {m})", ("now", "now")),
+     "updated_at = ? where id = (select id from {m})", ("now",)),
 ]
 _PART = re.compile(r"(\{m\}|\?)")
 

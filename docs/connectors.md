@@ -369,6 +369,11 @@ Labels match ignoring case; the first matching row sets the status:
 | open with an assignee | To do | the first assignee | |
 | otherwise (`needs-triage` or no triage label) | Backlog | the project's triage waiter (`triage_by_project`, else `triage_waiting_on`) | |
 
+The triage waiter says who would sort an untriaged issue, not that anyone took it: the board shows its task as
+**Not started**, with no owner and no waiter, until something real is behind it (an assignee, a triage label, a run, a
+card, a pull request, or an owner or waiter set on the task; [api.md](api.md), `not_started`). The waiter is still who
+a nudge on such a task goes to.
+
 Only `ready-for-human` (and a human assignee) puts an issue on the owner. A `needs-info` issue waits
 on whoever owes the info: an outside reporter answers on the issue, so it waits on `source:github`
 (any `human:` waiter reads as the owner on the board). Agents file issues under the owner's login,

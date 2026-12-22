@@ -9,21 +9,21 @@
 The epic's stored `next_step` (written by agents and the daily triage) stays in the API, but this decides what the
 epic page and the task page show.
 """
-from .derive import effective_category, live_links
+from .derive import effective_category, live_links, moved_at
 
 _NO_WORDS = (" needs your input",)  # derive._input_text's fallback: only a source id, nothing to read
 
 
 def _moved(row) -> int:
     """When the task last moved: itself or any of its live links (reads.task_activity)."""
-    return max([row["task"]["last_activity_at"]] + [i["last_activity_at"] for i in live_links(row["items"])])
+    return moved_at(row["task"], live_links(row["items"]))
 
 
 def _waiting_since(row) -> int:
     """When the task started its current wait: the newest of itself and its open live links
     (reads.task_waiting_since); the smallest is the ask that has waited longest."""
     links = [i for i in live_links(row["items"]) if effective_category(i) not in ("done", "canceled")]
-    return max([row["task"]["last_activity_at"]] + [i["last_activity_at"] for i in links])
+    return moved_at(row["task"], links)
 
 
 def _title(task) -> str:

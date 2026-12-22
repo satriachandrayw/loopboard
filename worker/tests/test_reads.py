@@ -468,7 +468,7 @@ async def test_stalled_grouped_by_waiting_group(repo):
     assert set(refs) == {"DEMO-E1", "DEMO-1", "DEMO-2"}
     assert refs["DEMO-E1"]["waiting_group"] == "human"
     assert refs["DEMO-1"]["waiting_group"] == "agent" and refs["DEMO-1"]["kind"] == "task"
-    assert refs["DEMO-2"]["waiting_group"] == "source"
+    assert refs["DEMO-2"]["waiting_group"] == "nobody"  # no waiter: nobody has taken it (loopboard#64)
     assert refs["DEMO-2"]["stalled_for_hours"] == 3.0
     assert refs["DEMO-1"]["epic_key"] == "DEMO-E1" and refs["DEMO-2"]["epic_key"] is None
     assert [r["waiting_since"] for r in rows] == sorted(r["waiting_since"] for r in rows)

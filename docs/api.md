@@ -387,8 +387,8 @@ Order: groups decide, review, release, confirm, later; oldest `waiting_since` fi
 
 Query: `waiting_on` (`agent|human|source`), `project` (key). Stalled epics (`kind: "epic"`) and
 stalled tasks (`kind: "task"`, with `epic_key`; tasks of canceled epics are left out). A task
-stalls when it is open and neither it nor a live link moved for longer than the smallest stall
-threshold of its links' sources. A task with no live links (planned work nobody has started) uses
+stalls when it is open and no work on it or on a live link moved for longer than the smallest stall
+threshold of its links' sources. What counts as work moving is under [The stalled clock](#the-stalled-clock). A task with no live links (planned work nobody has started) uses
 the threshold of the `planned` source instead, 168 h (7 days) unless set with
 `PUT /api/sources/planned`. An open epic (todo, in progress or review) stalls on its open items:
 the smallest stall threshold among their sources, over the newest open item. With no open items
@@ -404,8 +404,20 @@ check was due; absent on every other row); with nothing booked the thresholds ab
 A task that waits on a human with nothing to answer (no open question, no blocked-on-input link waiting
 on a human, no open PR waiting on one, not awaiting confirmation and with no merged-not-live link) lists at
 once, whatever its threshold, with `no_question: true` ("waiting on you, no question"); the field is absent
-on every other row. Tasks in the quiet Backlog (`in_backlog`, see the Tasks board) never list, as tasks of
+on every other row. A row whose `waiting_group` is `nobody` (`waiting_on` null) has nobody holding it: a task nobody
+has taken (`not_started`, see the Tasks board) or an epic whose next task is one. `untouched: true` marks a task with
+only GitHub issues behind it, none assigned, that does not wait on the human; the Stalled screen folds those under one
+count and the menu's badge leaves them out (loopboard#64). Tasks in the quiet Backlog (`in_backlog`, see the Tasks board) never list, as tasks of
 a parked epic never do.
+
+#### The stalled clock
+
+Only real work moves it (loopboard#64): activity at a linked source, which carries an agent's progress; a status
+change or Confirm done; a question asked; an answer to a decision linked to the task; a note to the agent and the agent
+acting on it. Filing, linking, merging, moving to an epic or project, and edits of its words, labels, type, priority,
+refs, owner or waiter are not work: they set `updated_at` only. The same holds for an epic, whose column change and
+question count. A task that was only created counts from its creation while it has no links, and from its links once it
+has some, so filing an old issue does not make it look fresh. Taking an epic out of Backlog still restarts its tasks.
 
 ### GET /api/unfiled
 
@@ -467,7 +479,11 @@ described under [Filing format](#get-apiformat); `likely_duplicate_of` is the ke
 per-revision task repeats, or null. `evidence_missing` lists the evidence rules the task
 fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
-(its derived board column); a parked task is never `stalled`.
+(its derived board column); a parked task is never `stalled`. `not_started` (boolean, absent when false) is `true` on
+a task nobody has taken (loopboard#64): only untriaged GitHub issues stand behind it, with no run, card or pull request
+(a canceled one does not count), no question, no owner of its own, and the triage default as its waiter. Such a task
+reads `owner` and `waiting_on` null everywhere; the stored waiter stays, so a nudge still reaches the agent that would
+open its card. An untriaged issue's own `waiting_on` (a link, an Unfiled row) reads null too.
 
 Quiet board (docs/design-quiet-board.md): `waits_on_you` (boolean) is `true` when the open task has a
 [Needs you](#get-apineeds-you) row of its own with a real question (a stored question whose decision, if any,

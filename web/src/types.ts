@@ -1,4 +1,4 @@
-export type WaitingGroup = 'agent' | 'human' | 'source'
+export type WaitingGroup = 'agent' | 'human' | 'source' | 'nobody'
 export type ColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
 
 // One task behind the "needs you" label (flag blocked_needs_input): its question, the open PR waiting on you, or the
@@ -33,6 +33,7 @@ export interface Card {
   progress: { done: number; total: number }
   owner: string | null
   waiting_on: string | null
+  waiting_on_set?: string | null // the waiter set by hand, when the shown one differs
   waiting_since: number | null
   stalled: boolean
   flags: string[]
@@ -128,6 +129,8 @@ export interface StalledRow {
   url?: string | null
   waiting_on: string | null
   waiting_group: WaitingGroup
+  // Only an issue stands behind the task and nobody has started it (loopboard#64): the screen folds these.
+  untouched?: boolean
   waiting_since: number | null
   stalled_for_hours: number
   source?: string
@@ -278,8 +281,10 @@ export interface TaskView {
   flags: string[]
   reason: string
   priority: 'high' | 'medium' | 'low'
-  owner: string
+  owner: string | null
   waiting_on: string | null
+  // Nobody has taken it (loopboard#64): only an untriaged issue stands behind it. `owner` and `waiting_on` are null.
+  not_started?: boolean
   waiting_since: number | null
   stalled: boolean
   refs: string[]

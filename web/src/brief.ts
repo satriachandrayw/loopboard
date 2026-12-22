@@ -2,7 +2,7 @@
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
-import { formatAge, nowSeconds } from './format'
+import { formatAge, NOBODY_TOOK, NOT_STARTED, nowSeconds } from './format'
 import { followUpOf, pendingNext, runnerName, SENT_TAG } from './pendingSend'
 import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
 import { waitBooked, waitTail } from './waitLabel'
@@ -91,7 +91,7 @@ export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: Ta
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks'>,
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started'>,
   links: TaskLink[], pending: TaskPending | null = null): Next {
   const ask = t.ask
   // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
@@ -126,7 +126,7 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   if (w.startsWith('source:')) return { who: 'source', name: afterColon(w), text: `Waiting on ${afterColon(w)}` }
   // A stored human waiter with no question of its own: grey, the board's own words (format.ts quietWait).
   if (w.startsWith('human:')) return { who: 'owner', name: 'You', text: 'nothing to answer' }
-  return { who: 'nobody', name: 'Nobody', text: '' }
+  return t.not_started ? { who: 'nobody', name: NOT_STARTED, text: NOBODY_TOOK } : { who: 'nobody', name: 'Nobody', text: '' }
 }
 
 // How long ago, in words a person reads: `just now`, `1 minute ago`, `5 hours ago`, `3 days ago`.
