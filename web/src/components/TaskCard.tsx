@@ -112,7 +112,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
             : next.tone !== 'you' && task.wait && task.status !== 'done' && !task.parked
               ? <WaitLine wait={task.wait} stalled={task.stalled} nowSeconds={nowSeconds} />
               : (
-                <span className={`fact-line next-${next.tone}`} title={next.title ?? next.text}>
+                <span className={`fact-next next-${next.tone}`} title={next.title ?? next.text}>
                   {next.who && <b>{next.who}</b>}{next.who ? ` ${next.text}` : next.text}
                 </span>
               )}

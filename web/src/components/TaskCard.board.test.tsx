@@ -68,3 +68,18 @@ it('test_card_drag_start_carries_the_key_and_column', () => {
   expect(carried['text/plain']).toBe('DEMO-7')
   expect(carried['application/x-loopboard-task']).toBe('review')
 })
+
+// He reads on a phone and an iPad, where no hover shows a cut line: Next wraps to 2 lines, then an ellipsis.
+it('test_next_wraps_to_two_lines_and_keeps_its_tooltip', () => {
+  const text = 'Which bucket should the nightly logs go to, the shared one or a new one for this app?'
+  const { container } = show({ flags: ['blocked_needs_input'], waits_on_you: true,
+    needs_input: [{ task_key: 'DEMO-7', kind: 'input', text, source: 'orca', ref: null, url: null }] })
+  const next = container.querySelectorAll('.card-facts dd')[1].firstElementChild!
+  expect(next.className).toBe('fact-next next-you')
+  expect(next.getAttribute('title')).toBe(text)
+  // a scheduled wait's text too; its next check stays on its own line, never cut
+  const rule = /^\.fact-next, \.card-facts \.wait-what \{([^}]*)\}/m.exec(css)![1]
+  expect(rule).toMatch(/-webkit-line-clamp: 2; line-clamp: 2;/)
+  expect(rule).toMatch(/white-space: normal/)
+  expect(rule).toMatch(/overflow-wrap: anywhere/)
+})

@@ -350,7 +350,8 @@ Cards on the project Tasks board keep their width and columns. Top to bottom:
 4. **Three fact rows**, each a 42 px label plus value:
    - `PRs`: a small PR bar and `<live>/<n> live` (`issue only` when there are no PRs but the task has an issue,
      `no PRs` otherwise).
-   - `Next`: who (bold; amber `You` when it is the owner) and what, cut to one line.
+   - `Next`: who (bold; amber `You` when it is the owner) and what, cut after two lines
+     (a phone and an iPad have no hover to show the rest).
    - `Last`: age and the newest link's change (`3 h · PR #454 merged`).
 
 Under the board, a one-line legend explains the heartbeat words. In the mockup's column of five cards, each

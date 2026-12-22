@@ -771,7 +771,9 @@ table.t a { color: var(--text); }
 .card-facts dd { margin: 0; min-width: 0; color: var(--text); }
 .fact-prs { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .fact-line { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fact-line b { font-weight: 700; }
+.fact-next, .card-facts .wait-what { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  white-space: normal; overflow-wrap: anywhere; }
+.fact-next b { font-weight: 700; }
 .next-you b { color: var(--you); }
 .next-quiet { color: var(--mute); }
 .f-card .foot { gap: 6px; }
