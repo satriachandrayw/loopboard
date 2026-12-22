@@ -2,7 +2,8 @@
 
 Runs five Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show`, with `send_progress`
 `bot item show`, and with `send_wait` `automations list` (once per run). Each Orca item becomes one item that asks for its own task; each of its worker
-dispatches becomes one more item that the Orca item claims, as are its PRs. Free text read: title, description,
+dispatches becomes one more item that the Orca item claims, as are its PRs and the one GitHub issue it links
+(`own_issues`). Free text read: title, description,
 done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
 `send_progress` (docs/design-task-page-f.md, Part A) also the bot's own item comments and each worker report's
 subject, each cut to one plain line (`plainline.plain_line`), and the decision codes in the bot's comments with
@@ -46,6 +47,7 @@ STATUS = {
 WORKER = {"working": "in_progress", "completed": "done", "failed": "canceled", "stopped": "canceled"}
 DCODE = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
 GH_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)(?:/|$)")
+ISSUE_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/issues/([0-9]+)(?:[/?#].*)?$")
 PR_REF = re.compile(r"^([\w.-]+/[\w.-]+)#([0-9]+)$")
 REMOTE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 _NAME = re.compile(r"[^A-Za-z0-9._-]+")
@@ -99,6 +101,21 @@ def pr_claims(raw, *, aliases: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def issue_refs(raw, *, aliases: dict) -> set[str]:
+    """The GitHub issues an item links, as `<owner/repo>#<n>`."""
+    urls = [ISSUE_URL.match(link.get("ref") or "") for link in raw.get("links") or [] if link.get("kind") == "url"]
+    return {f"{_norm(m.group(1), aliases)}#{m.group(2)}" for m in urls if m}
+
+
+def own_issues(raws, *, aliases: dict) -> dict:
+    """Item number -> the one GitHub issue it links, when no other listed item links it too (loopboard#49): the item
+    and the issue are one piece of work, so the item claims it. An item with several issues is an umbrella over them
+    and claims none."""
+    linked = {r.get("number"): issue_refs(r, aliases=aliases) for r in raws}
+    counts = Counter(i for refs in linked.values() for i in refs)
+    return {n: i for n, refs in linked.items() if len(refs) == 1 for i in refs if counts[i] == 1}
+
+
 def project_for(raw, *, repos: dict, aliases: dict, worker_repo: Callable[[dict], str | None]):
     """(project key, how): the PRs' repos, else GitHub URL links, else the repo most workers ran in
     (a tie goes to the newest worker); (None, None) when none maps."""
@@ -131,7 +148,7 @@ def decision_codes(raw) -> list[str] | None:
 
 
 def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: list[str],
-             aliases: dict | None = None) -> Item:
+             aliases: dict | None = None, issue: str | None = None) -> Item:
     status = raw.get("status")
     if status not in STATUS:
         raise SourceError(f"unknown status: {status}")
@@ -159,7 +176,8 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
     if not stamps:
         raise SourceError(f"no timestamps on item {raw.get('number')}")
     epic_key, task_key, title = split_key_prefix(str(raw["title"]))
-    claims = (pr_claims(raw, aliases=aliases or {}) + worker_ids)[:MAX_CLAIMS] if project else []
+    issues = [f"github-issues:{issue}"] if issue else []
+    claims = (issues + pr_claims(raw, aliases=aliases or {}) + worker_ids)[:MAX_CLAIMS] if project else []
     return Item(
         source="orca", external_id=f"{prefix}#{raw['number']}", title=title.strip()[:300] or f"Item {raw['number']}",
         url=None, status_category=category, raw_status=status, owner=f"agent:{prefix}", waiting_on=waiting,
@@ -596,6 +614,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     else:
         raise SourceError("too many item pages")
     mine = own_chats(raws) if chat else {}  # over every listed item, closed long ago or not
+    issues = own_issues(raws, aliases=aliases)  # over every listed item too
     if closed_days:
         raws = [r for r in raws if not r.get("closedAt") or now - r["closedAt"] / 1000 <= closed_days * 86400]
     seen: dict = _load_cache(cache)
@@ -669,7 +688,8 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
                   for d in _dispatches(r)] if project else []
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
-                          worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases)
+                          worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases,
+                          issue=issues.get(r.get("number")))
             it.own_chat = mine.get(r.get("number"))
             # Every Waiting item, with or without a project: one filed by hand has a task all the same.
             if wait and r.get("status") == "waiting":

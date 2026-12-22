@@ -514,6 +514,11 @@ task (`own_task`), with the description and done-means as the task text, and cla
 (`github:<owner/repo>#<n>`) and its workers. Each worker dispatch is one more item
 (`<prefix>#<number>/<dispatch ref>`), posted before the Orca items.
 
+An item that links exactly one GitHub issue (a `https://github.com/<owner/repo>/issues/<n>` link, through the repo
+aliases) also claims that issue (`github-issues:<owner/repo>#<n>`), so the item and the issue are one task (GitHub issue
+#49; [api.md](api.md#post-apiingest), `claims`). An item that links several issues is an umbrella over them and claims
+none; an issue that several items link, open or closed, is claimed by none of them.
+
 | Orca status | Column | waiting_on | next_step |
 |---|---|---|---|
 | `planned` | To do | `agent:<prefix>` | |

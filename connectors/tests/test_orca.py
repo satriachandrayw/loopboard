@@ -248,6 +248,56 @@ def fake_cli(items, workers=None):
     return run
 
 
+# --- the issue an item links (loopboard#49) ---
+
+def url(ref):
+    return {"kind": "url", "ref": f"https://github.com/{ref}"}
+
+
+def claims_of(*raws):
+    items = by_id(collect(run_cli=fake_cli(list(raws))))
+    return {k: i.claims for k, i in items.items()}
+
+
+def test_an_item_claims_the_one_issue_it_links():
+    r = raw(number=1, links=[{"kind": "pr", "ref": "acme/app#7"}, url("acme/app/issues/3")])
+    assert claims_of(r) == {"helper#1": ["github-issues:acme/app#3", "github:acme/app#7"]}
+
+
+def test_the_same_issue_linked_twice_is_one_issue():
+    r = raw(number=1, links=[url("acme/app/issues/3"), url("acme/app/issues/3#issuecomment-5"),
+                             url("acme/legacy/issues/3/"), url("acme/app/pull/9"), url("acme/app/issues"),
+                             {"kind": "url", "ref": "https://tracker.example.com/acme/app/issues/4"},
+                             {"kind": "file", "ref": "https://github.com/acme/app/issues/5"}])
+    assert claims_of(r) == {"helper#1": ["github-issues:acme/app#3"]}
+
+
+def test_an_item_that_links_several_issues_claims_none():
+    r = raw(number=1, links=[url("acme/app/issues/3"), url("acme/site/issues/3")])
+    assert claims_of(r) == {"helper#1": None}
+
+
+def test_an_issue_that_several_items_link_is_claimed_by_none():
+    one, umbrella = raw(number=1, links=[url("acme/app/issues/3")]), raw(
+        number=2, links=[url("acme/app/issues/3"), url("acme/app/issues/4")])
+    other = raw(number=3, links=[url("acme/app/issues/5")])
+    assert claims_of(one, umbrella, other) == {
+        "helper#1": None, "helper#2": None, "helper#3": ["github-issues:acme/app#5"]}
+
+
+def test_an_item_closed_long_ago_still_counts_as_linking_its_issue():
+    old = raw(number=1, status="done", closedAt=(NOW - 90 * 86400) * 1000, links=[url("acme/app/issues/3")])
+    new = raw(number=2, links=[url("acme/app/issues/3")])
+    items = by_id(collect(run_cli=fake_cli([old, new]), closed_days=30))
+    assert set(items) == {"helper#2"} and items["helper#2"].claims is None
+
+
+def test_an_issue_claim_is_never_cut_by_the_claims_limit():
+    prs = [{"kind": "pr", "ref": f"acme/app#{n}"} for n in range(100, 160)]
+    claims = claims_of(raw(number=1, links=[*prs, url("acme/app/issues/3")]))["helper#1"]
+    assert len(claims) == orca.MAX_CLAIMS and claims[0] == "github-issues:acme/app#3"
+
+
 @pytest.mark.parametrize("argv", [
     ["bot", "item", "done", "1"], ["bot", "item", "list", "--bot", "h", "--all", "--json", "--limit", "100", "--x"],
     ["orchestration", "send", "--json"], ["orchestration", "worker-show", "--dispatch", "a;b", "--json"],
