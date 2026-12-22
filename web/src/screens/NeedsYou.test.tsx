@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou from './NeedsYou'
 import { clearToken } from '../token'
-import { mockWidth, needsRow, posts, stubApi, taskView } from '../test/api'
+import { mockWidth, needsRow, openRow, posts, stubApi, taskView } from '../test/api'
 
 beforeEach(() => { clearToken(); mockWidth(390) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -40,12 +40,12 @@ it('test_groups_in_order_with_subline', async () => {
   expect(decide[1]).toContain('Title DEMO-2')
 })
 
-it('test_row_shows_kind_question_context_and_how', async () => {
+it('test_answer_opens_context_and_how_in_the_row', async () => {
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
-  expect(li.querySelector('.kind')!.textContent).toBe('Decide')
-  expect(li.querySelector('.kind')!.classList.contains('k-decide')).toBe(true)
+  openRow(li)
+  expect(li.querySelector('.nr-by')!.textContent).toMatch(/^Decide · /)
   expect(li.querySelector('.q')!.textContent).toBe('Question DEMO-1?')
   expect(li.querySelector('.ctx')!.textContent).toBe('Context DEMO-1.')
   expect(li.querySelector('.how')!.textContent).toContain('Reply to your agent:')
@@ -55,7 +55,7 @@ it('test_row_shows_kind_question_context_and_how', async () => {
   expect(more.getAttribute('href')).toBe('#/task/DEMO-1')
   expect(screen.getByText('Title DEMO-1').closest('a')!.getAttribute('href')).toBe('#/task/DEMO-1')
   expect(within(li).queryByText('No question recorded')).toBeNull()
-  const missing = screen.getByText('Title DEMO-2').closest('li')!
+  const missing = openRow(screen.getByText('Title DEMO-2').closest('li')!)
   expect(within(missing).getByText('No question recorded')).toBeTruthy()
 })
 
@@ -65,6 +65,7 @@ it('test_copy_copies_reply_code', async () => {
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const btn = within(li).getByRole('button', { name: 'Copy go DEMO-1' })
   expect(btn.textContent).toBe('Copy')
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -104,12 +105,13 @@ it('test_empty_keeps_current_empty_state', async () => {
 it('test_release_row_expands_to_items', async () => {
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou />)
-  const li = (await screen.findByText('Demo: 2 merged, waiting for the release')).closest('li')!
-  expect(li.querySelector('.kind')!.textContent).toBe('Release')
-  expect(li.querySelector('.meta')!.textContent).toBe('DEMO 2 merged, waiting for the release')
-  expect(li.querySelector('.code')!.textContent).toBe('release demo')
+  const li = (await screen.findByText('Demo release')).closest('li')!
+  expect(li.querySelector('.nr-by')!.textContent).toBe('Release · oldest merged 1 Jan')
+  expect(li.querySelector('.nr-main .q')!.textContent).toBe('2 merged, waiting for the release')
   expect(within(li).queryByRole('link', { name: 'first' })).toBeNull()
-  await userEvent.click(within(li).getByRole('button', { name: 'Context and details ›' }))
+  await userEvent.click(within(li).getByRole('button', { name: 'Review' }))
+  expect(within(li).getByText('Release Demo to its live branch?')).toBeTruthy()
+  expect(li.querySelector('.code')!.textContent).toBe('release demo')
   const a = within(li).getByRole('link', { name: 'first' })
   expect(a.getAttribute('href')).toBe('https://example.test/pr/1')
   expect(a.getAttribute('target')).toBe('_blank')
@@ -172,7 +174,8 @@ it('test_stored_confirm_kind_without_flag_shows_its_code_not_the_button', async 
   stubApi({ '/api/needs-you': [needsRow('DEMO-7', 'confirm', { reply_code: 'ok DEMO-7' })] })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-7')).closest('li')!
-  expect(li.querySelector('.kind')!.textContent).toBe('Confirm')
+  openRow(li)
+  expect(li.querySelector('.nr-by')!.textContent).toMatch(/^Confirm · /)
   expect(li.querySelector('.code')!.textContent).toBe('ok DEMO-7')
   expect(within(li).queryByRole('button', { name: 'Confirm done' })).toBeNull()
 })
@@ -183,6 +186,7 @@ it('test_copy_failure_says_so_for_two_seconds', async () => {
   stubApi({ '/api/needs-you': ROWS })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const btn = within(li).getByRole('button', { name: 'Copy go DEMO-1' })
   vi.useFakeTimers({ shouldAdvanceTime: true })
   fireEvent.click(btn)
@@ -196,7 +200,8 @@ it('test_epic_row_links_to_epic', async () => {
   render(<NeedsYou />)
   const title = await screen.findByText('Spec sign-off')
   expect(title.closest('a')!.getAttribute('href')).toBe('#/epic/DEMO-E2')
-  const li = title.closest('li')!
+  const li = openRow(title.closest('li')!)
+  expect(li.querySelector('.nr-live')!.textContent).toBe('· epic')
   expect(li.querySelector('.meta')!.textContent).toBe('epic DEMO-E2')
   expect(within(li).getByRole('link', { name: 'Context and details ›' }).getAttribute('href')).toBe('#/epic/DEMO-E2')
 })
@@ -228,9 +233,10 @@ it('test_a_row_with_a_source_url_links_out_to_answer_there', async () => {
   ] })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-7')).closest('li')!
+  openRow(li)
   const link = within(li).getByRole('link', { name: 'Open at the source ↗' })
   expect(link.getAttribute('href')).toBe('https://kanban.example/t_abc12345')
   expect(link.getAttribute('target')).toBe('_blank')
-  const other = screen.getByText('Title DEMO-8').closest('li')!
+  const other = openRow(screen.getByText('Title DEMO-8').closest('li')!)
   expect(within(other).queryByRole('link', { name: 'Open at the source ↗' })).toBeNull()
 })

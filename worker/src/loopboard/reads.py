@@ -8,6 +8,7 @@ from . import filing_format as ff
 from . import status as st
 from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
+from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
 from .derive import REASONS, Derived, derive_epic, derive_task, effective_category, live_links, open_items
@@ -482,6 +483,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         **_agent(items, now),
         **_wait(items, now),
         **_note(task, derived),
+        **card_facts(items),
     }, decisions_open)
 
 
@@ -1156,9 +1158,24 @@ async def _attach_decisions(repo, rows, known: dict[str, dict]) -> None:
         r["decision"] = views.get(r.get("reply_code"))
 
 
-async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], dict[str, dict]]:
-    """Every Needs-you row in order, without its `decision`, and the decision states of the epic and task
-    rows' reply codes (for _attach_decisions). Reads only what can list: the epics, every task of the epics
+def _attach_cards(rows, tasks: dict[str, dict], now: int) -> None:
+    """Set each task row's `card`: the task its strip names (design F), with its pull requests, its links and its
+    agent. That is the card its decision is linked to while that task is open and in the list's project, else the
+    row's own task. From the tasks the list already loaded, so it costs no D1 call."""
+    for r in rows:
+        if r["kind"] != "task":
+            continue
+        row = tasks.get((r["decision"] or {}).get("task_key")) or tasks[r["ref"]]
+        t, items = row["task"], row["items"]
+        counts = pr_counts(items)
+        r["card"] = {"key": t["key"], "title": t["summary"], "links_summary": links_summary(items),
+                     "last_activity_at": task_activity(t, items), **({"pr_counts": counts} if counts else {}),
+                     **_agent(items, now), **_wait(items, now)}
+
+
+async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
+    """Every Needs-you row in order, without its `decision`, the decision states of the epic and task
+    rows' reply codes (for _attach_decisions) and the open tasks' rows by key (for _attach_cards). Reads only what can list: the epics, every task of the epics
     waiting on the human, and the tasks that may derive open (MAYBE_OPEN) with their links."""
     projects = await repo.query("select id, key, name from projects")
     pid = (next((p["id"] for p in projects if p["key"] == project_key), -1) if project_key else None)
@@ -1220,15 +1237,16 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
     sign = -1 if sort == "desc" else 1
     rows.sort(key=lambda r: (ASK_ORDER.index(r["ask_kind"]), sign * r["waiting_since"], kinds.index(r["kind"]),
                              r["id"]))
-    return rows, known
+    return rows, known, {r["task"]["key"]: r for r in open_tasks}
 
 
 async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[dict]:
     """Rows waiting on the human, each with its question (rules in docs/api.md), grouped by answer kind
     (ASK_ORDER), oldest first inside each group (`sort="desc"`: newest first). Epic rows only for an epic's own
     human wait."""
-    rows, known = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
+    rows, known, tasks = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
     await _attach_decisions(repo, rows, known)
+    _attach_cards(rows, tasks, now)
     return rows
 
 
@@ -1236,9 +1254,10 @@ async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int
     """One page of the Needs-you list (same order and rules as needs_you): `rows`, `total` (every row) and
     `to_answer` (the rows that are not `later`, which is the sidebar count). The filter and sort apply before
     the page is cut, so paging stays correct; only the page's rows read their decision views."""
-    rows, known = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
+    rows, known, tasks = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
     page = rows[offset:offset + limit]
     await _attach_decisions(repo, page, known)
+    _attach_cards(page, tasks, now)
     return {"rows": page, "total": len(rows), "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
 
 

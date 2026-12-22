@@ -55,10 +55,6 @@ it('test_needs_you_task_row_links_to_task', async () => {
   const a = screen.getByText('Sign off').closest('a')!
   expect(a.getAttribute('href')).toBe('#/task/DEMO-3')
   expect(a.getAttribute('target')).toBeNull()
-  const row = screen.getByText('Sign off').closest('li')!
-  expect(row.querySelector('.src')!.textContent).toBe('task')
-  expect(row.textContent).toContain('DEMO-3 · DEMO-E1')
-  expect(screen.getByRole('link', { name: 'Context and details ›' }).getAttribute('href')).toBe('#/task/DEMO-3')
 })
 
 it('test_stalled_task_row_links_to_task', async () => {

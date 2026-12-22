@@ -54,7 +54,7 @@ it('test_overdue_check_is_stalled_and_says_when_it_was_due', () => {
 it('test_no_wait_keeps_the_waiter_and_age', () => {
   const { container } = show({})
   expect(container.querySelector('.wait-sched')).toBeNull()
-  expect(container.querySelector('.wait-source')!.textContent).toBe('orca · 4d')
+  expect(container.querySelectorAll('.card-facts dd')[1].textContent).toBe('Waiting on orca')
 })
 
 it('test_done_or_parked_card_ignores_a_wait', () => {

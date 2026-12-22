@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou from './NeedsYou'
 import { resetAnswerFlag } from '../answerFlag'
 import { clearToken } from '../token'
-import { mockWidth, needsRow, posts, stubApi, taskView, urls } from '../test/api'
+import { mockWidth, needsRow, openRow, posts, stubApi, taskView, urls } from '../test/api'
 import { REFRESH_EVENT } from '../format'
 
 // Answer controls on the Needs-you list card (E21). The desktop split shows the decision read-only.
@@ -23,6 +23,7 @@ it('test_controls_show_on_narrow_card', async () => {
   stubApi({ '/api/needs-you': [decisionRow], ...ON, ...decisionRoute(OPEN) })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   expect(await within(li).findByRole('form', { name: /answer/i })).toBeTruthy()
   expect(within(li).getByRole('button', { name: 'Send answer' })).toBeTruthy()
   // the plain how line is replaced by the controls' own hint: no duplicate (once the form reports it is live)
@@ -36,6 +37,7 @@ it('test_option_pick_and_send_posts_once', async () => {
       answered_via: 'Loopboard', answered_at: Math.floor(Date.now() / 1000) } })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const user = userEvent.setup()
   await user.click(await within(li).findByLabelText('b) JSON'))
   await user.click(within(li).getByRole('button', { name: 'Send answer' }))
@@ -53,6 +55,7 @@ it('test_answer_reloads_list_and_announces', async () => {
   window.addEventListener(REFRESH_EVENT, heard)
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const user = userEvent.setup()
   await user.click(await within(li).findByLabelText('b) JSON'))
   await user.click(within(li).getByRole('button', { name: 'Send answer' }))
@@ -81,6 +84,7 @@ it('test_switch_off_shows_no_controls', async () => {
   const f = stubApi({ '/api/needs-you': [decisionRow], '/api/health': { answer_enabled: false }, ...decisionRoute(OPEN) })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   await waitFor(() => expect(urls(f)).toContain('/api/health'))
   expect(within(li).queryByRole('button', { name: 'Send answer' })).toBeNull()
   expect(urls(f).some((u) => u.startsWith('/api/decisions/'))).toBe(false)
@@ -95,6 +99,7 @@ it('test_no_form_keeps_the_plain_how_line_and_copy', async () => {
   const f = stubApi({ '/api/needs-you': [{ ...decisionRow, decision: null }], ...ON })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   await waitFor(() => expect(li.querySelector('.how')).not.toBeNull())
   expect(urls(f).some((u) => u.startsWith('/api/decisions/'))).toBe(false)
   expect(li.querySelector('.how')!.textContent).toContain('Reply to your agent:')
@@ -127,6 +132,7 @@ it('test_reused_card_shows_a_fresh_form_for_the_new_reply_code', async () => {
       answered_by: 'owner', answered_via: 'Loopboard', answered_at: Math.floor(Date.now() / 1000) } } })
   render(<NeedsYou />)
   const first = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(first)
   const user = userEvent.setup()
   await user.click(await within(first).findByLabelText('b) JSON'))
   await user.click(within(first).getByRole('button', { name: 'Send answer' }))
@@ -148,7 +154,10 @@ it('test_option_click_keeps_selection', async () => {
   window.location.hash = '#/inbox/needs?sel=DEMO-2'
   render(<NeedsYou selected="DEMO-2" />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
+  // Answer opens the form and selects the row; a click on an option after that moves nothing
   const before = window.location.hash
+  expect(before).toContain('sel=DEMO-1')
   const option = await within(li).findByLabelText('b) JSON')
   fireEvent.click(option)
   expect(window.location.hash).toBe(before)
@@ -160,6 +169,7 @@ it('test_card_says_where_the_decision_was_asked', async () => {
     asked_in: { kind: 'orca_chat', name: 'Demo board' } } }], ...decisionRoute(OPEN) })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   expect(within(li).getAllByText('Asked in the Orca chat “Demo board”')).toHaveLength(1)
 })
 
@@ -168,5 +178,6 @@ it('test_card_with_no_known_place_shows_no_source_line', async () => {
   stubApi({ '/api/needs-you': [{ ...decisionRow, decision: OPEN }], ...decisionRoute(OPEN) })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   expect(within(li).queryByText(/^Asked (in|by)/)).toBeNull()
 })

@@ -326,6 +326,9 @@ Without `limit` the body is the bare array of all rows (MCP and older clients). 
 `{rows, total, to_answer}`: the page of rows in the same order, `total` every row, and `to_answer` the rows
 that are not `later` (the sidebar count, so a page of 1 gives it). Page `offset` by the rows already shown.
 The rows and their decisions come from one list read: one decisions query per 90 reply codes.
+`card` (task rows only) is the task the row's strip names: the open task its decision is linked to, else the row's own
+task, as `{key, title, links_summary, last_activity_at}` plus `pr_counts`, `agent_state` and `wait` when that task has
+them, each as on a [task card](#get-apiprojectsproject_keytasks). It comes from the tasks the list already loads.
 `context` is the task description or epic goal, unchanged (a Release row lists its items' titles). `auto` is true when the question was computed rather than
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
 `release` rows: `[{ref, title, url, project_key}]` of the merged-not-live links, oldest first.
@@ -475,6 +478,13 @@ waiting · 10 done`, issue #7); a source whose links share one state has no `sta
 you) counts as `needs_you`, read "needs you" and placed first; a source with such a link always carries `states`
 (`◎ 1 Orca link needs you`). `state` keeps its meaning for older readers and still says `blocked` for it. 200, 404 unknown
 project.
+
+Card facts ([design-task-page-f.md](design-task-page-f.md) § The board card): every task view (epic page, task page,
+tasks board) carries three facts about its live links, each absent when it has none. `pr_counts` is
+`{live, merged, you, checks, agent, draft}`, how many of its pull requests are in each state (merged and live; merged,
+not live; waiting on the owner; on CI; on an agent; a draft or with no known waiter), one closed without a merge left
+out. `last_change` is `{at, text}`, the link that moved last in plain words (`PR #12 merged`). `next_hint` is the next
+step the newest running Orca or Kanban link states.
 
 Heartbeat ([design-task-page-f.md](design-task-page-f.md) § The heartbeat marker): every task view (epic page,
 task page, tasks board) carries `agent_state` once a live `kanban` or `orca` link of the task carries a beat

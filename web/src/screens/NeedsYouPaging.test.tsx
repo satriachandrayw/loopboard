@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou, { NEEDS_PAGE } from './NeedsYou'
 import { resetAnswerFlag } from '../answerFlag'
 import { clearToken } from '../token'
-import { mockWidth, needsRow, stubApi, urls } from '../test/api'
+import { mockWidth, needsRow, openRow, stubApi, urls } from '../test/api'
 
 // Needs you reads one page of rows, each with its decision inline, so no card fetches its decision by code.
 const ON = { '/api/health': { answer_enabled: true } }
@@ -25,6 +25,7 @@ it('test_inline_decisions_need_no_per_card_read', async () => {
   const f = stubApi({ '/api/needs-you': [decideRow], ...ON })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   expect(await within(li).findByRole('form', { name: /answer/i })).toBeTruthy()
   expect(decisionCalls(f)).toEqual([])
 })
@@ -34,6 +35,7 @@ it('test_card_without_inline_decision_shows_copy_fallback', async () => {
   const f = stubApi({ '/api/needs-you': [needsRow('DEMO-2', 'decide', { decision: null })], ...ON })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-2')).closest('li')!
+  openRow(li)
   await waitFor(() => expect(li.querySelector('.how')).not.toBeNull())
   expect(within(li).queryByRole('form', { name: /answer/i })).toBeNull()
   expect(decisionCalls(f)).toEqual([])

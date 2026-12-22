@@ -1,3 +1,4 @@
+import { fireEvent, within } from '@testing-library/react'
 import { vi } from 'vitest'
 
 export const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
@@ -113,3 +114,9 @@ export const needsRow = (ref: string, ask_kind: string, extra: Record<string, un
   question: `Question ${ref}?`, answer_how: 'Reply to your agent:', reply_code: `go ${ref}`, context: `Context ${ref}.`,
   auto: false, missing_question: false, items: null, ...extra,
 })
+
+// Opens a Needs you row's answer part (design F: the form is behind the row's Answer, or Review on a Release row).
+export function openRow(li: HTMLElement): HTMLElement {
+  fireEvent.click(within(li).getByRole('button', { name: /^(Answer|Review)$/ }))
+  return li
+}

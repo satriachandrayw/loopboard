@@ -20,7 +20,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); window.location.hash = '' })
 
 const showEpic = () => render(<Card card={epic} nowSeconds={2000} onMove={() => {}} />)
 const showTask = () => render(<TaskCard task={taskView(7, 'review', { goal: GOAL }) as TaskView} nowSeconds={2000}
-  draggable={false} epicTitle={null} />)
+  draggable={false} />)
 
 it('test_card_goals_show_up_to_three_lines', () => {
   // One rule for both board cards: 3 lines, and no epic override cutting it back to 1.

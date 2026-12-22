@@ -6,7 +6,7 @@ import AnswerControls, { SEND_TIMEOUT_MS } from '../components/AnswerControls'
 import { act } from '@testing-library/react'
 import { resetAnswerFlag } from '../answerFlag'
 import { clearToken } from '../token'
-import { mockWidth, needsRow, PROJECTS, stubApi, urls } from '../test/api'
+import { mockWidth, needsRow, openRow, PROJECTS, stubApi, urls } from '../test/api'
 
 const ON = { '/api/health': { answer_enabled: true }, '/api/projects': PROJECTS }
 const OPEN = { id: 1, reply_code: 'DEMO-1', question: 'Which format?', status: 'open', task_key: 'DEMO-1',
@@ -59,6 +59,7 @@ it('test_answered_row_leaves_at_once_and_send_recovers_after_an_error', async ()
   } })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const user = userEvent.setup()
   await user.click(await within(li).findByLabelText('b) JSON'))
   await user.click(within(li).getByRole('button', { name: 'Send answer' }))
@@ -94,6 +95,7 @@ it('test_stalled_send_times_out_and_can_be_retried', async () => {
   stubApi({ '/api/needs-you': [decideRow], ...ON, 'POST /api/decisions/DEMO-1/answer': () => new Promise(() => {}) })
   render(<NeedsYou />)
   const li = (await screen.findByText('Title DEMO-1')).closest('li')!
+  openRow(li)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   await user.click(await within(li).findByLabelText('b) JSON'))
   await user.click(within(li).getByRole('button', { name: 'Send answer' }))

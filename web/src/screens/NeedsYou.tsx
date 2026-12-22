@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
-import AnswerBox, { ControlsHere, KIND_LABEL, KindLabel, Question } from '../components/AnswerBox'
+import { shortTime } from '../brief'
+import { cardMarker, prBarFromCounts } from '../cardFacts'
+import AgentMarker from '../components/AgentMarker'
+import AnswerBox, { ControlsHere, KIND_LABEL, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import AskedIn from '../components/AskedIn'
+import MiniPrBar from '../components/MiniPrBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { OPEN_AT_SOURCE } from '../decisionCopy'
-import { ageSince, announceChange, epicHref, REFRESH_EVENT, taskHref } from '../format'
+import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { selectedHref, sortOf } from '../inboxLinks'
 import { navHref } from '../nav'
@@ -71,9 +75,34 @@ interface RowProps {
 const isDecision = (r: NeedsYouRow) =>
   r.kind !== 'release' && !!r.reply_code && !(r.kind === 'task' && r.reasons.includes('awaiting your confirmation'))
 
+// The strip on top of a row (design F): the PR bar and title of the task it is about, how much of it is live, and its
+// agent's marker. An epic has neither; the Release row's bar is its merged work.
+function Strip({ row: r, href, n }: { row: NeedsYouRow; href: string | null; n: number }) {
+  const now = nowSeconds()
+  const release = r.kind === 'release'
+  const bar = release ? { segments: Array<'merged'>(n).fill('merged'), label: `0 of ${n} live` } : prBarFromCounts(r.card?.pr_counts)
+  // The Release row's title is `<project>: <n> merged, ...`; the count is its question line below.
+  const title = release ? `${r.title.split(': ')[0]} release` : r.card?.title ?? r.title
+  const sub = bar?.label ?? (r.kind === 'epic' ? 'epic' : null)
+  return (
+    <div className="nr-strip">
+      {bar && <MiniPrBar segments={bar.segments} />}
+      <span className="ti" title={title}>{href ? <a href={href}>{title}</a> : title}</span>
+      {sub && <span className="nr-live">{`· ${sub}`}</span>}
+      {r.card && <AgentMarker marker={cardMarker(r.card, now)} now={now} />}
+    </div>
+  )
+}
+
 function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
-  const [open, setOpen] = useState(false)
+  // Whether the answer part is open: his own choice, else the selected row's on a wide screen.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? selected
+  // Once opened it stays mounted (hidden), so what he typed is still there when he opens it again.
+  const [opened, setOpened] = useState(open)
+  if (open && !opened) setOpened(true)
   const [live, setLive] = useState(false)
+  const panelId = useId()
   // A Confirm done row (issue #36): with the nudge and the bump box on, it leads to the task page, whose box takes
   // what is missing (on a wide screen the split's task page). Switched off, the row is the one before.
   const confirmRow = r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
@@ -84,60 +113,78 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const noAgent = tell && confirmRow && !r.waiting_on?.startsWith('agent:')
   // Only the standard confirm line changes: a question of his own (a stored decide) keeps its reply line.
   const ask = noAgent && r.ask_kind === 'confirm' ? { ...r, answer_how: NUDGE.confirmNoAgent } : r
-  const age = ageSince(r.waiting_since)
   const hash = useHash()
   const href = wide ? selectedHref(r.ref, hash) : pageHref(r)
+  // The strip's title opens the task it names; on a wide screen it selects the row, like the rest of it.
+  const titleHref = !wide && r.card ? taskHref(r.card.key) : href
+  const show = () => { window.location.hash = selectedHref(r.ref, window.location.hash) }
   // Clicks on the answer controls (and any other control) never change the selection.
   const select = (e: MouseEvent) => {
     if (!wide || (e.target as HTMLElement).closest('a, button, input, label, textarea, select, fieldset')) return
-    window.location.hash = selectedHref(r.ref, window.location.hash)
+    show()
   }
+  const toggle = () => {
+    setChosen(!open)
+    if (!open && wide) show()
+  }
+  const release = r.kind === 'release'
   const n = r.items?.length ?? 0
   // The task the decision belongs to, when its row is the ask's own task (loopboard#58): several asks of one task
   // each list as a row, and this names the task they share.
   const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== r.ref ? r.decision.task_key : null
+  const at = r.decision?.asked_at ?? r.waiting_since
+  const when = at == null ? null : shortTime(at)
+  // Code, who asked and when; the Release row, how long its oldest work has waited.
+  const by = release ? ['Release', when && `oldest merged ${when}`]
+    : [isDecision(r) && r.decision ? r.reply_code : KIND_LABEL[r.ask_kind], r.decision?.asked_in?.name, when]
+  const rest = { ...ask, question: null, missing_question: false }
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
-      <div className="h">
-        <KindLabel kind={r.ask_kind} />
-        <span className="ti">{href ? <a href={href}>{r.title}</a> : r.title}</span>
-        {age && <span className="pill you">{age}</span>}
+      <Strip row={r} href={titleHref} n={n} />
+      <div className="nr-body">
+        <div className="nr-main">
+          <p className="nr-by">{by.filter(Boolean).join(' · ')}</p>
+          <Question ask={{ ...ask, question: release ? `${n} merged, waiting for the release` : ask.question }} how={confirmRow} />
+        </div>
+        {confirmRow
+          ? <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
+          : (
+            <button type="button" className="nr-btn" aria-expanded={open} aria-controls={panelId} onClick={toggle}>
+              {open ? 'Close' : release ? 'Review' : 'Answer'}
+            </button>
+          )}
       </div>
-      <div className="meta">
-        {r.kind === 'release' ? (
-          <><span className="src">{r.project_key}</span>{` ${n} merged, waiting for the release`}</>
-        ) : (
-          <><span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
-            {forTask && <>{' · for '}<a className="for-task" href={taskHref(forTask)}>{forTask}</a></>}</>
-        )}
-      </div>
-      {isDecision(r) ? (
-        <ControlsHere.Provider value={live}>
-          <Question ask={r}>
-            {r.context && <p className="ctx">{r.context}</p>}
-            {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
-            <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
-              onAnswered={() => onAnswered(r)} onLive={setLive} />
-          </Question>
-        </ControlsHere.Provider>
-      ) : (
-        <Question ask={ask}>{r.context && <p className="ctx">{r.context}</p>}</Question>
-      )}
-      {r.url && r.kind !== 'release' && (
-        <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
-      )}
-      {r.kind === 'task' && r.reasons.includes('awaiting your confirmation') && (
-        <div className="btns">
-          <button type="button" className="btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
-          {tell && !noAgent && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
+      {confirmRow && tell && !noAgent && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
+      {!confirmRow && (
+        <div id={panelId} className="nr-panel" hidden={!open}>
+          {opened && (
+            <>
+              {release && r.question && <p className="nr-ask">{r.question}</p>}
+              {!release && (
+                <p className="meta">
+                  <span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
+                  {forTask && <>{' · for '}<a className="for-task" href={taskHref(forTask)}>{forTask}</a></>}
+                </p>
+              )}
+              <ControlsHere.Provider value={live}>
+                <Question ask={rest}>
+                  {r.context && !release && <p className="ctx">{r.context}</p>}
+                  {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
+                  {isDecision(r) && (
+                    <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
+                      onAnswered={() => onAnswered(r)} onLive={setLive} />
+                  )}
+                </Question>
+              </ControlsHere.Provider>
+              {release && <ReleaseItems row={r} />}
+              {r.url && !release && (
+                <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
+              )}
+              {!wide && href && <a className="more" href={href}>Context and details ›</a>}
+            </>
+          )}
         </div>
       )}
-      {r.kind === 'release' ? (
-        <>
-          <button type="button" className="more" aria-expanded={open} onClick={() => setOpen(!open)}>Context and details ›</button>
-          {open && <ReleaseItems row={r} />}
-        </>
-      ) : !wide && href && <a className="more" href={href}>Context and details ›</a>}
     </li>
   )
 }

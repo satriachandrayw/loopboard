@@ -30,7 +30,7 @@ const AGENT_SOURCES = ['orca', 'kanban']
 
 // The agent marker the row can know without the task's links (a board view carries `links_summary` only): the
 // heartbeat state, else Running / Not running from its Orca and Kanban links, then a booked scheduled wait.
-function rowMarker(t: SignTask, now: number): Marker | null {
+export function rowMarker(t: Pick<SignTask, 'agent_state' | 'links_summary' | 'last_activity_at' | 'wait'>, now: number): Marker | null {
   let m = agentMarker([], t.agent_state, now)
   if (!m) {
     const agents = AGENT_SOURCES.map((s) => t.links_summary?.[s]).filter(Boolean)
@@ -108,6 +108,6 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   return null
 }
 
-// The kinds a board card shows as its sign: the others it already says in the same words (the On you and Stalled
-// flags, the confirm flag, the `Waiting:` line), so the card and the epic row agree without saying it twice.
-export const CARD_SIGN = new Set<SignKind>(['pending', 'quiet', 'working', 'note', 'not_working'])
+// The kinds a board card shows as its Next line: a message of his in flight. The others it says elsewhere (the needs
+// you chip, the marker, the Stalled flag, the `Waiting:` line), so the card and the epic row agree without repeats.
+export const CARD_SIGN = new Set<SignKind>(['pending', 'note'])

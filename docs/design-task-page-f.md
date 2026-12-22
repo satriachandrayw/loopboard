@@ -342,8 +342,8 @@ beats at least hourly and a running card with no beat for over an hour counts as
 
 Cards on the project Tasks board keep their width and columns. Top to bottom:
 
-1. **Top line:** the key in mono 12 px, a spacer, then a small amber dot only when the task waits on the owner
-   (`waits_on_you`), then the heartbeat marker (11 px).
+1. **Top line:** the key in mono 12 px, a spacer, then a small amber dot with `needs you` only when the task waits on
+   the owner (`waits_on_you`), then the heartbeat marker (11 px).
 2. **Title:** the summary, 14 px weight 500, two lines at most.
 3. **Goal:** the goal in 13 px muted text, up to 3 lines, with the whole goal on hover or long press. This is
    the card goal from #14, kept as it is. A task with no goal shows no goal line.
@@ -363,7 +363,8 @@ Each row has two parts:
 - **Task strip:** a grey strip with the task's PR bar, its short title in bold, `· <live>/<n> live`, and the
   heartbeat marker on the right.
 - **Body:** the code, asker and time in amber 12 px, the question in 15 px weight 600, and an `Answer` button
-  that opens the task at its question.
+  that opens the answer form inside the row, so several asks are answered one after the other without leaving the
+  list (loopboard#58). The strip's title opens the task page. A row that asks him to confirm keeps its `Confirm done`.
 
 The release roll-up row keeps its meaning. Its strip shows purple segments and `<project> release ·
 0 of <n> live`, its body reads `Release · oldest merged <date>` over `<n> merged, waiting for the release`,

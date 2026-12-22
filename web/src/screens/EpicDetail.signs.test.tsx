@@ -89,22 +89,23 @@ it('test_a_stalled_epic_with_no_stalled_task_keeps_its_flag', async () => {
   expect(document.querySelector('.epic-brief .eb-line')!.textContent).toContain('no task is stalled')
 })
 
-it('test_the_board_card_shows_the_same_sign_once', () => {
+it('test_the_board_card_says_the_same_thing_once', () => {
   const card = (i: number) => {
     const { container, unmount } = render(<TaskCard task={tasks[i] as unknown as TaskView} nowSeconds={NOW} draggable={false} />)
-    const out = { signs: [...container.querySelectorAll('.row-sign')].map((s) => s.textContent), text: container.textContent }
+    const text = (sel: string) => container.querySelector(sel)?.textContent ?? null
+    const out = { sign: text('.row-sign'), marker: text('.top .marker'), you: text('.you-chip'), next: container.querySelectorAll('.fact dd')[1].textContent,
+      flags: [...container.querySelectorAll('.flag')].map((f) => f.textContent) }
     unmount()
     return out
   }
-  // the agent and note signs the card had no words for
-  expect(card(3).signs).toEqual(['Working · Coder'])
-  expect(card(5).signs).toEqual(['Queued for Hermes'])
-  expect(card(6).signs).toEqual(['Delivered to Coder · 6m'])
-  // the others it already says in the same words: never twice
-  for (const [i, word] of [[1, 'Stalled'], [2, 'On you'], [4, 'Waiting: the nightly build'], [7, 'awaiting your confirmation']] as const) {
-    const c = card(i)
-    expect(c.signs).toEqual([])
-    expect(c.text).toContain(word)
-  }
-  expect(card(0).signs).toEqual([])
+  const none = { sign: null, marker: null, you: null, flags: [] }
+  expect(card(0)).toEqual({ ...none, next: 'Coder holds the next step' })
+  expect(card(1)).toEqual({ ...none, next: 'Coder holds the next step', flags: ['Stalled'] })
+  expect(card(2)).toEqual({ ...none, next: 'You answer its question', you: 'needs you' })
+  expect(card(3)).toEqual({ ...none, next: 'Coder is working on it', marker: 'Working' })
+  expect(card(4)).toEqual({ ...none, next: expect.stringMatching(/^Waiting: the nightly build · next check/), marker: 'Waiting' })
+  // a message of his in flight is the Next line, in the epic row's words
+  expect(card(5)).toEqual({ ...none, next: 'Queued for Hermes', sign: 'Queued for Hermes' })
+  expect(card(6)).toEqual({ ...none, next: 'Delivered to Coder · 6m', sign: 'Delivered to Coder · 6m' })
+  expect(card(7)).toEqual({ ...none, next: 'You confirm it is done', you: 'needs you' })
 })

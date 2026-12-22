@@ -236,7 +236,6 @@ html, body, .app { touch-action: manipulation; }
 .marker.note-queued .marker-dot { border: 1.5px dashed var(--acc); }
 .marker.note-delivered { color: var(--acc); }
 .marker.note-delivered .marker-dot { background: var(--acc); }
-.task-card .w .marker.row-sign { font-size: 11px; }
 .wait-human { color: var(--you); font-weight: 600; }
 .wait-agent { color: var(--agent); }
 .wait-source, .wait-parked, .wait-done, .wait-quiet { color: var(--mute); }
@@ -282,17 +281,9 @@ html, body, .app { touch-action: manipulation; }
 .empty-cell { color: var(--dim); font-size: 11px; text-align: center; padding: 10px 0; }
 .typ { font-size: 10px; padding: 1px 5px; border-radius: 5px; background: var(--tint-green); color: var(--green); }
 .typ.bug { background: var(--tint-red); color: var(--red); }
-.task-card .links { font-size: 10.5px; color: var(--mute); margin-top: 2px; }
 .task-card .ti { margin-bottom: 2px; }
-/* The decision a task waits on the owner for (#35): the code and the count on one line, the question cut at two. */
-.task-card .dec-ask { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin: 4px 0 0; font-size: 12px; line-height: 1.35; }
-.task-card .dec-code { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.task-card .dec-more { font-size: 11px; color: var(--mute); }
-.task-card .dec-q { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
-  line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* Tasks board card: key, coloured type and priority icons, 2-line title, goal, epic chip,
-   soft label pills, owner and the flags that are set. Amber is only ever the `On you` flag. */
+/* Board cards. The epic card: key, coloured icons, 2-line title, goal, chips, owner and the flags that are set. The
+   task card (.f-card, design F) keeps the title and goal rules and adds its own at the end of this file. */
 .task-card .top { gap: 6px; }
 .task-card .key { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .task-card .typ { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
@@ -758,3 +749,57 @@ table.t a { color: var(--text); }
 .eb-path .tp-crumbs a { color: inherit; }
 .eb-path .tp-proj { color: var(--td-blue, #2563eb); }
 .epic-detail .tp-crumbs .tp-proj { color: var(--td-blue, #2563eb); }
+
+/* Design F's board card and Needs you row (docs/design-task-page-f.md). Amber is only ever "waiting on you". */
+.f-card, .card.ask { --td-blue: #2563eb; --td-purple: #7c3aed; }
+.dark .f-card, .dark .card.ask { --td-blue: #60a5fa; --td-purple: #a78bfa; }
+.mini-bar { display: flex; gap: 2px; width: 84px; height: 7px; flex: 0 1 84px; min-width: 40px; }
+.mini-bar i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--tone, var(--line)); }
+
+.task-card.f-card { padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; }
+.task-card.f-card .top { flex-wrap: wrap; gap: 2px 8px; }
+.f-card .key { white-space: nowrap; }
+.f-card .top-r { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.f-card .marker { font-size: 11px; }
+.you-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--you); white-space: nowrap; }
+.you-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
+.task-card.f-card .ti { margin: 5px 0 0; }
+.task-card.f-card .goal { font-size: 13px; }
+.card-facts { display: grid; gap: 3px; margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; }
+.card-facts .fact { display: grid; grid-template-columns: 42px minmax(0, 1fr); }
+.card-facts dt { color: var(--mute); font-weight: 500; }
+.card-facts dd { margin: 0; min-width: 0; color: var(--text); }
+.fact-prs { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.fact-line { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fact-line b { font-weight: 700; }
+.next-you b { color: var(--you); }
+.next-quiet { color: var(--mute); }
+.f-card .foot { gap: 6px; }
+.f-card .flag { margin-top: 0; font-size: 11px; }
+.card-facts .row-sign.marker { display: block; font-size: inherit; font-weight: 500; }
+.card-facts .row-sign .marker-dot { display: inline-block; margin-right: 6px; }
+.board-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 12px 16px 16px; font-size: 12px; color: var(--mute); }
+.board-legend .marker { white-space: normal; }
+
+/* A Needs you row: a grey strip naming the task, then the question with its button; Answer opens the form in place. */
+.list .card.ask { padding: 0; border-radius: 10px; overflow: hidden; }
+.nr-strip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 12px; background: var(--muted); font-size: 13px; }
+.nr-strip .mini-bar { width: 56px; flex: none; }
+.card.ask .nr-strip .ti { display: block; flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 13px; font-weight: 700; }
+.nr-strip .ti a { color: var(--text); }
+.nr-live { flex: none; color: var(--mute); }
+.nr-strip .marker { margin-left: auto; flex: none; font-size: 12px; }
+.nr-body { display: flex; align-items: center; gap: 12px; padding: 10px 12px 12px; }
+.nr-main { flex: 1; min-width: 0; }
+.nr-by { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--you); overflow-wrap: anywhere; }
+.card.ask .nr-main .q { margin: 2px 0 0; font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
+.card.ask .q::before { content: none; }
+.nr-btn { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--you); border-radius: 8px; background: var(--tint-you);
+  color: var(--you); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.nr-btn[aria-expanded='true'] { border-color: var(--line); background: var(--panel); color: var(--mute); }
+.nr-btn:disabled { opacity: .5; cursor: default; }
+.nr-panel { padding: 8px 12px 12px; border-top: 1px solid var(--line); }
+.nr-panel .meta { margin: 0; }
+.nr-ask { margin: 0; font-size: 14px; font-weight: 600; }
+.card.ask > .confirm-tell { margin: 0 12px 12px; }

@@ -88,6 +88,10 @@ export interface AnswerAt {
   url: string | null
 }
 
+// The task a Needs you row's strip names: the card its decision is about, else the row's own task.
+export type NeedsYouCard = { key: string; title: string } &
+  Pick<TaskView, 'links_summary' | 'last_activity_at' | 'pr_counts' | 'agent_state' | 'wait'>
+
 export interface NeedsYouRow extends Ask {
   kind: 'epic' | 'task' | 'release'
   id: number
@@ -104,6 +108,8 @@ export interface NeedsYouRow extends Ask {
   // The decision view of reply_code: `decision: Decision | null`, inline from Needs you (null when the code has
   // no decision). Optional here so older fixtures and bare-array servers still type-check.
   decision?: Decision | null
+  // Task rows only; absent from older servers.
+  card?: NeedsYouCard
 }
 
 // One page of /api/needs-you?limit=&offset=: `total` is every row, `to_answer` the rows not `later` (sidebar count).
@@ -316,7 +322,15 @@ export interface TaskView {
   // The epic read only (issue #40): when an open task of an open epic last made real progress, set when that is
   // longer ago than the status page's forgotten window; absent otherwise.
   no_progress_since?: number
+  // Its linked work's facts (design F § The board card), each absent when it has none: its pull requests by state, the
+  // link that moved last, and the running agent's own next step.
+  pr_counts?: PrCounts
+  last_change?: { at: number; text: string }
+  next_hint?: string
 }
+
+// How many of a task's pull requests are in each state of its PR bar.
+export type PrCounts = Record<'live' | 'merged' | 'you' | 'checks' | 'agent' | 'draft', number>
 
 // `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
 export interface TaskNote {

@@ -5,7 +5,7 @@ import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
 import { usePhoneView } from '../boardList'
 import { TasksList, ViewSwitch } from '../components/BoardList'
-import TaskCard from '../components/TaskCard'
+import TaskCard, { MarkerLegend } from '../components/TaskCard'
 import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { FileText } from 'lucide-react'
@@ -148,8 +148,8 @@ export default function TasksBoard() {
     ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
     : 0
   const backlog = lanes.reduce((n, l) => n + TASK_COLUMNS.reduce((m, [c]) => m + matching(l, c).filter((t) => t.in_backlog).length, 0), 0)
-  const card = (t: TaskView, epicTitle: string | null) => (
-    <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} epicTitle={epicTitle} />
+  const card = (t: TaskView) => (
+    <TaskCard key={t.key} task={t} nowSeconds={now} draggable={Object.keys(t.links_summary).length === 0} />
   )
 
   return (
@@ -236,11 +236,12 @@ export default function TasksBoard() {
               return (
                 <section key={laneId(lane)}>
                   <h3 className="plane">{lane.epic ? `${lane.epic.key} · ${lane.epic.title}` : 'No epic'}</h3>
-                  {tasks.map((t) => card(t, lane.epic?.title ?? null))}
+                  {tasks.map(card)}
                 </section>
               )
             })}
           </div>
+          <MarkerLegend />
         </>
       ) : (
         <>
@@ -260,7 +261,7 @@ export default function TasksBoard() {
                       return (
                         <div key={c} className="column lanecol" data-column={c}
                           onDragOver={(e) => e.preventDefault()} onDrop={dropOn(c)}>
-                          {tasks.length ? tasks.map((t) => card(t, lane.epic?.title ?? null)) : <p className="empty-cell">—</p>}
+                          {tasks.length ? tasks.map(card) : <p className="empty-cell">—</p>}
                         </div>
                       )
                     })}
@@ -269,6 +270,7 @@ export default function TasksBoard() {
               </section>
             )
           })}
+          {lanes.length > 0 && <MarkerLegend />}
         </>
       )}
       {adding && (

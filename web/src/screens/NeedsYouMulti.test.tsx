@@ -1,4 +1,5 @@
-// Several open asks of one task in Needs you (loopboard#58): each ask lists as its own row with its own form, names
+// Several open asks of one task in Needs you (loopboard#58): each ask lists as its own row with its own form
+// behind Answer, names
 // the task they share, and two answers in a row both land, each with its own answer.
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou from './NeedsYou'
 import { resetAnswerFlag } from '../answerFlag'
 import { clearToken } from '../token'
-import { mockWidth, needsRow, posts, stubApi, taskView } from '../test/api'
+import { mockWidth, needsRow, openRow, posts, stubApi, taskView } from '../test/api'
 
 beforeEach(() => { clearToken(); resetAnswerFlag() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -31,6 +32,8 @@ for (const width of [390, 1133]) {
         updated_at: 1, links: [], events: [], ask: null } })
     render(<NeedsYou />)
     await screen.findByText('Title DEMO-21')
+    // one tap opens a row's form in place; opening the next leaves it open (on a wide screen the first is selected)
+    for (const ref of ['DEMO-21', 'DEMO-22', 'DEMO-23']) if (within(li(ref)).queryByRole('button', { name: 'Answer' })) openRow(li(ref))
     await waitFor(() => expect(document.querySelectorAll('.card.ask form.answer-form')).toHaveLength(3))
     for (const ref of ['DEMO-21', 'DEMO-22', 'DEMO-23']) {
       const card = li(ref)
@@ -52,6 +55,7 @@ it('test_two_answers_in_a_row_in_needs_you_both_land', async () => {
   render(<NeedsYou />)
   const user = userEvent.setup()
   await screen.findByText('Title DEMO-22')
+  for (const ref of ['DEMO-21', 'DEMO-22', 'DEMO-23']) openRow(li(ref))
   await waitFor(() => expect(document.querySelectorAll('form.answer-form')).toHaveLength(3))
   await user.click(within(li('DEMO-22')).getByLabelText('a) Yes'))
   await user.click(within(li('DEMO-22')).getByRole('button', { name: 'Send answer' }))

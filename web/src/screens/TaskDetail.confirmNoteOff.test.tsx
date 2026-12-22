@@ -2,6 +2,7 @@
 // lacks `nudge_enabled` or `bump_enabled`, the task page and the Needs you row render exactly as on `main`. The
 // snapshot file was recorded by running this same file on `main`, so a change to these pages while switched off fails.
 // Re-recorded with loopboard#55, which moves the task's actions and details onto the page whatever the switches say.
+// The rows were re-recorded with design F's Needs you row (loopboard#18); the pages did not move.
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import NeedsYou from './NeedsYou'

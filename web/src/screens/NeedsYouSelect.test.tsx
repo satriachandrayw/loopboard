@@ -32,7 +32,7 @@ it('test_selecting_a_row_keeps_the_sort_and_the_project', async () => {
   for (const ref of ['DEMO-2', 'DEMO-1', 'DEMO-3']) {
     // a click on the row (not on its link or a control) selects it
     const card = screen.getAllByText('Title ' + ref)[0].closest('li')!
-    await userEvent.click(card.querySelector('.meta')!)
+    await userEvent.click(card.querySelector('.nr-by')!)
     expect(Object.fromEntries(query())).toEqual({ project: 'DEMO', tab: 'needs', sel: ref, sort: 'newest' })
     rerender(<NeedsYou selected={ref} />)
   }
@@ -49,7 +49,7 @@ it('test_the_default_order_adds_no_sort_word_to_a_selection', async () => {
   stubApi(ON)
   render(<NeedsYou />)
   await screen.findAllByText('Title DEMO-2')
-  await userEvent.click(screen.getAllByText('Title DEMO-2')[0].closest('li')!.querySelector('.meta')!)
+  await userEvent.click(screen.getAllByText('Title DEMO-2')[0].closest('li')!.querySelector('.nr-by')!)
   expect(window.location.hash).toBe('#/inbox?tab=needs&sel=DEMO-2')
 })
 

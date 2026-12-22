@@ -70,5 +70,10 @@ async def test_switched_off_responses_match_main(make_app, client_for):
     got = await switched_off(make_app, client_for)
     if os.environ.get("LOOPBOARD_WRITE_GOLDEN") == "1":
         GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=False) + "\n")
+    # A Needs you task row's `card` came later (design F, tests/test_card_facts.py) and has nothing to do with the note.
+    for run in got.values():
+        for r in run["before"]["needs-you"] + run["after"]["needs-you"]:
+            assert ("card" in r) == (r["kind"] == "task")
+            r.pop("card", None)
     # byte for byte, key order included
     assert json.dumps(got, indent=1) + "\n" == GOLDEN.read_text()

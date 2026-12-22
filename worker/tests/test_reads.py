@@ -170,7 +170,7 @@ async def test_needs_you_groups_by_answer_kind_oldest_first(repo):
     assert by["DEMO-3"]["reasons"] == ["waiting on you", "blocked: needs your input"]
     assert by["DEMO-1"]["reasons"] == ["waiting on you"]
     for r in rows:
-        assert set(r) == ROW_KEYS, r["ref"]
+        assert set(r) == ROW_KEYS | ({"card"} if r["kind"] == "task" else set()), r["ref"]
 
 
 ROW_KEYS = {"kind", "id", "ref", "title", "project_key", "epic_key", "url", "waiting_on", "waiting_since", "reasons",

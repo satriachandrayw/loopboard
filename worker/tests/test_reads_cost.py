@@ -195,6 +195,11 @@ async def test_reads_match_the_output_before_the_cost_cut(make_app, client_for):
     golden = json.loads(GOLDEN.read_text())
     assert list(out) == list(golden)
     for url in CASES:
+        # A Needs you task row's `card` came later (design F, tests/test_card_facts.py); the rest is as it was.
+        if url.startswith("/api/needs-you"):
+            for r in out[url]["rows"] if "limit=" in url else out[url]:
+                assert ("card" in r) == (r["kind"] == "task")
+                r.pop("card", None)
         # key order too: json.dumps without sort_keys
         assert json.dumps(out[url]) == json.dumps(golden[url]), url
 

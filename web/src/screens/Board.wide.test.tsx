@@ -6,6 +6,7 @@ import { board, epicCard, mockWidth, PROJECTS, stubApi, taskView, tasksBoard } f
 
 // Wide screens keep the columns (#52): the phone list must leave the iPad (1133) and desktop (1440) boards exactly
 // as they were. The snapshots were recorded on the base before the list was added; any change to them fails here.
+// The task board's two were re-recorded with design F's cards (loopboard#18); the epics board's did not move.
 const NOW = 1_800_000_000
 
 beforeEach(() => {
