@@ -603,7 +603,7 @@ route`, exit 1), matching the whole path and every query value:
 | `/api/companies/<id>/agents` | none | agent names for assignees |
 | `/api/issues/<id>/activity` | none | back-fill of an issue first seen through an update |
 | `/api/companies/<id>/execution-workspaces` | `projectId=<project id>`, `status=active` | only with `[paperclip.projects]`: which issue each open workspace was made for |
-| `/api/companies/<id>/issues/chat-bootstrap` | `ids=<1 to 10 issue ids>` | only with `[paperclip] send_body`: the issues' descriptions |
+| `/api/companies/<id>/issues/chat-bootstrap` | `ids=<1 to 10 issue ids>` | only with `[paperclip] send_body` (the issues' descriptions) or `project_only` (the issues' projects) |
 
 The company issue list, the bare issue route, recovery actions, heartbeat context and any
 `breakGlass` query are never called: the issue routes can run recovery revalidation, which writes.
@@ -644,6 +644,14 @@ active workspaces are read because a project's full list keeps every archived on
 thousands of rows and megabytes per call). An issue files under the company key until a run sees its
 workspace active, so an issue that was never started, or whose workspace closed before any run saw it,
 stays there.
+
+**A company with private work.** To show only some projects of a company, list its id in `[paperclip] project_only`
+instead of `[paperclip.companies]`. An issue of such a company is sent only when its Paperclip project is in
+`[paperclip.projects]`. Every run asks Paperclip for the project of each issue it would send (the chat bootstrap
+route, 10 issues per call), so nothing rests on what the feed or an older run said; an issue whose project is unknown,
+unmapped or hidden from the key stays out. The company's approvals name no project and are never read. The summary
+line counts what stayed out as `left_out`, without titles. An issue already on the board that later moves to an unmapped
+project gets no more updates, and its last state stays on the board.
 
 | Paperclip status | Column | waiting_on |
 |---|---|---|
@@ -861,6 +869,9 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   read.
 - `[paperclip.projects]` (optional): Paperclip project id (lowercase) to project key; it wins over the
   company key for that project's issues (see Per-project keys).
+- `[paperclip] project_only` (optional): company ids of which only the issues in a mapped project are sent (see A
+  company with private work). It needs `[paperclip.projects]`, and such a company must not be in
+  `[paperclip.companies]`: a connector older than this key then sends nothing of it, instead of everything.
 
 ```toml
 [orca]

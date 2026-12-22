@@ -48,9 +48,9 @@ ROUTES: tuple[tuple[re.Pattern, dict[str, set[str] | re.Pattern], set[str]], ...
     # status=active: a project's full list holds every archived workspace too (thousands of rows, MBs).
     (re.compile(rf"/api/companies/{UUID}/execution-workspaces"), {"projectId": re.compile(UUID), "status": {"active"}},
      {"projectId", "status"}),
-    # Only with `send_body`: the one route that carries an issue's description and only reads. It says so in the
-    # server's source and skips the two writes the other issue reads make (recovery revalidation, the run
-    # backfill). Its comments, runs and activity are never read here.
+    # Only with `send_body` or `project_only`: the one route that carries an issue's description and project and
+    # only reads. It says so in the server's source and skips the two writes the other issue reads make (recovery
+    # revalidation, the run backfill). Its comments, runs and activity are never read here.
     (re.compile(rf"/api/companies/{UUID}/issues/chat-bootstrap"),
      {"ids": re.compile(rf"{UUID}(?:,{UUID}){{0,{TEXT_IDS - 1}}}")}, {"ids"}),
 )
@@ -289,9 +289,9 @@ def _apply(issue: dict, r: dict) -> None:
         issue["closed_at"] = at if status in CLOSED else None
 
 
-def _read_texts(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, str]:
-    """`(company id, issue id)` pairs -> each issue's description. An issue the key cannot see is left out."""
-    texts: dict[str, str] = {}
+def _read_issues(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, dict]:
+    """`(company id, issue id)` pairs -> each issue as Paperclip has it. An issue the key cannot see is left out."""
+    found: dict[str, dict] = {}
     by_company: dict[str, list[str]] = {}
     for cid, uid in wanted:
         by_company.setdefault(cid, []).append(uid)
@@ -304,16 +304,19 @@ def _read_texts(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, str]:
                 if not isinstance(issue, dict) or issue.get("id") not in part \
                         or not isinstance(issue.get("description"), str | None):
                     raise SourceError("unexpected Paperclip response (chat bootstrap)")
-                texts[issue["id"]] = clean_body(issue.get("description"))
-    return texts
+                found[issue["id"]] = issue
+    return found
 
 
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
             closed_days: int, now: int, state: dict, approval_url: str | None = None,
-            projects: dict | None = None, send_body: bool = False) -> Result:
+            projects: dict | None = None, project_only=(), send_body: bool = False) -> Result:
     """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
     to a key that wins over its company's. An issue's project comes from the workspace made for it, or
     from an `issue.updated` row that moved it; until then it files under the company key.
+    `project_only` lists companies that have no key of their own because the rest of their work is private: an
+    issue of theirs is sent only when Paperclip itself, asked in this run, says it is in a mapped project, and
+    their approvals (which name no project) are never read.
     `send_body` sends each issue's description once, and again after an edit: a payload without text keeps the text
     the Worker has, so the state only remembers that it was read."""
     get = guarded(get)
@@ -330,7 +333,8 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     names: dict[str, str] = {}
     open_approvals: dict[str, dict] = {}
 
-    for cid, key in companies.items():
+    for cid in [*companies, *project_only]:
+        key = companies.get(cid)  # None: a project_only company
         base = f"/api/companies/{cid}"
         rows = _list(get(base + "/activity", {"limit": str(LIMIT), "entityType": "issue"}), "activity")
         seen = seen_by_company.get(cid) or {}
@@ -341,7 +345,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
                  or (_epoch(r.get("createdAt")) == last_at and r.get("id") not in last_ids)]
         if last_at is not None and len(rows) >= LIMIT and _epoch(rows[-1].get("createdAt")) > last_at:
             gap = True
-            stats["gap_companies"].append(key)
+            stats["gap_companies"].append(key or cid)
         stats["activity_rows"] += len(fresh)
         for r in sorted(fresh, key=lambda r: _epoch(r.get("createdAt"))):
             if r.get("entityType") != "issue" or not isinstance(r.get("entityId"), str):
@@ -349,9 +353,10 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             uid = r["entityId"]
             known = issues.get(uid)
             if r.get("action") == "issue.created":
-                day = _iso(_epoch(r["createdAt"]))[:10]
-                per_day = stats["new_issues_per_day"].setdefault(key, {})
-                per_day[day] = per_day.get(day, 0) + 1
+                if key is not None:
+                    day = _iso(_epoch(r["createdAt"]))[:10]
+                    per_day = stats["new_issues_per_day"].setdefault(key, {})
+                    per_day[day] = per_day.get(day, 0) + 1
                 if known is None:
                     known = issues[uid] = {"company_id": cid}
             if known is None:
@@ -372,6 +377,8 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         for a in _list(get(base + "/agents", {}), "agents"):
             if isinstance(a.get("id"), str) and isinstance(a.get("name"), str):
                 names[a["id"]] = _name(a["name"])
+        if key is None:
+            continue
         for a in _list(get(base + "/approvals", {"status": "pending"}), "approvals"):
             if isinstance(a.get("id"), str) and a.get("status") == "pending":
                 open_approvals[a["id"]] = {**a, "_company": cid}
@@ -397,20 +404,40 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         for r in sorted(rows, key=lambda r: _epoch(r.get("createdAt"))):
             _apply(issue, r)
 
+    def recent(i: dict) -> bool:
+        return (i.get("status") or "todo") not in CLOSED or (i.get("closed_at") or 0) >= now - closed_days * 86400
+
+    # Asked again every run, never remembered: a move the feed's gap swallowed must not send a private issue.
+    asked = [(i["company_id"], uid) for uid, i in issues.items()
+             if i.get("company_id") in project_only and i.get("created_seen") and i.get("identifier") and recent(i)]
+    private = _read_issues(get, asked)
+    if project_only:
+        stats["left_out"] = 0
+
     items: list[Item] = []
     sent: list[tuple[str, dict, Item]] = []
     extra = set(extra or ())
     for uid, i in sorted(issues.items(), key=lambda kv: (kv[1].get("identifier") or "", kv[0])):
-        key = companies.get(i.get("company_id"))
-        if key is None or i.get("routine") or not i.get("created_seen") or not i.get("identifier"):
+        cid = i.get("company_id")
+        if cid not in companies and cid not in project_only:
             continue
-        key = projects.get(i.get("project_id") or issue_projects.get(uid)) or key
+        if i.get("routine") or not i.get("created_seen") or not i.get("identifier"):
+            continue
+        if cid in project_only:
+            if not recent(i):
+                continue
+            key = projects.get(private.get(uid, {}).get("projectId"))
+            if key is None:
+                stats["left_out"] += 1
+                continue
+        else:
+            key = projects.get(i.get("project_id") or issue_projects.get(uid)) or companies[cid]
         if scope == "v1" and i["identifier"] not in extra and not i.get("blocked_seen"):
             continue
         status = i.get("status") or "todo"
         if status not in CATEGORY:
             raise SourceError(f"unknown status: {status}")
-        if status in CLOSED and (i.get("closed_at") or 0) < now - closed_days * 86400:
+        if not recent(i):
             continue
         ident = i["identifier"]
         agent = i.get("assignee_agent_id")
@@ -431,12 +458,14 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         due = [(uid, i, item) for uid, i, item in sent if not i.get("text_read")]
         due.sort(key=lambda x: x[1].get("status") in CLOSED)  # open issues first
         due = due[:TEXT_MAX]
-        texts = _read_texts(get, [(i["company_id"], uid) for uid, i, _ in due])
+        read = private | _read_issues(get, [(i["company_id"], uid) for uid, i, _ in due if uid not in private])
+        texts = 0
         for uid, i, item in due:
-            if uid in texts:
-                item.body = texts[uid]
+            if uid in read:
+                item.body = clean_body(read[uid].get("description"))
                 i["text_read"] = True
-        stats["texts"] = len(texts)
+                texts += 1
+        stats["texts"] = texts
 
     for aid, a in sorted(open_approvals.items()):
         key = companies[a["_company"]]

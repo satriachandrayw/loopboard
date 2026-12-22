@@ -491,7 +491,110 @@ def test_an_unexpected_text_answer_fails_the_run(answer):
         collect(lambda p, q: answer if p == BOOT else board(p, q), send_body=True)
 
 
+# --- project_only: a company whose other work is private ---
+
+class Private(Board):
+    """A Board whose chat bootstrap also says which project each issue is in (`where`: issue number -> project)."""
+
+    def __init__(self, rows, where, texts=None):
+        super().__init__(rows, texts or {n: f"Text {n}." for n in where})
+        self.where, self.paths = {iid(n): p for n, p in where.items()}, []
+
+    def __call__(self, path, query):
+        self.paths.append(path)
+        data = super().__call__(path, query)
+        if path == BOOT:
+            for row in data["items"]:
+                row["issue"]["projectId"] = self.where[row["issue"]["id"]]
+        return data
+
+
+def private(board, state=None, **over):
+    return collect(board, state=state, **{"companies": {}, "project_only": [C], "projects": {P: "WEB"}, **over})
+
+
+def test_project_only_sends_only_the_mapped_projects_issues():
+    board = Private([created(1), created(2, title="SECRET-CLIENT"), created(3, title="SECRET-NONE")], {1: P, 2: P2, 3: None})
+    r = private(board)
+    assert {k: i.project_key for k, i in by_id(r).items()} == {"OPS-1": "WEB"}
+    assert r.stats["left_out"] == 2 and r.stats["new_issues_per_day"] == {}
+    assert "SECRET" not in json.dumps([i.to_payload() for i in r.items]) + json.dumps(r.stats)
+    assert by_id(r)["OPS-1"].body is None  # its text goes only with send_body
+
+
+def test_project_only_leaves_out_an_issue_whose_project_the_key_cannot_see():
+    board = Private([created(1), created(2)], {1: P})
+    r = private(board)
+    assert list(by_id(r)) == ["OPS-1"] and r.stats["left_out"] == 1
+
+
+def test_project_only_asks_again_every_run_so_a_missed_move_is_not_sent():
+    board = Private([created(1)], {1: P})
+    first = private(board)
+    board.where[iid(1)] = P2  # moved, and the feed never showed it
+    assert by_id(private(board, state=first.state)) == {}
+
+
+def test_project_only_does_not_trust_an_old_state_or_the_feed_for_the_project():
+    state = collect(Board([created(1), created(2)], {})).state  # synced whole before it became project_only
+    state["issue_projects"] = {iid(1): P}
+    state["issues"][iid(2)]["project_id"] = P
+    assert by_id(private(Private([], {1: P2, 2: P2}), state=state)) == {}
+
+
+def test_project_only_never_reads_or_sends_approvals():
+    state = {"approvals": {"a0000001-0000-4000-8000-00000000d001": {"company_id": C, "title": "SECRET", "last_activity_at": 1}}}
+    board = Private([created(1)], {1: P})
+    r = private(board, state=state)
+    assert not [p for p in board.paths if p.endswith(("/approvals", "/execution-workspaces"))]
+    assert list(by_id(r)) == ["OPS-1"] and r.state["approvals"] == {}
+
+
+def test_project_only_skips_old_closed_issues_without_asking():
+    board = Private([created(1, at="2026-11-01T08:00:00.000Z", status="done"), created(2)], {2: P})
+    r = private(board)
+    assert board.asked == [[iid(2)]] and r.stats["left_out"] == 0
+
+
+def test_project_only_sends_text_with_one_read():
+    board = Private([created(1), created(2)], {1: P, 2: P2})
+    r = private(board, send_body=True)
+    assert by_id(r)["OPS-1"].body == "Text 1." and len(board.asked) == 1 and r.stats["texts"] == 1
+    assert by_id(private(board, state=r.state, send_body=True))["OPS-1"].body is None
+
+
+def test_project_only_leaves_other_companies_as_they_were():
+    def get(path, query):
+        return Private([], {})(path, query) if OTHER in path else Recorder()(path, query)
+    r = collect(get, project_only=[OTHER], projects={})
+    assert [i.to_payload() for i in r.items] == [i.to_payload() for i in collect().items]
+
+
 # --- CLI ---
+
+def test_cli_project_only_counts_what_it_left_out(tmp_path, capsys):
+    p = cfg(tmp_path, project_only=[C])
+    p.write_text(p.read_text().split("[paperclip.companies]")[0] + f'[paperclip.projects]\n"{P}" = "WEB"\n')
+    post = Poster()
+    board = Private([created(1), created(2, title="SECRET-CLIENT")], {1: P, 2: P2})
+    code, out, _ = run(tmp_path, capsys, get=board, post=post, config=p)
+    assert code == 0, out
+    assert (summary(out)["by_project"], summary(out)["left_out"]) == ({"WEB": 1}, 1)
+    assert "SECRET" not in out + json.dumps([c[1] for c in post.calls])
+
+
+@pytest.mark.parametrize("only,projects,msg", [
+    ([C], True, "a project_only company must not be in [paperclip.companies] too"),
+    ([OTHER], False, "project_only needs [paperclip.projects]"),
+    (["x"], True, "project_only must be a list of lowercase company ids"),
+    (OTHER, True, "project_only must be a list of lowercase company ids")])
+def test_bad_project_only_is_a_config_error(tmp_path, capsys, only, projects, msg):
+    p = cfg(tmp_path, project_only=only)
+    if projects:
+        p.write_text(p.read_text() + f'[paperclip.projects]\n"{P}" = "WEB"\n')
+    code, out, _ = run(tmp_path, capsys, "--dry-run", "--replay", str(FIX), config=p, env={})
+    assert code == 2 and msg in summary(out)["error"]
+
 
 def test_cli_sends_the_text_once_and_a_dry_run_marks_nothing(tmp_path, capsys):
     board, post, config = Board([created(1)], {1: "One."}), Poster(), cfg(tmp_path, send_body=True)

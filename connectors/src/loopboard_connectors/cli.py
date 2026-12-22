@@ -664,9 +664,16 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
             isinstance(k, str) and _UUID.fullmatch(k) and isinstance(v, str) and _PROJECT.match(v)
             for k, v in projects.items()):
         raise ConfigError("[paperclip.projects] must map lowercase Paperclip project ids to project keys")
+    only = pcfg.get("project_only", [])
+    if not isinstance(only, list) or not all(isinstance(x, str) and _UUID.fullmatch(x) for x in only):
+        raise ConfigError("[paperclip] project_only must be a list of lowercase company ids")
+    if set(only) & companies.keys():
+        raise ConfigError("[paperclip] a project_only company must not be in [paperclip.companies] too")
+    if only and not projects:
+        raise ConfigError("[paperclip] project_only needs [paperclip.projects]")
     return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
             "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies,
-            "projects": projects, "send_body": body_flag(pcfg, "paperclip")}
+            "projects": projects, "project_only": only, "send_body": body_flag(pcfg, "paperclip")}
 
 
 def _sync_paperclip(args, env, post, get, now) -> int:
@@ -697,6 +704,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
         r = paperclip.collect(get, companies=p["companies"], human=human, scope=p["scope"], extra=p["extra"],
                               issue_url=p["issue_url"], approval_url=p["approval_url"],
                               closed_days=p["closed_days"], state=state, projects=p["projects"],
+                              project_only=p["project_only"],
                               send_body=p["send_body"], now=int(time.time()) if now is None else now)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
@@ -711,6 +719,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
              "by_project": by_project, "activity_rows": r.stats["activity_rows"],
              "backfilled": r.stats["backfilled"], "new_issues_per_day": r.stats["new_issues_per_day"],
              "gap": r.gap, "gap_projects": r.stats["gap_companies"],
+             **({"left_out": r.stats["left_out"]} if p["project_only"] else {}),
              **({"texts": r.stats["texts"]} if p["send_body"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
