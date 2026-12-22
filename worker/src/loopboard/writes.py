@@ -5,6 +5,7 @@ import re
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
 from .derive import derive_task
+from .issue_links import SOURCE as ISSUES, tasks_of_issues
 from .recompute import recompute_epic, recompute_epics
 from .redirects import NEXT_EPIC_SEQ, NEXT_TASK_SEQ, current_key
 from .source_text import task_text
@@ -210,6 +211,7 @@ async def set_filing(repo, *, item_id, body: FilingIn, actor, now):
         if task["epic_id"] != epic_id:
             await _move_task(repo, task, epic_id, actor=actor, now=now)
         return await _item(repo, item_id)
+    await check_issue_task(repo, item)
     seq = await _next_seq(repo, project_id)
     key = f"{await _project_key(repo, project_id)}-{seq}"
     stmts = auto_task_stmts(item, project_id=project_id, epic_id=epic_id, seq=seq, key=key, actor=actor, now=now)
@@ -328,6 +330,19 @@ async def _project_key(repo, project_id) -> str:
     return (await repo.first("select key from projects where id = ?", (project_id,)))["key"]
 
 
+async def check_issue_task(repo, item, *, task_id=None):
+    """Refuse a second task for a GitHub issue (#49): when the one Orca item that links it has a live task in the
+    issue's project, the issue goes on that task (`task_id` is it) or stays unfiled, never on another or a new one."""
+    if item["source"] != ISSUES:
+        return
+    issue = item["external_id"]
+    t = (await tasks_of_issues(repo, [issue])).get(issue)
+    if t is None or t["id"] == task_id or item["project_id"] not in (None, t["project_id"]):
+        return
+    raise Conflict(f"Orca item {t['item']} already links issue {issue} and is on task {t['key']}: link the issue to "
+                   f"{t['key']}, or take the link off the Orca item first")
+
+
 def _touch_epic(eid, now):
     return [("update epics set last_activity_at = ?, updated_at = ? where id = ?", (now, now, eid))] if eid else []
 
@@ -433,6 +448,8 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     epic = await _resolve_epic(repo, body.epic_key, project["id"])
     epic_id = epic["id"] if epic else None
     item = await _item(repo, body.item_id) if body.item_id is not None else None
+    if item is not None:
+        await check_issue_task(repo, item)
     seq = await _next_seq(repo, project["id"])
     key = f"{project_key}-{seq}"
     labels = body.labels or []
@@ -638,6 +655,7 @@ async def link_item(repo, *, item_id, task_key, actor, now) -> dict:
         raise ValidationError(f"task {task_key} is canceled")
     if item["task_id"] == task["id"]:
         return item
+    await check_issue_task(repo, item, task_id=task["id"])
     stmts = _link_stmts(item, task_sql="?", task_args=(task["id"],), epic_id=task["epic_id"],
                         project_id=task["project_id"], actor=actor, now=now, payload={"task_key": task_key})
     if item["task_id"]:

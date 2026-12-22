@@ -15,6 +15,10 @@ its claimed items of other sources are all filed to (before the epic key). One t
 `own_task` and a project, and matched none of those, gets its own standalone task carrying
 `task_description` and `task_done_when`.
 
+An Orca item and the one GitHub issue it claims share a task (#49), whichever arrives first: right after the
+`task_key` step, a new or unfiled item joins the issue's task, and a new or unfiled issue the item's
+(`_linked_issue_task`). Two tasks that already exist are left alone.
+
 An item with a `question` (an ask) skips that linking: a new open one gets its own standalone task
 carrying the question, a new closed one is filed `ignored`, and a known one is only upserted.
 
@@ -26,7 +30,7 @@ items outside that list and outside the request are closed (`done`), each with a
 import json
 import re
 
-from . import ask_tasks
+from . import ask_tasks, issue_links
 from . import decisions as dec
 from .runner_queue import ANSWER_SOURCE
 from .derive import NO_RELEASE, effective_category, live_links
@@ -43,7 +47,7 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
                   "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle",
-                  "wait_known", "wait_until", "wait_event")
+                  "wait_known", "wait_until", "wait_event", "issue_ref")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
@@ -51,7 +55,7 @@ TEXT_KEYS = ("body", "done_means")
 BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 # The scheduled wait (GitHub issue #7): live state on the item, never an event, like the beat.
 WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
-QUIET_KEYS = BEAT_KEYS + WAIT_KEYS
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref",)  # the issue an Orca item claims (#49): never an event either
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
@@ -227,6 +231,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     claim_refs = {c for it in items for c in it.claims or ()} | {
         c for it in items if it.follow_up for c in it.about or ()}
     claimed = await _claimed(repo, claim_refs) if claim_refs else {}
+    # The Orca items that link this request's new or unfiled issues (#49): one select, only when there are any.
+    fresh = {it.external_id for it in items if (state.get(it.external_id) or {"filing": "unfiled"})["filing"] == "unfiled"} \
+        if source == issue_links.SOURCE else set()
+    issue_tasks = await issue_links.tasks_of_issues(repo, fresh) if fresh else {}
     standing_ext = next((it.external_id for it in items if it.standing), None)
 
     touched: set[int] = set()
@@ -291,6 +299,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                        wait_event=it.wait.event)
         elif stored is not None and stored.get("wait_known"):
             new.update(wait_known=None, wait_until=None, wait_event=None)
+        # The one issue an Orca item claims (#49) is live state too: a payload without it clears a stored one.
+        if source == "orca" and ((issue := issue_links.claimed_issue(it)) or (stored and stored["issue_ref"])):
+            new["issue_ref"] = issue
         text = {"source": source, "external_id": it.external_id, "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
         if any(k in new for k in TEXT_KEYS):
@@ -308,6 +319,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new["project_id"] = projects[it.project_key]["id"]
         project_id = new.get("project_id", stored and stored["project_id"])
         task = tasks.get(it.task_key) if eligible else None
+        if task is None and eligible and it.project_key:
+            task = _linked_issue_task(it, source=source, claimed=claimed, issue_tasks=issue_tasks,
+                                      project_id=projects[it.project_key]["id"])
         if task is None and eligible and project_id in refs:
             task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
         key_epic = None
@@ -559,11 +573,31 @@ async def _claimed(repo, refs) -> dict:
     return {f"{r['source']}:{r['external_id']}": r for r in rows}
 
 
+def _linked_issue_task(it, *, source, claimed, issue_tasks, project_id):
+    """The task an Orca item and the one issue it claims share (#49), found from either side and only in the item's
+    own project, else None. From the issue: the live task of the one Orca item that links it. From the Orca item: the
+    task its issue is filed to, wherever its other claims are, unless an Orca item made that task."""
+    if source == issue_links.SOURCE:
+        t = issue_tasks.get(it.external_id)
+        return t if t is not None and t["project_id"] == project_id else None
+    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    return _task_of_all([claimed.get(issue_links.CLAIM_PREFIX + issue)], source=source, project_id=project_id) \
+        if issue else None
+
+
 def _join(it, *, source, claimed, project_id):
-    """The open task every stored claimed item of another source is filed to, when there is exactly
-    one, it is in the item's project, none of them is unfiled, and the task was not made from an
-    item of this source (a sibling's own task). Else None: a partial overlap never joins."""
-    others = [claimed[c] for c in it.claims if not c.startswith(source + ":") and c in claimed]
+    """The open task every stored claimed item of another source is filed to (`_task_of_all`). An Orca item's issue
+    has had its say in `_linked_issue_task`: still unfiled, it does not keep the item off its pull requests' task."""
+    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    return _task_of_all([claimed[c] for c in it.claims if not c.startswith(source + ":") and c in claimed
+                         and c != f"{issue_links.CLAIM_PREFIX}{issue}"], source=source, project_id=project_id)
+
+
+def _task_of_all(others, *, source, project_id):
+    """The open task all these stored items are filed to, when there is exactly one, it is in the item's project,
+    none of them is unfiled, and the task was not made from an item of this source (a sibling's own task). Else
+    None: a partial overlap never joins."""
+    others = [r for r in others if r is not None]
     if not others or any(r["filing"] == "unfiled" or r["task_id"] is None for r in others):
         return None
     if len({r["task_id"] for r in others}) != 1:

@@ -144,6 +144,15 @@ not), each claimed item that is stored, `unfiled` and in the same project is fil
 (`item.filed` event with `claimed_by`); one filed to another task is left there and counted in
 `claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
 
+An Orca item that claims exactly one GitHub issue (`github-issues:<owner/repo>#<n>`) **shares one task** with it,
+whichever arrives first (GitHub issue #49). The Worker stores that issue on the item (`issue_ref`; a post without the
+claim clears it, and neither is an event). Right after the task key step, a new or `unfiled` item joins the task its
+issue is on, whatever its other claims are on, and a new or `unfiled` issue joins the item's task, even when it asks for
+its own (`own_task`) or names an epic. It holds only within one project, for a task that is not canceled, and while one
+Orca item names the issue. An item and an issue that already have two tasks keep them (`claims_elsewhere`): merge them
+by hand. The write API refuses a second task for such an issue (409, see
+[Filing](#post-apiitemsitem_idfiling)). Deploy the Worker, with its migration, before the connector sends the claim.
+
 While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
 item's (a `task.updated` event when it changes) on the post that creates the item or changes its
 `status_category`, `raw_status`, `owner` or `waiting_on`. A post that re-sends the same values leaves
@@ -1143,6 +1152,12 @@ otherwise a new task is made from the item (summary = title, description `Create
 source:external_id>`, done_when `The linked work is live.`). `ignored` unlinks the item. Returns
 the item row. 200, 404 unknown item or epic, 422 invalid.
 
+409 when this would make a second task for a GitHub issue that an Orca item already links (the item's one issue, its
+task live and in the issue's project; see `claims` under [POST /api/ingest](#post-apiingest)): `Orca item helper#1
+already links issue acme/app#3 and is on task DEMO-2: link the issue to DEMO-2, or take the link off the Orca item
+first`. Creating a task with that issue as its `item_id`, and linking the issue to any other task, are refused the
+same way.
+
 ### POST /api/items/{item_id}/deployed
 
 Body: `{"live_at": "<ISO 8601 with offset>"}`. Records deploy evidence on a merged PR item.
@@ -1188,7 +1203,8 @@ required field is 422; a blank ask field counts as missing. A task whose `waitin
 `A task waiting on a human needs a question and how to answer.` Tasks made by ingest or filing
 are exempt; Needs you gives them a standard question. `epic_key` must be an epic of the project (422; 404 unknown). With
 `item_id` the item is linked to the new task. The status starts at `todo`; the reporter is the
-caller. 201, 404 unknown project or item, 409 if a concurrent create took the key.
+caller. 201, 404 unknown project or item, 409 if a concurrent create took the key or an Orca item already links the
+issue `item_id` names ([Filing](#post-apiitemsitem_idfiling)).
 
 Agents filing a task write `goal`, `description` and `done_when` in the writing standard
 (docs/design-writing-standard.md): a one-sentence goal on the outcome, a description of the problem, who it
@@ -1238,7 +1254,8 @@ would exceed 10; trim the survivor's refs first`).
 Body: `{"task_key": "<KEY>"}`. Links the item to the task; the item takes the task's project and
 epic (`filing` `epic`, or `standalone` for a task with no epic). A merged-away key links to the
 task it was merged into, as ingest does. Returns the item row. 200, 404 unknown item or task, 422
-canceled task.
+canceled task, 409 for a GitHub issue an Orca item links on another task
+([Filing](#post-apiitemsitem_idfiling)).
 
 ### POST /api/items/{item_id}/unlink
 
