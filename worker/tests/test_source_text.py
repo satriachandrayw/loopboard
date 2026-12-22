@@ -298,3 +298,25 @@ def test_a_done_means_never_gives_the_goal_when_the_body_has_text():
 
 def test_a_done_means_that_is_a_note_to_the_agent_gives_no_goal():
     assert task_text(None, "Do not run the tests; report back.")["goal"] is None
+
+
+def test_a_link_alone_among_label_lines_is_not_the_goal():
+    body = ("Ticket: #40\nhttps://github.com/acme/app/issues/40\nRisk: low, one screen.\n\n## Agent brief\n"
+            "**Problem:** the upload times out after 25 s. It then retries.\n**Evidence:** `src/up.ts:12`.")
+    assert task_text(body)["goal"] == "the upload times out after 25 s."
+    assert task_text("https://example.test/a\nUploads time out. More.")["goal"] == "Uploads time out."
+
+
+def test_a_problem_label_gives_way_to_an_intro():
+    assert task_text("Uploads retry.\n\n**Problem:** they time out.")["goal"] == "Uploads retry."
+
+
+def test_a_dispatch_line_gives_way_to_the_next_text():
+    body = "Dispatched by [OPS-1](/OPS/issues/OPS-1) (triage, 2 Jan 2026).\n\n**Problem:** uploads time out."
+    assert task_text(body)["goal"] == "uploads time out."
+
+
+def test_a_checklist_that_is_not_the_criteria_stays_in_the_description():
+    t = task_text("Uploads retry.\n\n- [x] screenshots attached\n", checklist=False)
+    assert t["done_when"] is None and "- [x] screenshots attached" in t["description"]
+    assert task_text("Fix.\n\nDone when: it works.", checklist=False)["done_when"] == "it works."

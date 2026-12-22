@@ -19,6 +19,7 @@ demo = "DEMO"
 [github]
 token_env = "GITHUB_TOKEN"   # env var holding a read-only GitHub token
 lookback_days = 14           # skip PRs not updated within this many days
+# send_body = true           # send each PR body (and every open PR, however old): its task's text comes from it
 
 [github.repos]               # GitHub repo -> Loopboard project key
 "owner/app" = "DEMO"
@@ -78,6 +79,7 @@ issue_url = "https://paperclip.example.test/issues/{identifier}"  # an issue's l
 # scope = "non_routine"        # every issue with an issue.created row; "v1" = only `extra` and issues that turned blocked
 # extra = ["OPS-12"]           # identifiers always sent in scope v1
 # closed_days = 14             # closed issues are sent this many days after closing
+# send_body = true             # send each issue's description, read once and after an edit
 
 [paperclip.companies]          # Paperclip company id -> Loopboard project key; other companies are never read
 "00000000-0000-4000-8000-000000000001" = "DEMO"

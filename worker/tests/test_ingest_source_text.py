@@ -319,8 +319,69 @@ async def test_a_person_edit_stops_a_pr_task_following_its_issue(make_app, clien
     assert out["stopped_following_source"]["item"]["external_id"] == "o/r#8"
 
 
+def pr(**over):
+    return item(**{**dict(external_id="o/r#12", title="feat: cards", url=PR_URL, epic_key="DEMO-E1",
+                          body="## What\n\nShows the text on cards. More.\n\n- [x] screenshots attached",
+                          last_activity_at=T2), **over})
+
+
+async def test_a_pr_task_that_holds_only_the_stub_takes_the_prs_own_text(make_app, client_for):
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    await post(client_for, app, gh, [pr()], source="github")
+    task = await pr_made(repo)
+    # A pull request's checklist is its review steps, not the task's done when.
+    assert text(task) == ("Shows the text on cards.",
+                          "## What\n\nShows the text on cards. More.\n\n- [x] screenshots attached", AUTO_DONE_WHEN)
+    assert task["text_from_source"] == 1
+
+
+async def test_a_new_pr_task_starts_with_the_prs_own_text(make_app, client_for):
+    app, repo, gh = await app_for(make_app, client_for, source="github")
+    await post(client_for, app, gh, [pr()], source="github")
+    task = await pr_made(repo)
+    assert (task["goal"], task["done_when"], task["text_from_source"]) == ("Shows the text on cards.", AUTO_DONE_WHEN, 1)
+
+
+async def test_a_linked_issues_text_wins_over_the_prs_own(make_app, client_for):
+    """The issue says what the work is for. Whichever syncs last, the two never take turns."""
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    await post(client_for, app, gh, [pr()], source="github")
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False)], source="github-issues")
+    assert (await pr_made(repo))["goal"] == "Cards get the source text."
+    await post(client_for, app, gh, [pr(body="Other words.", last_activity_at=T3)], source="github")
+    task = await pr_made(repo)
+    assert (task["goal"], task["done_when"]) == ("Cards get the source text.", "a card shows it; tests pass.")
+    # A person's edit stops it, and the page names the issue it followed.
+    person = bearer(await add_token(repo, name="person", scopes="read,write,human"))
+    async with client_for(app) as c:
+        assert (await c.patch(f"/api/tasks/{key}", json={"goal": "Mine."}, headers=person)).status_code == 200
+        out = (await c.get(f"/api/tasks/{key}", headers=person)).json()
+    assert out["stopped_following_source"]["item"]["external_id"] == "o/r#8"
+
+
+async def test_a_linked_issue_without_text_leaves_the_prs_own(make_app, client_for):
+    app, repo, gh, issues, key = await pr_task(make_app, client_for)
+    await post(client_for, app, issues, [issue(task_key=key, own_task=False, body=" ")], source="github-issues")
+    await post(client_for, app, gh, [pr()], source="github")
+    assert (await pr_made(repo))["goal"] == "Shows the text on cards."
+
+
+async def test_a_paperclip_task_that_holds_only_the_stub_takes_the_issues_text(make_app, client_for):
+    app, repo, t = await app_for(make_app, client_for, source="paperclip")
+    bare = item(external_id="OPS-1", title="Uploads", url="https://paperclip.example.test/issues/OPS-1",
+                project_key="DEMO", own_task=True)
+    await post(client_for, app, t, [bare], source="paperclip")
+    assert (await task_of(repo, "OPS-1"))["description"].startswith("Created from ")
+    await post(client_for, app, t, [{**bare, "body": "Uploads time out.\n\nDone when: they retry."}], source="paperclip")
+    task = await task_of(repo, "OPS-1")
+    assert text(task) == ("Uploads time out.", "Uploads time out.", "they retry.")
+    # A later payload without text keeps it.
+    await post(client_for, app, t, [{**bare, "last_activity_at": T3}], source="paperclip")
+    assert (await task_of(repo, "OPS-1"))["goal"] == "Uploads time out."
+
+
 async def test_an_issue_linked_to_a_task_made_from_another_issue_changes_nothing(make_app, client_for):
-    """Only a task whose origin holds no text (a pull request) takes a linked issue's text."""
+    """Only a task made from a pull request takes a linked issue's text."""
     app, repo, t = await app_for(make_app, client_for)
     await post(client_for, app, t, [issue()], source="github-issues")
     key = (await task_of(repo, "o/r#8"))["key"]

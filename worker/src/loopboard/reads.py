@@ -1466,11 +1466,10 @@ def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
 
 
 def text_source_item(t: dict, items: list[dict]) -> dict | None:
-    """The item whose text a task follows: the item it was made from, or, for a task made from a pull request (no
-    text), its oldest linked issue with text (ingest.PR_TASK_OF_ISSUE)."""
+    """The item whose text a task follows: the item it was made from, or, for a task made from a pull request, its
+    oldest linked issue with text when it has one (ingest.PR_TASK_OF_ISSUE)."""
     origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
-    if origin is None or origin["source"] != "github" or origin.get("body") is not None \
-            or origin.get("done_means") is not None:
+    if origin is None or origin["source"] != "github":
         return origin
     issues = sorted((i for i in items if i["source"] == "github-issues" and (i.get("body") or "").strip()),
                     key=lambda i: i["id"])

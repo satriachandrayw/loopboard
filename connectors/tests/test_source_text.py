@@ -1,13 +1,13 @@
-"""Source text (docs/design-source-text.md): the GitHub issues leg and the Kanban connector send the issue or
-card body only with `send_body = true`, so a connector merged before the Worker that accepts `body` keeps
-syncing."""
+"""Source text (docs/design-source-text.md): the GitHub, GitHub issues, Kanban and Paperclip connectors send the
+source's body only with `send_body = true`, so a connector merged before the Worker that accepts `body` keeps
+syncing. Paperclip's own tests are in test_paperclip.py."""
 import ast
 import json
 import pathlib
 
 import pytest
 
-from loopboard_connectors import cli, contract, github_issues, kanban
+from loopboard_connectors import cli, contract, github, github_issues, kanban
 from loopboard_connectors.contract import BODY_MAX, ConfigError
 
 ISSUE = {"number": 8, "title": "Cards get text", "url": "https://github.com/acme/app/issues/8", "state": "OPEN",
@@ -134,3 +134,109 @@ def test_cli_kanban_sends_the_body_with_the_flag(tmp_path):
 
     assert cli.main(["sync", "kanban", "--config", str(cfg)], env={"LB": "lb_x"}, post=post, run_cli=run) == 0
     assert sent[0]["items"][0]["body"] == "Text."
+
+
+# --- GitHub pull requests ---
+
+NOW = 1_800_000_000  # 2027-01-15T08:00:00Z
+FRESH, IDLE = "2027-01-14T08:00:00Z", "2026-11-01T08:00:00Z"
+
+
+def pull(number=5, updated=FRESH, state="open", body="## Summary\r\n\r\nUploads retry.", **over):
+    return {"number": number, "title": f"feat: change {number}", "state": state, "draft": True,
+            "user": {"login": "owner"}, "html_url": f"https://github.com/acme/app/pull/{number}",
+            "updated_at": updated, "merged_at": None, "head": {"ref": "feat/x", "sha": f"sha{number}"},
+            "base": {"ref": "main"}, "body": body, **over}
+
+
+class Pulls:
+    """GitHub's pulls listing: `state`, `direction` and `per_page` as asked, every URL recorded."""
+
+    def __init__(self, *prs):
+        self.prs, self.urls = prs, []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        if "/check-runs" in url:
+            return {"total_count": 0, "check_runs": []}
+        if "/reviews" in url:
+            return []
+        q = dict(p.split("=") for p in url.split("?")[1].split("&"))
+        rows = [p for p in self.prs if q["state"] in ("all", p["state"])]
+        rows.sort(key=lambda p: p["updated_at"], reverse=q["direction"] == "desc")
+        n, page = int(q["per_page"]), int(q["page"])
+        return rows[(page - 1) * n:page * n]
+
+
+def pulls(*prs, **kw):
+    get = Pulls(*prs)
+    items = github.collect(get, repos={"acme/app": "DEMO"}, human="owner", agent_logins={}, live_branches={},
+                           lookback_days=14, now=NOW, **kw)
+    return {i.external_id: i for i in items}, get
+
+
+def test_pr_body_only_when_enabled():
+    items, get = pulls(pull())
+    assert "body" not in items["acme/app#5"].to_payload() and len(get.urls) == 1
+    items, _ = pulls(pull(), send_body=True)
+    assert items["acme/app#5"].to_payload()["body"] == "## Summary\r\n\r\nUploads retry."
+    items, _ = pulls(pull(body=None), send_body=True)
+    assert items["acme/app#5"].to_payload()["body"] == ""
+
+
+def test_an_open_pr_older_than_the_window_is_sent_with_its_body():
+    prs = [pull(5), pull(2, IDLE), pull(3, IDLE, "closed"), pull(4, IDLE, "closed", merged_at=IDLE)]
+    assert set(pulls(*prs)[0]) == {"acme/app#5"}  # without send_body the window decides, as before
+    items, get = pulls(*prs, send_body=True)
+    assert set(items) == {"acme/app#5", "acme/app#2"} and items["acme/app#2"].body
+    assert len(get.urls) == 2  # one more listing per repo
+
+
+def test_idle_open_prs_are_paged_and_never_sent_twice(monkeypatch):
+    monkeypatch.setattr(github, "PER_PAGE", 2)
+    prs = [pull(n, IDLE) for n in (1, 2, 3)] + [pull(8), pull(9)]
+    get = Pulls(*prs)
+    items = github.collect(get, repos={"acme/app": "DEMO"}, human="owner", agent_logins={}, live_branches={},
+                           lookback_days=14, now=NOW, send_body=True)
+    assert sorted(i.external_id for i in items) == [f"acme/app#{n}" for n in (1, 2, 3, 8, 9)]
+
+
+def test_a_bad_idle_listing_fails_the_run():
+    def get(url):
+        return {"message": "no"} if "state=open" in url else []
+    with pytest.raises(contract.SourceError, match="unexpected GitHub response"):
+        github.collect(get, repos={"acme/app": "DEMO"}, human="owner", agent_logins={}, live_branches={},
+                       lookback_days=14, now=NOW, send_body=True)
+
+
+@pytest.mark.parametrize("body,sent", [
+    ("Bumps lib from 1 to 2.\n<details>\n<summary>Release notes</summary>\n<h2>v2</h2>\n</details>\n\nMore.",
+     "Bumps lib from 1 to 2.\n\n\nMore."),
+    ("A.<details open>x<details>y</details>z</details>B.", "A.B."),
+    ("<!-- Describe\nthe change -->\nAdds retries.", "Adds retries."),
+    ("A. <details>never closed", "A. <details>never closed"),
+    ("A. </details> B.", "A. </details> B."),
+    (None, ""),
+])
+def test_pr_body_drops_what_github_folds_or_hides(body, sent):
+    assert contract.pr_body(body) == sent
+
+
+def test_a_long_pr_body_is_cut_after_the_folded_parts_go():
+    body = "<details>" + "x" * BODY_MAX + "</details>Adds retries." + "y" * BODY_MAX
+    sent = contract.pr_body(body)
+    assert sent.startswith("Adds retries.") and len(sent) == BODY_MAX
+
+
+def test_cli_github_sends_the_body_with_the_flag(tmp_path, capsys):
+    cfg, sent = tmp_path / "g.toml", []
+
+    def run(flag):
+        cfg.write_text('[loopboard]\nurl = "https://lb.example.com"\ntoken_env = "LB"\n'
+                       f'[github]\ntoken_env = "GH"\n{flag}[github.repos]\n"acme/app" = "DEMO"\n')
+        return cli.main(["sync", "github", "--config", str(cfg)], env={"LB": "lb_x", "GH": "gh_x"}, now=NOW,
+                        fetch_json=Pulls(pull()), post=lambda u, b, h: sent.append(json.loads(b)) or {"accepted": 1})
+
+    assert run("") == 0 and "body" not in sent[0]["items"][0]
+    assert run("send_body = true\n") == 0 and sent[1]["items"][0]["body"].endswith("Uploads retry.")
+    assert run('send_body = "yes"\n') == 2 and "[github] send_body must be true or false" in capsys.readouterr().out

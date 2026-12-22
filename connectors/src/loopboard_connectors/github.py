@@ -15,7 +15,7 @@ from typing import Any
 
 from . import routing
 from .client import USER_AGENT
-from .contract import Item, SourceError, clean_labels, split_key_prefix
+from .contract import Item, SourceError, clean_labels, pr_body, split_key_prefix
 
 API = "https://api.github.com"
 TITLE_MAX = 300
@@ -25,7 +25,7 @@ FAILING = {"failure", "timed_out", "cancelled", "action_required", "startup_fail
 # A Kanban worktree branch names its card: the PR claims that card (and joins its task once filed).
 CARD_BRANCH = re.compile(r"wt/(t_[0-9a-f]{8})")
 # Filing hints (docs/design-auto-filing.md): "closes #12", "fixes owner/app#13", "resolved #14" in the PR
-# body. Only the numbers are sent, never the body.
+# body. The hints are the numbers only; the body itself is sent only with `send_body` (docs/design-source-text.md).
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+([\w.-]+/[\w.-]+)?#(\d{1,6})\b", re.I)
 BRANCH_MAX = 200
 CLOSES_MAX = 20
@@ -68,7 +68,8 @@ def _changes_requested(reviews) -> bool:
 
 
 def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[str, str],
-           live_branches: list[str], filing_hints: bool = False, send_labels: bool = False) -> Item:
+           live_branches: list[str], filing_hints: bool = False, send_labels: bool = False,
+           send_body: bool = False) -> Item:
     repo_number = f"{pr['number']}"
     login = (pr.get("user") or {}).get("login")
     agent = agent_logins.get(login)
@@ -112,7 +113,8 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
                 last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at,
                 claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes,
                 labels=clean_labels(x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict))
-                if send_labels else None)
+                if send_labels else None,
+                body=pr_body(pr.get("body")) if send_body else None)
 
 
 # --- What a merged pull request changes (GitHub issue #46; docs/connectors.md, GitHub) ---
@@ -210,18 +212,24 @@ def _epoch(ts: str) -> float:
 def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, agent_logins: dict[str, str],
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
             filing_hints: bool = False, send_labels: bool = False,
-            route: routing.Route = routing.identity, scope_cache: dict | None = None) -> list[Item]:
+            route: routing.Route = routing.identity, scope_cache: dict | None = None,
+            send_body: bool = False) -> list[Item]:
     """`route` may move a PR to another project by its title, head branch and labels (routing rules). With
-    `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`."""
+    `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`.
+    `send_body` sends each PR's body, and also every open PR older than the window: its task is still open, and
+    would otherwise never get its text."""
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
     for repo, project in repos.items():
         prs = _fetch_pulls(fetch_json, repo, cutoff)
+        if send_body:
+            seen = {pr["number"] for pr in prs}
+            prs += [pr for pr in _fetch_idle_open(fetch_json, repo, cutoff) if pr["number"] not in seen]
         listings[repo] = prs
         for pr in prs:
             try:
-                if _epoch(pr["updated_at"]) < cutoff:
+                if _epoch(pr["updated_at"]) < cutoff and not (send_body and pr.get("state") == "open"):
                     continue
                 checks = reviews = []
                 if pr.get("state") == "open" and not pr.get("draft"):
@@ -234,7 +242,7 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
                 key = route(project, texts=[pr.get("title"), (pr.get("head") or {}).get("ref"), *labels])
                 items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=key, human=human,
                                     agent_logins=agent_logins, live_branches=live_branches.get(repo, []),
-                                    filing_hints=filing_hints, send_labels=send_labels))
+                                    filing_hints=filing_hints, send_labels=send_labels, send_body=send_body))
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise SourceError("unexpected GitHub response") from None
     try:
@@ -335,6 +343,24 @@ def _fetch_pulls(fetch_json, repo: str, cutoff: float) -> list[dict]:
                 return prs
         except (KeyError, TypeError, ValueError, AttributeError):
             raise SourceError("unexpected GitHub response") from None
+    raise SourceError("too many pull requests to fetch")
+
+
+def _fetch_idle_open(fetch_json, repo: str, cutoff: float) -> list[dict]:
+    """The open pull requests last updated before the cutoff, oldest first: one call, unless over 100 are idle."""
+    url = f"{API}/repos/{repo}/pulls?state=open&sort=updated&direction=asc&per_page={PER_PAGE}"
+    prs: list[dict] = []
+    for page in range(1, MAX_PAGES + 1):
+        batch = fetch_json(f"{url}&page={page}")
+        if not isinstance(batch, list):
+            raise SourceError("unexpected GitHub response")
+        try:
+            idle = [pr for pr in batch if _epoch(pr["updated_at"]) < cutoff]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise SourceError("unexpected GitHub response") from None
+        prs += idle
+        if len(batch) < PER_PAGE or len(idle) < len(batch):
+            return prs
     raise SourceError("too many pull requests to fetch")
 
 

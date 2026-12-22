@@ -59,6 +59,28 @@ def clean_body(text) -> str:
     return (text if isinstance(text, str) else "")[:BODY_MAX]
 
 
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_DETAILS = re.compile(r"<(/?)details\b[^>]*>", re.I)
+
+
+def pr_body(text) -> str:
+    """A pull request body as the Worker takes it, without the parts GitHub does not show at first: HTML comments
+    (template hints, bot markers) and folded `<details>` blocks (a dependency bump's release notes, long logs).
+    A block with no closing tag is kept."""
+    s = _COMMENT.sub("", text) if isinstance(text, str) else ""
+    out, at, depth, start = [], 0, 0, 0
+    for m in _DETAILS.finditer(s):
+        if not m.group(1):
+            start = m.start() if depth == 0 else start
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                out.append(s[at:start])
+                at = m.end()
+    return clean_body("".join([*out, s[at:]]).strip())
+
+
 # A note a runner or reviewer adds to a card after it was written (review rounds, resume and re-run notes,
 # check fixes, rulings). Its section runs to the next heading of the same or a higher level. The same rule
 # as RUN_NOTE in the Worker's source_text.py (a test keeps the two equal).
@@ -166,8 +188,9 @@ class Item:
     closes: list[int] | None = None
     # The source's labels (GitHub, with `labels = true`): the Worker's change type rules read them.
     labels: list[str] | None = None
-    # The source's own text (GitHub issue and Kanban card bodies, with `send_body = true`): the Worker reads
-    # the task's goal, description and done when from it (docs/design-source-text.md).
+    # The source's own text (GitHub issue and pull request, Kanban card and Paperclip issue bodies, with
+    # `send_body = true`): the Worker reads the task's goal, description and done when from it
+    # (docs/design-source-text.md).
     body: str | None = None
     # Agent follow-ups (hermes-threads, GitHub issue #43): the row is a step an agent owes, placed by the Worker on
     # the task it is `about` (`<source>:<external_id>` refs), else on the task of the source's `standing` row.

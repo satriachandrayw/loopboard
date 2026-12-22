@@ -239,7 +239,8 @@ Part 2 also widens the 1.5 join from `own_task` items to any item that sends `cl
 - Only routes proven side-effect-free, through a full-match allowlist: the company activity feed
   (`/api/companies/{id}/activity`), pending approvals, agents, and one issue's activity. The issue
   list and issue detail routes can run recovery revalidation and write, so they are never called. The
-  only residual write is the API key's last-used time.
+  only residual write is the API key's last-used time. (Since GitHub issue #19, `send_body = true` adds one more
+  read-only route, the issues' chat bootstrap, for their descriptions: docs/design-source-text.md.)
 - A read-only key issued by the owner. Paperclip keys carry no read scope of their own: a board key
   acts as its user, and agent key scopes (`standard`, `task_bridge`, `skill_test`) all allow writes.
   What makes a key read-only is its user: a separate user whose role in each mapped company is

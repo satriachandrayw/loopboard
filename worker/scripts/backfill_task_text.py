@@ -2,8 +2,8 @@
 still say "Created from <origin>" and have no goal or criteria. For each such task this fills, from its origin
 item's source text, only the fields that still hold their default (an empty goal, the "Created from" description,
 the auto done when); a task whose every field is then its default or its source's follows its source like a new one.
-A task made from a pull request (no text) takes the text of its oldest linked issue that holds text, as the ingest
-does (ingest.PR_TASK_OF_ISSUE). `--all` lists every task it fills and every one that stays "Created from" only.
+A task made from a pull request takes the text of its oldest linked issue that holds text before the pull request's
+own, as the ingest does (ingest.PR_TASK_OF_ISSUE). `--all` lists every task it fills and every one that stays "Created from" only.
 
   uv run python scripts/backfill_task_text.py --sqlite COPY.db [--snapshot ROWS.json]   # dry run on a copy
   uv run python scripts/backfill_task_text.py --d1                                     # dry run on live D1
@@ -44,8 +44,8 @@ LINKED_ISSUES = (
     "(select id from tasks where description like 'Created from %' and merged_into is null) order by i.id")
 FIELDS = ("goal", "description", "done_when", "text_from_source")
 # Why a task keeps only its "Created from" line, by the source of the item it was made from.
-NO_TEXT = {"github": "a pull request, with no linked issue that holds text",
-           "paperclip": "a Paperclip issue: the connector sends no text",
+NO_TEXT = {"github": "a pull request with no text stored, and no linked issue that holds text",
+           "paperclip": "a Paperclip issue with no text stored",
            "hermes-asks": "an ask: the connector sends no text (its question is on the task)"}
 
 
@@ -66,7 +66,7 @@ async def plan(repo, *, texts: dict) -> dict:
         item = {"source": r["source"], "external_id": r["external_id"], "url": r["url"],
                 "body": r["body"] if r["body"] is not None else given.get("body"),
                 "done_means": r["done_means"] if r["done_means"] is not None else given.get("done_means")}
-        if r["source"] == "github" and item["body"] is None and item["done_means"] is None and r["id"] in issues:
+        if r["source"] == "github" and r["id"] in issues:
             i = issues[r["id"]]
             item = {k: i[k] for k in ("source", "external_id", "url", "body", "done_means")}
             ref = f"github-issues:{i['external_id']} (linked to {ref})"

@@ -18,7 +18,7 @@ A connector reads one external source and pushes its items to Loopboard through
   A non-zero exit or unparseable output posts nothing.
 - Free text (comments, summaries, results, block reasons) is never read or sent. The exceptions: the
   asks file, whose question text is the point of the connector; Orca item descriptions and done-means;
-  with `send_body = true`, GitHub issue and Kanban card bodies, from which the Worker reads the
+  with `send_body = true`, GitHub issue and pull request, Kanban card and Paperclip issue bodies, from which the Worker reads the
   task's goal, description and done when ([design-source-text.md](design-source-text.md)); and, with
   `send_progress = true`, the runner's progress lines (below); with `send_beat = true`, the short note of an
   agent run's heartbeat (below).
@@ -267,10 +267,17 @@ joins the PR to the card's task once the card is filed, and a PR filed by its ti
 still-unfiled card there too (see [api.md](api.md#post-apiingest), `claims`). At ingest the branch is
 the only link: a PR with no deterministic link stays Unfiled until the auto-filing run matches it.
 
+Text: with `[github] send_body = true` each PR also sends its `body` (from the listing, no extra request) without
+HTML comments and folded `<details>` blocks, cut to 16,000 characters. A task made from the PR that holds only its
+`Created from ...` line then shows that text, unless a linked issue holds text
+([design-source-text.md](design-source-text.md#a-task-made-from-a-pull-request)). The run then also sends every open
+PR last updated before the window, so an idle one's task gets its text too: one more listing call per repo
+(`state=open`, oldest first), plus checks and reviews for each one that is not a draft. Default off.
+
 Filing hints: with `[github] filing_hints = true` each PR also sends `branch` (its head branch, when at
 most 200 characters) and `closes` (the issue numbers of the same repo its body closes: `closes #12`,
-`fixes owner/app#12`, `resolved #12`; at most 20). The body is read only for those numbers and never
-sent. The auto-filing run uses them ([design-auto-filing.md](design-auto-filing.md)). Default off:
+`fixes owner/app#12`, `resolved #12`; at most 20). The hints are only those numbers; the body itself
+is sent only with `send_body`. The auto-filing run uses them ([design-auto-filing.md](design-auto-filing.md)). Default off:
 turn it on only once the Worker that accepts the fields is live (an older Worker refuses them, 422).
 
 Labels: with `[github] labels = true` each PR (from the pulls listing, no extra request) and, in the
@@ -586,6 +593,7 @@ route`, exit 1), matching the whole path and every query value:
 | `/api/companies/<id>/agents` | none | agent names for assignees |
 | `/api/issues/<id>/activity` | none | back-fill of an issue first seen through an update |
 | `/api/companies/<id>/execution-workspaces` | `projectId=<project id>`, `status=active` | only with `[paperclip.projects]`: which issue each open workspace was made for |
+| `/api/companies/<id>/issues/chat-bootstrap` | `ids=<1 to 10 issue ids>` | only with `[paperclip] send_body`: the issues' descriptions |
 
 The company issue list, the bare issue route, recovery actions, heartbeat context and any
 `breakGlass` query are never called: the issue routes can run recovery revalidation, which writes.
@@ -609,6 +617,13 @@ run); one with no `issue.created` row at all is a routine run's issue and is lef
 `[paperclip] issue_url`, `owner` and `waiting_on` `agent:<assignee name>` (an unassigned open issue
 waits on `source:paperclip`), `own_task` and `task_refs: [identifier]`, so its task carries the
 identifier and any PR whose title names it (`fix(OPS-1): …`) files to that task.
+
+**Text.** With `[paperclip] send_body = true` an issue also sends its description as `body`, so its task shows the
+issue's own goal and description. The chat bootstrap route is the only read-only route that carries it (server image
+2026.1207.0 and later; [why it is safe](design-source-text.md#paperclip-descriptions)). Each description is read once
+and again after an edit, at most 100 per run, open issues first; the state file keeps only that it was read. The rest
+of that answer (comments, runs, activity) is ignored. `texts` in the summary line counts the descriptions read. An
+issue the key cannot see is sent without text and tried again on the next run.
 
 **Per-project keys.** An item's project key is its company's, unless `[paperclip.projects]` maps the
 issue's Paperclip project to another key. The feed does not carry an issue's project, so for each mapped
@@ -642,7 +657,8 @@ done. Loopboard never approves, rejects or comments.
 The summary line adds `issues`, `approvals`, `by_status`, `by_project`, `activity_rows` (new rows
 read), `backfilled`, `new_issues_per_day` (`issue.created` rows read, per project and day: the volume
 to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `activity.json`,
-`approvals.json`, `agents.json` and `issue-<id>.json` in DIR (one company), still through the
+`approvals.json`, `agents.json`, `chat-bootstrap.json` (with `send_body`) and `issue-<id>.json` in DIR
+(one company), still through the
 allowlist, and needs no key.
 
 ## Wiki hubs
@@ -795,7 +811,8 @@ it wins over the config key and cannot be combined with `--cli-replay`.
 - `[kanban] send_wait`, `[orca] send_wait`: `true` sends each waiting item's next wake (see
   [Scheduled waits](#scheduled-waits-send_wait); default `false`). A Worker older than the wait release
   (migration 0020) refuses `wait` (422): switch it on only once that Worker is live.
-- `[kanban] send_body`, `[github.issues] send_body`: `true` sends each card's or issue's body (cut to
+- `[kanban] send_body`, `[github] send_body`, `[github.issues] send_body`, `[paperclip] send_body`: `true` sends
+  each card's, pull request's or issue's body (cut to
   16000 characters; a longer Kanban card first moves its review rounds and other run notes after its own
   text, so the cut keeps the brief) as the item's `body` (default `false`). A Worker older than the source-text
   release refuses `body` (422): switch it on only once that Worker is live

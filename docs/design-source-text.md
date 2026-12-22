@@ -11,11 +11,13 @@ rewrite pass of docs/design-writing-standard.md stores a plain rewrite).
 | Source | Text | How |
 | --- | --- | --- |
 | GitHub issues (`github-issues`) | the issue body | `body`, with `[github.issues] send_body = true` (adds `body` to the GraphQL query) |
+| GitHub pull requests (`github`) | the pull request body | `body`, with `[github] send_body = true` (already in the listing; [below](#pull-request-bodies)) |
+| Paperclip issues | the issue description | `body`, with `[paperclip] send_body = true` (one more read-only route; [below](#paperclip-descriptions)) |
 | Hermes Kanban | the card body | `body`, with `[kanban] send_body = true` (already in `kanban list --json`, no extra read) |
 | Orca items | the item's description and done-means | `task_description` and `task_done_when`, as before (no change) |
 
-GitHub pull requests and Paperclip issues send no text. A task made from a pull request takes the text of a
-linked issue instead ([below](#a-task-made-from-a-pull-request)). Kanban results, summaries and comments, and Orca
+A task made from a pull request takes the text of a linked issue before the pull request's own
+([below](#a-task-made-from-a-pull-request)). Kanban results, summaries and comments, and Orca
 comments and worker reports, stay unread.
 
 Changed by issue #20 (planned 14 Dec 2026, `docs/design-task-page-f.md` § Nothing orphaned): with
@@ -27,6 +29,31 @@ description or done when.
 
 `send_body` is off by default: a Worker older than this release refuses the unknown `body` field (422), so
 switch it on only once this Worker is live.
+
+### Pull request bodies
+
+(GitHub issue #19.) The body is sent without the parts GitHub does not show at first: HTML comments (template
+hints) and folded `<details>` blocks (a dependency bump's release notes, long logs). A pull request's checklist is
+its review steps, so it never becomes the done when; an explicit "Done when" does.
+
+The listing covers the pull requests updated within `lookback_days`. An open one that has been idle longer still
+has an open task, so with `send_body = true` each run also lists the open pull requests older than that window (one
+more request per repo, plus checks and reviews for each one that is not a draft) and sends them. Such a pull request
+that the board has never seen is therefore stored too.
+
+### Paperclip descriptions
+
+The issue list and issue detail routes can write (recovery revalidation), so they are never called. One other route
+carries the description and only reads: `GET /api/companies/<id>/issues/chat-bootstrap?ids=<up to 10 issue ids>`
+(server image 2026.1207.0 and later). Its handler is documented as read-only in the server's source and skips the
+writes the other issue reads make. This was checked in the deployed source, and by comparing the issue, recovery,
+interaction and activity rows of 24 issues before and after a read: none changed. Check it again when Paperclip is
+upgraded.
+
+The answer also holds comments, runs and activity. The connector reads the issue's `id` and `description` and
+nothing else. It is a large answer (about 70 KB per issue), so each description is read once: the state file
+remembers that it was read (never the text), and an `issue.updated` row that names `description` makes the next run
+read it again. At most 100 are read per run, open issues first. A payload without text keeps the text the Worker has.
 
 ## Storage
 
@@ -43,24 +70,26 @@ Plain rules, no model:
 
 - **Done when**: Orca's done-means; else a `Done when` / `Done means` / `Acceptance criteria` /
   `Definition of done` heading (the lines under it) or label (`Done when: ...`, the rest of its line and the
-  lines up to a blank one, so a list under it counts); else the body's checklist (`- [ ] x` becomes `- x`).
+  lines up to a blank one, so a list under it counts); else the body's checklist (`- [ ] x` becomes `- x`),
+  except a pull request's.
 - **Goal**: the first usable prose sentence of, in this order:
   1. a `Goal` / `Summary` / `Objective` heading or label, anywhere in the body;
   2. the intro (prose before the first heading, or under a leading `# Title`);
   3. a section that says what the work is (`What`, `What happens`, `What to build`, `Problem`, `Proposal`,
      `Bug`, `Task`, `User story`);
   4. a `Why` section;
-  5. any other top-level section that is not about reviews, rulings, background, scope, files, tests,
+  5. a `Problem: ...` label, anywhere;
+  6. any other top-level section that is not about reviews, rulings, background, scope, files, tests,
      checks, constraints or the agent's run (sub-sections under `###` are details, not the goal).
 
   Run notes (below) never give the goal. Prose means: not a `Part of ...` line, a list, a block of
-  `Key: value` lines or a code block. In an attribution line (`The owner approved on 14 Nov 2026 (thread 12):
+  `Key: value` lines, a link alone on its line or a code block. In an attribution line (`The owner approved on 14 Nov 2026 (thread 12):
   move the plan into the app.`) only the words after the colon count, and only when they are not a quote
   (`Owner, 14 Dec 2026: "cards are empty".` is skipped). A paragraph that opens with a
   note to the agent about its run (`Your earlier run already finished this card ...`, `Same file scope.`,
   `Do not run ...`, `Work in your worktree ...`, `Then add ...`) or with a path alone is skipped whole, and a
   sentence that only cites a ruling (`The owner's ruling R2 b (2 Jan 2026).`) or only places the card
-  (`Part 2 of 3 of ...`, `Card 1 of 3 for ...`, `Follow-up to PR #12.`) gives way to the next one. A
+  (`Part 2 of 3 of ...`, `Card 1 of 3 for ...`, `Follow-up to PR #12.`, `Dispatched by OPS-1.`) gives way to the next one. A
   body with nothing else has no goal: an empty goal is better than an instruction.
 
   A source with no body at all but its own done-when (an Orca item with a done-means and no description)
@@ -99,17 +128,18 @@ that is only an older connector's `Created from <url>` counts as no text.
 
 ## A task made from a pull request
 
-A pull request sends no text, but it is often linked to the issue it works on, whose text the board stores. A
-task made from a pull request (its origin item is a `github` item with no stored text) takes the text of its
-oldest linked `github-issues` item that holds text, by the same rules as a task made from that issue, and
-follows it on each ingest of that issue, until a person edits the task. Only the oldest linked issue counts, so
-two linked issues never take turns. The page's "no longer follows its source" note names that issue.
+A pull request is often linked to the issue it works on, and the issue says what the work is for. So a task made
+from a pull request (its origin item is a `github` item) takes the text of its oldest linked `github-issues` item
+that holds text, by the same rules as a task made from that issue, and follows it on each ingest of that issue,
+until a person edits the task. Only the oldest linked issue counts, so two linked issues never take turns. While no
+linked issue holds text, the task takes and follows the pull request's own body; once one does, the pull request's
+no longer changes the task. The page's "no longer follows its source" note names that issue.
 
 ## Backfill of older tasks
 
 `worker/scripts/backfill_task_text.py` (one-off): tasks whose description still starts with "Created from"
 get, from their origin item's stored text (for a task made from a pull request: its oldest linked issue with
-text), only the fields still at their default; a task whose fields are then each its default or its source's
+text, else its own), only the fields still at their default; a task whose fields are then each its default or its source's
 also gets `text_from_source = 1`. `--all` lists every task filled with its goal, and every task that keeps only
 its "Created from" line with the reason (its source holds no text). Dry run by default (counts per source and 5 samples);
 `--apply --out DIR` writes the undo file first and guards each update on the description it read; `--undo`
@@ -121,3 +151,8 @@ restores. `--texts FILE.json` gives text for items with none stored yet (a dry r
 2. Fast-forward the sync checkout, then set `send_body = true` in the Kanban and GitHub issues connector
    configs. The next sync stores each item's text, and new tasks and their updates take it.
 3. Backfill: `--d1` dry run, then `--d1 --apply --out DIR` on the owner's OK.
+
+Pull requests and Paperclip (GitHub issue #19) follow the same order with no migration and no backfill: once the
+Worker with the pull request rules is live and the sync checkout has the connectors, set `send_body = true` under
+`[github]` and `[paperclip]`. The next sync fills the open tasks that hold only the stub. An older Worker would let a
+pull request's text and its issue's take turns, so the Worker goes first.

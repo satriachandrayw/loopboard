@@ -4,10 +4,12 @@ The text is a GitHub issue body, a Kanban card body or an Orca item description,
 done-when where the source has one (Orca's done-means). Plain rules, no model:
 
 - done when: the explicit done-when, else a "Done when" / "Acceptance criteria" heading or label (the
-  rest of its line, or the lines under it up to a blank line), else the body's checklist (`- [ ] x`).
+  rest of its line, or the lines under it up to a blank line), else the body's checklist (`- [ ] x`),
+  except in a pull request, whose checklist is its review steps.
 - goal: the first usable prose sentence of, in this order: a "Goal"/"Summary"/"Objective" heading or label
   anywhere; the intro (before the first heading, or under a leading `# Title`); a section that says what
-  the work is ("What", "Problem", "Proposal", "Bug", "Task", ...); a "Why" section; any other top-level
+  the work is ("What", "Problem", "Proposal", "Bug", "Task", ...); a "Why" section; a "Problem:" label
+  anywhere; any other top-level
   section that is not about reviews, rulings, background, scope, tests or the agent's run. Run notes
   (below) never give the goal. A paragraph that opens with a note to the agent ("Your earlier run ...",
   "Same file scope.", "Do not run ...") or with a path alone is not prose, a sentence that only cites a
@@ -55,6 +57,7 @@ _SKIP_HEADING = re.compile(r"^(review|round|ruling|hermes ruling|why|context|bac
 _LABEL = r"^\s*(?:[-*]\s+)?(?:\*\*|__)?({names})(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*"
 _DONE_LABEL = re.compile(_LABEL.format(names="done when|done means|definition of done|acceptance criteria"), re.I)
 _GOAL_LABEL = re.compile(_LABEL.format(names="goal|summary"), re.I)
+_PROBLEM_LABEL = re.compile(_LABEL.format(names="problem"), re.I)
 _ATTRIBUTION = re.compile(r"^[^\n:]{0,80}\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b[^\n:]*:")
 # A sentence that only cites a ruling or an approval ("The owner's ruling R2 b (2 Jan 2026).", "Approved on
 # 3 Jan 2026 (D-12)."): a ruling word, no colon, and few words besides brackets and dates.
@@ -62,8 +65,9 @@ _CITATION = re.compile(r"\b(rulings?|approved|picked|decided|chose|decision)\b",
 _CITED = re.compile(r"\([^)]*\)|\b\d{1,2} [A-Z][a-z]{2,8}( \d{4})?\b")
 # A sentence that only says where the card sits ("Part 2 of 3 of the search work.", "Card 1 of 3 for the
 # lane (plan ...).", "Follow-up to PR #12."): it gives way to the next one, as a citation does.
-_PLACEMENT = re.compile(r"^((part|card|slice|step|phase) \S+ (of|for)\b|follow-up (to|from)\b)", re.I)
+_PLACEMENT = re.compile(r"^((part|card|slice|step|phase) \S+ (of|for)\b|follow-up (to|from)\b|dispatched by\b)", re.I)
 _META = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?[A-Z][\w /.()-]{0,30}:(?:\*\*)?(?:\s|$)")
+_BARE_URL = re.compile(r"^\s*<?https?://\S+$")
 _LIST = re.compile(r"^\s*(?:[-*+]|(?:\*\*)?\d+[.)](?:\*\*)?)\s+")
 _CHECK = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s+(.+?)\s*$")
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
@@ -209,13 +213,13 @@ def _unbox(text: str) -> str:
     return "\n".join(f"- {m.group(1)}" if (m := _CHECK.match(line)) else line for line in text.split("\n"))
 
 
-def _done_when(lines: list[str]) -> tuple[str | None, tuple[int, int] | None]:
+def _done_when(lines: list[str], checklist: bool = True) -> tuple[str | None, tuple[int, int] | None]:
     """The done-when text (checkboxes as plain list items) and the line range it took from the body."""
-    text, taken = _done_when_raw(lines)
+    text, taken = _done_when_raw(lines, checklist)
     return (_unbox(text) if text else text), taken
 
 
-def _done_when_raw(lines: list[str]) -> tuple[str | None, tuple[int, int] | None]:
+def _done_when_raw(lines: list[str], checklist: bool) -> tuple[str | None, tuple[int, int] | None]:
     for i, line in enumerate(lines):
         h = _HEADING.match(line)
         if h and _DONE_HEADING.match(h.group(2)):
@@ -234,7 +238,7 @@ def _done_when_raw(lines: list[str]) -> tuple[str | None, tuple[int, int] | None
             text = _clean("\n".join([line[m.end():], *lines[i + 1:end]]))
             if text:
                 return text, (i, end)
-    checks = [m.group(1) for line in lines if (m := _CHECK.match(line))]
+    checks = [m.group(1) for line in lines if (m := _CHECK.match(line))] if checklist else []
     if checks:
         return "\n".join(f"- {c}" for c in checks), None
     return None, None
@@ -252,9 +256,9 @@ def _prose(lines: list[str], start: int, end: int) -> str | None:
         if re.search(r"[.!?]\s", first[:m.end()]) or not rest[:1].isalpha():
             return None
         return _first_sentence(rest[:1].upper() + rest[1:])
-    # Label lines (`Status: ...`) and list items before the prose are not what the work is for.
+    # Label lines (`Status: ...`), links alone and list items before the prose are not what the work is for.
     para = lines[start:end]
-    while para and (_LIST.match(para[0]) or _META.match(para[0])):
+    while para and (_LIST.match(para[0]) or _META.match(para[0]) or _BARE_URL.match(para[0])):
         para = para[1:]
     if para and not para[0].lstrip().startswith(("```", ">", "|")):
         return _first_sentence(" ".join(para))
@@ -300,6 +304,10 @@ def _goal(lines: list[str], taken: tuple[int, int] | None) -> str | None:
                 under = bool(wanted.match(_name(h)))
             elif under and (goal := _prose(lines, start, end)):
                 return goal
+    for start, end in blocks:
+        for line in lines[start:end]:
+            if (m := _PROBLEM_LABEL.match(line)) and (goal := _first_sentence(line[m.end():])):
+                return goal
     skipping = False
     for start, end in blocks:
         if h := _HEADING.match(lines[start]):
@@ -320,15 +328,16 @@ def _brief_first(lines: list[str]) -> list[str]:
     return own + notes
 
 
-def task_text(body: str | None, done_means: str | None = None) -> dict | None:
+def task_text(body: str | None, done_means: str | None = None, *, checklist: bool = True) -> dict | None:
     """{"goal", "description", "done_when"} read from the source's text (a value is None when the text
-    has none), or None when there is no usable text at all."""
+    has none), or None when there is no usable text at all. `checklist` False: the body's checklist is not
+    the done when (a pull request's lists its review steps)."""
     body = _clean(body)
     if _DEFAULT.match(body):
         body = ""
     explicit = _clean(done_means) or None
     lines = body.split("\n") if body else []
-    done, taken = (explicit, None) if explicit else _done_when(lines)
+    done, taken = (explicit, None) if explicit else _done_when(lines, checklist)
     # An item with no body but its own done-means (an Orca item with no description): the done-means is the only
     # text its owner wrote about the outcome, so its first usable sentence is the goal too.
     goal = _goal(lines, taken) if lines else (_first_sentence(explicit) if explicit else None)

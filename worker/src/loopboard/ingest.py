@@ -267,7 +267,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if now_["change_scope"] in NO_RELEASE and now_["merged_at"] and not now_["live_at"] \
                 and now_["status_category"] == "review":
             new["live_at"] = now_["merged_at"]
-        # The source's text: a GitHub issue or Kanban card `body`, an Orca item's description and done-means.
+        # The source's text: a GitHub, Paperclip or Kanban `body`, an Orca item's description and done-means.
         body = it.body if it.body is not None else it.task_description
         if body is not None:
             new["body"] = body
@@ -654,29 +654,32 @@ def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
 # rewrite tool wrote, so a source's text may fill it even with `text_from_source = 0` (made before the text came).
 AT_DEFAULTS = ("(coalesce(trim(goal), '') = '' and description like 'Created from %' "
                "and coalesce(trim(done_when), '') in ('', ?))")
-# The task made from a pull request (an item with no text) that this issue is linked to, when this issue is its
-# oldest linked issue with text: one issue, so two linked issues never take turns.
+# The task made from a pull request that this issue is linked to, when this issue is its oldest linked issue with
+# text: one issue, so two linked issues never take turns.
 PR_TASK_OF_ISSUE = (
     f"id = (select task_id from items where id = {ITEM_ID}) "
     # Its origin item by id (#56): an `in (select id from items where source = 'github' ...)` read every PR item.
-    "and exists (select 1 from items o where o.id = tasks.origin_item_id and o.source = 'github' "
-    "and o.body is null and o.done_means is null) "
+    "and exists (select 1 from items o where o.id = tasks.origin_item_id and o.source = 'github') "
     "and (select min(l.id) from items l where l.task_id = tasks.id and l.source = 'github-issues' "
     f"and coalesce(trim(l.body), '') != '') = {ITEM_ID}")
+# The issue says what the work is for, so a pull request's own text fills its task only while no linked issue has text.
+NO_ISSUE_TEXT = ("not exists (select 1 from items l where l.task_id = tasks.id and l.source = 'github-issues' "
+                 "and coalesce(trim(l.body), '') != '')")
 
 
 def _follow_source_text(texts, *, source, stmts, actor, via, now):
     """The task made from an item that sent its text takes the goal, description and done when that text
     gives, while no person has edited them (`text_from_source = 1`, or every field still at its default);
     a GitHub issue's text also goes to the task made from a pull request it is linked to (PR_TASK_OF_ISSUE),
-    as a pull request has none (docs/design-source-text.md). Idempotent SQL: the event and the update only fire
-    when a value differs."""
+    before the pull request's own (NO_ISSUE_TEXT; docs/design-source-text.md). Idempotent SQL: the event and the
+    update only fire when a value differs."""
     for ext, item in texts.items():
         t = source_task_text(item)
         if not t["text_from_source"]:
             continue
         vals = (t["goal"], t["description"], t["done_when"])
-        whom = [(f"origin_item_id = {ITEM_ID}", (source, ext))]
+        own = f"origin_item_id = {ITEM_ID}"
+        whom = [(f"{own} and {NO_ISSUE_TEXT}" if source == "github" else own, (source, ext))]
         if source == "github-issues":
             whom.append((PR_TASK_OF_ISSUE, (source, ext, source, ext)))
         for which, args in whom:

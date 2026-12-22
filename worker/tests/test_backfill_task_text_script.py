@@ -146,12 +146,21 @@ def test_a_task_made_from_a_pr_takes_its_linked_issues_text(tmp_path, capsys):
     assert tasks(db)["DEMO-7"]["goal"] is None
 
 
+def test_a_prs_own_text_fills_its_task_only_without_an_issue_with_text(tmp_path, capsys):
+    db = pr_copy(tmp_path)
+    texts = tmp_path / "texts.json"
+    texts.write_text(json.dumps({f"github:acme/app#{n}": {"body": "Adds retries. More."} for n in (7, 9)}))
+    assert bf.main(["--sqlite", str(db), "--texts", str(texts), "--apply", "--out", str(tmp_path)]) == 0
+    assert "github  candidates 2  fill 2  nothing new 0  no text 0" in capsys.readouterr().out
+    assert (tasks(db)["DEMO-6"]["goal"], tasks(db)["DEMO-7"]["goal"]) == ("Fix the signup.", "Adds retries.")
+
+
 def test_the_listing_names_every_task_that_stays_empty_and_why(tmp_path, capsys):
     db = pr_copy(tmp_path)
     assert bf.main(["--sqlite", str(db), "--all"]) == 0
     out = capsys.readouterr().out
     assert "Stays \"Created from\" only (" in out
-    assert "  DEMO-7  [todo]  github:acme/app#9  a pull request, with no linked issue that holds text" in out
+    assert "  DEMO-7  [todo]  github:acme/app#9  a pull request with no text stored, and no linked issue that holds text" in out
     assert "  DEMO-2  [todo]  kanban:t_1  its source holds no text" in out
     assert "  DEMO-6  [todo]  -> goal: 'Fix the signup.'" in out
     assert "DEMO-6  [todo]  github" not in out.split("Stays")[1]

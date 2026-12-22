@@ -380,7 +380,139 @@ def test_an_issue_moved_to_a_mapped_project_follows_it():
     assert by_id(r)["OPS-3"].project_key == "WEB"
 
 
+# --- issue text (send_body) ---
+
+BOOT = f"/api/companies/{C}/issues/chat-bootstrap"
+
+
+def created(n, at="2027-01-14T08:00:00.000Z", **details):
+    return {"id": f"c{n}", "companyId": C, "entityType": "issue", "entityId": iid(n), "action": "issue.created",
+            "createdAt": at, "details": {"identifier": f"OPS-{n}", "title": f"Issue {n}", "status": "todo", **details}}
+
+
+def updated(n, at, **details):
+    return {**created(n, at), "id": f"u{n}{at}", "action": "issue.updated",
+            "details": {"identifier": f"OPS-{n}", **details}}
+
+
+class Board:
+    """The company feed plus the chat bootstrap route, which answers only for `texts` (issue number -> text)."""
+
+    def __init__(self, rows, texts):
+        self.rows, self.texts, self.asked = rows, {iid(n): t for n, t in texts.items()}, []
+
+    def __call__(self, path, query):
+        if path == BOOT:
+            ids = query["ids"].split(",")
+            self.asked.append(ids)
+            return {"items": [{"ref": u, "issue": {"id": u, "description": self.texts[u]},
+                               "recentComments": {"comments": [{"body": "SECRET-COMMENT"}]}}
+                              for u in ids if u in self.texts]}
+        return self.rows if path.endswith("/activity") else []
+
+
+def test_allowlist_accepts_the_chat_bootstrap_for_up_to_ten_issues():
+    paperclip.check_route("GET", BOOT, {"ids": iid(1)})
+    paperclip.check_route("GET", BOOT, {"ids": ",".join(iid(n) for n in range(10))})
+
+
+@pytest.mark.parametrize("path,query", [
+    (BOOT, {}),
+    (BOOT, {"ids": ""}),
+    (BOOT, {"ids": "OPS-1"}),
+    (BOOT, {"ids": iid(1) + ","}),
+    (BOOT, {"ids": iid(1) + "\n"}),
+    (BOOT, {"ids": ",".join(iid(n) for n in range(11))}),
+    (BOOT, {"ids": iid(1), "breakGlass": "true"}),
+    (BOOT + "/", {"ids": iid(1)}),
+    (f"/api/issues/{iid(1)}/chat-bootstrap", {}),
+    (f"/api/companies/{C}/issues", {"ids": iid(1)}),
+])
+def test_allowlist_refuses_other_chat_bootstrap_queries(path, query):
+    with pytest.raises(SourceError, match="refused paperclip route"):
+        paperclip.check_route("GET", path, query)
+
+
+def test_issue_text_is_read_only_with_send_body():
+    board = Board([created(1)], {1: "Uploads fail."})
+    r = collect(board)
+    assert board.asked == [] and "body" not in by_id(r)["OPS-1"].to_payload() and "texts" not in r.stats
+    r = collect(board, send_body=True)
+    assert by_id(r)["OPS-1"].to_payload()["body"] == "Uploads fail." and r.stats["texts"] == 1
+    assert "SECRET-COMMENT" not in json.dumps([i.to_payload() for i in r.items]) + json.dumps(r.state)
+    assert "Uploads fail." not in json.dumps(r.state)
+
+
+def test_issue_text_is_read_once_and_again_after_an_edit():
+    board = Board([created(1), created(2)], {1: "One.", 2: None})
+    first = collect(board, send_body=True)
+    assert {k: i.body for k, i in by_id(first).items()} == {"OPS-1": "One.", "OPS-2": ""}
+    board.rows = [updated(1, "2027-01-15T07:00:00.000Z", changes={"status": {"from": "todo", "to": "in_progress"}}),
+                  *board.rows]
+    second = collect(board, state=first.state, send_body=True)
+    assert len(board.asked) == 1 and by_id(second)["OPS-1"].body is None  # no edit: the Worker keeps its text
+    board.rows = [updated(1, "2027-01-15T07:30:00.000Z", changes={"description": {"from": "One.", "to": "New."}}),
+                  *board.rows]
+    board.texts[iid(1)] = "New."
+    third = collect(board, state=second.state, send_body=True)
+    assert board.asked[1:] == [[iid(1)]] and by_id(third)["OPS-1"].body == "New."
+
+
+def test_issues_seen_before_the_switch_get_their_text():
+    board = Board([created(1)], {1: "One."})
+    r = collect(board, state=collect(board).state, send_body=True)
+    assert by_id(r)["OPS-1"].body == "One."
+
+
+def test_an_issue_the_key_cannot_see_is_sent_without_text_and_tried_again():
+    board = Board([created(1), created(2)], {1: "One."})
+    r = collect(board, send_body=True)
+    assert by_id(r)["OPS-2"].body is None
+    collect(board, state=r.state, send_body=True)
+    assert board.asked[1] == [iid(2)]
+
+
+def test_issue_texts_are_read_in_tens_open_ones_first_up_to_the_cap(monkeypatch):
+    monkeypatch.setattr(paperclip, "TEXT_MAX", 12)
+    rows = [created(n, status="done" if n == 1 else "todo") for n in range(1, 15)]
+    board = Board(rows, {n: f"Text {n}." for n in range(1, 15)})
+    r = collect(board, send_body=True)
+    assert [len(x) for x in board.asked] == [10, 2] and iid(1) not in sum(board.asked, [])
+    r = collect(board, state=r.state, send_body=True)
+    assert board.asked[2] == [iid(9), iid(1)]  # by identifier ("OPS-9" last), closed ones after
+
+
+@pytest.mark.parametrize("answer", [
+    [], {"items": None}, {"items": [{"ref": "x"}]}, {"items": [{"issue": {"id": iid(9), "description": "x"}}]},
+    {"items": [{"issue": {"id": iid(1), "description": 5}}]}])
+def test_an_unexpected_text_answer_fails_the_run(answer):
+    board = Board([created(1)], {})
+    with pytest.raises(SourceError, match=r"unexpected Paperclip response \(chat bootstrap\)"):
+        collect(lambda p, q: answer if p == BOOT else board(p, q), send_body=True)
+
+
 # --- CLI ---
+
+def test_cli_sends_the_text_once_and_a_dry_run_marks_nothing(tmp_path, capsys):
+    board, post, config = Board([created(1)], {1: "One."}), Poster(), cfg(tmp_path, send_body=True)
+    code, out, _ = run(tmp_path, capsys, "--dry-run", get=board, post=post, config=config)
+    assert code == 0 and summary(out)["texts"] == 1 and post.calls == []
+    for texts in (1, 0):
+        code, out, _ = run(tmp_path, capsys, get=board, post=post, config=config)
+        assert code == 0 and summary(out)["texts"] == texts
+    assert [c[1]["items"][0].get("body") for c in post.calls] == ["One.", None]
+
+
+def test_a_rejected_ingest_sends_the_text_again(tmp_path, capsys):
+    from loopboard_connectors.contract import IngestRejected
+
+    def refuse(url, body, headers):
+        raise IngestRejected(422)
+    board, post, config = Board([created(1)], {1: "One."}), Poster(), cfg(tmp_path, send_body=True)
+    assert run(tmp_path, capsys, get=board, post=refuse, config=config)[0] == 3
+    assert run(tmp_path, capsys, get=board, post=post, config=config)[0] == 0
+    assert post.calls[0][1]["items"][0]["body"] == "One."
+
 
 def cfg(tmp_path, **over):
     keys = dict(url="https://paperclip.example.test", key_env="PAPERCLIP_READ_KEY", state="state.json",

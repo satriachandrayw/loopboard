@@ -343,8 +343,9 @@ def item_origin(item: dict) -> str:
 def source_task_text(item: dict) -> dict:
     """The goal, description and done when of a task made from `item`, read from the text its source gave
     it (`body`, `done_means`; docs/design-source-text.md), with the defaults ("Created from <origin>", the
-    auto done when) for what the text lacks. `text_from_source` is 1 when there was any text."""
-    t = task_text(item.get("body"), item.get("done_means"))
+    auto done when) for what the text lacks. `text_from_source` is 1 when there was any text. A pull
+    request's checklist is its review steps, never the done when."""
+    t = task_text(item.get("body"), item.get("done_means"), checklist=item["source"] != "github")
     return {"goal": (t or {}).get("goal"),
             "description": (t or {}).get("description") or f"Created from {item_origin(item)}",
             "done_when": (t or {}).get("done_when") or AUTO_DONE_WHEN,

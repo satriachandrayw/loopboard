@@ -119,7 +119,7 @@ item is its origin. An item without a project stays `unfiled` until a later post
 matched an `epic_key`, the task made under the epic takes the same text.
 
 **Source text** (optional, [design-source-text.md](design-source-text.md)): `body` (at most 16000
-chars), the source's own text (a GitHub issue or Kanban card body), else `task_description`, plus
+chars), the source's own text (a GitHub issue or pull request, Kanban card or Paperclip issue body), else `task_description`, plus
 `task_done_when`. Stored on the item (`body`, `done_means`; never in its events); an absent key leaves
 the stored text. A task made from the item (by ingest or by filing) takes its goal (a first sentence),
 description (the body without its done-when block) and done when (a "Done when" section or label, Orca's

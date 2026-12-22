@@ -119,6 +119,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         if not isinstance(hints, bool):
             raise ConfigError("[github] filing_hints must be true or false")
         send_labels = labels_flag(gcfg)
+        send_body = body_flag(gcfg, "github")
         scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
@@ -132,7 +133,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
-                               send_labels=send_labels, route=route, scope_cache=scope_cache)
+                               send_labels=send_labels, route=route, scope_cache=scope_cache, send_body=send_body)
     except SourceError as e:
         _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
         return 1
@@ -194,8 +195,8 @@ def labels_flag(gcfg: dict) -> bool:
 
 
 def body_flag(section: dict, name: str) -> bool:
-    """`send_body` in a connector's section (`[kanban]`, `[github.issues]`): send the source's body
-    (docs/design-source-text.md). Off by default; switch it on only once the Worker that accepts `body` is
+    """`send_body` in a connector's section (`[kanban]`, `[github]`, `[github.issues]`, `[paperclip]`): send the
+    source's body (docs/design-source-text.md). Off by default; switch it on only once the Worker that accepts `body` is
     live (it refuses unknown item fields)."""
     return switch(section, name, "send_body")
 
@@ -665,7 +666,7 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
         raise ConfigError("[paperclip.projects] must map lowercase Paperclip project ids to project keys")
     return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
             "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies,
-            "projects": projects}
+            "projects": projects, "send_body": body_flag(pcfg, "paperclip")}
 
 
 def _sync_paperclip(args, env, post, get, now) -> int:
@@ -696,7 +697,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
         r = paperclip.collect(get, companies=p["companies"], human=human, scope=p["scope"], extra=p["extra"],
                               issue_url=p["issue_url"], approval_url=p["approval_url"],
                               closed_days=p["closed_days"], state=state, projects=p["projects"],
-                              now=int(time.time()) if now is None else now)
+                              send_body=p["send_body"], now=int(time.time()) if now is None else now)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
         return 1
@@ -709,7 +710,8 @@ def _sync_paperclip(args, env, post, get, now) -> int:
     extra = {"issues": len(r.items) - len(asks_), "approvals": len(asks_), "by_status": by_status,
              "by_project": by_project, "activity_rows": r.stats["activity_rows"],
              "backfilled": r.stats["backfilled"], "new_issues_per_day": r.stats["new_issues_per_day"],
-             "gap": r.gap, "gap_projects": r.stats["gap_companies"]}
+             "gap": r.gap, "gap_projects": r.stats["gap_companies"],
+             **({"texts": r.stats["texts"]} if p["send_body"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if r.items and not args.dry_run:

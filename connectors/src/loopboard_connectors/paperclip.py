@@ -1,10 +1,11 @@
 """Paperclip issues and pending Board approvals, source `paperclip` (docs/design-lifecycle-connectors.md,
 Part 4).
 
-Read-only, through four side-effect-free GET routes and nothing else: `check_route` holds the
+Read-only, through a few side-effect-free GET routes and nothing else: `check_route` holds the
 full-match allowlist and every request passes it first, in `collect` and again in the HTTP getter.
 The issue list and issue detail routes can run recovery revalidation (a write), so they are never
-called; titles, identifiers, statuses and assignees come from the activity feed instead.
+called; titles, identifiers, statuses and assignees come from the activity feed instead, and with
+`send_body` an issue's description from the chat bootstrap route, which only reads.
 
 The feed has no "since", so a state file keeps, per company, the newest row seen, and, per issue,
 what the feed said about it. A run reads one page (newest first), applies the rows it has not seen
@@ -29,12 +30,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .client import USER_AGENT
-from .contract import ConfigError, Item, SourceError
+from .contract import ConfigError, Item, SourceError, clean_body
 
 SOURCE = "paperclip"
 LIMIT = 500  # rows per activity page, the server's maximum
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 REFUSED = "refused paperclip route"
+TEXT_IDS = 10  # issues per chat bootstrap request, the server's maximum
 
 # path pattern -> (allowed query values: a set, or a pattern the whole value must match; required query keys)
 ROUTES: tuple[tuple[re.Pattern, dict[str, set[str] | re.Pattern], set[str]], ...] = (
@@ -46,6 +48,11 @@ ROUTES: tuple[tuple[re.Pattern, dict[str, set[str] | re.Pattern], set[str]], ...
     # status=active: a project's full list holds every archived workspace too (thousands of rows, MBs).
     (re.compile(rf"/api/companies/{UUID}/execution-workspaces"), {"projectId": re.compile(UUID), "status": {"active"}},
      {"projectId", "status"}),
+    # Only with `send_body`: the one route that carries an issue's description and only reads. It says so in the
+    # server's source and skips the two writes the other issue reads make (recovery revalidation, the run
+    # backfill). Its comments, runs and activity are never read here.
+    (re.compile(rf"/api/companies/{UUID}/issues/chat-bootstrap"),
+     {"ids": re.compile(rf"{UUID}(?:,{UUID}){{0,{TEXT_IDS - 1}}}")}, {"ids"}),
 )
 
 CATEGORY = {"backlog": "backlog", "todo": "todo", "in_progress": "in_progress", "in_review": "review",
@@ -54,6 +61,7 @@ CLOSED = ("done", "cancelled")
 ANSWER_HOW = "Approve or reject it on the Paperclip board."
 REF = re.compile(r"[A-Z][A-Z0-9]{1,9}-[0-9]+")
 BACKFILL_MAX = 100  # issue-activity reads per run; the rest wait in the state for the next run
+TEXT_MAX = 100  # issue descriptions read per run, open issues first; the rest wait for the next run
 FETCH_ATTEMPTS = 3
 
 Getter = Callable[[str, dict], Any]
@@ -157,14 +165,14 @@ class _HTTPStatus(Exception):
 
 
 def replay_getter(directory) -> Getter:
-    """Answers from recorded files: activity.json, approvals.json, agents.json (one company) and
-    issue-<uuid>.json (that issue's activity). Routes are still checked."""
+    """Answers from recorded files: activity.json, approvals.json, agents.json, chat-bootstrap.json (one company)
+    and issue-<uuid>.json (that issue's activity). Routes are still checked."""
     d = Path(directory)
 
     def get(path: str, query: dict) -> Any:
         check_route("GET", path, query)
         parts = path.strip("/").split("/")
-        name = f"issue-{parts[2]}.json" if parts[1] == "issues" else f"{parts[3]}.json"
+        name = f"issue-{parts[2]}.json" if parts[1] == "issues" else f"{parts[-1]}.json"
         try:
             return json.loads((d / name).read_text())
         except OSError:
@@ -258,6 +266,8 @@ def _apply(issue: dict, r: dict) -> None:
         status = d.get("status") if isinstance(d.get("status"), str) else issue.get("status") or "todo"
     elif action == "issue.updated":
         changes = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+        if "description" in d or "description" in changes:
+            issue.pop("text_read", None)  # edited: read it again
         previous = d.get("_previous") if isinstance(d.get("_previous"), dict) else {}
         if isinstance(changes.get("status"), dict) and isinstance(changes["status"].get("to"), str):
             status = changes["status"]["to"]
@@ -279,12 +289,33 @@ def _apply(issue: dict, r: dict) -> None:
         issue["closed_at"] = at if status in CLOSED else None
 
 
+def _read_texts(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, str]:
+    """`(company id, issue id)` pairs -> each issue's description. An issue the key cannot see is left out."""
+    texts: dict[str, str] = {}
+    by_company: dict[str, list[str]] = {}
+    for cid, uid in wanted:
+        by_company.setdefault(cid, []).append(uid)
+    for cid, uids in by_company.items():
+        for k in range(0, len(uids), TEXT_IDS):
+            part = uids[k:k + TEXT_IDS]
+            data = get(f"/api/companies/{cid}/issues/chat-bootstrap", {"ids": ",".join(part)})
+            for row in _list(data.get("items") if isinstance(data, dict) else None, "chat bootstrap"):
+                issue = row.get("issue")
+                if not isinstance(issue, dict) or issue.get("id") not in part \
+                        or not isinstance(issue.get("description"), str | None):
+                    raise SourceError("unexpected Paperclip response (chat bootstrap)")
+                texts[issue["id"]] = clean_body(issue.get("description"))
+    return texts
+
+
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
             closed_days: int, now: int, state: dict, approval_url: str | None = None,
-            projects: dict | None = None) -> Result:
+            projects: dict | None = None, send_body: bool = False) -> Result:
     """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
     to a key that wins over its company's. An issue's project comes from the workspace made for it, or
-    from an `issue.updated` row that moved it; until then it files under the company key."""
+    from an `issue.updated` row that moved it; until then it files under the company key.
+    `send_body` sends each issue's description once, and again after an edit: a payload without text keeps the text
+    the Worker has, so the state only remembers that it was read."""
     get = guarded(get)
     projects = projects or {}
     st = copy.deepcopy(state) if state else {}
@@ -367,6 +398,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             _apply(issue, r)
 
     items: list[Item] = []
+    sent: list[tuple[str, dict, Item]] = []
     extra = set(extra or ())
     for uid, i in sorted(issues.items(), key=lambda kv: (kv[1].get("identifier") or "", kv[0])):
         key = companies.get(i.get("company_id"))
@@ -384,14 +416,27 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         agent = i.get("assignee_agent_id")
         owner = f"agent:{names.get(agent) or _name(agent[:8])}" if isinstance(agent, str) and agent else None
         is_open = status not in CLOSED
-        items.append(Item(
+        item = Item(
             source=SOURCE, external_id=ident[:200], title=(i.get("title") or ident).strip()[:300] or ident,
             url=issue_url.replace("{identifier}", urllib.parse.quote(ident)) if issue_url else None,
             status_category=CATEGORY[status], raw_status=status, owner=owner,
             waiting_on=(owner or f"source:{SOURCE}") if is_open else None,
             blocked_reason="other" if status == "blocked" else None, next_step=None, project_key=key,
             epic_key=None, last_activity_at=_iso(i.get("last_activity_at") or now), own_task=True,
-            task_refs=[ident] if REF.fullmatch(ident) else None))
+            task_refs=[ident] if REF.fullmatch(ident) else None)
+        items.append(item)
+        sent.append((uid, i, item))
+
+    if send_body:
+        due = [(uid, i, item) for uid, i, item in sent if not i.get("text_read")]
+        due.sort(key=lambda x: x[1].get("status") in CLOSED)  # open issues first
+        due = due[:TEXT_MAX]
+        texts = _read_texts(get, [(i["company_id"], uid) for uid, i, _ in due])
+        for uid, i, item in due:
+            if uid in texts:
+                item.body = texts[uid]
+                i["text_read"] = True
+        stats["texts"] = len(texts)
 
     for aid, a in sorted(open_approvals.items()):
         key = companies[a["_company"]]
