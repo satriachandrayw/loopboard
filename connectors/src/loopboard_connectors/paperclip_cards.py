@@ -12,8 +12,8 @@ from datetime import datetime
 QUESTION_MAX, CONTEXT_MAX, ANSWER_MAX, LABEL_MAX = 300, 1000, 300, 300
 OPTION_SHOWN = 80  # the board cuts a choice here, so a longer one is also written out in the context
 CARDS_MAX, BUTTONS_MAX, SETTLED_MAX = 20, 40, 50  # per issue, as the Worker takes them
-HOW = "Answer it in Paperclip. That records your answer; it does not do the step itself."
-HOW_LINK = "Open it in Paperclip: it gives an agent access to something, so read it there first."
+HOW = "Answer it in Paperclip. It only tells the agent your choice: a merge or a send does not happen by itself."
+HOW_LINK = "Approve or refuse it in Paperclip. Read it there first: it gives the agent this access."
 HOW_OTHER = "Open it in Paperclip to answer."
 # How a card can end as "answered" without an answer.
 NOT_ANSWERED = ("skipped", "withdrawn", "issue_closed", "addressee_deleted")
@@ -90,7 +90,7 @@ def card(x: dict, url: str | None) -> dict:
                 o for o in _choices(qs[0]) if _text(o.get("description")) or len(_text(o["label"])) > OPTION_SHOWN]))]
         else:  # several questions on one card: no single set of choices, so they are listed
             ask, extra = "\n".join(f"{n}. {_text(q.get('prompt'))}" for n, q in enumerate(qs, 1)), []
-            title = title or f"An agent has {len(qs)} questions"
+            title = title or f"{len(qs)} questions, first: {_text(qs[0].get('prompt'))}"
     else:
         what = _text((p.get("toolAction") or {}).get("toolDisplayName") if isinstance(p.get("toolAction"), dict) else None) \
             or _text(p.get("serviceName"))

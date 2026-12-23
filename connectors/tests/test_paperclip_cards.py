@@ -66,7 +66,7 @@ def test_a_pending_card_goes_with_its_issue_in_the_agents_words():
     assert c["context"] == "Did you merge PR #7?\n\nQA approved it."
     assert c["buttons"] == [{"id": "accept", "label": "Yes, merged"}, {"id": "reject", "label": "Not yet"}]
     assert c["url"] == f"https://paperclip.example.test/OPS/issues/OPS-1#interaction-{cid(1)}"
-    assert "does not do the step itself" in c["answer_how"] and "link_only" not in c
+    assert "does not happen by itself" in c["answer_how"] and "link_only" not in c
     assert len(r.items) == 1 and r.stats["cards"] == 1
     assert "Merge PR #7" not in json.dumps(r.state)  # the state keeps ids only
 
@@ -120,7 +120,7 @@ def test_one_question_sends_its_options():
 
 def test_several_questions_on_a_card_are_listed_without_options():
     c = one(questions(Q, {"id": "q2", "prompt": "Who checks it?", "options": []}))
-    assert c["question"] == "An agent has 2 questions" and c["buttons"] == []
+    assert c["question"] == "2 questions, first: How long must the test run?" and c["buttons"] == []
     assert c["context"] == "1. How long must the test run?\n2. Who checks it?"
 
 
