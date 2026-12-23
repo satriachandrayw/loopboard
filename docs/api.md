@@ -461,7 +461,7 @@ For the epic page (issue #40) the read also carries:
 - `epic.stalled_since`: when the stall pass marked the epic stalled; null while it does not read as stalled.
 - `no_progress_since` on an open task of an open epic: when it last made real progress, present only when that is
   longer ago than the [status page](#get-apiprojectsproject_keystatus)'s forgotten window (7 days; not on a task waiting on
-  the owner or one only waiting for the release). Edits and the owner's own lines do not count
+  the owner, one only waiting for the release or one nobody has started). Edits and the owner's own lines do not count
   as progress.
 - `activity` rows include the runner's progress lines on the epic's tasks (newest 50, one select for the whole
   epic), and each row has `task_key` (the task it is about, null for the epic's own rows); an item's row and a
@@ -607,12 +607,12 @@ Each task falls in one group, first match wins:
 
 - **you:** `waits_on_you` (the quiet-board rule);
 - **release:** its only open work is merged, not live; never forgotten;
-- **forgotten:** its last real progress is older than `forget_days` (7) days. Last real
+- **forgotten:** its last real progress is older than `forget_days` (7) days, and somebody had started on it. Last real
   progress is [the stalled clock](#the-stalled-clock), the same one `stalled` reads (loopboard#68), or its newest runner
   progress line when that is later (the owner's own lines, `by` `human:*`, never count). Field edits and filing old work
-  into a new task are no progress;
+  into a new task are no progress. An issue nobody has started (`not_started`) is never forgotten, however old;
 - **moving:** derived `in_progress` or `review`;
-- **not started:** the rest.
+- **not started:** the rest, and every `not_started` task.
 
 Response:
 - `project` `{key, name}`, `forget_days`;

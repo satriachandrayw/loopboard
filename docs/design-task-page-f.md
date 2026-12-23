@@ -555,9 +555,9 @@ cross-file test):
 | --- | --- |
 | Waits on you | `waits_on_you` (the existing rule: a question is open for the owner) |
 | Waits for the release | its only open work is merged, not live; never forgotten |
-| Forgotten | last real progress older than `FORGET_DAYS` |
+| Forgotten | last real progress older than `FORGET_DAYS`, and somebody had started on it (loopboard#68) |
 | Moving | `in_progress` or `review` |
-| Not started | the rest (`todo`, filed or touched in the last 7 days) |
+| Not started | an issue nobody has started, however old (loopboard#64), and the rest (`todo`, filed or touched in the last 7 days) |
 
 **Claims in progress, nothing running:** a forgotten task whose derived status is `in_progress` and that has no
 `orca` or `kanban` link in progress. It stays in its epic's forgotten count and is also listed in Needs you,

@@ -1,5 +1,5 @@
 """One clock for stalled and forgotten (loopboard#68): work that names a task's GitHub issue in its title counts as work on
-the task, whichever task it is filed on."""
+the task, whichever task it is filed on, and an issue nobody has started reads Not started everywhere, never forgotten."""
 import pytest
 
 from loopboard import reads
@@ -137,7 +137,26 @@ async def test_0028_keeps_rows():
     assert await repo.query("select * from items order by id") == before
 
 
-# --- 2. the task's own real work ---
+# --- 2. nobody has started it ---
+
+async def test_an_issue_nobody_started_is_not_started_never_forgotten(repo):
+    key = await issue(repo)
+    assert (await view(repo, key))["not_started"] is True
+    assert await forgotten(repo) == ({}, {key})
+    # taken and then left alone, it is forgotten
+    await repo.execute("update tasks set waiting_on = 'agent:builder' where key = ?", (key,))
+    assert await forgotten(repo) == ({key: OLD}, set())
+
+
+async def test_the_epic_page_has_no_no_progress_line_for_it(repo):
+    e = await mk_epic(repo, last=OLD, waiting_on="agent:a")
+    key = await issue(repo)
+    await repo.execute("update tasks set epic_id = ? where key = ?", (e, key))
+    t, = (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["tasks"]
+    assert t["not_started"] is True and "no_progress_since" not in t
+
+
+# --- 3. the task's own real work ---
 
 async def test_forgotten_reads_the_stalled_clock(repo):
     """A status change, an answer or a note moves the stalled clock (loopboard#64), so it is a move here too."""

@@ -39,11 +39,14 @@ def only_release(items: list[dict]) -> bool:
 
 def group(task: dict, items: list[dict], derived, line: dict | None, now: int, *, waits: bool) -> str:
     """`you`, `release`, `forgotten`, `moving` or `not_started`, first match wins. `waits` is the quiet board's
-    waits_on_you (a question of its own is open for the owner)."""
+    waits_on_you (a question of its own is open for the owner). An issue nobody has started (`not_started`,
+    loopboard#64) is never forgotten, however old: there is no work of its own that stopped (loopboard#68)."""
     if waits:
         return "you"
     if only_release(items):
         return "release"
+    if task.get("not_started"):
+        return "not_started"
     if now - last_real_progress(task, items, line) > FORGET_SECONDS:
         return "forgotten"
     if derived.status in MOVING:

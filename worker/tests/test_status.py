@@ -90,10 +90,12 @@ def test_last_real_progress_is_the_stalled_clock_and_the_newest_line():
 
 def test_filing_old_work_is_no_progress():
     """A task filed this week for an issue nobody touched for weeks last moved weeks ago: with live links, only the
-    links, the lines and its own work count, not when the task was made. Without links, its creation counts."""
+    links, the lines and its own work count, not when the task was made. Taken, it is forgotten; an issue nobody
+    started is not (loopboard#68). Without links, its creation counts."""
     issue = I("acme/app#12", "backlog", source="github-issues", last=OLD)
     assert status.last_real_progress(T(created_at=FRESH), [issue], None) == OLD
     assert grp(T(created_at=FRESH), [issue]) == "forgotten"
+    assert grp(T(created_at=FRESH, not_started=True), [issue]) == "not_started"
     assert grp(T(created_at=FRESH)) == "not_started"
     # An ignored link is no link: the task's creation counts again.
     assert grp(T(created_at=FRESH), [I("c1", "todo", last=OLD, filing="ignored")]) == "not_started"
