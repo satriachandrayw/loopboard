@@ -1,5 +1,8 @@
 # Task Page F Implementation Plan
 
+Status: done, 22 Dec 2026, except slice 2C. Slice 1 is ba321aa, 2A 80f437a, 2B eab514a, 3 31756d2, 4 32a1821,
+and 5 e7b0f74. Slice 2C (push progress on the event) is not built, and whether it will be is unknown.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The task page, board cards and Needs you rows in design F. An opened task says what it is, where it

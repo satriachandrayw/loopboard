@@ -1,5 +1,7 @@
 # Lifecycle Evidence Implementation Plan
 
+Status: done, 12 Dec 2026 (90ef7dd, fd79718, 9cc7fd0, 5bd16f8, 15c9993).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every open task shows the evidence its stage needs (tracker issue, design and plan notes, the running agent, a pull request or artifact) and where it is missing: on the task page, as a chip on board cards, in a new Inbox › Evidence tab and through `GET /api/evidence` and the MCP tool `get_evidence_gaps`.

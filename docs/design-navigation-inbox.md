@@ -1,5 +1,8 @@
 # Navigation and Inbox: Phase 1 (design)
 
+Status: done, 9 Dec 2026 (merge 5be3a95). On phones and tablets a bottom bar later replaced the drawer
+(a4d1f64).
+
 Public copy of an approved design. Examples use the neutral keys `DEMO` and `DEMO-E1`.
 The task list is in [plans/2026-12-09-navigation-inbox-phase1.md](plans/2026-12-09-navigation-inbox-phase1.md).
 

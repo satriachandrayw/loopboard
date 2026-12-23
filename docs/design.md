@@ -1,5 +1,10 @@
 # Loopboard - Design
 
+Status: in progress. Phase v1a is done, 12 Nov 2026 (fd93e97; plan `docs/plans/2026-11-12-loopboard-v1a.md`).
+Of v1b, the Paperclip connector is done (60ddc23) and this repo has no chat-session classifier; the driver,
+nudge and digest run outside this repo, so their state is unknown here. v2 (starting work from an epic) is not
+built.
+
 > Public design for Loopboard v1. Approved 2026-11-12.
 
 ## Intent

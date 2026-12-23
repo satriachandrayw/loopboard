@@ -1,5 +1,8 @@
 # Source text: tasks made from an item explain themselves
 
+Status: done, 22 Dec 2026 (654f9ea, 113d2e0; GitHub issue #8, closed), with pull request bodies and Paperclip
+descriptions (654951f; GitHub issue #19, closed).
+
 GitHub issue #8. A task made from an item (an epic tag, a triaged GitHub issue, an Orca item, a filing)
 used to get "Created from <origin>" as its description, the automatic done when and no goal, even when the
 source carried a summary and a done-when. Now the task reads its goal, description and done when (shown under

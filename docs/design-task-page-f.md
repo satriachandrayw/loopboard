@@ -1,5 +1,8 @@
 # Task page F: a tracker page that explains itself
 
+Status: done, 22 Dec 2026, except slice 2C. Slice 1 is ba321aa, 2A 80f437a, 2B eab514a, 3 31756d2, 4 32a1821,
+and 5 e7b0f74. Slice 2C (push progress on the event) is not built, and whether it will be is unknown.
+
 GitHub issues #17, #18, #19 and #20. After three mockup rounds the owner picked one design, called F here, for
 the task page, the board card and the Needs you row. Issue #20 adds one slice right after the task page: runner
 progress on every task, and a status page per project that shows what is moving, what waits on the owner and

@@ -1,5 +1,7 @@
 # MCP Read Tools Implementation Plan
 
+Status: done, 8 Dec 2026 (3513d8f, `worker/src/loopboard/routes/mcp.py`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Let AI clients read the board through the Model Context Protocol (MCP): one `POST /api/mcp` endpoint that exposes the existing read routes as 8 read-only tools.

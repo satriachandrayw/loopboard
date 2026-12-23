@@ -1,5 +1,7 @@
 # Quiet board
 
+Status: done, 14 Dec 2026 (2dae016). GitHub issue #16 was still open on 23 Dec 2026.
+
 Issue #16. The board had grown to hundreds of open tasks, most with no goal, and over a hundred marked as
 waiting on the owner with nothing to answer. The default views now show what is moving and what the owner can
 answer; the rest stays one click away. This is a read and display rule: nothing is deleted, canceled or

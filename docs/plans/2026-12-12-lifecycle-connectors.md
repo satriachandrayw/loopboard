@@ -1,5 +1,8 @@
 # Lifecycle Connectors Implementation Plan (Orca items, PR auto-filing, GitHub issues, Paperclip issues)
 
+Status: done, 12 Dec 2026, all four parts: Part 1 (f6c6b5a, 8e220cf), Part 2 (70f5805, 154e322), Part 3
+(28ab0f2) and Part 4 (3971955, 60ddc23).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Track every stage of agent-run software work on the board: Orca items (Part 1), PRs filed to their tasks by deterministic rules (Part 2), GitHub issues as the ingest stage (Part 3) and Paperclip issues (Part 4). Each part is its own card, ships on its own and is checked before the next starts.
