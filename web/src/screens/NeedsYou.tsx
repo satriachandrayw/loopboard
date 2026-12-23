@@ -9,6 +9,7 @@ import AnswerControls from '../components/AnswerControls'
 import AskedIn from '../components/AskedIn'
 import MiniPrBar from '../components/MiniPrBar'
 import TokenPrompt from '../components/TokenPrompt'
+import { useAnswerOn } from '../answerFlag'
 import { codeName, moreQuestions, OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
@@ -102,6 +103,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const [opened, setOpened] = useState(open)
   if (open && !opened) setOpened(true)
   const [live, setLive] = useState(false)
+  const answerOn = useAnswerOn()
   const panelId = useId()
   // A Confirm done row (issue #36): with the nudge and the bump box on, it leads to the task page, whose box takes
   // what is missing (on a wide screen the split's task page). Switched off, the row is the one before.
@@ -177,7 +179,8 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
                 </Question>
               </ControlsHere.Provider>
               {release && <ReleaseItems row={r} />}
-              {r.url && !release && !r.decision?.answer_at && (
+              {/* The controls link a source-owned question themselves; with answering off there are none. */}
+              {r.url && !release && !(answerOn && r.decision?.answer_at) && (
                 <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
               )}
               {!wide && href && <a className="more" href={href}>Context and details ›</a>}

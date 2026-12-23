@@ -16,8 +16,8 @@ const card = (options: string[], extra = {}) => needsRow('DEMO-1', 'decide', {
   decision: { id: 1, reply_code: 'pc:0a1b2c3d', question: 'Merge the upload fix?', status: 'open', task_key: 'DEMO-1',
     options, pick: null, target: 'paperclip:OPS-1', answer: null, answered_by: null, answered_via: null, answered_at: null,
     outcome_evidence: null, seq: 3, asked_at: 1, answer_at: { source: 'paperclip', ref: 'OPS-1', url: URL } }, ...extra })
-const show = async (row: unknown) => {
-  stubApi({ '/api/health': { ok: true, principal: 'owner', answer_enabled: true }, '/api/needs-you': [row] })
+const show = async (row: unknown, answer_enabled = true) => {
+  stubApi({ '/api/health': { ok: true, principal: 'owner', answer_enabled }, '/api/needs-you': [row] })
   render(<NeedsYou />)
   const li = (await screen.findByText('Merge the upload fix?')).closest('li')!
   return openRow(li)
@@ -45,4 +45,9 @@ it('test_a_link_only_card_has_no_choices', async () => {
 it('test_the_row_counts_the_other_cards_of_its_issue', async () => {
   const li = await show(card(['Yes'], { more_questions: 2 }))
   await waitFor(() => expect(li.querySelector('.nr-by')!.textContent).toContain('2 more questions on this task'))
+})
+
+it('test_with_answering_off_the_row_still_links_to_the_card', async () => {
+  const li = await show(card(['Merge it']), false)
+  expect(within(li).getByRole('link', { name: 'Open at the source ↗' }).getAttribute('href')).toBe(URL)
 })
