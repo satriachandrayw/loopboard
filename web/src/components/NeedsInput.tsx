@@ -1,7 +1,7 @@
 import { taskHref } from '../format'
 import type { NeedsInputAsk } from '../types'
 
-const SOURCE_NAME: Record<string, string> = { orca: 'Orca', kanban: 'Kanban card', 'github-issues': 'issue', github: 'PR' }
+const SOURCE_NAME: Record<string, string> = { orca: 'Orca', kanban: 'Kanban card', paperclip: 'Paperclip', 'github-issues': 'issue', github: 'PR' }
 
 // `owner/app#238` -> `app#238`.
 const shortRef = (ref: string) => {

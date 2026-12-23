@@ -44,8 +44,9 @@ function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: 
 // When it is given, no read is made. When it is not given, the view is read by code (TaskDetail, AnswerBox).
 // `hint` false leaves out the `Pick one…` line with its reply code (the task page's card on the phone, whose header
 // already names the code).
-export default function AnswerControls({ code, decision, onAnswered, onLive, hint = true }: {
-  code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void; hint?: boolean
+// `choices` false: the caller already lists the options (a Decisions row).
+export default function AnswerControls({ code, decision, onAnswered, onLive, hint = true, choices = true }: {
+  code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void; hint?: boolean; choices?: boolean
 }) {
   const enc = encodeURIComponent(code)
   const [enabled, setEnabled] = useState(false)
@@ -98,10 +99,16 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
     const at = view.answer_at
     const label = ANSWER_AT.label(at.source, at.ref)
     return (
-      <p className="s answer-at">
-        {ANSWER_AT.lead}{' '}
-        {at.url ? <a href={at.url} target="_blank" rel="noopener noreferrer">{`${label} ↗`}</a> : label}
-      </p>
+      <>
+        {/* Its choices, read-only: they are pressed there. Not under a Decisions row, which lists them itself. */}
+        {choices && view.status === 'open' && !!view.options?.length && (
+          <ul className="at-choices" aria-label="Its choices">{view.options.map((o) => <li key={o}>{o}</li>)}</ul>
+        )}
+        <p className="s answer-at">
+          {ANSWER_AT.lead}{' '}
+          {at.url ? <a href={at.url} target="_blank" rel="noopener noreferrer">{`${label} ↗`}</a> : label}
+        </p>
+      </>
     )
   }
   const options = view.options ?? []

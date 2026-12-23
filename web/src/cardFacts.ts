@@ -32,6 +32,7 @@ function askNext(t: CardTask): CardNext {
   const d = follow.length ? { reply_code: follow[0].code, question: follow[0].question, open: follow.length } : t.decision_ask
   if (d) {
     const more = d.open > 1 ? ` (+${d.open - 1} more)` : ''
+    if (d.reply_code.startsWith('pc:')) return you(`answer in Paperclip${more}: ${d.question}`, d.question)
     return you(`answer ${d.reply_code}${more}: ${d.question}`, `${d.reply_code}: ${d.question}`)
   }
   if (t.flags.includes('awaiting_confirmation')) return you('confirm it is done')

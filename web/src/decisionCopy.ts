@@ -51,6 +51,11 @@ export const ANSWER_AT = {
   lead: 'Answer this at its source:',
   label: (source: string, ref: string) => `${SOURCE_NAME[source] ?? source} ${ref}`,
 }
+// What a decision is called on screen: its reply code, or for a question card on a Paperclip issue (a code nobody can
+// reply to) the issue it is on.
+export const codeName = (code: string | null | undefined, at?: { source: string; ref: string } | null): string | null =>
+  !code?.startsWith('pc:') ? code ?? null : at ? ANSWER_AT.label(at.source, at.ref) : 'Paperclip'
+export const moreQuestions = (n: number) => `${n} more question${n === 1 ? '' : 's'} on this task`
 // A Hermes ask that names a card, PR or issue: answered here, and Hermes posts the answer there afterwards.
 export const ANSWER_POSTED_TO = { lead: 'Answer is also posted to' }
 const SOURCE_NAME: Record<string, string> = { kanban: 'Kanban card', github: 'GitHub', paperclip: 'Paperclip' }

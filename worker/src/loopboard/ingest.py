@@ -32,6 +32,7 @@ import json
 import re
 
 from . import ask_tasks, issue_links
+from . import cards as question_cards
 from . import decisions as dec
 from .runner_queue import ANSWER_SOURCE
 from .derive import NO_RELEASE, effective_category, live_links
@@ -215,7 +216,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "decision_rejected": 0, "decision_fields_dropped": 0,
            "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
            "decision_link_refused": 0, "decisions_answered_on_item": 0, "follow_ups_placed": 0,
-           "follow_ups_unplaced": 0, "closed_gone": 0}
+           "follow_ups_unplaced": 0, "closed_gone": 0, "cards_created": 0, "cards_closed": 0}
     # The decisions' links are resolved before any item (#54): a new ask whose decision names a card in another
     # project gets its task made there. Same selects as before, only earlier.
     dctx = await _resolve_decisions(repo, items=items, projects=projects, out=out)
@@ -245,6 +246,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # than the stored row is never in it
     moved: set[str] = set()
     guarded: list[int] = []  # indexes of conditional update statements in stmts
+    current: list = []  # the items not older than their stored row: only these say which question cards are pending
     texts: dict[str, dict] = {}  # external_id -> its source text, for items that sent text and were not older
     for it in items:
         ts = parse_ts(it.last_activity_at)
@@ -254,6 +256,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if stored is not None and stored["last_activity_at"] > ts:
             out["skipped_older"] += 1
             continue
+        current.append(it)
         given = it.model_fields_set
         new = {k: getattr(it, k) for k in PLAIN if k in given}
         new["last_activity_at"] = ts
@@ -462,6 +465,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, dctx, projects=projects, stmts=stmts, out=out, touched=touched, made=made,
                             source=source, actor=actor, via=via, now=now)
+    # After the items: a card's decision takes the task its issue is filed to by then.
+    await question_cards.store(repo, current, source=source, stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
     _store_progress(items, source=source, stmts=stmts, now=now)
     if stmts:

@@ -11,7 +11,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASK_SOURCES, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
+from .derive import (ASSIGNED_HOW, assigned_issue, assigned_question, card_ask, ASK_SOURCES, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
                      moved_at, not_taken, open_items, untouched, untriaged)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
@@ -42,7 +42,15 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              # the status of the decision behind the task's question (derive.task_asks), null without one
              "(select d.status from decisions d where d.reply_code = t.reply_code) as reply_status, "
              "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
-             "where tl.task_id = t.id) as label_names "
+             "where tl.task_id = t.id) as label_names, "
+             # the oldest question card pending on the task's issue (loopboard#5) and how many are; null without one
+             "(select json_object('reply_code', d.reply_code, 'question', d.question, 'answer_how', d.answer_how, "
+             "'url', json_extract(d.card, '$.url'), 'open', count(*) over ()) from decisions d where d.task_id = t.id "
+             "and d.status = 'open' and d.card is not null order by d.created_at, d.id limit 1) as card_ask, "
+             # an open question to the owner about the task from anywhere else (a D-code): it has its own row, so the
+             # issue's card and its assignment get none
+             "exists (select 1 from decisions d where d.task_id = t.id and d.status = 'open' and d.card is null "
+             "and d.reply_code != coalesce(t.reply_code, '')) as asked_elsewhere "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
@@ -742,10 +750,15 @@ async def decision_views(
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
-             "answer_at": answer_at(r["target"], r["answer_at_url"], r["source"]),
+             "answer_at": answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
              "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
              "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
             for r in rows]
+
+
+def card_url(r) -> str | None:
+    """The link of the question card the decision was made from (loopboard#5); None for any other decision."""
+    return json.loads(r["card"]).get("url") if r.get("card") else None
 
 
 def asked_in(r) -> dict | None:
@@ -1015,6 +1028,9 @@ def _computed(task, items, flags):
     if "awaiting_confirmation" in flags:
         return _ask("confirm", "The agent says this is done. Is it?",
                     "Press Confirm done, or tell your agent what is missing.", None)
+    if (c := card_ask(task)) is not None:
+        return {**_ask("decide", c["question"], c["answer_how"], c["reply_code"], auto=False, url=c["url"]),
+                **({"more_questions": c["open"] - 1} if c["open"] > 1 else {})}
     links = live_links(items)
     if "blocked_needs_input" in flags:
         card = next((i for i in links if i["source"] == "kanban" and effective_category(i) == "blocked"
@@ -1035,6 +1051,8 @@ def _computed(task, items, flags):
         if card:
             cid = card["external_id"]
             return _ask("review", f"Approve card {cid}?", REPLY, f"push {cid}", url=card.get("url"))
+    if (mine := assigned_issue(task, items)) is not None:
+        return _ask("decide", assigned_question(mine), ASSIGNED_HOW, None, url=mine.get("url"))
     if human or "blocked_needs_input" in flags:
         return _missing(task["key"])
     return None
@@ -1162,6 +1180,10 @@ def _task_reasons(t, d) -> list[str]:
         reasons.append("awaiting your confirmation")
     if "merged_not_live" in d.flags:
         reasons.append("merged, not live")
+    if any(a["kind"] == "card" for a in d.asks):
+        reasons.append("an agent asked you")
+    if any(a["kind"] == "assigned" for a in d.asks) and not reasons:
+        reasons.append("assigned to you")
     if any(a["kind"] == "input" for a in d.asks):  # an item blocked on his input; a question or PR has its own row
         reasons.append("blocked: needs your input")
     return reasons

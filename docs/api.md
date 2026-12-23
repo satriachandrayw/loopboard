@@ -105,6 +105,17 @@ to that task.
   next key, and its `task.created` event carries `why` (`its decision D-12 names DEMO-4`) and `project_key`.
   A decision with no card leaves the task in the ask's project.
 
+**Cards** (source `paperclip`; GitHub issues #4 and #5). An item may carry `cards`: every question card still pending
+on that issue, at most 20, each `{id, kind, question, answer_how, context, url, asked_at, buttons: [{id, label}],
+link_only}`. Each becomes a decision on the task the issue is filed to (`reply_code` `pc:<first 8 of id>`, `target`
+`paperclip:<external_id>`, `options` the button labels, none with `link_only`), with no item and no task of its own; the
+card's id, kind and buttons are kept with it. `cards` is live state: a stored card it no longer names closes, `[]`
+closes them all, and an item without the key changes nothing. `settled_cards` (`{id, answer, answered_by,
+answered_at}`, at most 50) says how a card ended: with an `answer` its decision is `done` with that answer, without one
+`moot`. An issue that is `done` or `canceled` closes its cards whatever it sends; a card pending again reopens. An item
+skipped as older changes no card. The response counts `cards_created` and `cards_closed`. A card is answered at its
+source, so the answer route refuses it (409 `answer_at_source`). Other sources' `cards` are ignored.
+
 An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
 says. A payload without `decision` is handled as before.
@@ -319,7 +330,9 @@ a human and its decision, if any, is still `open` (answered on the task page; `s
 `input`, a live link blocked with reason `needs_input` that waits on a human, such as an Orca Needs-you item
 or a Kanban card (`text` is the link's `next_step`, else `What should card <id> do next?` for a card; `url`
 the link's, null for an Orca item); `pr`, a linked open GitHub PR that waits on a human, or any linked open
-PR when the task does (`text` `PR #<n> waiting for your review`, `ref` `<owner>/<repo>#<n>`). A task that
+PR when the task does (`text` `PR #<n> waiting for your review`, `ref` `<owner>/<repo>#<n>`); `card`, the oldest open
+question card on its Paperclip issue (after `question`; `url` the card); `assigned`, a Paperclip issue assigned to
+the human (last). A task that
 waits on a human with none of these raises no label; it lists in [Stalled](#get-apistalled) with
 `no_question: true` unless it sits in the quiet Backlog (`in_backlog`, see the Tasks board). Task views (epic page, task page, tasks board) carry the task's own `needs_input` the
 same way.
@@ -345,7 +358,7 @@ them, each as on a [task card](#get-apiprojectsproject_keytasks). It comes from 
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
 `release` rows: `[{ref, title, url, project_key}]` of the merged-not-live links, oldest first.
 `reasons` (`waiting on you`, `awaiting your approval`, `awaiting your confirmation`,
-`merged, not live`, `blocked: needs your input`) stays for older clients.
+`merged, not live`, `blocked: needs your input`, `an agent asked you`, `assigned to you`) stays for older clients.
 
 Merged-not-live work always folds: every open task's links merged into a non-live branch are
 items of its project's Release row, whether or not the task also has a row of its own and whatever
@@ -354,7 +367,10 @@ its `not_before`.
 Task rows: open tasks waiting on a human, awaiting confirmation, blocked on input, or merged but
 not live (the last only with an own ask, e.g. a stored question). The task's own ask ignores its merged-not-live links and flag; first match wins:
 1. `not_before` in the future → `later` (question as below; only the task's own row moves);
-2. a stored `question` → its `ask_kind` (default `decide`), `answer_how`, `reply_code`;
+2. a stored `question` → its `ask_kind` (default `decide`), `answer_how`, `reply_code`; without one, the oldest open
+   question card on its Paperclip issue ([Cards](#post-apiingest)) → `decide`, the card's question, `url` the card,
+   and `more_questions` when others wait on the same issue. No card row while another open decision (a D-code) is
+   linked to the task: that one has its own row, and the task page shows both;
 3. awaiting confirmation → `confirm`, `The agent says this is done. Is it?`,
    `Press Confirm done, or tell your agent what is missing.`, no reply code;
 4. (merged-not-live work: never the task's own ask; it folds into the Release row, above);
@@ -363,7 +379,8 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
 6. a linked open GitHub PR `<owner>/<repo>#<n>` and the task waits on a human → `review`,
    `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
-   `Reply to your agent:`, reply `push <id>`;
+   `Reply to your agent:`, reply `push <id>`; then an open Paperclip issue assigned to the human → `decide`,
+   `<id> is assigned to you. What happens next?`, no reply code, `url` the issue;
 8. otherwise: a task waiting on a human with nothing above gets no Needs you row and is not
    `waits_on_you` (it still shows on the board, or behind its Backlog, and in Stalled unless it sits in
    the Backlog); the agent fills in its question. (Epic rows still show `decide`,

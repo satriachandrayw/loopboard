@@ -64,7 +64,7 @@ from typing import Annotated, Literal  # noqa: E402
 from pydantic import (  # noqa: E402
     BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator)
 
-from .decisions import ANSWERED_VIA, INGEST_STATUSES  # noqa: E402
+from .decisions import ANSWERED_VIA, CONTEXT_MAX, INGEST_STATUSES, TEXT_MAX  # noqa: E402
 
 
 def _http_url(v):
@@ -131,6 +131,42 @@ class DecisionIn(BaseModel):
     context_drafted: StrictBool | None = None
     # Where it was asked (an Orca chat or worker, a Telegram topic, a job); a payload without it keeps the stored one.
     asked_in: AskedInIn | None = None
+
+
+class CardButtonIn(BaseModel):
+    """One of a question card's own choices: its id and label at the source."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=300)
+
+
+class CardIn(BaseModel):
+    """A question card still pending on an issue at its source (loopboard#5): the agent's own words and buttons.
+    `link_only`: a card that is not answered by a plain choice (it lets an agent use a tool), shown with its link."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    kind: str = Field(min_length=1, max_length=60)
+    question: str = Field(min_length=1, max_length=300)
+    answer_how: str | None = Field(default=None, max_length=200)
+    context: str | None = Field(default=None, max_length=CONTEXT_MAX)
+    url: str | None = Field(default=None, max_length=500)
+    asked_at: StrictInt | None = Field(default=None, ge=0)
+    buttons: list[CardButtonIn] | None = Field(default=None, max_length=40)
+    link_only: StrictBool | None = None
+
+    _url = field_validator("url")(_http_url)
+
+
+class SettledCardIn(BaseModel):
+    """A card settled at the source: what was answered, by whom and when. No `answer`: withdrawn or expired."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    answer: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    answered_by: str | None = Field(default=None, max_length=80, pattern=r"^(human|agent)(:.+)?$")
+    answered_at: StrictInt | None = Field(default=None, ge=0)
 
 
 PROGRESS_KINDS = ("comment", "report", "result", "blocked")
@@ -262,6 +298,11 @@ class ItemIn(BaseModel):
     # Items of any source (`<source>:<external_id>`) the follow-up is about; the first one filed to an open task
     # gives the follow-up its task.
     about: list[Annotated[str, Field(pattern=CLAIM)]] | None = Field(default=None, max_length=10)
+    # The question cards pending on this issue (Paperclip, with `questions = true`; loopboard#5): live state, so each
+    # payload names them all, an empty list says there are none, and one without the key changes nothing. The cards
+    # settled since carry what was answered there. Each becomes a decision on the issue's own task (cards.store).
+    cards: list[CardIn] | None = Field(default=None, max_length=20)
+    settled_cards: list[SettledCardIn] | None = Field(default=None, max_length=50)
     # The source's one standing item: its task is where a follow-up naming no known task goes. It is placed like
     # any item (its `task_key`, else its own task with `own_task`).
     standing: StrictBool | None = None

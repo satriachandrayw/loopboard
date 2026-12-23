@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { User } from 'lucide-react'
+import { codeName } from '../decisionCopy'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
@@ -178,7 +179,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
     ? oneAsk : null
   const askTitle = (a: Ask, i: number, n: number) => (
-    <><User aria-hidden="true" />{[a.reply_code && answeredHere[a.reply_code] ? 'Answered here' : 'Waiting on you', a.reply_code,
+    <><User aria-hidden="true" />{[a.reply_code && answeredHere[a.reply_code] ? 'Answered here' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
       a.decision?.asked_at ? shortTime(a.decision.asked_at) : null, n > 1 ? `${i + 1} of ${n}` : null]
       .filter(Boolean).join(' · ')}</>
   )
@@ -220,7 +221,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
-                <><User aria-hidden="true" />{['Waiting on you', shownAsk.reply_code, askedAt ? shortTime(askedAt) : null]
+                <><User aria-hidden="true" />{['Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}

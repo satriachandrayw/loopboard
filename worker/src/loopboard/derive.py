@@ -1,4 +1,5 @@
 """Derived task status, epic column, flags and progress (D5-D8, tasks design)."""
+import json
 from dataclasses import dataclass, field
 
 from .model import DONE_HIDE_SECONDS, OPEN_CATEGORIES
@@ -177,6 +178,32 @@ def _on_his_input(i: dict) -> bool:
     return i.get("blocked_reason") == "needs_input" and _human(i.get("waiting_on"))
 
 
+ASSIGNED_HOW = "Open the issue in Paperclip, then finish it or give it back to an agent."
+
+
+def card_ask(task: dict) -> dict | None:
+    """The oldest question card pending on the task's issue (reads.TASKS_SQL, loopboard#5): {reply_code, question,
+    answer_how, url, open}; None without one, or while a question about the same task is open elsewhere (one row, not
+    two: the task page still shows both)."""
+    raw = task.get("card_ask")
+    if not raw or task.get("asked_elsewhere"):
+        return None
+    return json.loads(raw) if isinstance(raw, str) else raw
+
+
+def assigned_issue(task: dict, items: list[dict]) -> dict | None:
+    """The open Paperclip issue behind the task that is assigned to the human (loopboard#4), else None; None too while
+    another question about the task is open. An approval is an ask of its own."""
+    if task.get("asked_elsewhere"):
+        return None
+    return next((i for i in live_links(items) if i.get("source") == "paperclip" and _human(i.get("waiting_on"))
+                 and effective_category(i) != "done" and not str(i.get("external_id")).startswith("approval:")), None)
+
+
+def assigned_question(item: dict) -> str:
+    return f"{item['external_id']} is assigned to you. What happens next?"
+
+
 def task_asks(task: dict, items: list[dict]) -> list[dict]:
     """What an open task asks the human, as the "needs your input" label lists it: its stored question
     (answered on the task), else a live item blocked on his input (an Orca Needs-you item, a Kanban card),
@@ -188,6 +215,8 @@ def task_asks(task: dict, items: list[dict]) -> list[dict]:
     asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
     if asked and (human or needs):
         return [_ask(task, "question", task["question"])]
+    if (c := card_ask(task)) is not None:
+        return [{**_ask(task, "card", c["question"]), "source": "paperclip", "url": c["url"]}]
     if needs:
         return [_ask(task, "input", _input_text(needs[0]), needs[0])]
     prs = [i for i in links if _open_pr(i) and (human or _human(i.get("waiting_on")))]
@@ -195,6 +224,8 @@ def task_asks(task: dict, items: list[dict]) -> list[dict]:
         prs.sort(key=lambda i: not _human(i.get("waiting_on")))
         n = prs[0]["external_id"].rpartition("#")[2]
         return [_ask(task, "pr", f"PR #{n} waiting for your review", prs[0])]
+    if (mine := assigned_issue(task, items)) is not None:
+        return [_ask(task, "assigned", assigned_question(mine), mine)]
     return []
 
 
@@ -215,7 +246,7 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
             if d.reason == REASONS["blocked"]:
                 d.reason = REASONS["blocked_on_you"]
     else:
-        d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question")
+        d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question") and not task.get("asked_elsewhere")
                         and "awaiting_confirmation" not in d.flags
                         and not any(_merged_not_live(i) for i in live_links(items)))
     return d

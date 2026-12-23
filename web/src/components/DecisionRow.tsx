@@ -1,5 +1,5 @@
 import {
-  ANSWER_DELIVERY, DECISION_EVIDENCE_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
+  ANSWER_DELIVERY, codeName, DECISION_EVIDENCE_LABEL, DECISION_STATUS_TEXT, DECISION_TARGET_LABEL, DECISION_VIA_LABEL,
 } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
 import AskedIn from './AskedIn'
@@ -30,7 +30,7 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
   return (
     <div className={`decision-row${compact ? ' compact' : ''}`}>
       <div className="dh">
-        <span className="key">{d.reply_code}</span>
+        <span className="key">{codeName(d.reply_code, d.answer_at)}</span>
         <span className={`status st-${d.status}`}>{DECISION_STATUS_TEXT[d.status] ?? d.status}</span>
       </div>
       <p className="goal">{d.question}</p>
@@ -38,7 +38,7 @@ export default function DecisionRow({ decision: d, compact = false }: Props) {
       {!compact && (d.status === 'open' || d.context?.trim()) ? <DecisionContext decision={d} />
         : <AskedIn decision={d} className="s src-line" />}
       <DecisionOptions decision={d} />
-      {!compact && d.status === 'open' && <AnswerControls code={d.reply_code} />}
+      {!compact && d.status === 'open' && <AnswerControls code={d.reply_code} choices={false} />}
       {d.answer && <p className="s answer">{d.answer}</p>}
       {(d.answered_via || d.answered_by) && (
         <p className="s">

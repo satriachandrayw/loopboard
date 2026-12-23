@@ -5,7 +5,8 @@ export type ColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
 // ask of an item blocked on you (an Orca Needs-you item, a Kanban card), and where to answer it.
 export interface NeedsInputAsk {
   task_key: string
-  kind: 'question' | 'input' | 'pr'
+  // `card`: a question card pending on its Paperclip issue; `assigned`: a Paperclip issue assigned to you.
+  kind: 'question' | 'input' | 'pr' | 'card' | 'assigned'
   text: string
   source: string | null
   ref: string | null
@@ -19,7 +20,7 @@ export interface NextUp {
   kind: 'ask' | 'in_progress' | 'todo'
   task_key: string
   title: string
-  ask: { kind: 'question' | 'input' | 'pr'; text: string | null; url: string | null; ref: string | null; source: string | null } | null
+  ask: { kind: NeedsInputAsk['kind']; text: string | null; url: string | null; ref: string | null; source: string | null } | null
 }
 
 export interface Card {
@@ -111,6 +112,8 @@ export interface NeedsYouRow extends Ask {
   decision?: Decision | null
   // Task rows only; absent from older servers.
   card?: NeedsYouCard
+  // How many more question cards wait on the same issue (loopboard#5); absent when this is the only one.
+  more_questions?: number
 }
 
 // One page of /api/needs-you?limit=&offset=: `total` is every row, `to_answer` the rows not `later` (sidebar count).

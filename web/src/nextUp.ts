@@ -2,7 +2,7 @@ import { taskHref } from './format'
 import type { NextUp } from './types'
 
 // Where an item asking you lives, as the line names it (never its id).
-const WHERE: Record<string, string> = { orca: 'in Orca', kanban: 'on its Kanban card', 'github-issues': 'on its issue' }
+const WHERE: Record<string, string> = { orca: 'in Orca', kanban: 'on its Kanban card', paperclip: 'in Paperclip', 'github-issues': 'on its issue' }
 
 // `owner/app#238` -> `app#238`.
 const shortRef = (ref: string) => {
@@ -24,7 +24,7 @@ export function nextUpLine(n: NextUp, said?: Set<string>): NextUpLine {
   if (n.kind === 'todo') return go(`${n.task_key} is next to do: ${n.title}`)
   const a = n.ask
   if (a?.kind === 'pr') return go(`Review ${a.ref ? shortRef(a.ref) : 'the PR'} for ${n.task_key}: ${n.title}`, a.url)
-  if (a?.kind === 'input') {
+  if (a?.kind === 'input' || a?.kind === 'card' || a?.kind === 'assigned') {
     const where = WHERE[a.source ?? '']
     const shown = said?.has((a.text ?? n.title).trim())
     return go(`Answer ${n.task_key}${where ? ` ${where}` : ''}${shown ? '' : `: ${a.text ?? n.title}`}`, a.url)

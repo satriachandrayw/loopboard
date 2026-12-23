@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, CircleCheck, CircleHelp, FileText, Layers, type LucideIcon } from 'lucide-react'
 import { actorName } from '../activity'
-import { DECISION_STATUS_TEXT } from '../decisionCopy'
+import { codeName, DECISION_STATUS_TEXT } from '../decisionCopy'
 import { DOC_ROLE_NAME } from '../docRoles'
 import { epicHref } from '../format'
 import { type NoteConfig, obsidianHref } from '../noteLinks'
@@ -69,7 +69,7 @@ export function DecisionsPanel({ decisions, list: only, moved = 0 }: { decisions
               <li key={d.id} className="side-dec">
                 <Icon className={`side-dec-icon${d.status === 'open' ? ' tone-you' : ''}`} aria-hidden="true" />
                 <div className="side-dec-text">
-                  <p className="side-dec-q"><b className="side-dec-code">{d.reply_code}</b>{` ${d.question}`}</p>
+                  <p className="side-dec-q"><b className="side-dec-code">{codeName(d.reply_code, d.answer_at)}</b>{` ${d.question}`}</p>
                   <p className={`side-dec-line${line.you ? ' tone-you' : ''}`}>{line.text}</p>
                   <AskedIn decision={d} className="side-dec-src" />
                 </div>
@@ -155,7 +155,7 @@ export default function TaskSidebar({ task: t, epic, notes, layout }: {
   const { open: nOpen, ans, closed } = counts(decisions)
   const firstOpen = ordered(decisions)[0]
   const decValue = decisions.length === 0 ? 'No decisions'
-    : [nOpen === 1 ? `${firstOpen.reply_code} open` : nOpen ? `${nOpen} open` : '', ans ? `${ans} answered` : '',
+    : [nOpen === 1 ? `${codeName(firstOpen.reply_code, firstOpen.answer_at)} open` : nOpen ? `${nOpen} open` : '', ans ? `${ans} answered` : '',
       !nOpen && !ans ? `${closed} closed` : ''].filter(Boolean).join(' · ')
   const epicValue = t.epic_key ? [shortEpicKey(t.epic_key), epic?.title].filter(Boolean).join(' ') : 'No epic'
   const roles = [...new Set(docs.map((d) => DOC_ROLE_NAME[d.role] ?? cap(d.role)))]

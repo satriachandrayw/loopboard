@@ -40,3 +40,11 @@ it('test_work_in_progress_and_work_to_do', () => {
   expect(nextUpLine({ kind: 'todo', task_key: 'DEMO-4', title: 'Write the spec', ask: null }))
     .toEqual({ text: 'DEMO-4 is next to do: Write the spec', href: '#/task/DEMO-4', external: false })
 })
+
+it('test_a_card_or_an_assigned_issue_is_answered_in_paperclip', () => {
+  const url = 'https://paperclip.example.test/issues/OPS-1'
+  for (const kind of ['card', 'assigned'] as const) {
+    expect(nextUpLine(ask({ kind, text: 'Merge the upload fix?', ref: 'OPS-1', source: 'paperclip', url })))
+      .toEqual({ text: 'Answer DEMO-3 in Paperclip: Merge the upload fix?', href: url, external: true })
+  }
+})

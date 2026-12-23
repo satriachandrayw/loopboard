@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
+import { codeName } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
 import AskedIn from './AskedIn'
 import CopyCode from './CopyCode'
@@ -33,7 +34,7 @@ export function Question({ ask, children, how = true }: { ask: Ask; children?: R
       {how && !controlsOn && (ask.answer_how || ask.reply_code) && (
         <div className="how">
           {ask.answer_how && <span>{ask.answer_how}</span>}
-          {ask.reply_code && <CopyCode code={ask.reply_code} />}
+          {ask.reply_code && codeName(ask.reply_code) === ask.reply_code && <CopyCode code={ask.reply_code} />}
         </div>
       )}
     </>

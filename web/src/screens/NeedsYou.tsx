@@ -9,7 +9,7 @@ import AnswerControls from '../components/AnswerControls'
 import AskedIn from '../components/AskedIn'
 import MiniPrBar from '../components/MiniPrBar'
 import TokenPrompt from '../components/TokenPrompt'
-import { OPEN_AT_SOURCE } from '../decisionCopy'
+import { codeName, moreQuestions, OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { selectedHref, sortOf } from '../inboxLinks'
@@ -136,7 +136,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const when = at == null ? null : shortTime(at)
   // Code, who asked and when; the Release row, how long its oldest work has waited.
   const by = release ? ['Release', when && `oldest merged ${when}`]
-    : [isDecision(r) && r.decision ? r.reply_code : KIND_LABEL[r.ask_kind], r.decision?.asked_in?.name, when]
+    : [isDecision(r) && r.decision ? codeName(r.reply_code, r.decision.answer_at) : KIND_LABEL[r.ask_kind], r.decision?.asked_in?.name, when, r.more_questions ? moreQuestions(r.more_questions) : null]
   const rest = { ...ask, question: null, missing_question: false }
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
@@ -177,7 +177,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
                 </Question>
               </ControlsHere.Provider>
               {release && <ReleaseItems row={r} />}
-              {r.url && !release && (
+              {r.url && !release && !r.decision?.answer_at && (
                 <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
               )}
               {!wide && href && <a className="more" href={href}>Context and details ›</a>}
