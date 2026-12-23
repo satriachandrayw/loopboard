@@ -456,7 +456,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     now_there: dict[str, dict] = {}
     on_issue: dict[str, list] = {}
     if questions:
-        stats.update(cards=0, card_reads_failed=0, assigned=0)
+        stats.update(cards=0, card_reads_failed=0, assigned=0, status_corrected=0)
         ask = [(uid, i) for uid, i in issues.items()
                if (i.get("company_id") in companies or i.get("company_id") in project_only) and i.get("created_seen")
                and i.get("identifier") and not i.get("routine")
@@ -464,7 +464,13 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         ask.sort(key=lambda x: -(x[1].get("last_activity_at") or 0))
         now_there, on_issue = _read_cards(get, [(i["company_id"], uid) for uid, i in ask[:CARD_ISSUES_MAX]], stats)
         for uid, there in now_there.items():
-            issues[uid]["assignee_user_id"] = there.get("assigneeUserId")
+            i, status = issues[uid], there.get("status")
+            i["assignee_user_id"] = there.get("assigneeUserId")
+            # The feed can miss a change (its gap, or a close that writes no status row): the issue as it is now wins,
+            # or one closed there would stay open, and wait on him, for good. It counts as closed from now, so it is still sent for `closed_days`.
+            if status in CATEGORY and status != (i.get("status") or "todo"):
+                i["status"], i["closed_at"] = status, now if status in CLOSED else None
+                stats["status_corrected"] += 1
 
     items: list[Item] = []
     sent: list[tuple[str, dict, Item]] = []
@@ -505,10 +511,9 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             epic_key=None, last_activity_at=_iso(i.get("last_activity_at") or now), own_task=True,
             task_refs=[ident] if REF.fullmatch(ident) else None)
         if uid in on_issue:
-            shut = not is_open or now_there[uid].get("status") in CLOSED
             cards, settled = paperclip_cards.of_issue(on_issue[uid], url=item.url, known=set(i.get("cards") or ()),
                                                       human=human, users=human_users, names=names)
-            item.cards, item.settled_cards = ([] if shut else cards), settled or None
+            item.cards, item.settled_cards = (cards if is_open else []), settled or None
             stats["cards"] += len(item.cards)
             i.pop("cards", None)
             if item.cards:

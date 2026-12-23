@@ -666,8 +666,10 @@ connector does not send (routine runs, chat issues) are not shown.
 
 **Assigned to the owner.** With `questions` on, `[paperclip] human_users` lists the owner's Paperclip user ids. An open
 issue assigned to one of them waits on `human:<human>`, so it shows in Needs you until it is reassigned or closed. An
-issue assigned to anyone else keeps waiting on its source. The summary line adds `cards`, `assigned` and
-`card_reads_failed`.
+issue assigned to anyone else keeps waiting on its source. The same read gives each issue's
+status as it is now: when the feed missed a change (its gap, or a close that writes no status row), that status wins and `status_corrected` counts it, so an
+issue closed meanwhile closes on the board. The summary line adds `cards`, `assigned`, `card_reads_failed` and
+`status_corrected`.
 
 **Per-project keys.** An item's project key is its company's, unless `[paperclip.projects]` maps the
 issue's Paperclip project to another key. The feed does not carry an issue's project, so for each mapped

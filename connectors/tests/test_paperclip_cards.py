@@ -186,6 +186,25 @@ def test_an_issue_assigned_to_him_waits_on_him_until_it_is_given_back():
     assert by_id(ask(board, r.state))["OPS-1"].waiting_on == "source:paperclip"
 
 
+def test_a_status_the_feed_missed_is_taken_from_the_issue_itself():
+    """The feed's gap swallowed the row that closed OPS-1: read as still open and assigned to him, it would sit in Needs
+    you for good. The issue as Paperclip has it now wins, and it counts as closed from now, so the board hears of it."""
+    board = Cards([created(1), created(2)], {1: [confirm()]}, user={1: HIM})
+    first = ask(board, now=NOW - 30 * 86400)
+    board.status = {1: "done", 2: "in_progress"}
+    r = ask(board, first.state)
+    one_, two = by_id(r)["OPS-1"], by_id(r)["OPS-2"]
+    assert (one_.status_category, one_.waiting_on, one_.cards) == ("done", None, [])
+    assert two.status_category == "in_progress" and r.stats["status_corrected"] == 2
+    assert r.state["issues"][iid(1)]["closed_at"] == NOW
+    assert ask(board, r.state).stats["status_corrected"] == 0
+
+
+def test_an_unknown_status_on_the_issue_changes_nothing():
+    r = ask(Cards([created(1)], status={1: "parked"}))
+    assert by_id(r)["OPS-1"].status_category == "todo" and r.stats["status_corrected"] == 0
+
+
 def test_a_refused_request_loses_only_its_ten_and_changes_nothing_for_them():
     rows = [created(n, at=f"2027-01-14T08:00:{60 - n:02d}.000Z") for n in range(1, 13)]
     board = Cards(rows, {1: [confirm(1)], 12: [confirm(12)]}, {1: HIM})

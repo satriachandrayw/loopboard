@@ -725,7 +725,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
              "gap": r.gap, "gap_projects": r.stats["gap_companies"],
              **({"left_out": r.stats["left_out"]} if p["project_only"] else {}),
              **({"texts": r.stats["texts"]} if p["send_body"] else {}),
-             **({k: r.stats[k] for k in ("cards", "assigned", "card_reads_failed")} if p["questions"] else {})}
+             **({k: r.stats[k] for k in ("cards", "assigned", "card_reads_failed", "status_corrected")} if p["questions"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if r.items and not args.dry_run:
