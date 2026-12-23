@@ -1,5 +1,7 @@
 # Navigation and Inbox, Phase 1: plan
 
+Status: done, 9 Dec 2026 (merge 5be3a95).
+
 Public copy. Design: [../design-navigation-inbox.md](../design-navigation-inbox.md). Examples use `DEMO`.
 
 ## Goal

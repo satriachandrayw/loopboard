@@ -1,5 +1,7 @@
 # Needs You Questions Implementation Plan
 
+Status: done, 16 Nov 2026 (2835c8c, 5f00c6e, 25b99a7, 9685bd2).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every Needs you row says what kind of answer it needs, the question, short context and how to answer; the task page puts that answer box on top; nothing can wait on a human without a question.

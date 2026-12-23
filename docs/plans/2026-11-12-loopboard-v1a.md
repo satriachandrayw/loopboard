@@ -1,5 +1,7 @@
 # Loopboard v1a Implementation Plan
 
+Status: done, 12 Nov 2026 (fd93e97 and the commits before it).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build Loopboard v1a: projects, epics, items, relations and an append-only event log in a Python Worker (FastAPI + D1), with the five-column board, stall flags, five screens, and push connectors for Hermes Kanban and GitHub PRs, runnable locally.

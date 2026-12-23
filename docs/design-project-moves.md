@@ -1,5 +1,9 @@
 # Splitting a project: routing rules and moving work
 
+Status: done, 14 Dec 2026: routing rules (b3aab6f), moves and old-key redirects (e66bb4d, migration 0013) and
+the script `worker/scripts/move_project.py` (fe8131d). Whether a move has run on a live board is unknown from
+this repo.
+
 ## Problem
 
 The connectors map one repo (or Kanban tenant, or ask project name) to one project. When one repo holds

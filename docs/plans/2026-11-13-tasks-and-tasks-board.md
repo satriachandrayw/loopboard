@@ -1,5 +1,7 @@
 # Tasks and Tasks Board Implementation Plan
 
+Status: done, 13 Nov 2026 (7956a34 to 9351701, fixes to bd24368).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Jira-style Tasks between epics and items (storage, status rules, API, ingest linking, migration of existing data) and the screens that show them (Tasks board, task detail, epic detail task list, New task form, Unfiled linking).

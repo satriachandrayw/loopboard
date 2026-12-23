@@ -1,5 +1,7 @@
 # Epic Descriptions Implementation Plan
 
+Status: done, 13 Nov 2026: worker (5c3cd6c) and web (a4f9d46).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Show every epic's description (the existing `goal` field) on its board card, call it "Description" in the UI, and require it whenever an epic is created.

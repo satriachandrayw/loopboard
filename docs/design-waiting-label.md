@@ -1,5 +1,7 @@
 # Design: a waiting card says what it waits on and when the next check is (GitHub issue #7)
 
+Status: done, 17 Dec 2026: worker (896a6e8), web (3db589d) and connectors (2e7dcbc); GitHub issue #7, closed.
+
 The owner's report: on an in-progress card it was "hard to see whether the card is stalled or actually been
 waiting". A card parked on a timer, a readout or a deploy looked the same as a dead one, and the stalled flag
 ran from the source's time limit alone, even when a wake-up was booked.

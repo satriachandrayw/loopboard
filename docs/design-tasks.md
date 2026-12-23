@@ -1,5 +1,9 @@
 # Loopboard Tasks: Jira-style Epics and Tasks (design)
 
+Status: done, 13 Nov 2026 (bd24368 and the commits before it; plan
+`docs/plans/2026-11-13-tasks-and-tasks-board.md`). The Epics | Tasks switch was later replaced by the sidebar
+(5be3a95).
+
 Public copy of an approved design. Examples use the neutral project key `DEMO`.
 
 ## Why

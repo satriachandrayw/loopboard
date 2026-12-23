@@ -1,5 +1,8 @@
 # Runner queue
 
+Status: done, 18 Dec 2026: the queue (944c9dc), review actions (90cec08), validate (f2afc9b), the nudge (9238ff1)
+and the note on a task waiting for Confirm done (a8655a8, 0ffc87f). The runner side is outside this repo.
+
 Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
 asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
 plane and is only tracked. This design adds the way back: when the owner answers, sends work back, asks for a
