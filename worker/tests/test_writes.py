@@ -28,10 +28,10 @@ async def mk_epic(client_for, app, h, title="E", project="DEMO", **kw):
     return await req(client_for, app, h, "POST", f"/api/projects/{project}/epics", {"title": title, **kw})
 
 
-async def seeded(make_app, client_for):
+async def seeded(make_app, client_for, **epic_fields):
     app, repo, h = await setup(make_app)
     await mk_project(client_for, app, h)
-    await mk_epic(client_for, app, h)
+    await mk_epic(client_for, app, h, **epic_fields)
     return app, repo, h
 
 
@@ -67,11 +67,19 @@ async def test_create_epic_assigns_sequential_keys(make_app, client_for):
     assert (r1.status_code, r1.json()["key"], r2.json()["key"]) == (201, "DEMO-E1", "DEMO-E2")
 
 
-async def test_create_epic_defaults_manual_backlog_stage_idea(make_app, client_for):
+async def test_create_epic_defaults_manual_todo_stage_idea(make_app, client_for):
     app, repo, h = await seeded(make_app, client_for)
     e = await epic(repo)
     assert (e["manual_column"], e["board_column"], e["stage"], e["last_activity_at"]) == (
-        "backlog", "backlog", "idea", NOW)
+        "todo", "todo", "idea", NOW)  # Backlog means parked, so a new epic starts in To do (#69)
+
+
+async def test_create_epic_parks_in_backlog_when_asked(make_app, client_for):
+    app, repo, h = await setup(make_app)
+    await mk_project(client_for, app, h)
+    assert (await mk_epic(client_for, app, h, manual_column="backlog")).status_code == 201
+    e = await epic(repo)
+    assert (e["manual_column"], e["board_column"]) == ("backlog", "backlog")
 
 
 async def test_duplicate_project_is_409_and_unknown_project_404(make_app, client_for):
@@ -135,7 +143,7 @@ async def test_patch_recomputes_board_column(make_app, client_for):
 
 async def test_confirm_done_moves_task_less_epic_to_done(make_app, client_for):
     # Tasks design: an epic with tasks follows them; confirm-done decides only an epic without tasks.
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
     assert (await epic(repo))["board_column"] == "todo"
     r = await req(client_for, app, h, "POST", "/api/epics/DEMO-E1/confirm-done", {})
@@ -145,7 +153,7 @@ async def test_confirm_done_moves_task_less_epic_to_done(make_app, client_for):
 
 
 async def test_filing_moves_item_and_recomputes_both_epics(make_app, client_for):
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     await mk_epic(client_for, app, h, title="E2", manual_column="todo")
     e1, e2 = (await epic(repo))["id"], (await epic(repo, "DEMO-E2"))["id"]
     i = await add_item(repo, "1", cat="in_progress", epic_id=e1, filing="epic")
@@ -181,7 +189,7 @@ async def test_filing_epic_requires_epic_key_and_unknown_is_404(make_app, client
 
 
 async def test_filing_ignored_removes_item_from_derivation(make_app, client_for):
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     eid = (await epic(repo))["id"]
     i = await add_item(repo, "1", cat="in_progress", epic_id=eid, filing="epic")
     await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
@@ -202,7 +210,7 @@ async def test_deployed_requires_merged_pr(make_app, client_for):
 
 
 async def test_deployed_moves_epic_to_done_when_all_done(make_app, client_for):
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     eid = (await epic(repo))["id"]
     i = await add_item(repo, "1", cat="review", epic_id=eid, filing="epic", merged=5)
     await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
@@ -473,7 +481,7 @@ async def _last(repo, tid):
 
 
 async def test_leaving_backlog_restarts_open_task_clock(make_app, client_for):
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     open_t, done_t, old = await _idle_tasks(repo)
     r = await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
     assert r.status_code == 200
@@ -482,7 +490,7 @@ async def test_leaving_backlog_restarts_open_task_clock(make_app, client_for):
 
 
 async def test_staying_in_backlog_does_not_touch_tasks(make_app, client_for):
-    app, repo, h = await seeded(make_app, client_for)
+    app, repo, h = await seeded(make_app, client_for, manual_column="backlog")
     open_t, done_t, old = await _idle_tasks(repo)
     r = await req(client_for, app, h, "PATCH", "/api/epics/DEMO-E1",
                   {"manual_column": "backlog", "title": "Renamed"})

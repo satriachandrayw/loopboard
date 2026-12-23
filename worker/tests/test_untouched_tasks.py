@@ -241,6 +241,20 @@ async def test_a_parked_epic_never_stalls_and_taking_it_up_restarts_the_clock(ap
     assert await clock(repo, parked) == NOW and (await view(repo, parked))["stalled"] is False
 
 
+async def test_setting_a_started_epic_to_todo_keeps_the_clocks(api):
+    """Issue #69: Backlog is only its hand-set column while a running task shows it In progress. Nothing was parked, so
+    its stalled tasks stay stalled, and so does the epic's own clock."""
+    repo = api.repo
+    e = await mk_epic(repo, manual="backlog", board="in_progress", last=NOW - 30 * DAY, waiting_on="agent:a")
+    await mk_task(repo, epic_id=e, status="in_progress", last=NOW)
+    idle = await key_of(repo, await mk_task(repo, epic_id=e, last=NOW - 60 * DAY))
+    assert (await view(repo, idle))["stalled"] is True
+    await api("PATCH", "/api/epics/DEMO-E1", {"manual_column": "todo"})
+    row = await repo.first("select manual_column, board_column, last_activity_at from epics")
+    assert tuple(row.values()) == ("todo", "in_progress", NOW - 30 * DAY)
+    assert await clock(repo, idle) == NOW - 60 * DAY and (await view(repo, idle))["stalled"] is True
+
+
 async def test_an_epic_edit_does_not_reset_the_epics_clock(api):
     repo, sql = api.repo, "select last_activity_at as a from epics"
     await mk_epic(repo, last=NOW - 30 * DAY, waiting_on="agent:a")

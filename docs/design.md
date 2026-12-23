@@ -104,7 +104,7 @@ The owner found one column per stage too much and proposed five. A four-seat cou
 
 | Column | Means | How a card gets there |
 |---|---|---|
-| Backlog | Parked idea. Nothing is committed and no agent starts from here. | Captured by an agent or the owner. Finished tasks do not move it out. |
+| Backlog | Parked idea. Nothing is committed and no agent starts from here. | Parked on purpose by an agent or the owner; a new epic starts in Todo. Finished tasks do not move it out. |
 | Todo | The owner said go. Spec and plan get written and approved here. | Manual: the owner's "go" is the only drag on the board. |
 | In progress | Work has started. | Automatic: any task running, or one in review or done beside one still to do, even with nobody working on it now. |
 | Review | Handed over for review, merge and deploy. | Automatic: every open task is in review (code merged but not live counts as in review). |

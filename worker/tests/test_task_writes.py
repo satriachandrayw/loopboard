@@ -180,7 +180,7 @@ async def test_link_and_unlink_keep_invariant(make_app, client_for):
     assert r.json()["filing"] == "standalone"
     await invariant(repo)
     e = (await req(client_for, app, h, "GET", "/api/epics/DEMO-E1")).json()["epic"]
-    assert e["column"] == "backlog"
+    assert e["column"] == "todo"
     r = await req(client_for, app, h, "POST", f"/api/items/{i}/unlink")
     assert (r.status_code, r.json()["filing"], r.json()["task_id"]) == (200, "unfiled", None)
     await invariant(repo)
@@ -237,7 +237,7 @@ async def test_patch_task_epic_moves_links(make_app, client_for):
     await invariant(repo)
     cols = {k: (await req(client_for, app, h, "GET", f"/api/epics/{k}")).json()["epic"]["column"]
             for k in ("DEMO-E1", "DEMO-E2")}
-    assert cols == {"DEMO-E1": "backlog", "DEMO-E2": "in_progress"}
+    assert cols == {"DEMO-E1": "todo", "DEMO-E2": "in_progress"}
     r = await req(client_for, app, h, "PATCH", "/api/tasks/DEMO-1", {"epic_key": None})
     assert r.json()["epic_key"] is None
     await invariant(repo)

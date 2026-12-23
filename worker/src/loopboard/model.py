@@ -418,7 +418,8 @@ class EpicIn(BaseModel):
     home_url: str | None = Field(default=None, max_length=500)
     spec_url: str | None = Field(default=None, max_length=500)
     plan_url: str | None = Field(default=None, max_length=500)
-    manual_column: Literal[EPIC_MANUAL_COLUMNS] = "backlog"  # type: ignore[valid-type]
+    # Backlog means parked, so it is only ever asked for (issue #69).
+    manual_column: Literal[EPIC_MANUAL_COLUMNS] = "todo"  # type: ignore[valid-type]
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)

@@ -176,12 +176,16 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
     changed = {k: v for k, v in given.items() if epic[k] != v}
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)
+        # Its tasks already show it as started, so taking it out of Backlog moves nothing: no clock restarts (#69).
+        started = (epic["manual_column"] == "backlog" and changed.get("manual_column") == "todo"
+                   and epic["board_column"] != "backlog")
+        clock = _clock(changed, TASK_WORK if started else EPIC_WORK)
         stmts = [
-            (f"update epics set {sets}, {_clock(changed, EPIC_WORK)}updated_at = ? where id = ?",
-             [*changed.values(), *([now] if _clock(changed, EPIC_WORK) else []), now, epic["id"]]),
+            (f"update epics set {sets}, {clock}updated_at = ? where id = ?",
+             [*changed.values(), *([now] if clock else []), now, epic["id"]]),
             _ev(now, actor, "epic", epic["id"], "epic.updated", changed),
         ]
-        if epic["manual_column"] == "backlog" and "manual_column" in changed:
+        if epic["manual_column"] == "backlog" and "manual_column" in changed and not started:
             # Leaving Backlog restarts the clock of the open tasks, so they do not all stall at once.
             stmts.append(("update tasks set last_activity_at = ?, updated_at = ? "
                           "where epic_id = ? and status in ('todo','in_progress','review')",

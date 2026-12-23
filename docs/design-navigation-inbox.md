@@ -63,7 +63,7 @@ The sidebar is 248 px wide. At 640 px and below it becomes a drawer opened by a 
 - An epic is parked when its derived board column is `backlog`. A task is parked when its epic is parked.
 - Parked tasks and the items linked to them never stall and never appear on Stalled.
 - Task views carry a boolean `parked`. Cards show `parked N d` (whole days) or `parked <1 d`.
-- Moving an epic out of Backlog restarts the clock of its open tasks, so they do not all turn stalled at once.
+- Moving a parked epic out of Backlog restarts the clock of its open tasks, so they do not all turn stalled at once.
 
 ## URL rules
 

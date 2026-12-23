@@ -418,7 +418,8 @@ change or Confirm done; a question asked; an answer to a decision linked to the 
 acting on it. Filing, linking, merging, moving to an epic or project, and edits of its words, labels, type, priority,
 refs, owner or waiter are not work: they set `updated_at` only. The same holds for an epic, whose column change and
 question count. A task that was only created counts from its creation while it has no links, and from its links once it
-has some, so filing an old issue does not make it look fresh. Taking an epic out of Backlog still restarts its tasks.
+has some, so filing an old issue does not make it look fresh. Taking an epic that shows in Backlog out of it still restarts
+its tasks; one its tasks already show as started keeps every clock (issue #69).
 
 Work that names a task's open GitHub issue in its title (`fix: ... (#12)`) is activity on that issue, even when it is
 unfiled or filed on another task (loopboard#68). It counts for `last_activity_at`, `waiting_since`, `stalled`,
@@ -1139,7 +1140,7 @@ key exists.
 ### POST /api/projects/{project_key}/epics
 
 Body: `{"title", "goal", "stage"? (idea|spec|plan|build|review|ship), "owner"?, "next_step"?,
-"waiting_on", "home_url"?, "spec_url"?, "plan_url"?, "manual_column"? (backlog|todo|canceled),
+"waiting_on", "home_url"?, "spec_url"?, "plan_url"?, "manual_column"? (backlog|todo|canceled; default todo, backlog parks the epic),
 "question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80), "change_type"?
 (enhancement|bug|tech-debt|chore|security, stored as `manual`; `null` in a PATCH clears it and hands it back to the
 AI pass; see [Filing format](#get-apiformat))}`. URL fields accept only `http://` or `https://` (else 422).
@@ -1160,9 +1161,9 @@ body is 422. `goal` cannot be set to null, empty or whitespace-only (422); a giv
 `waiting_on` cannot be set to null, and a canceled epic cannot be reopened without
 one, unless the epic stays canceled (422). A patch that sets `waiting_on` to a human or touches
 `question`/`answer_how` must leave a human-waiting epic with both (422 with the message above);
-other patches to older epics without a question still work. Moving an epic out of Backlog restarts
-the clock of its open tasks (their `last_activity_at` becomes now), so they do not all turn stalled
-at once. 200, 404 unknown epic. Agents never set a column other than backlog, todo or canceled.
+other patches to older epics without a question still work. Moving an epic that shows in Backlog
+out of it restarts the clock of its open tasks (their `last_activity_at` becomes now), so they do not all
+turn stalled at once. 200, 404 unknown epic. Agents never set a column other than backlog, todo or canceled.
 A `stage` or `waiting_on` set here is stored and returned as `stage_set`/`waiting_on_set`, but the board shows
 the value worked out from the epic's work while there is any (see [GET /api/board](#get-apiboard), issue #47).
 
