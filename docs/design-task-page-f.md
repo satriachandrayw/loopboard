@@ -335,6 +335,9 @@ beats at least hourly and a running card with no beat for over an hour counts as
   `<agent> acted <time>` and the reply.
 - **When it can't go:** a task no runner can reach (tracked only, or no runner) shows `Nudge` disabled, with the
   queue's existing refusal text as its reason under the actions row.
+- **On a Paperclip task** switched on for notes (GitHub issue #72), the box says that sending starts the agent, and a
+  `Your note to Paperclip` panel under the actions says what became of the newest one: queued (and why it waits), sent with a link,
+  the reply, or not sent and why. On a done or canceled issue `Nudge` is disabled with that reason.
 - **What it replaces:** the nudge replaces the separate Send back and Ask for revision controls. Merge, Send back
   (with the PR) and Close stay, as the actions panel's while a PR waits on the owner; Validate and Cancel task are
   in the same panel (loopboard#55).

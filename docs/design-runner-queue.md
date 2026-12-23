@@ -2,6 +2,7 @@
 
 Status: done, 18 Dec 2026: the queue (944c9dc), review actions (90cec08), validate (f2afc9b), the nudge (9238ff1)
 and the note on a task waiting for Confirm done (a8655a8, 0ffc87f). The runner side is outside this repo.
+Notes to Paperclip (GitHub issue #72): built 24 Dec 2026, shipped switched off; their delivery script is in this repo.
 
 Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
 asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
@@ -21,6 +22,7 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
   posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
   events, so the queue shows answers next to send-backs without a second delivery path.
 - **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
+  The one exception is a note, in the projects switched on for it (§ Notes to Paperclip).
 - **Reviews need no decision.** A task waiting on the owner with an open PR waiting on his review (the PR's own
   waiter is the owner, the "Your review" tag) offers Merge, Send back (with text) and Close about that PR, whether
   or not an agent asked a question. With several, the origin PR first, then the newest. A PR in checks or back with
@@ -64,6 +66,31 @@ back to in progress, waiting on its agent, so it leaves Needs you until the agen
 agent's new card links, the card decides, as for every linked task. The Needs you row of such a task links to the
 task page. All of it needs both `NUDGE_ENABLED` and `BUMP_AGENTS`; with either off, the page and API are unchanged.
 
+## Notes to Paperclip
+
+GitHub issue #72. A note (`comment`) on a task of a Paperclip issue becomes one comment on that issue. Loopboard
+still only queues: the note waits in a third queue, `paperclip`, and our own script
+(`loopboard_connectors.paperclip_notes`, [connectors.md](connectors.md#notes-to-paperclip)) posts it, says what
+became of it and brings the agent's first comment afterwards back as the reply.
+
+- **Sent once.** Each note has one fixed request id. The script first looks for a comment with that id on the issue,
+  then posts with it; Paperclip returns the first comment for a repeated id. So a second delivery, two runs at once,
+  a lost answer or a crash before the report all end in one comment.
+- **Checked again right before it is sent.** The issue and its agent are read again, and the note is not sent, with
+  its reason, when the agent is paused or gone, the issue is done, canceled, paused or no longer on the board, the
+  text is written as a review (such a comment can approve work), or it waited over 24 hours. The box is already off
+  on a done or canceled issue, since a comment would reopen it.
+- **Waiting says why.** While Paperclip is down, refuses the login or did not confirm the post, the note stays queued
+  and the task says so. After 24 hours it reads as not sent even if the script is what is down, except a note that
+  may be there already.
+- **Sending starts the agent.** A person's comment starts a run in Paperclip; the box says so before the send.
+- **Nothing comes back in.** Only the owner's own send queues a note. A reply is stored on its message and shown; no
+  read from Paperclip writes to the queue.
+- **Two switches.** The Worker var `PAPERCLIP_NOTES` names the projects (none by default; `NUDGE_ENABLED` is needed
+  too), and the script has its own `enabled`. Its token holds the one scope `runner:paperclip`.
+
+The other two queues are unchanged, and nothing else (Send back, Validate, Cancel) is sent to Paperclip.
+
 ## Who owns a task
 
 The task's origin item decides first; else its newest open link that a runner owns; else nobody.
@@ -73,16 +100,16 @@ The task's origin item decides first; else its newest open link that a runner ow
 | Kanban card | hermes | `kanban:<card id>` |
 | Hermes ask | hermes | `hermes-ask:<reply code>` |
 | Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
-| Paperclip issue | none (tracked only) | |
+| Paperclip issue | none (tracked only); a note, where switched on: the `paperclip` queue | `paperclip:<issue>` |
 | Open PR waiting on the owner (review) | the open record's runner, else hermes | that record, else `github:<owner>/<repo>#<n>` (+ `relay` `paperclip:<issue>`) |
 
 ## Data
 
 `runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`; 0016 adds the `comment`
-kind): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
+kind; 0030 the `paperclip` runner and a note's link, reply author, waiting and not-sent reason): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
 decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
 `acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
-`task.message_acted` record each step in the task's activity.
+`task.message_acted` (and `task.message_not_sent`, a note to Paperclip) record each step in the task's activity.
 
 ## Runner side (outside this repo)
 

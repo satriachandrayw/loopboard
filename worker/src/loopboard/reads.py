@@ -70,10 +70,12 @@ DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(
                  "left join tasks t on t.id = d.task_id left join epics te on te.id = t.epic_id "
                  "left join epics e on e.id = d.epic_id")
 # A note in flight (GitHub issue #37): the task's newest nudge (`comment`) the agent has not acted on yet, as
-# {state: queued | delivered, runner, at}; `at` is when it was delivered, else when it was queued. A column of the
-# tasks select (load_tasks `with_notes`), so it costs no extra D1 call.
-NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 'queued' else 'delivered' end, "
-            "'runner', m.runner, 'at', coalesce(m.delivered_at, m.created_at)) from runner_messages m "
+# {state: queued | delivered, runner, at}; `at` is when it was delivered, else when it was queued. One to Paperclip
+# that was not sent reads `not_sent`, `at` when that was settled (loopboard#72). A column of the tasks select
+# (load_tasks `with_notes`), so it costs no extra D1 call.
+NOTE_SQL = ("(select json_object('state', case when m.not_sent_at is not null then 'not_sent' "
+            "when m.delivered_at is null then 'queued' else 'delivered' end, "
+            "'runner', m.runner, 'at', coalesce(m.not_sent_at, m.delivered_at, m.created_at)) from runner_messages m "
             "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
             "as note_flight")
 # A review action in flight (loopboard#57): the task's newest Merge, Close or Send back the agent has not acted on
@@ -909,8 +911,8 @@ def _sync_change(r: dict, sources: dict) -> bool:
 # moot, a runner's next step on its own, a delivered nudge, task created) stays in the activity but is never Last;
 # so is any sync change the page folds, which covers a runner's own status rows. web/src/brief.ts words it.
 LAST_DECISIONS = frozenset(("open", "answered", "picked_up", "done"))
-LAST_EVENTS = frozenset(("task.message_queued", "task.message_acted", "task.status_changed", "task.done_confirmed",
-                         "stall.started", "stall.cleared", "item.created", "item.deployed"))
+LAST_EVENTS = frozenset(("task.message_queued", "task.message_acted", "task.message_not_sent",
+                         "task.status_changed", "task.done_confirmed", "stall.started", "stall.cleared", "item.created", "item.deployed"))
 
 
 def _set(v) -> bool:
@@ -961,7 +963,7 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
     mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
             and isinstance(r.get("payload"), dict)} - {None}
     msgs = {m["id"]: m for m in await repo.query(
-        "select id, kind, text, runner, delivered_at, acted_at, reply from runner_messages "
+        "select id, kind, text, runner, delivered_at, acted_at, reply, link, not_sent_reason from runner_messages "
         "where id in (select value from json_each(?))",
         (json.dumps(sorted(mids)),))} if mids else {}
     out = []
@@ -976,6 +978,8 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
             if m["kind"] == "comment":  # every other kind reads exactly as before the nudge
                 r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
+                if m["runner"] == rq.PAPERCLIP:
+                    r["message"].update({k: m[k] for k in ("link", "not_sent_reason")})
         out.append(r)
     return out
 

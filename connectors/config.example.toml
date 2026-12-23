@@ -97,3 +97,13 @@ path = "~/notes/wiki"          # the wiki folder; hubs are <path>/<hubs_dir>/<Na
 
 [wiki.projects]                # hub note name -> Loopboard project key; names match ignoring case, spaces, - and _
 "Demo App" = "DEMO"
+
+# Notes to Paperclip: `python -m loopboard_connectors.paperclip_notes --config notes.toml`, never part of a sync. In a
+# config of its own, whose [loopboard] token_env names a token with the one scope runner:paperclip.
+[paperclip_notes]
+enabled = false                          # the switch on this side; the Worker var PAPERCLIP_NOTES is the other one
+url = "https://paperclip.example.test"
+read_key_env = "PAPERCLIP_READ_KEY"      # every read: the sync's Viewer-only key
+post_key_env = "PAPERCLIP_POST_KEY"      # the one POST: the login whose name the comments show
+issue_url = "https://paperclip.example.test/issues/{identifier}"
+companies = ["00000000-0000-4000-8000-000000000001"]   # notes go to issues of these companies only

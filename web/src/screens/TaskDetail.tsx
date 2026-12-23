@@ -4,6 +4,7 @@ import { codeName } from '../decisionCopy'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
+import PaperNote from '../components/PaperNote'
 import PrList from '../components/PrList'
 import TaskActivity from '../components/TaskActivity'
 import TaskBrief from '../components/TaskBrief'
@@ -22,6 +23,7 @@ import { useNoteConfig } from '../noteLinks'
 import { orderAsks } from '../openAsks'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
+import { newestNote } from '../paperNote'
 import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
 import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
@@ -152,15 +154,17 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // The nudge (slice 3), only while the Worker switch is on: a note opened in place by the actions panel's Nudge, which
   // also carries what Send back and Ask for revision said (loopboard#55). A bump-box state (no record, or no runner)
   // shows only on an open task, whatever the Worker read says.
-  const nudge = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !(q.unlinked || q.no_runner)) ? q : null
+  const nudge = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !!q.note || !(q.unlinked || q.no_runner)) ? q : null
   const marker = t ? agentMarker(t.links, t.agent_state) : null
   // Who the actions reach: the agent the links name, else the one the queue or the task waits on, else the runner.
   const waitAgent = t?.waiting_on?.startsWith('agent:') ? t.waiting_on.slice('agent:'.length) : null
-  const agent = nudgeAgent(marker, q ? { runner: q.runner, agent: q.agent ?? waitAgent } : waitAgent ? { runner: null, agent: waitAgent } : null)
+  const agent = nudgeAgent(marker, q ? { runner: q.runner, agent: q.note?.agent ?? q.agent ?? waitAgent } : waitAgent ? { runner: null, agent: waitAgent } : null)
   // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the note asks what is missing.
   const missing = awaiting && bumpOn && !!nudge
+  const noteHint = t && nudge && (nudge.note || !nudge.no_runner) ? nudgeHint(marker, nudge, agent, t.links) : null
+  const paperNote = newestNote(q)
   const plan = t && settled ? taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent: !!marker?.agent || !!waitAgent || (!!t.not_started && !!q?.agent),
-    hint: nudge && !nudge.no_runner ? nudgeHint(marker, nudge, agent, t.links) : null }) : null
+    hint: noteHint }) : null
   // A computed question (the PR's review, his Confirm done) is the actions panel itself: its heading carries the
   // review's question and its buttons answer it, so no second card asks it. A decision asked in words keeps its card.
   // A Merge, Close or Send back already with the agent (loopboard#57) answered that computed question: no card asks it.
@@ -237,9 +241,10 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             ))}
             {plan && (
               <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
-                q={nudge} agent={agent} nudgeHint={plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
+                q={nudge} agent={agent} nudgeHint={nudge?.note ? noteHint : plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
+            {paperNote && <PaperNote note={paperNote} issueUrl={q?.note?.url ?? q?.source_url ?? null} />}
             <PrList links={t.links} sent={sentPrs} />
             {!wide && details}
             {!wide && sidebar}

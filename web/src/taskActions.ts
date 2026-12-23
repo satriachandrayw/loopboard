@@ -6,6 +6,7 @@ import { nowSeconds } from './format'
 import { nudgeClosed, nudgeShown } from './nudge'
 import { shortTime } from './brief'
 import { asksAbout, followUpOf, pendingLine, pendingSends } from './pendingSend'
+import { PAPER } from './paperNote'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
 import type { Decision, TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
@@ -47,6 +48,9 @@ const CLOSED = new Set(['done', 'canceled'])
 // Why the nudge cannot go, for a box the old page showed disabled (a task tracked only, an agent no runner reaches,
 // one that names no agent): the same words, and the same link to its source.
 function closedNudge(q: TaskMessagesResponse, agent: string): Pick<Action, 'why' | 'link' | 'source'> {
+  if (q.note?.closed) {
+    return { why: PAPER.closed[q.note.closed], link: q.note.url ? { href: q.note.url, label: PAPER.open } : undefined }
+  }
   const noAgent = q.no_runner === 'no_agent'
   const source = noAgent ? null : sourceLine(q)
   if (source === null && !noAgent) {
@@ -83,7 +87,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
 
   // The nudge: shown on the old page while the switch is on, for a task an agent owns (or one waiting for his
   // Confirm done with the bump box on); disabled with why when nothing carries a note.
-  const shown = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !(q.unlinked || q.no_runner))
+  const shown = nudgeShown(nudgeOn, q) && (agentTask || (awaiting && bumpOn) || !!q.note || !(q.unlinked || q.no_runner))
   const nudge: Action = { id: 'nudge', label: ACTIONS.label.nudge }
   if (shown && nudgeClosed(q)) Object.assign(nudge, closedNudge(q, agent))
   else if (!shown) {
@@ -100,6 +104,8 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     Object.assign(validate, { why: nudge.why, link: nudge.link, source: nudge.source })
   } else if (kinds.includes('validate')) {
     if (q!.messages.some((m) => m.kind === 'validate' && m.state === 'queued')) validate.why = ACTIONS.validateQueued(agent)
+  } else if (shown && q.note) {
+    validate.why = PAPER.onlyNotes
   } else {
     validate.why = q && !canSend ? QUEUE.forbidden : q?.unlinked && runner ? ACTIONS.noCard(agent, runner)
       : q?.tracked_only ? QUEUE.refused.tracked_only : !hasAgent ? ACTIONS.noAgent : closed ? ACTIONS.closed
@@ -129,6 +135,8 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     list = [own('merge'), own('send_back'), own('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
   } else if (awaiting) {
     list = [status[0], nudge, validate, ...ownNotes([]), ...status.slice(1)]
+  } else if (shown && q.note && !q.note.closed) {
+    list = [nudge, ...status, validate] // the one thing Paperclip never takes goes last
   } else if (shown || q?.runner) {
     list = [nudge, validate, ...ownNotes([]), ...status]
   } else {

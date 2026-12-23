@@ -6,6 +6,7 @@ dependencies = []
 
 [project.scripts]
 loopboard = "loopboard_connectors.cli:main"
+loopboard-paperclip-notes = "loopboard_connectors.paperclip_notes:main"
 
 [dependency-groups]
 dev = ["pytest"]

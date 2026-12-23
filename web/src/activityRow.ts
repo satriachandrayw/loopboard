@@ -5,6 +5,7 @@
 import { codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { isNudge } from './nudge'
+import { notSent, notSentShort, PAPERCLIP } from './paperNote'
 import { QUEUE, targetName } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink } from './types'
 
@@ -68,6 +69,17 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   const runner = QUEUE.runner[m.runner ?? ''] ?? m.runner ?? 'the agent'
   const who = agent || runner
   const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  // A note to Paperclip (loopboard#72): sent with a link to its comment, not sent and why, or the agent's reply.
+  if (m.runner === PAPERCLIP && row.kind === 'task.message_not_sent') {
+    return { line: join(['Not sent', notSentShort(p.reason)]), detail: [notSent(said(p.reason)), `Note: ${text}`], tag: null, wrap: false }
+  }
+  if (m.runner === PAPERCLIP && row.kind === 'task.message_delivered') {
+    return { line: 'Sent to Paperclip', detail: [`Note: ${text}`], tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the comment' }
+  }
+  if (m.runner === PAPERCLIP && row.kind === 'task.message_acted') {
+    const reply = said(p.reply)
+    return { line: join(['Replied', reply]), detail: [reply, `Note: ${text}`].filter((d): d is string => !!d), tag: said(p.reply_by) ?? who, wrap: false }
+  }
   if (row.kind === 'task.message_delivered') {
     return { line: join([`Delivered to ${who}`, said(p.evidence)]), detail: [`Nudge: ${text}`], tag: null, wrap: false }
   }
@@ -82,7 +94,8 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   // Where it went in plain words: the runner, and `new card` when it opens one; never the record's id (loopboard#55).
   const target = said(p.target)
   const goes = target ? `Goes to ${runner}${targetName(target) !== target ? ` (${targetName(target)})` : ''}` : null
-  const waits = m.acted_at ? null : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
+  const waits = m.acted_at ? null : m.not_sent_reason ? `Not sent: ${notSent(m.not_sent_reason)}`
+    : m.runner === PAPERCLIP && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 

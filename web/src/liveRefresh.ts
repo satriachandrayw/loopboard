@@ -42,7 +42,7 @@ const CLOSED = new Set(['done', 'canceled'])
 export function liveTask(t: TaskDetailResponse | null, q: TaskMessagesResponse | null): boolean {
   if (!t || CLOSED.has(t.status)) return false
   if (t.waiting_on?.startsWith('agent:')) return true
-  if (q?.messages?.some((m) => m.state !== 'acted')) return true
+  if (q?.messages?.some((m) => m.state !== 'acted' && m.state !== 'not_sent')) return true
   return !!t.decision_ask || !!t.ask?.reply_code
 }
 

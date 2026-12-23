@@ -5,6 +5,7 @@ import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
 import { ageSince, FLAG_TEXT, NOBODY_TOOK, NOT_STARTED, nowSeconds, onYou } from './format'
 import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
+import { NOTE_MAX_AGE, PAPERCLIP } from './paperNote'
 import { QUEUE } from './runnerQueueCopy'
 import type { TaskView } from './types'
 
@@ -90,13 +91,22 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
     return { kind: 'working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'working' }
   }
   if (sent) return sent
-  const n = t.note
+  // A note to Paperclip that was not sent is said for a day (the task page keeps why), so it does not stay forever.
+  const n = t.note?.state === 'not_sent' && now - t.note.at > NOTE_MAX_AGE ? undefined : t.note
   if (n) {
     const runner = QUEUE.runner[n.runner] ?? n.runner
+    if (n.state === 'not_sent') return { kind: 'note', text: 'Note not sent', look: 'flag-red', title: 'Open the task to see why' }
+    if (n.state === 'queued' && n.runner === PAPERCLIP && now - n.at > NOTE_MAX_AGE) {
+      return { kind: 'note', text: 'Note waited over a day', look: 'marker', tone: 'note-queued', title: 'Open the task to see what became of it' }
+    }
     if (n.state === 'queued') {
       return { kind: 'note', text: `Queued for ${runner}`, look: 'marker', tone: 'note-queued', title: 'Nudge: waiting to be delivered' }
     }
     const age = ageSince(n.at, now)
+    if (n.runner === PAPERCLIP) {
+      return { kind: 'note', text: `Sent to ${agent ?? runner}${age ? ` · ${age}` : ''}`, look: 'marker', tone: 'note-delivered',
+        title: 'Note: posted in Paperclip, waiting for a reply' }
+    }
     return { kind: 'note', text: `Delivered to ${agent ?? runner}${age ? ` · ${age}` : ''}`, look: 'marker', tone: 'note-delivered',
       title: `Nudge: delivered, waiting for ${agent ?? runner} to act` }
   }

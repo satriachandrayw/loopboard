@@ -10,7 +10,7 @@ export type SendKind = Exclude<RunnerMessageKind, 'answer'>
 
 export const QUEUE = {
   heading: 'Back to the agent',
-  runner: { hermes: 'Hermes', orca: 'Orca' } as Record<string, string>,
+  runner: { hermes: 'Hermes', orca: 'Orca', paperclip: 'Paperclip' } as Record<string, string>,
   kind: { answer: 'Answer', send_back: 'Send back', revise: 'Ask for revision', cancel: 'Cancel', merge: 'Merge',
     close: 'Close', validate: 'Ask to validate', comment: 'Nudge' } as Record<RunnerMessageKind, string>,
   textLabel: { send_back: 'What is wrong?', revise: 'What should change?', cancel: 'Why cancel? (optional)',
@@ -33,10 +33,12 @@ export const QUEUE = {
   tracked: 'Tracked only: Paperclip runs this work, so nothing is sent from here.',
   answerAt: 'Answer at its source ↗',
   noMessages: 'Nothing sent back yet.',
-  state: { queued: 'Queued', delivered: 'Delivered', acted: 'Acted on' } as Record<RunnerMessage['state'], string>,
+  state: { queued: 'Queued', delivered: 'Delivered', acted: 'Acted on', not_sent: 'Not sent' } as Record<RunnerMessage['state'], string>,
   failed: 'Could not send it. Try again.',
   refused: { tracked_only: 'This task is tracked only; answer it at its source.', no_runner: 'No agent owns this task.',
     merged: 'This task was merged into another one.', no_review: 'No open PR waits on you here.',
+    issue_done: 'The Paperclip issue is done, so no note was sent.',
+    issue_canceled: 'The Paperclip issue is canceled, so no note was sent.',
     nudge_off: 'Nudges are not switched on yet.' } as Record<string, string>,
   forbidden: 'Only you can send work back.',
 }

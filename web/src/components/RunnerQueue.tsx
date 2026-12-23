@@ -5,7 +5,8 @@ import { queueKinds, queueShown, useQueue } from '../runnerQueue'
 import { QUEUE, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import type { RunnerMessage, TaskMessagesResponse } from '../types'
 
-const STATE_CLASS: Record<RunnerMessage['state'], string> = { queued: 'st-todo', delivered: 'st-in_progress', acted: 'st-done' }
+const STATE_CLASS: Record<RunnerMessage['state'], string> = { queued: 'st-todo', delivered: 'st-in_progress', acted: 'st-done',
+  not_sent: 'st-blocked' }
 
 // One message's delivery line: what was sent, and when it was queued, delivered and acted on.
 function MessageLine({ m }: { m: RunnerMessage }) {

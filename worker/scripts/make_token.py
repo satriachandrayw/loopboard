@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from loopboard.auth import new_token  # noqa: E402
-from loopboard.runner_queue import RUNNERS, scope  # noqa: E402
+from loopboard.runner_queue import QUEUES, scope  # noqa: E402
 
-RUNNER_SCOPES = tuple(scope(r) for r in RUNNERS)
+RUNNER_SCOPES = tuple(scope(r) for r in QUEUES)
 
 
 def q(s):

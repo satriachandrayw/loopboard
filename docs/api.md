@@ -1412,7 +1412,7 @@ Who owns a task comes from its links. The task's origin item decides first, then
 | `kanban` (a card) | `hermes` | `kanban:<card id>` |
 | `hermes-asks` (an ask) | `hermes` | `hermes-ask:<reply code>` |
 | `orca` (an item, or one of its workers) | `orca` | `orca:<bot>#<n>` (a worker is addressed by its item) |
-| `paperclip` | none: tracked only, answered at its source | |
+| `paperclip` | none: tracked only, answered at its source; a note, where switched on, waits in the `paperclip` queue | `paperclip:<issue>` |
 
 A task with a Paperclip origin, or only Paperclip links, is tracked only: it has no queue and shows its
 source link instead. A task with none of these links has no runner.
@@ -1462,6 +1462,17 @@ also moves the task back to `in_progress` (still waiting on its agent) and recor
 task's newest status change, the task page's `reason` reads `Sent back to <Agent> with your note` in place of
 `Moved by hand` (the board's views keep derive's line). With either switch off, such a task answers as before.
 
+Notes to Paperclip (GitHub issue #72): while the Worker var `PAPERCLIP_NOTES` names a task's project (project keys
+separated by commas; empty, the default, is off) and `NUDGE_ENABLED` is `true`, a `comment` on a task tracked only
+goes to the `paperclip` queue, target `paperclip:<issue>`: the task's open issue, else its origin, else the newest. No
+other kind does. The delivery script ([connectors.md](connectors.md#notes-to-paperclip)) posts it as one comment.
+Messages of this queue carry seven more keys: `link` and `source_ref` (the comment it became), `reply_by` (who wrote
+`reply`), `held_reason` and `held_at` while it waits for a reason, `not_sent_reason` and `not_sent_at`; their `state`
+can also be `not_sent`. `held_reason` is `paperclip_down`, `login_refused` or `unsure` (the post was not confirmed).
+`not_sent_reason` is `agent_paused`, `agent_off`, `issue_paused`, `issue_done`, `issue_canceled`, `not_on_board`,
+`review_format`, `too_old` or `refused`. A note queued for over 24 hours reads `not_sent`, `too_old`, unless it is held
+as `unsure`.
+
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
 "acted_evidence", "reply", "task_criteria", "state"}`. `kind` is `answer`, `send_back`, `revise`, `cancel`, `merge`, `close`,
@@ -1504,6 +1515,11 @@ its Paperclip issue, else its GitHub PR or issue (origin first, then newest), as
 "status", "category", "synced_at"}` (`status` the source's own word, `synced_at` when the sync last brought a change
 of it), or null when it has neither.
 
+A Paperclip task that takes a note (see [Runner queue](#runner-queue), Notes to Paperclip) adds `"note"`: `{"runner":
+"paperclip", "target", "ref", "url", "agent", "closed"}`. `agent` is the agent the issue is assigned to (null: a note
+starts nobody); `closed` is `issue_done` or `issue_canceled` when the issue takes none, else null. The key is absent
+everywhere else.
+
 ### POST /api/tasks/{key}/messages
 
 Scope `write`, and a human caller (Access session or `human` token); any other token is 403. Body
@@ -1514,7 +1530,8 @@ task with a review, `send_back`, `merge` and `close` are about its PR and go whe
 task included); every other message goes to the task's runner (a `validate` on a task with no runner but a review
 goes where the review goes). Queues one message and records one
 `task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
-message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review), `no_runner` (no runner link),
+message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review and where notes are off), `issue_done` or `issue_canceled` (a note to a
+closed Paperclip issue), `no_runner` (no runner link),
 `no_review` (`merge` or `close` with no open PR waiting on a human), `merged` (a merged-away task) or `nudge_off` (a
 `comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
 
@@ -1522,7 +1539,9 @@ message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review)
 
 Runner token (`runner:<runner>`) only. The runner's messages not yet delivered, oldest first:
 `{"messages": [view]}`, at most `limit` (1-50, default 50). A delivered message leaves the pull; the runner
-still acks it `acted` later. 404 unknown runner; 403 another runner's token, any other token, or an Access
+still acks it `acted` later. The `paperclip` queue adds `on_board` to each (its issue is still an item of the task),
+takes `state=delivered` (default `queued`; 422 on another queue) for the sent notes of the last 14 days that wait for
+a reply, newest first, and is empty while `PAPERCLIP_NOTES` is. 404 unknown runner; 403 another runner's token, any other token, or an Access
 session.
 
 ### POST /api/runners/{runner}/messages/{mid}/ack
@@ -1535,4 +1554,9 @@ comes with `acted` only (422 with `delivered`) and is stored with the first `act
 changes nothing and returns 200 with the current view (the first evidence stands). Each first ack writes one
 task event, `task.message_delivered` or `task.message_acted` (`{message, evidence}`, plus `reply` when sent).
 Returns the message view.
+
+The `paperclip` queue takes more (422 on another queue): `delivered` with `link` and `source_ref`; `acted` with
+`reply_by`, which changes nothing before `delivered`; `held` with a `reason` (it may repeat and writes no event); and
+`not_sent` with a `reason`, which ends the wait and writes `task.message_not_sent` (`{message, evidence, reason}`).
+Of `delivered` and `not_sent` the first stands.
 404 unknown message, or a message of another runner; 422 bad body.

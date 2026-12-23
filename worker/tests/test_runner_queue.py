@@ -275,7 +275,8 @@ def test_runner_tokens_go_alone():
     assert mint("--scopes", "runner:hermes").returncode == 0
     assert mint("--scopes", "runner:orca,read").returncode != 0
     assert mint("--scopes", "runner:orca,runner:hermes").returncode != 0
-    assert mint("--scopes", "runner:paperclip").returncode != 0
+    assert mint("--scopes", "runner:paperclip").returncode == 0  # the notes' delivery script (loopboard#72)
+    assert mint("--scopes", "runner:paperclip,runner:hermes").returncode != 0
 
 
 # --- a PR waiting on the owner gets review actions (Merge, Send back, Close) ------------------------------------

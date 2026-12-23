@@ -3,6 +3,7 @@
 // The bump box (issue #30) extends it to every open task that waits on an agent, with or without an agent record.
 import { personName } from './activity'
 import type { Marker } from './brief'
+import { newestNote, paperHint } from './paperNote'
 import { NUDGE, QUEUE } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink, TaskMessagesResponse } from './types'
 
@@ -24,8 +25,9 @@ const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 // The line under the box: the agent is working; every agent record is closed, so the runner reopens one (state c);
 // no record at all, so Hermes opens a card (the bump box); else where it goes (an agent stopped to wait for the owner
 // keeps its record open: state a).
-export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target' | 'unlinked'>,
+export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target' | 'unlinked' | 'note' | 'messages'>,
   agent: string, links: Pick<TaskLink, 'source' | 'category'>[]): string {
+  if (q.note) return paperHint(q.note, newestNote(q))
   if (q.unlinked && q.runner) return NUDGE.noCard(runnerName(q.runner))
   // A quiet run (heartbeat: open but silent for over an hour) is not claimed as working: the hint says where it goes.
   if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
@@ -40,12 +42,12 @@ export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, '
 export const nudgeShown = (on: boolean, q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
   on && !!q && q.can_send && (!!q.runner || q.tracked_only || !!q.no_runner)
 
-// The box is disabled: nothing would carry a note.
-export const nudgeClosed = (q: TaskMessagesResponse): boolean => (q.tracked_only && !q.runner) || !!q.no_runner
+// The box is disabled: nothing would carry a note (a Paperclip issue takes one while `note` is there and it is open).
+export const nudgeClosed = (q: TaskMessagesResponse): boolean => q.note ? !!q.note.closed : (q.tracked_only && !q.runner) || !!q.no_runner
 
 // A one-tap Continue (bump box) waits while a nudge to the same place is still undelivered.
 export const continueWaiting = (q: TaskMessagesResponse): boolean =>
-  q.messages.some((m) => m.kind === 'comment' && m.state === 'queued' && m.target === q.target)
+  q.messages.some((m) => m.kind === 'comment' && m.state === 'queued' && m.target === (q.note?.target ?? q.target))
 
 // The confirm card's how line on a task waiting for his Confirm done while the nudge box shows (issue #36): the note
 // goes in the box below, or, when nothing here carries it, where to tell the agent instead (its Paperclip or GitHub

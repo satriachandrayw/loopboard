@@ -154,7 +154,7 @@ const QUEUED_WORDS: Record<string, string> = {
   send_back: 'Sent back', revise: 'Asked for revision', cancel: 'Asked to cancel', merge: 'Asked to merge', close: 'Asked to close',
   validate: 'Asked to validate',
 }
-const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca' }
+const RUNNER_NAME: Record<string, string> = { hermes: 'Hermes', orca: 'Orca', paperclip: 'Paperclip' }
 
 // Human wording for an activity event kind (`task.status_changed` -> `Moved to Review`).
 export function activityText(kind: string, payload?: Record<string, unknown> | null): string {
@@ -181,9 +181,11 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'task.message_queued': {
       const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
       const runner = str(p.runner)
+      if (runner === 'paperclip' && p.kind === 'comment') return 'Note to Paperclip'
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }
-    case 'task.message_delivered': return 'Delivered to the agent'
+    case 'task.message_delivered': return str(p.link) ? 'Sent to Paperclip' : 'Delivered to the agent'
+    case 'task.message_not_sent': return 'Not sent'
     case 'task.message_acted': return str(p.reply) ? 'Agent replied' : 'Agent acted on it'
     default: {
       const w = kind.replace('.', ' ').replaceAll('_', ' ')

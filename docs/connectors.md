@@ -706,7 +706,8 @@ closed. `[paperclip] scope` `non_routine` (default) sends every issue with an `i
 Each pending approval is an ask item (`approval:<id>`): the question is its payload title (a hire
 says `Hire agent: <name>`, else the approval type), `reply_code` `pc:<first 8 of id>`, waiting on
 `human:<human>`, answered on the Paperclip board. When it is no longer pending it is sent once as
-done. Approvals of an archived company are not read: map only the live one in `[paperclip.companies]`. Loopboard never approves, rejects or comments.
+done. Approvals of an archived company are not read: map only the live one in `[paperclip.companies]`. The sync never approves, rejects or comments
+(a note is posted by its own script, [Notes to Paperclip](#notes-to-paperclip)).
 
 The summary line adds `issues`, `approvals`, `by_status`, `by_project`, `activity_rows` (new rows
 read), `backfilled`, `new_issues_per_day` (`issue.created` rows read, per project and day: the volume
@@ -714,6 +715,41 @@ to pick a scope from), `gap` and `gap_projects`. `--replay DIR` answers from `ac
 `approvals.json`, `agents.json`, `chat-bootstrap.json` (with `send_body`) and `issue-<id>.json` in DIR
 (one company), still through the
 allowlist, and needs no key.
+
+## Notes to Paperclip
+
+```
+loopboard-paperclip-notes --config PATH [--dry-run]
+```
+
+(or `python -m loopboard_connectors.paperclip_notes`). Delivers the owner's notes: it pulls the `paperclip` queue
+([api.md](api.md#runner-queue)), posts each note as one comment starting `From Loopboard: `, and reports the link, the
+reason it waits, or the reason it was not sent. For notes already sent it brings the first comment an agent wrote
+afterwards as the reply, leaving out Paperclip's system notices and automatic instant answers. It is a script of its
+own and no part of `loopboard sync paperclip`, which stays read-only. Run it from a timer; it keeps no state, so runs
+may overlap or stop halfway. Design: [design-runner-queue.md](design-runner-queue.md#notes-to-paperclip).
+
+It makes these calls and refuses anything else before any request, matching the whole path, every query value and
+the body's keys:
+
+| Call | Key | Used for |
+|---|---|---|
+| GET `/api/companies/<id>/issues/chat-bootstrap?ids=<issue>` | read | the issue as it is now |
+| GET `/api/issues/<id>/comments` | read | the note if it is there already, and the reply |
+| GET `/api/companies/<id>/agents` | read | whether the agent is paused, and its name |
+| POST `/api/issues/<id>/comments` (`body`, `clientRequestId`) | post | the note |
+
+The login that posts may be able to do far more, so this list is the limit, and that key is used for the POST only.
+Every read uses the sync's Viewer-only key. Config, in a file of its own (`config.example.toml` has the section):
+
+- `[loopboard] url`, `token_env`: as for a sync; the token holds the one scope `runner:paperclip`.
+- `[paperclip_notes] enabled`: the switch, default false: the script then asks nothing and exits 0.
+- `url`, `issue_url`: as in `[paperclip]`. `read_key_env`, `post_key_env`: the variables with the two keys.
+- `companies`: the company ids whose issues take a note; an issue of any other is `not_on_board`.
+
+It prints one JSON line: `queued`, `sent`, `held`, `not_sent`, `replies`, and `stopped` when Paperclip was down or
+refused the login. `--dry-run` reads only and lists what it would do. Exit 0 also while Paperclip is down (the notes
+wait), 1 when Loopboard did not answer or the login was refused, 2 on a config error.
 
 ## Wiki hubs
 

@@ -345,7 +345,7 @@ export type PrCounts = Record<'live' | 'merged' | 'you' | 'checks' | 'agent' | '
 
 // `queued`: no runner has taken it (`at` when it was queued); `delivered`: `at` when it was delivered.
 export interface TaskNote {
-  state: 'queued' | 'delivered'
+  state: 'queued' | 'delivered' | 'not_sent'
   runner: string
   at: number
 }
@@ -557,7 +557,7 @@ export type ActivityRow =
       item?: ActivityItem
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
-        reply?: string | null }
+        reply?: string | null; link?: string | null; not_sent_reason?: string | null }
       // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
       // The epic read: the task the row is about (null for the epic's own rows).
@@ -639,7 +639,7 @@ export interface DecisionAsk {
 
 export interface RunnerMessage {
   id: number
-  runner: 'hermes' | 'orca'
+  runner: 'hermes' | 'orca' | 'paperclip'
   kind: RunnerMessageKind
   target: string
   pr: string | null
@@ -657,7 +657,26 @@ export interface RunnerMessage {
   acted_evidence: string | null
   reply?: string | null  // the agent's reply, sent with its acted ack (a validation's per-criterion result)
   task_criteria?: string[]  // the task's done when outcomes and its `Check:` line, what a validation checks
-  state: 'queued' | 'delivered' | 'acted'
+  state: 'queued' | 'delivered' | 'acted' | 'not_sent'
+  // A note to Paperclip only (loopboard#72): the comment it became, who replied, why it waits or was not sent.
+  link?: string | null
+  source_ref?: string | null
+  reply_by?: string | null
+  held_reason?: string | null
+  held_at?: number | null
+  not_sent_reason?: string | null
+  not_sent_at?: number | null
+}
+
+// Where a note on a Paperclip task goes. `agent` is the one the issue is assigned to (null: a note starts nobody);
+// `closed` says the issue is done or canceled, so none is sent.
+export interface NoteRoute {
+  runner: 'paperclip'
+  target: string
+  ref: string
+  url: string | null
+  agent: string | null
+  closed: 'issue_done' | 'issue_canceled' | null
 }
 
 export interface TaskMessagesResponse {
@@ -677,6 +696,8 @@ export interface TaskMessagesResponse {
   agent?: string | null
   // Where the work stands at its source (Paperclip issue, else GitHub PR or issue), from the board's own record.
   source_status?: SourceStatus | null
+  // Present only on a Paperclip task whose project PAPERCLIP_NOTES names (loopboard#72): it takes a note.
+  note?: NoteRoute
 }
 
 export interface SourceStatus {

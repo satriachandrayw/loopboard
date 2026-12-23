@@ -8,7 +8,10 @@ runner's own system: a send-back only queues a message.
 Who owns a task comes from its links. The task's origin item decides first, then its other links:
 - a Kanban card, or a Hermes ask (`hermes-asks`) -> the Hermes runner;
 - an Orca item or one of its workers -> the Orca runner, addressed by the item;
-- a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source.
+- a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source. The one exception is a note
+  (`comment`): in the projects PAPERCLIP_NOTES names, it waits in a third queue, `paperclip`, for our own delivery
+  script, which posts it as one comment on the issue (loopboard#72). Only a click by the owner queues one; the
+  agent's reply is stored on the message and shown, never queued.
 
 The owner may also ask the owning agent to validate a task (`validate`): check each done-when outcome and the one check at the end, and reply.
 The runner acks it acted with the agent's reply, which the task page shows. A task no runner owns but with an open
@@ -22,6 +25,8 @@ Paperclip. Merging stays the owner's act and is only queued: Loopboard never mer
 import json
 
 RUNNERS = ("hermes", "orca")
+PAPERCLIP = "paperclip"
+QUEUES = (*RUNNERS, PAPERCLIP)  # every queue a token can pull; `paperclip` has a delivery script, not an agent host
 KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close", "validate", "comment")
 # what the owner queues from a task; `comment` is the nudge (a short note to the agent), behind NUDGE_ENABLED
 OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close", "validate", "comment")
@@ -37,6 +42,14 @@ RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
 TRACKED_ONLY = ("paperclip",)
 ANSWER_SOURCE = "hermes-asks"  # the decisions whose Loopboard answer goes through the Hermes queue
 ACT_STATES = ("delivered", "acted")
+# Notes to Paperclip. A note older than this is never sent: an old note would surprise the agent.
+NOTE_MAX_AGE = 24 * 3600
+REPLY_WATCH = 14 * 86400  # how long a sent note is still watched for the agent's reply
+# Why a note still waits, and why it was not sent; web/src/paperNote.ts words both (a test keeps the lists equal).
+UNSURE = "unsure"  # Paperclip did not confirm the post: it may be there already, so its age alone does not end it
+HELD = ("paperclip_down", "login_refused", UNSURE)
+NOT_SENT = ("agent_paused", "agent_off", "issue_paused", "issue_done", "issue_canceled", "not_on_board",
+            "review_format", "too_old", "refused")
 # The bump box (issue #30): a task with no runner record is nudged as itself, `task:<KEY>`, through Hermes.
 TASK_TARGET = "task:"
 DESCRIPTION_MAX = 1500  # the task's description in a `task:` message's view, cut
@@ -79,6 +92,25 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     if paper:
         return {**none, "tracked_only": True, "source_url": paper[0].get("url")}
     return none
+
+
+def note_of(items: list[dict], owner: dict, origin_item_id) -> dict | None:
+    """Where a note on a task tracked only goes: its Paperclip issue (an open one first, then the origin, then the
+    newest), as {runner, target, ref, url, agent, closed}. `agent` is the agent the issue is assigned to (null: a note
+    starts nobody), `closed` is `issue_done` or `issue_canceled` when no issue is open, since a comment would reopen
+    it. None when the task is not Paperclip's. An approval request is no issue."""
+    if not owner["tracked_only"]:
+        return None
+    issues = [i for i in items if i["source"] == PAPERCLIP and not i["external_id"].startswith("approval:")]
+    if not issues:
+        return None
+    i = max(issues, key=lambda i: (i["status_category"] not in CLOSED, i["id"] == origin_item_id,
+                                   i["last_activity_at"], i["id"]))
+    closed = {"done": "issue_done", "canceled": "issue_canceled"}.get(i["status_category"])
+    who = str(i.get("owner") or "")
+    return {"runner": PAPERCLIP, "target": f"{PAPERCLIP}:{i['external_id']}", "ref": i["external_id"],
+            "url": i.get("url"), "agent": who.removeprefix("agent:") if who.startswith("agent:") else None,
+            "closed": closed}
 
 
 def in_review(i: dict) -> bool:
@@ -187,7 +219,7 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 async def task_links(repo, task: dict) -> list[dict]:
     return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at, "
-                            "waiting_on, raw_status, updated_at, filing, live_at "
+                            "waiting_on, raw_status, updated_at, filing, live_at, owner "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 
@@ -212,7 +244,24 @@ def cut(text: str | None, n: int) -> str | None:
     return text if text is None or len(text) <= n else text[:n - 1] + "…"
 
 
-def view(row: dict, *, base: str = "", notes: dict | None = None) -> dict:
+def note_state(row: dict, now: int | None) -> dict:
+    """What became of a note to Paperclip. One that waited over NOTE_MAX_AGE reads as not sent even when nothing
+    reports it (the delivery script may be what is down); one that may be there already (`unsure`) keeps waiting."""
+    reason, at = row["not_sent_reason"], row["not_sent_at"]
+    state = state_of(row)
+    if state == "queued" and at is None and now is not None and row["held_reason"] != UNSURE \
+            and now - row["created_at"] > NOTE_MAX_AGE:
+        reason, at = "too_old", row["created_at"] + NOTE_MAX_AGE
+    if state == "queued" and at is not None:
+        state = "not_sent"
+    waits = state == "queued"
+    return {"link": row["link"], "source_ref": row["source_ref"], "reply_by": row["reply_by"],
+            "held_reason": row["held_reason"] if waits else None, "held_at": row["held_at"] if waits else None,
+            "not_sent_reason": reason if state == "not_sent" else None,
+            "not_sent_at": at if state == "not_sent" else None, "state": state}
+
+
+def view(row: dict, *, base: str = "", notes: dict | None = None, now: int | None = None) -> dict:
     from .reads import acceptance_criteria, end_check
     out = {k: row[k] for k in VIEW_KEYS}
     # what a validation checks: the done when outcomes, then the one check at the end
@@ -226,6 +275,8 @@ def view(row: dict, *, base: str = "", notes: dict | None = None) -> dict:
         out["task_url"] = f"{base.rstrip('/')}/#/task/{row['task_key']}"
         out["task_notes"] = (notes or {}).get(row["task_id"], [])  # doc-link refs only, never the notes' text
     out["state"] = state_of(row)
+    if row["runner"] == PAPERCLIP:  # only these rows carry the keys, so every other message reads as before
+        out.update(note_state(row, now))
     return out
 
 
@@ -240,12 +291,13 @@ async def task_notes(repo, task_ids: list[int]) -> dict[int, list[dict]]:
     return out
 
 
-async def views(repo, where: str, args=(), *, order="m.id", limit=None, base: str = "") -> list[dict]:
+async def views(repo, where: str, args=(), *, order="m.id", limit=None, base: str = "",
+                now: int | None = None) -> list[dict]:
     sql = f"{VIEW_SQL}where {where} order by {order}" + (f" limit {int(limit)}" if limit else "")
     rows = await repo.query(sql, args)
     bumps = sorted({r["task_id"] for r in rows if str(r["target"] or "").startswith(TASK_TARGET) and r["task_id"]})
     notes = await task_notes(repo, bumps)  # no read at all unless a `task:` message is among them
-    return [view(r, base=base, notes=notes) for r in rows]
+    return [view(r, base=base, notes=notes, now=now) for r in rows]
 
 
 def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: int, guard: bool = False):
@@ -258,6 +310,17 @@ def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: 
 def moved_stmt(task_id, now: int, *, guard: bool = False):
     """The task moved (loopboard#64): the owner's note, or the agent acting on one."""
     return (f"update tasks set last_activity_at = ? where id = ?{' and changes() > 0' if guard else ''}", (now, task_id))
+
+
+async def on_board(repo, msgs: list[dict]) -> list[dict]:
+    """Each pulled note with `on_board`: its issue is still an item of the task it was written on. The delivery script
+    refuses one that is not, so nothing reaches an issue the board stopped showing."""
+    rows = await repo.query("select m.id from runner_messages m join items i on i.source = ? "
+                            "and i.external_id = substr(m.target, ?) and i.task_id = m.task_id and i.filing != 'ignored' "
+                            "where m.id in (select value from json_each(?))",
+                            (PAPERCLIP, len(PAPERCLIP) + 2, json.dumps([m["id"] for m in msgs]))) if msgs else []
+    there = {r["id"] for r in rows}
+    return [{**m, "on_board": m["id"] in there} for m in msgs]
 
 
 REOPEN_REASON = "a note says what is missing"

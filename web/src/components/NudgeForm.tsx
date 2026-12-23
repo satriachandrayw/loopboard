@@ -31,7 +31,7 @@ export default function NudgeForm({ taskKey, q, agent, hint, offerContinue = fal
   const typed = text.trim().length > 0 && text.trim() !== NUDGE.continueNote
   const held = waiting && !typed // the Continue already queued: only a note of his own goes now
   const ready = !held && !sending && text.trim().length > 0 && text.length <= TEXT_MAX
-  const runner = q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent
+  const runner = q.note ? QUEUE.runner[q.note.runner] : q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent
   const label = held ? NUDGE.queuedFor(runner) : offerContinue && !typed && text.trim() ? NUDGE.continue : NUDGE.send
   const title = NUDGE.heading(agent)
 
@@ -67,7 +67,7 @@ export default function NudgeForm({ taskKey, q, agent, hint, offerContinue = fal
         </button>
       </div>
       {error ? <p className="nudge-hint nudge-refused" role="alert">{error}</p>
-        : hint && <p className="nudge-hint">{hint}</p>}
+        : hint && <p className={`nudge-hint${q.note ? ' nudge-says' : ''}`}>{hint}</p>}
     </form>
   )
 }

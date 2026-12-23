@@ -33,7 +33,7 @@ class ApiHeaders:
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
-              nudge_enabled=None, bump_agents=None, telegram_topic_url=None) -> FastAPI:
+              nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -50,6 +50,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.nudge_enabled = nudge_enabled
     app.state.bump_agents = bump_agents
     app.state.telegram_topic_url = telegram_topic_url
+    app.state.paperclip_notes = paperclip_notes
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -160,6 +161,21 @@ def get_bump_agents(request) -> dict[str, str] | None:
         return override
     env = request.scope.get("env")
     return parse_bump_agents(getattr(env, "BUMP_AGENTS", None))
+
+
+def parse_paperclip_notes(value) -> frozenset[str]:
+    """PAPERCLIP_NOTES as project keys (`DEMO, SHOP`); anything that is not a key names nothing."""
+    words = re.split(r"[,\s]+", value) if isinstance(value, str) else []
+    return frozenset(w for w in words if re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", w))
+
+
+def get_paperclip_notes(request) -> frozenset[str]:
+    """The projects whose Paperclip tasks take a note (loopboard#72); empty (switched off) unless PAPERCLIP_NOTES
+    names some. It needs NUDGE_ENABLED too, the switch of the note box itself. Which projects is private config."""
+    override = getattr(request.app.state, "paperclip_notes", None)
+    if override is not None:
+        return parse_paperclip_notes(override)
+    return parse_paperclip_notes(getattr(request.scope.get("env"), "PAPERCLIP_NOTES", None))
 
 
 def get_obsidian(request) -> tuple[str, str]:

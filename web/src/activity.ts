@@ -2,6 +2,7 @@
 // person wrote (runner messages, agent replies, decision answers) and who did it.
 import { codeName } from './decisionCopy'
 import { activityText, fmtWib } from './format'
+import { notSentShort } from './paperNote'
 import type { ActivityRow, Decision } from './types'
 
 export interface ActivityText {
@@ -284,8 +285,11 @@ export function describeActivity(row: ActivityRow): ActivityLine {
       if (str(row.message?.text)) out.texts.push({ body: row.message!.text as string })
       break
     case 'task.message_delivered':
-      out.what = 'Delivered to the agent'
-      if (str(p.evidence)) out.texts.push({ label: 'Note', body: p.evidence as string })
+      out.what = activityText(row.kind, p)
+      if (str(p.evidence) && !str(p.link)) out.texts.push({ label: 'Note', body: p.evidence as string })
+      break
+    case 'task.message_not_sent':
+      out.what = ['Not sent', notSentShort(p.reason)].filter(Boolean).join(': ')
       break
     case 'task.message_acted':
       out.what = str(p.reply) ? 'Agent replied' : 'Agent acted on it'

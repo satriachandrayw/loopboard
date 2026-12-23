@@ -289,8 +289,23 @@ section.panel-you { border-color: var(--you); }
 .nudge-send.nudge-wait svg { flex: none; }
 .nudge-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
 .nudge-hint a { color: var(--td-blue); font-weight: 600; }
+.nudge-hint.nudge-says { font-size: 13px; color: var(--text); }
 .nudge-refused { color: var(--red); }
 .pr-actions .rq-form { margin-top: 0; }
+
+/* His note to the task's Paperclip issue and what became of it (loopboard#72). */
+.pn-text { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pn-at { margin-right: 8px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.pn-line { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.pn-line svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.pn-line a { color: var(--td-blue); font-weight: 600; white-space: nowrap; }
+.pn-line.pn-next { margin-top: 4px; }
+.pn-line.pn-warn, .pn-line.pn-bad { color: var(--text); }
+.pn-warn svg { color: var(--you); }
+.pn-bad svg { color: var(--red); }
+.pn-reply { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--muted); }
+.pn-reply h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--mute); }
+.pn-reply p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Activity: oldest first; a time column, then a name tag or an icon, then the words. */
 .panel-link { padding: 0; border: 0; background: none; color: var(--td-blue); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }

@@ -15,7 +15,7 @@ export function pendingSends(messages: RunnerMessage[]): TaskPending[] {
   const newest = [...messages].sort((a, b) => b.created_at - a.created_at || b.id - a.id)
   for (const m of newest) {
     if (m.state === 'acted' || !isPending(m.kind) || out.some((p) => p.kind === m.kind)) continue
-    out.push({ kind: m.kind, state: m.state, runner: m.runner, at: m.created_at, pr: m.pr })
+    out.push({ kind: m.kind, state: m.state === 'delivered' ? 'delivered' : 'queued', runner: m.runner, at: m.created_at, pr: m.pr })
   }
   return out
 }
