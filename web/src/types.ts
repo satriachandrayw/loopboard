@@ -243,6 +243,7 @@ export interface EpicDetailResponse {
     stalled_since?: number | null
   }
   tasks: TaskView[]
+  closed_tasks?: TaskView[]  // closed at the source without being done (#66): in no count; absent when there are none
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]

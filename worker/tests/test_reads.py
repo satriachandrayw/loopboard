@@ -247,17 +247,65 @@ async def test_planned_task_with_all_links_canceled_has_no_needs_you_row(repo):
     assert await reads.needs_you(repo, now=NOW) == []
 
 
+async def mk_closed(repo, eid, summary="dropped", status="todo", ext="owner/sample#9", **kw):
+    """An auto-task whose issue was closed as not planned."""
+    t = await mk_task(repo, epic_id=eid, summary=summary, status=status, **kw)
+    i = await mk_item(repo, ext, eid, "canceled", source="github-issues", project_id=1, task_id=t)
+    await repo.execute("update tasks set origin_item_id = ? where id = ?", (i, t))
+    return t
+
+
 async def test_needs_you_keeps_epic_ask_after_child_closes(repo):
-    e = await mk_epic(repo, waiting_on="human:owner")
-    await repo.execute("update epics set question='Approve the spec?', answer_how='Reply:', reply_code='ok' "
+    """The epic reads Done once its last open task closes at the source, also past the 7 days Done epics show, but
+    the owner has not answered its own question: that row stays until he does."""
+    e = await mk_epic(repo, waiting_on="human:owner", done_at=NOW - 30 * DAY)
+    await repo.execute("update epics set question='Approve the spec?', answer_how='Reply:', reply_code='D-1' "
                        "where id=?", (e,))
     await mk_task(repo, epic_id=e, summary="finished", status="done", confirmed=NOW - 5)
-    t = await mk_task(repo, epic_id=e, summary="auto", status="todo", waiting_on="human:owner")
-    i = await mk_item(repo, "owner/sample#9", None, "canceled", source="github", waiting_on="human:owner",
-                      task_id=t, filing="standalone", project_id=1)
-    await repo.execute("update tasks set origin_item_id = ? where id = ?", (i, t))
+    await mk_closed(repo, e, waiting_on="human:owner")
+    assert (await reads.epic_detail(repo, key="DEMO-E1", now=NOW))["epic"]["column"] == "done"
     rows = await reads.needs_you(repo, now=NOW)
     assert [(r["kind"], r["ref"], r["question"]) for r in rows] == [("epic", "DEMO-E1", "Approve the spec?")]
+    await repo.execute("insert into decisions(reply_code,question,status,status_at,created_at,updated_at,project_id,source,external_id) "
+                       "values('D-1','Approve the spec?','answered',1,1,1,1,'asks','1')")
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_needs_you_leaves_out_a_done_epic_with_nothing_to_answer(repo):
+    asks = await mk_epic(repo, waiting_on="human:owner")  # finished by its own tasks: as before, no row
+    await repo.execute("update epics set question='Approve?', answer_how='Reply:', reply_code='D-1' where id=?", (asks,))
+    await mk_task(repo, epic_id=asks, status="done", confirmed=NOW - 5)
+    quiet = await mk_epic(repo, "DEMO-E2", waiting_on="human:owner")  # a closed task, but no question
+    await mk_task(repo, epic_id=quiet, status="done", confirmed=NOW - 5)
+    await mk_closed(repo, quiet)
+    assert await reads.needs_you(repo, now=NOW) == []
+
+
+async def test_epic_number_column_and_list_agree_past_tasks_closed_at_the_source(repo):
+    e = await mk_epic(repo)
+    for n in range(2):
+        await mk_task(repo, epic_id=e, summary=f"built {n}", status="done", confirmed=NOW - 5)
+    await mk_closed(repo, e, "dropped A", ext="owner/sample#1")
+    await mk_closed(repo, e, "dropped B", ext="owner/sample#2")
+    await mk_task(repo, epic_id=e, summary="canceled by hand", status="canceled")
+    out = await reads.epic_detail(repo, key="DEMO-E1", now=NOW)
+    assert (out["epic"]["column"], out["epic"]["progress"]) == ("done", {"done": 2, "total": 2})
+    assert [t["summary"] for t in out["tasks"]] == ["built 0", "built 1"]
+    assert [(t["summary"], t["status"], t["reason"]) for t in out["closed_tasks"]] == [
+        ("dropped A", "canceled", "Its work was closed at the source."),
+        ("dropped B", "canceled", "Its work was closed at the source.")]
+    cards = {c["column"]: [(x["key"], x["progress"]) for x in c["cards"]] for c in (await reads.board(repo, now=NOW))["columns"]}
+    assert cards["done"] == [("DEMO-E1", {"done": 2, "total": 2})]
+    listed = (await reads.project_epics(repo, project_key="DEMO", now=NOW))["epics"][0]
+    assert (listed["column"], listed["progress"]) == ("done", {"done": 2, "total": 2})
+    lane = (await reads.tasks_board(repo, project_key="DEMO", now=NOW))["lanes"][0]
+    assert lane["epic"]["progress"] == {"done": 2, "total": 2}
+
+
+async def test_epic_with_no_task_closed_at_the_source_reads_as_before(repo):
+    e = await mk_epic(repo)
+    await mk_task(repo, epic_id=e, status="canceled")
+    assert "closed_tasks" not in await reads.epic_detail(repo, key="DEMO-E1", now=NOW)
 
 
 async def test_stored_question_wins(repo):

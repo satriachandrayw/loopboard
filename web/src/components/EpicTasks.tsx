@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, Plus } from 'lucide-react'
-import { type EpicTask, GROUP_WORD, GROUPS, type Group, type QuestionLine, shortKey, statusCounts } from '../epicPage'
+import { COLUMN_WORD, type EpicTask, GROUP_WORD, GROUPS, type QuestionLine, shortKey, statusCounts } from '../epicPage'
 import { nowSeconds, taskHref } from '../format'
 import { rowAgent, rowSign } from '../rowSign'
 import ColumnIcon from './ColumnIcon'
@@ -16,7 +16,7 @@ function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow:
   // The sign already names the agent (`Not running · Coder`, `Delivered to Coder`): the name shows once.
   const named = !!agent && !!sign?.text.includes(agent)
   const pill = (
-    <span className={`et-pill st-${t.status}`} id={`${id}-p`}><ColumnIcon column={t.status} />{GROUP_WORD[t.status as Group] ?? t.status}</span>
+    <span className={`et-pill st-${t.status}`} id={`${id}-p`}><ColumnIcon column={t.status} />{COLUMN_WORD[t.status] ?? t.status}</span>
   )
   return (
     <li className="et-row" data-key={t.key}>
@@ -42,7 +42,7 @@ function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow:
   )
 }
 
-// A group's head: its word and count; a folding group (Done, Backlog) is a button that opens it.
+// A group's head: its word and count; a folding group (Done, Backlog, Closed) is a button that opens it.
 function GroupHead({ word, n, open, onToggle }: { word: string; n: number; open?: boolean; onToggle?: () => void }) {
   if (!onToggle) return <li className="et-group"><span>{word}</span><span className="et-n">{n}</span></li>
   const Chev = open ? ChevronDown : ChevronRight
@@ -57,9 +57,10 @@ function GroupHead({ word, n, open, onToggle }: { word: string; n: number; open?
 }
 
 // The epic's tasks (issue #40), grouped by status in the board's order. Open tasks show; the quiet board's Backlog
-// (todo tasks with no question and no goal) and Done fold behind their counts. Canceled tasks never list.
-export default function EpicTasks({ tasks, done, total, narrow = false, onAdd, lines, now = nowSeconds() }: {
-  tasks: EpicTask[]; done: number; total: number; narrow?: boolean; onAdd: () => void
+// (todo tasks with no question and no goal) and Done fold behind their counts. Tasks whose issue, pull request or card was
+// closed without being done (loopboard#66) fold last, in no count but their own. Tasks canceled here never list.
+export default function EpicTasks({ tasks, closed = [], done, total, narrow = false, onAdd, lines, now = nowSeconds() }: {
+  tasks: EpicTask[]; closed?: EpicTask[]; done: number; total: number; narrow?: boolean; onAdd: () => void
   lines?: Map<string, QuestionLine[]> // each row's open questions (questionPlaces)
   now?: number
 }) {
@@ -84,8 +85,12 @@ export default function EpicTasks({ tasks, done, total, narrow = false, onAdd, l
           <GroupHead key="done" word="Done" n={counts.done} open={!!open.done} onToggle={fold('done')} />,
           ...(open.done ? rows(tasks.filter((t) => t.status === 'done')) : []),
         ]}
+        {closed.length > 0 && [
+          <GroupHead key="closed" word="Closed, not done" n={closed.length} open={!!open.closed} onToggle={fold('closed')} />,
+          ...(open.closed ? rows(closed) : []),
+        ]}
       </ul>
-      {tasks.length === 0 && <p className="panel-body td-none">No tasks yet.</p>}
+      {tasks.length + closed.length === 0 && <p className="panel-body td-none">No tasks yet.</p>}
       <button type="button" className="panel-more et-add" onClick={onAdd}><Plus aria-hidden="true" />Add task</button>
     </Panel>
   )

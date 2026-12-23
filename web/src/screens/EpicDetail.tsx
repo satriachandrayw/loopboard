@@ -135,7 +135,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
             </div>
             <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now} places={places ?? undefined}
               onConfirm={(keys) => void confirm(keys)} />
-            <EpicTasks tasks={tasks} done={epic.progress.done} total={epic.progress.total} narrow={!wide}
+            <EpicTasks tasks={tasks} closed={data.closed_tasks} done={epic.progress.done} total={epic.progress.total} narrow={!wide}
               onAdd={() => setAdding(true)} lines={places?.lines} now={now} />
             <TaskActivity rows={activity} total={activity.length} keys={wide ? 'full' : 'short'} newestFirst
               fold={ACTIVITY_ROWS} said={places?.said} now={now} />

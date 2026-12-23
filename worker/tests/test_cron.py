@@ -1,5 +1,5 @@
 from loopboard import cron
-from tests.test_reads import H, NOW, mk_epic, mk_item, mk_task
+from tests.test_reads import H, NOW, mk_closed, mk_epic, mk_item, mk_task
 
 
 async def kinds(repo):
@@ -30,7 +30,7 @@ async def test_cron_records_stall_clear(repo):
 
 
 async def test_cron_ignores_done_items(repo):
-    e = await mk_epic(repo, confirmed=1)
+    e = await mk_epic(repo, confirmed=1, board="done")
     await mk_item(repo, "1", e, "done", waiting_on=None, last=NOW - 100 * H)
     await mk_item(repo, "2", None, "canceled", waiting_on=None, last=NOW - 100 * H)
     await mk_item(repo, "3", None, "todo", filing="ignored", last=NOW - 100 * H)
@@ -83,3 +83,19 @@ async def test_cron_clears_stall_of_parked_task(repo):
     assert await cron.run_stall_transitions(repo, now=NOW) == {"started": 0, "cleared": 1}
     assert (await repo.first("select stalled_since from tasks"))["stalled_since"] is None
     assert "stall.cleared" in await kinds(repo)
+
+
+async def test_cron_stores_a_column_the_tasks_have_left_behind(repo):
+    """The stored column and `done_at` move when an ingest touches the epic. One that no ingest touches any more (its
+    last open task closed at the source before a rule changed) is corrected here, once, so a Done epic leaves the
+    board after its 7 days like any other."""
+    e = await mk_epic(repo)
+    await mk_task(repo, epic_id=e, status="done", confirmed=NOW - 5)
+    await mk_closed(repo, e)
+    assert await cron.run_stall_transitions(repo, now=NOW) == {"started": 0, "cleared": 0}
+    assert await repo.first("select board_column, done_at from epics where id = ?", (e,)) == {
+        "board_column": "done", "done_at": NOW}
+    await cron.run_stall_transitions(repo, now=NOW + 900)
+    assert (await repo.first("select done_at from epics where id = ?", (e,)))["done_at"] == NOW
+    ev = await repo.query("select actor, via, payload from events where kind = 'epic.column_changed'")
+    assert [(r["actor"], r["via"], r["payload"]) for r in ev] == [("cron", "cron", '{"from": "todo", "to": "done"}')]

@@ -176,6 +176,32 @@ it('test_rows_group_by_status_and_done_and_backlog_fold_behind_their_counts', as
   expect(within(p).getByText('Backlog idea')).toBeTruthy()
 })
 
+// Tasks whose issue, pull request or card was closed without being done (loopboard#66): out of every count, but the
+// page says they exist and lists them.
+it('test_tasks_closed_at_the_source_fold_under_their_own_count_and_stay_out_of_the_others', async () => {
+  const closed = [taskView(21, 'canceled', { summary: 'Dropped idea', waiting_on: 'agent:coder', stalled: true }),
+    taskView(22, 'canceled', { summary: 'Dropped too' })]
+  await open(detail({ tasks: [taskView(8, 'done', { summary: 'Shipped' })], closed_tasks: closed },
+    { column: 'done', progress: { done: 1, total: 1 }, next_up: null, stalled: false, stalled_since: null }))
+  const p = tasksPanel()
+  expect(p.querySelector('.panel-t')!.textContent).toBe('Tasks · 1 of 1 done')
+  expect(p.querySelector('.panel-aside')!.textContent).toBe('Done 1')
+  expect([...p.querySelectorAll('.et-group')].map((g) => g.textContent)).toEqual(['Done1', 'Closed, not done2'])
+  expect(brief().querySelector('.eb-counts')!.textContent).toBe('Todo 0In progress 0Review 0Done 1')
+  expect(within(p).queryByText('Dropped idea')).toBeNull()
+  await userEvent.click(within(p).getByRole('button', { name: 'Closed, not done' }))
+  expect(rowOf('Dropped idea').querySelector('.et-pill')!.textContent).toBe('Canceled')
+  expect(rowOf('Dropped idea').querySelector('.row-sign')).toBeNull()
+  expect(rowOf('Dropped too').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-22')
+})
+
+it('test_an_epic_with_only_closed_tasks_does_not_say_no_tasks_yet', async () => {
+  await open(detail({ tasks: [], closed_tasks: [taskView(21, 'canceled', { summary: 'Dropped idea' })] },
+    { column: 'todo', progress: { done: 0, total: 0 }, next_up: null }))
+  expect([...tasksPanel().querySelectorAll('.et-group')].map((g) => g.textContent)).toEqual(['Closed, not done1'])
+  expect(within(tasksPanel()).queryByText('No tasks yet.')).toBeNull()
+})
+
 it('test_the_phone_row_leads_with_the_summary_and_names_the_key_by_its_number', async () => {
   await open(detail(), 390)
   const row = rowOf('Plain todo')

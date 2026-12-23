@@ -386,7 +386,6 @@ def _past_sent_reviews(row, d):
     if owner == "human":
         def his(t) -> bool:
             x = t["derived"]
-            x = replace(x, status=x.epic_status, flags=x.epic_flags or []) if x.epic_status else x
             return x.status == "review" and ("awaiting_confirmation" in x.flags
                                              or (_human(x.waiting_on) and t["task"]["key"] not in sent))
         owner = "human" if any(his(t) for t in row["tasks"]) else "agent"
@@ -1180,6 +1179,13 @@ def _attach_cards(rows, tasks: dict[str, dict], now: int) -> None:
                      **_agent(items, now), **_wait(items, now)}
 
 
+def _asks_past_closed(row) -> bool:
+    """A Done epic whose own question still lists: its last open tasks were closed at the source, not finished, and that
+    must not take the question away before the owner answers it (loopboard#66)."""
+    return bool(row["epic"].get("question")) and any(
+        t["derived"].closed_at_source and t["task"]["status"] != "canceled" for t in row["tasks"])
+
+
 async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
     """Every Needs-you row in order, without its `decision`, the decision states of the epic and task
     rows' reply codes (for _attach_decisions) and the open tasks' rows by key (for _attach_cards). Reads only what can list: the epics, every task of the epics
@@ -1194,7 +1200,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
     for row in _epic_rows(asking, tasks):
         e, items = row["epic"], row["items"]
         d = _derive(row, now)
-        if d.hidden or d.board_column in ("done", "canceled"):
+        if d.board_column in ("done", "canceled") and not _asks_past_closed(row):
             continue
         # Only the epic's own wait lists (GitHub issue #47): an ask of one of its tasks has that task's row, and an
         # epic whose next step an agent holds is not his turn, whatever was set on it.
@@ -1403,6 +1409,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
         if (quiet := _no_progress_since(t, v, d, now)) is not None:
             v["no_progress_since"] = quiet
         tasks.append(v)
+    closed = [_view(t, now, th, dc, since, fsince) for t in row["tasks"] if t["derived"].closed_at_source]
     tsub = "select id from tasks where epic_id = ?"
     isub = f"select id from items where task_id in ({tsub})"
     relations = await repo.query(
@@ -1426,7 +1433,8 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     events = _events(events)
     activity = _epic_activity(_activity(events, decisions, lines), rows)
     last = next((r for r in activity if _says_where_it_stands(r, r.get("sync", False))), None)
-    return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks, "relations": relations,
+    return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks,
+            **({"closed_tasks": closed} if closed else {}), "relations": relations,
             "events": events, "decisions": decisions, "activity": redact(activity),
             "last": redact(last) if last else None,
             **({"redirected_from": redirected} if redirected else {})}

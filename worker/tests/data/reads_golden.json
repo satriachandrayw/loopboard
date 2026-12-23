@@ -3771,7 +3771,7 @@
       "stage": "review",
       "progress": {
        "done": 8,
-       "total": 11
+       "total": 10
       },
       "owner": null,
       "waiting_on": "human:owner",
@@ -4060,7 +4060,7 @@
       "stage": "review",
       "progress": {
        "done": 8,
-       "total": 11
+       "total": 10
       },
       "owner": null,
       "waiting_on": "human:owner",

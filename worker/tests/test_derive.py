@@ -94,12 +94,33 @@ def test_auto_task_with_all_links_canceled_is_canceled():
     assert (d.status, d.reason) == ("canceled", "Its work was closed at the source.")
 
 
-def test_closed_auto_task_keeps_its_manual_status_for_the_epic():
-    auto = {**tk("todo"), "origin_item_id": 5}
-    t = derive_task(auto, [it("canceled")])
-    assert t.status == "canceled"
+def closed(status="todo", **kw):
+    """An auto-task whose only linked item was closed at the source (an issue closed as not planned)."""
+    return derive_task({**tk(status, **kw), "origin_item_id": 5}, [it("canceled")])
+
+
+def test_task_closed_at_the_source_no_longer_counts_in_its_epic():
     done = derive_task(tk("done", confirmed=1), [])
-    assert derive_epic(ep(), [done, t], NOW).board_column == "todo"
+    for t in (closed(), closed("in_progress"), closed("done"), closed("done", confirmed=1), closed("canceled")):
+        assert (t.status, t.closed_at_source) == ("canceled", True)
+        d = derive_epic(ep(), [done, t], NOW)
+        assert (d.board_column, d.done, d.total, d.flags) == ("done", 1, 1, [])
+
+
+def test_task_closed_at_the_source_leaves_an_open_task_to_hold_its_epic():
+    d = derive_epic(ep(), [derive_task(tk("done", confirmed=1), []), closed(), derive_task(tk(), [])], NOW)
+    assert (d.board_column, d.done, d.total) == ("todo", 1, 2)
+
+
+def test_epic_with_only_tasks_closed_at_the_source_is_not_done():
+    d = derive_epic(ep("backlog"), [closed(), closed()], NOW)
+    assert (d.board_column, d.done, d.total) == ("backlog", 0, 0)
+
+
+def test_only_a_close_at_the_source_marks_a_task_so():
+    merged = derive_task({**tk("canceled"), "origin_item_id": 5}, [it("canceled")], merged_into_key="DEMO-7")
+    for t in (derive_task(tk("canceled"), []), merged, derive_task(tk(), [it("canceled")]), derive_task(tk(), [])):
+        assert t.closed_at_source is False
 
 
 def test_task_without_links_uses_manual_status():

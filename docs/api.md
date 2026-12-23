@@ -374,7 +374,8 @@ Release rows: one per project with merged-not-live links on open tasks; `id` is 
 Epic rows: only an open epic whose own wait is on a human, with its stored question or the
 rule 8 wording (reply `<EPIC_KEY>?`). Task-derived reasons show once, on the task. The epic's own wait is its
 stored `waiting_on` while it has its own question, or while it has no open task; otherwise its waiter follows its
-tasks (see [GET /api/board](#get-apiboard)) and an ask of one of them lists as that task's row (issue #47).
+tasks (see [GET /api/board](#get-apiboard)) and an ask of one of them lists as that task's row (issue #47). One Done
+epic still lists: one with its own question whose last open tasks were closed at the source (issue #66).
 
 A task or epic row whose `reply_code` has a decision (see [Decisions](#decisions)) that is no longer
 `open` (answered, picked up, done, failed, moot, expired, dropped) is left out at once, before its
@@ -435,7 +436,8 @@ request that names no task or epic key and closes no issue, else `[]`; see [Fili
 
 Epic card (its `column` is the derived board column, the only column field) plus links, `docs` (the
 epic's [doc links](#doc-links-scope-docs): `{kind, ref, title, role, added_by, added_at}`, oldest first), `tasks`
-(the epic's non-canceled tasks as task cards, by key), `relations` and the newest 50 `events`
+(the epic's non-canceled tasks as task cards, by key), `closed_tasks` (its tasks closed at the source, the same cards,
+absent when there are none; they count nowhere, see [task status](#get-apitaskskey)), `relations` and the newest 50 `events`
 (of the epic, its tasks and their linked items), `decisions` (decisions linked to the epic, or to
 one of its non-canceled tasks) and `activity` (events and decisions interleaved, newest first, as on
 a task). An epic card gains `decisions_open` (its own open decisions plus its tasks', a canceled task's
@@ -463,7 +465,7 @@ epic under its current key, plus `redirected_from` (the key asked for).
 
 The epic column is derived from its tasks: any task in progress → in_progress; else any in review
 → review; all done → done; no tasks → the manual column (done if a human confirmed it).
-`progress` is done tasks / tasks, canceled tasks left out.
+`progress` is done tasks / tasks. Canceled tasks are left out of both, also the ones closed at the source (issue #66).
 
 ### GET /api/projects/{project_key}/tasks
 
@@ -722,8 +724,8 @@ linked PR is merged but not live); else all done → `done`; else any blocked �
 the `blocked` flag; else `todo`. Without live links the manual status counts (`Moved by hand`); a
 manual `done` no human confirmed shows as `review` with flag `awaiting_confirmation`. Exception: an
 auto-task (one created from a linked item) with at least one non-ignored link, all canceled at the
-source, is `canceled` with reason `Its work was closed at the source.`; its epic still sees the
-manual status.
+source, is `canceled` with reason `Its work was closed at the source.`, whatever its manual status, and no
+longer counts in its epic, which lists it under `closed_tasks`.
 
 `evidence` is null for a decision task (one with a `reply_code`) and a done or canceled one, else
 `{"stage", "missing", "checks", "exempt"}`: `checks` has one `{rule, ok}` per rule that applies at the
