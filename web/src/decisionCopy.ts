@@ -50,6 +50,8 @@ export const ANSWER_DELIVERY = {
 export const ANSWER_AT = {
   lead: 'Answer this at its source:',
   label: (source: string, ref: string) => `${SOURCE_NAME[source] ?? source} ${ref}`,
+  card: (ref: string) => `Answer ${ref} in Paperclip ↗`,
+  choices: (options: string[]) => `Choices there: ${options.join(' · ')}`,
 }
 // What a decision is called on screen: its reply code, or for a question card on a Paperclip issue (a code nobody can
 // reply to) the issue it is on.

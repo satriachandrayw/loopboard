@@ -503,8 +503,8 @@ table.t a { color: var(--text); }
 .code { font: 12px ui-monospace, monospace; background: var(--code-bg); border: 1px solid var(--chip-on-line); color: var(--text); border-radius: 6px; padding: 3px 7px; }
 .copy { font-size: 11px; color: var(--btn-text); background: transparent; border: 1px solid var(--chip-on-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
 .more { display: inline-block; font-size: 12px; color: var(--acc); margin-top: 7px; background: transparent; border: 0; padding: 0; cursor: pointer; }
-.at-choices { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
-.at-choices li { border: 1px dashed var(--line); border-radius: 6px; padding: 3px 9px; font-size: 13px; overflow-wrap: anywhere; }
+.at-choices { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.at-btn { margin: 8px 0 4px; padding: 8px 14px; font-size: 13px; font-weight: 600; }
 .src-link { display: block; width: fit-content; font-size: 12px; color: var(--acc); margin-top: 7px; }
 /* A Confirm done row's link to the task page sits on the button's line (issue #36). */
 .btns .more.confirm-tell { margin-top: 0; }

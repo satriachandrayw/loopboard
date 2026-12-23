@@ -226,8 +226,10 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               } />
             )}
             {decisionAsks?.map((a, i) => (
-              <AnswerBox key={a.reply_code} ask={a} controls={!embedded} compact={!wide && !embedded}
-                title={askTitle(a, i, decisionAsks.length)}
+              // Beside the Needs you list the row answers the first; a second Paperclip card has no row of its own, so it
+              // brings its choices and link here.
+              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.source === 'paperclip')}
+                compact={!wide && !embedded} title={askTitle(a, i, decisionAsks.length)}
                 onAnswered={() => {
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
                   void reread()
