@@ -617,7 +617,7 @@ route`, exit 1), matching the whole path and every query value:
 | `/api/companies/<id>/agents` | none | agent names for assignees |
 | `/api/issues/<id>/activity` | none | back-fill of an issue first seen through an update |
 | `/api/companies/<id>/execution-workspaces` | `projectId=<project id>`, `status=active` | only with `[paperclip.projects]`: which issue each open workspace was made for |
-| `/api/companies/<id>/issues/chat-bootstrap` | `ids=<1 to 10 issue ids>` | only with `[paperclip] send_body` (the issues' descriptions) or `project_only` (the issues' projects) |
+| `/api/companies/<id>/issues/chat-bootstrap` | `ids=<1 to 10 issue ids>` | only with `[paperclip] send_body` (the issues' descriptions), `project_only` (the issues' projects) or `questions` (their question cards and assigned person) |
 
 The company issue list, the bare issue route, recovery actions, heartbeat context and any
 `breakGlass` query are never called: the issue routes can run recovery revalidation, which writes.
@@ -648,6 +648,26 @@ issue's own goal and description. The chat bootstrap route is the only read-only
 and again after an edit, at most 100 per run, open issues first; the state file keeps only that it was read. The rest
 of that answer (comments, runs, activity) is ignored. `texts` in the summary line counts the descriptions read. An
 issue the key cannot see is sent without text and tried again on the next run.
+
+**Question cards.** With `[paperclip] questions = true` (off by default; switch it on only once the Worker that accepts
+`cards` is live) every run reads the open issues through the same chat bootstrap route, 10 per request and at most 300,
+the ones that moved last first, and sends each issue's cards that still wait for an answer as `cards`
+([api.md](api.md#post-apiingest)). The question is the card's title, else its prompt; the prompt, summary, details and
+options go into the context, and the button labels are sent as the agent wrote them. The link opens the card on its
+issue, where it is answered: Loopboard never answers one. Left out: a card addressed to an agent or to another person,
+and one put aside in Paperclip. A card that grants something (a tool call, a secret, a connection, Git access) and any
+kind the connector does not know is `link_only`: its title or one plain sentence and its link, never what the tool
+would do. The state file keeps the ids of the cards sent, no text, so a card settled since is sent once as
+`settled_cards` with what was answered, also when that answer closed its issue.
+
+A request for cards that fails loses only its ten issues: they are sent without `cards`, so the board keeps what it
+has, and `card_reads_failed` counts it. After two failures the run stops asking for more. Cards on issues the
+connector does not send (routine runs, chat issues) are not shown.
+
+**Assigned to the owner.** With `questions` on, `[paperclip] human_users` lists the owner's Paperclip user ids. An open
+issue assigned to one of them waits on `human:<human>`, so it shows in Needs you until it is reassigned or closed. An
+issue assigned to anyone else keeps waiting on its source. The summary line adds `cards`, `assigned` and
+`card_reads_failed`.
 
 **Per-project keys.** An item's project key is its company's, unless `[paperclip.projects]` maps the
 issue's Paperclip project to another key. The feed does not carry an issue's project, so for each mapped
@@ -684,7 +704,7 @@ closed. `[paperclip] scope` `non_routine` (default) sends every issue with an `i
 Each pending approval is an ask item (`approval:<id>`): the question is its payload title (a hire
 says `Hire agent: <name>`, else the approval type), `reply_code` `pc:<first 8 of id>`, waiting on
 `human:<human>`, answered on the Paperclip board. When it is no longer pending it is sent once as
-done. Loopboard never approves, rejects or comments.
+done. Approvals of an archived company are not read: map only the live one in `[paperclip.companies]`. Loopboard never approves, rejects or comments.
 
 The summary line adds `issues`, `approvals`, `by_status`, `by_project`, `activity_rows` (new rows
 read), `backfilled`, `new_issues_per_day` (`issue.created` rows read, per project and day: the volume

@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from . import paperclip_cards
 from .client import USER_AGENT
 from .contract import ConfigError, Item, SourceError, clean_body
 
@@ -48,8 +49,8 @@ ROUTES: tuple[tuple[re.Pattern, dict[str, set[str] | re.Pattern], set[str]], ...
     # status=active: a project's full list holds every archived workspace too (thousands of rows, MBs).
     (re.compile(rf"/api/companies/{UUID}/execution-workspaces"), {"projectId": re.compile(UUID), "status": {"active"}},
      {"projectId", "status"}),
-    # Only with `send_body` or `project_only`: the one route that carries an issue's description and project and
-    # only reads. It says so in the server's source and skips the two writes the other issue reads make (recovery
+    # Only with `send_body`, `project_only` or `questions`: the one route that carries an issue's description, project,
+    # assigned person and question cards and only reads. It says so in the server's source and skips the two writes the other issue reads make (recovery
     # revalidation, the run backfill). Its comments, runs and activity are never read here.
     (re.compile(rf"/api/companies/{UUID}/issues/chat-bootstrap"),
      {"ids": re.compile(rf"{UUID}(?:,{UUID}){{0,{TEXT_IDS - 1}}}")}, {"ids"}),
@@ -62,6 +63,8 @@ ANSWER_HOW = "Approve or reject it on the Paperclip board."
 REF = re.compile(r"[A-Z][A-Z0-9]{1,9}-[0-9]+")
 BACKFILL_MAX = 100  # issue-activity reads per run; the rest wait in the state for the next run
 TEXT_MAX = 100  # issue descriptions read per run, open issues first; the rest wait for the next run
+CARD_ISSUES_MAX = 300  # open issues whose question cards are read per run, the ones that moved last first
+CARD_FAILS_MAX = 2  # requests for cards that may fail before the run stops asking for more
 FETCH_ATTEMPTS = 3
 
 Getter = Callable[[str, dict], Any]
@@ -308,9 +311,42 @@ def _read_issues(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, dict]:
     return found
 
 
+def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict) -> tuple[dict[str, dict], dict[str, list]]:
+    """The issues of `wanted` as Paperclip has them, and the question cards on each. Ten per request, and a request
+    that fails loses only its ten: they are left out of both, so the board keeps what it has. After CARD_FAILS_MAX
+    failures the rest is left for the next run (each may have waited out its retries)."""
+    found: dict[str, dict] = {}
+    cards: dict[str, list] = {}
+    by_company: dict[str, list[str]] = {}
+    for cid, uid in wanted:
+        by_company.setdefault(cid, []).append(uid)
+    for cid, uids in by_company.items():
+        for k in range(0, len(uids), TEXT_IDS):
+            part = uids[k:k + TEXT_IDS]
+            if stats["card_reads_failed"] >= CARD_FAILS_MAX:
+                return found, cards
+            seen: dict[str, list] = {}
+
+            def keep(path, query):
+                data = get(path, query)
+                for row in data.get("items") or () if isinstance(data, dict) else ():
+                    if isinstance(row, dict) and isinstance(row.get("issue"), dict) \
+                            and isinstance(row.get("interactions"), list):
+                        seen[row["issue"].get("id")] = row["interactions"]
+                return data
+            try:
+                found |= _read_issues(keep, [(cid, uid) for uid in part])
+            except SourceError:
+                stats["card_reads_failed"] += 1
+                continue
+            cards |= {uid: seen[uid] for uid in part if uid in seen}
+    return found, cards
+
+
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
             closed_days: int, now: int, state: dict, approval_url: str | None = None,
-            projects: dict | None = None, project_only=(), send_body: bool = False) -> Result:
+            projects: dict | None = None, project_only=(), send_body: bool = False, questions: bool = False,
+            human_users=()) -> Result:
     """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
     to a key that wins over its company's. An issue's project comes from the workspace made for it, or
     from an `issue.updated` row that moved it; until then it files under the company key.
@@ -318,7 +354,10 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     issue of theirs is sent only when Paperclip itself, asked in this run, says it is in a mapped project, and
     their approvals (which name no project) are never read.
     `send_body` sends each issue's description once, and again after an edit: a payload without text keeps the text
-    the Worker has, so the state only remembers that it was read."""
+    the Worker has, so the state only remembers that it was read.
+    `questions` reads every open issue's question cards in each run (loopboard#5) and, with `human_users` (the
+    owner's Paperclip user ids), who it is assigned to: an issue assigned to him waits on him (loopboard#4). The state
+    keeps the ids of the cards sent, so one settled since is sent with its answer, also when its issue closed."""
     get = guarded(get)
     projects = projects or {}
     st = copy.deepcopy(state) if state else {}
@@ -414,6 +453,19 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     if project_only:
         stats["left_out"] = 0
 
+    now_there: dict[str, dict] = {}
+    on_issue: dict[str, list] = {}
+    if questions:
+        stats.update(cards=0, card_reads_failed=0, assigned=0)
+        ask = [(uid, i) for uid, i in issues.items()
+               if (i.get("company_id") in companies or i.get("company_id") in project_only) and i.get("created_seen")
+               and i.get("identifier") and not i.get("routine")
+               and ((i.get("status") or "todo") not in CLOSED or i.get("cards"))]
+        ask.sort(key=lambda x: -(x[1].get("last_activity_at") or 0))
+        now_there, on_issue = _read_cards(get, [(i["company_id"], uid) for uid, i in ask[:CARD_ISSUES_MAX]], stats)
+        for uid, there in now_there.items():
+            issues[uid]["assignee_user_id"] = there.get("assigneeUserId")
+
     items: list[Item] = []
     sent: list[tuple[str, dict, Item]] = []
     extra = set(extra or ())
@@ -443,14 +495,26 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         agent = i.get("assignee_agent_id")
         owner = f"agent:{names.get(agent) or _name(agent[:8])}" if isinstance(agent, str) and agent else None
         is_open = status not in CLOSED
+        his = bool(questions and is_open and i.get("assignee_user_id") and i["assignee_user_id"] in human_users)
         item = Item(
             source=SOURCE, external_id=ident[:200], title=(i.get("title") or ident).strip()[:300] or ident,
             url=issue_url.replace("{identifier}", urllib.parse.quote(ident)) if issue_url else None,
             status_category=CATEGORY[status], raw_status=status, owner=owner,
-            waiting_on=(owner or f"source:{SOURCE}") if is_open else None,
+            waiting_on=(f"human:{human}" if his else owner or f"source:{SOURCE}") if is_open else None,
             blocked_reason="other" if status == "blocked" else None, next_step=None, project_key=key,
             epic_key=None, last_activity_at=_iso(i.get("last_activity_at") or now), own_task=True,
             task_refs=[ident] if REF.fullmatch(ident) else None)
+        if uid in on_issue:
+            shut = not is_open or now_there[uid].get("status") in CLOSED
+            cards, settled = paperclip_cards.of_issue(on_issue[uid], url=item.url, known=set(i.get("cards") or ()),
+                                                      human=human, users=human_users, names=names)
+            item.cards, item.settled_cards = ([] if shut else cards), settled or None
+            stats["cards"] += len(item.cards)
+            i.pop("cards", None)
+            if item.cards:
+                i["cards"] = [c["id"] for c in item.cards]
+        if his:
+            stats["assigned"] += 1
         items.append(item)
         sent.append((uid, i, item))
 
@@ -458,7 +522,8 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         due = [(uid, i, item) for uid, i, item in sent if not i.get("text_read")]
         due.sort(key=lambda x: x[1].get("status") in CLOSED)  # open issues first
         due = due[:TEXT_MAX]
-        read = private | _read_issues(get, [(i["company_id"], uid) for uid, i, _ in due if uid not in private])
+        read = private | now_there
+        read |= _read_issues(get, [(i["company_id"], uid) for uid, i, _ in due if uid not in read])
         texts = 0
         for uid, i, item in due:
             if uid in read:

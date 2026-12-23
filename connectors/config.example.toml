@@ -81,6 +81,8 @@ issue_url = "https://paperclip.example.test/issues/{identifier}"  # an issue's l
 # extra = ["OPS-12"]           # identifiers always sent in scope v1
 # closed_days = 14             # closed issues are sent this many days after closing
 # send_body = true             # send each issue's description, read once and after an edit
+# questions = true             # send agents' pending question cards, and who an issue is assigned to (needs the Worker that accepts `cards`)
+# human_users = ["<user id>"]  # your Paperclip user ids: an open issue assigned to one waits on you (with questions)
 # project_only = ["00000000-0000-4000-8000-000000000002"]  # companies of which only issues in [paperclip.projects] are sent
 
 [paperclip.companies]          # Paperclip company id -> Loopboard project key; other companies are never read

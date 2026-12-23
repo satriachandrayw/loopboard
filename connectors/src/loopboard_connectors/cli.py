@@ -671,7 +671,11 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
         raise ConfigError("[paperclip] a project_only company must not be in [paperclip.companies] too")
     if only and not projects:
         raise ConfigError("[paperclip] project_only needs [paperclip.projects]")
+    users = pcfg.get("human_users", [])
+    if not isinstance(users, list) or not all(isinstance(x, str) and x for x in users):
+        raise ConfigError("[paperclip] human_users must be a list of Paperclip user ids")
     return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
+            "questions": switch(pcfg, "paperclip", "questions"), "human_users": users,
             "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies,
             "projects": projects, "project_only": only, "send_body": body_flag(pcfg, "paperclip")}
 
@@ -705,7 +709,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
                               issue_url=p["issue_url"], approval_url=p["approval_url"],
                               closed_days=p["closed_days"], state=state, projects=p["projects"],
                               project_only=p["project_only"],
-                              send_body=p["send_body"], now=int(time.time()) if now is None else now)
+                              send_body=p["send_body"], questions=p["questions"], human_users=p["human_users"], now=int(time.time()) if now is None else now)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
         return 1
@@ -720,7 +724,8 @@ def _sync_paperclip(args, env, post, get, now) -> int:
              "backfilled": r.stats["backfilled"], "new_issues_per_day": r.stats["new_issues_per_day"],
              "gap": r.gap, "gap_projects": r.stats["gap_companies"],
              **({"left_out": r.stats["left_out"]} if p["project_only"] else {}),
-             **({"texts": r.stats["texts"]} if p["send_body"] else {})}
+             **({"texts": r.stats["texts"]} if p["send_body"] else {}),
+             **({k: r.stats[k] for k in ("cards", "assigned", "card_reads_failed")} if p["questions"] else {})}
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if r.items and not args.dry_run:

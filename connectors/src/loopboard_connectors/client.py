@@ -14,7 +14,8 @@ CHUNK = 100
 INGEST_ATTEMPTS = 3
 COUNTS = ("accepted", "created", "updated", "skipped_older", "unknown_epic", "linked_task", "auto_tasks",
           "unknown_task", "ask_tasks", "own_tasks", "claims_filed", "claims_elsewhere", "decisions_linked",
-          "decision_link_refused", "title_key_links", "follow_ups_placed", "follow_ups_unplaced", "closed_gone")
+          "decision_link_refused", "title_key_links", "follow_ups_placed", "follow_ups_unplaced", "closed_gone",
+          "cards_created", "cards_closed")
 # A real User-Agent: Cloudflare's Browser Integrity Check rejects the default Python-urllib one (error 1010).
 USER_AGENT = f"loopboard-connectors/{__version__} (+https://github.com/satriachandrayw/loopboard)"
 

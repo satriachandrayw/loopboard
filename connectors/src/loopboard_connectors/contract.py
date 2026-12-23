@@ -211,6 +211,11 @@ class Item:
     # `send_wait = true`; GitHub issue #7): `{"until": <ISO time> | None, "event": <short phrase> | None}`; an empty
     # wait (both None) says nothing is booked. Omitted when None, so other payloads are unchanged.
     wait: dict | None = None
+    # The question cards pending on a Paperclip issue (with `questions = true`; loopboard#5): live state, so an empty
+    # list says there are none and None (its read failed) leaves the board's as they are; and the cards sent before
+    # that were settled since, with what was answered.
+    cards: list[dict] | None = None
+    settled_cards: list[dict] | None = None
     # What a merged GitHub pull request changes, from its file list (with `change_scope = true`; GitHub issue #46):
     # `docs`, `tests`, `docs_tests` or `code`. Omitted when None (unknown), so the Worker keeps today's rule.
     change_scope: str | None = None
@@ -222,7 +227,7 @@ class Item:
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
                   "own_chat", "decision_answers", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
-                  "follow_up", "about", "standing", "change_scope"):
+                  "follow_up", "about", "standing", "change_scope", "cards", "settled_cards"):
             if d[k] is None:
                 del d[k]
         return d
