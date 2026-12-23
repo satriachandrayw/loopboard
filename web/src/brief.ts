@@ -1,5 +1,6 @@
 // Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
+import { codeName } from './decisionCopy'
 import { rowLine } from './activityRow'
 import { isNudge } from './nudge'
 import { formatAge, NOBODY_TOOK, NOT_STARTED, nowSeconds } from './format'
@@ -97,7 +98,8 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
   const open = t.open_asks ?? []
   if (open.length > 1 && !pendingHoldsNext(t, pending)) {
-    const codes = open.map((a) => a.reply_code).filter(Boolean)
+    // Two cards on one Paperclip issue go by the issue's name, so it is said once.
+    const codes = [...new Set(open.map((a) => codeName(a.reply_code, a.decision?.answer_at)).filter(Boolean))]
     const list = codes.length > 3 ? `${codes.slice(0, 2).join(', ')} and ${codes.length - 2} more` : codes.join(', ')
     return { who: 'you', name: 'You', text: `answer ${list} below` }
   }
@@ -109,7 +111,7 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
     return { who: 'agent', name: runnerName(pending.runner), text: pendingNext(pending) }
   }
   if (ask && ask.ask_kind !== 'release') {
-    if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${ask.reply_code} below` }
+    if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below` }
     return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
   }
   if (ask?.ask_kind === 'release' || t.flags.includes('merged_not_live')) {

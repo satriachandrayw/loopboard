@@ -1,3 +1,4 @@
+import { codeName } from '../decisionCopy'
 import { useState } from 'react'
 import { ArrowRight, ChevronUp, CircleHelp, GitPullRequest, Link2 } from 'lucide-react'
 import { rowLine } from '../activityRow'
@@ -110,7 +111,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
               <CircleHelp className="act-icon" aria-hidden="true" />
-              <span className="act-line act-static">{`Asked ${ask.code} (Waiting on you, above)`}</span>
+              <span className="act-line act-static">{`Asked ${codeName(ask.code) === ask.code ? ask.code : 'in Paperclip'} (Waiting on you, above)`}</span>
             </li>
           )}
         </ol>

@@ -63,7 +63,8 @@ export interface FollowUp { reply_code: string; question: string; asked_at: numb
 export function followUpOf(p: TaskPending, asked: FollowUp | null | undefined): FollowUp | null {
   const f = p.follow_ups?.[0]
   if (f) return { reply_code: f.code, question: f.question, asked_at: f.asked_at }
-  return asked && asked.asked_at > p.at ? asked : null
+  // A question card (`pc:`) is asked by its Paperclip issue's agent, not by the one the send went to.
+  return asked && asked.asked_at > p.at && !asked.reply_code.startsWith('pc:') ? asked : null
 }
 
 // The one line (the disabled action's reason, the epic row's sign): `Merge sent to Hermes at 18:51 · waiting for its

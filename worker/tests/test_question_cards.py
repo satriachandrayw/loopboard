@@ -204,3 +204,22 @@ async def test_he_cannot_answer_a_card_on_the_board(make_app, client_for):
                          headers={"Cf-Access-Jwt-Assertion": sign(claims())})
     assert r.status_code == 409 and r.json()["error"] == "answer_at_source"
     assert (await decision(repo, "pc:0a1b2c3d"))["status"] == "open"
+
+
+async def test_an_assigned_issues_task_page_links_to_it(make_app, client_for):
+    repo, send = await paperclip(make_app, client_for)
+    await send(issue(waiting_on="human:owner"))
+    t = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert t["ask"]["answer_how"].startswith("Open the issue in Paperclip") and t["ask"]["url"] == URL
+
+
+async def test_a_card_is_not_a_follow_up_of_his_merge(make_app, client_for):
+    """Only the agent his Merge went to follows up on it; a card is its Paperclip agent's own question."""
+    repo, send = await paperclip(make_app, client_for)
+    await send(issue(cards=[card(asked_at=NOW - 60)]))
+    tid = (await repo.first("select id from tasks"))["id"]
+    await repo.execute("insert into runner_messages(runner, kind, task_id, target, created_by, created_at) "
+                       "values ('hermes', 'merge', ?, 'kanban:t_1', 'human:o', ?)", (tid, NOW - 600))
+    t = await reads.task_detail(repo, key="DEMO-1", now=NOW)
+    assert t["pending"]["kind"] == "merge" and "follow_ups" not in t
+    assert [a["reply_code"] for a in t["open_asks"]] == ["pc:0a1b2c3d"]

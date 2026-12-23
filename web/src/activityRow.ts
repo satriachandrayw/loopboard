@@ -2,6 +2,7 @@
 // `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
+import { codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { isNudge } from './nudge'
 import { QUEUE, targetName } from './runnerQueueCopy'
@@ -109,7 +110,7 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
     const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
       row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
     return {
-      line: join([`${row.reply_code} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
+      line: join([`${codeName(row.reply_code, row.answer_at)} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
       detail, tag: yours ? 'You' : null, wrap: !!answer,
     }
   }

@@ -380,7 +380,7 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
    `Reply to your agent:`, reply `push <id>`; then an open Paperclip issue assigned to the human → `decide`,
-   `<id> is assigned to you. What happens next?`, no reply code, `url` the issue;
+   `<id> is assigned to you. What happens next?`, no reply code, `url` the issue (the task page's `ask` carries it too);
 8. otherwise: a task waiting on a human with nothing above gets no Needs you row and is not
    `waits_on_you` (it still shows on the board, or behind its Backlog, and in Stalled unless it sits in
    the Backlog); the agent fills in its question. (Epic rows still show `decide`,

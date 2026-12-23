@@ -1,3 +1,4 @@
+import { codeName } from '../decisionCopy'
 import { useId, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { COLUMN_WORD, type EpicTask, GROUP_WORD, GROUPS, type QuestionLine, shortKey, statusCounts } from '../epicPage'
@@ -34,7 +35,7 @@ function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow:
           </span>
           {/* Its open questions (loopboard#57): the ones its summary is not, including the questions its agent asked
               after his Merge, whose own rows fold into this one. The page says each once, here. */}
-          {lines.map((l) => <span key={l.code ?? l.text} className="et-ask">{l.code ? `${l.code}: ${l.text}` : l.text}</span>)}
+          {lines.map((l) => <span key={l.code ?? l.text} className="et-ask">{l.code ? `${codeName(l.code)}: ${l.text}` : l.text}</span>)}
         </span>
         <ChevronRight className="et-chev" aria-hidden="true" />
       </a>

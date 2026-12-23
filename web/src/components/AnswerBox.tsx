@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
-import { codeName } from '../decisionCopy'
+import { codeName, OPEN_AT_SOURCE } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
 import AskedIn from './AskedIn'
 import CopyCode from './CopyCode'
@@ -63,6 +63,10 @@ export default function AnswerBox({ ask, action, controls = true, title, compact
         {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} decision={inline}
           onAnswered={onAnswered} onLive={setLive} hint={!compact} />}
       </Question>
+      {/* An issue assigned to him has no code and no form: its link is the way on. */}
+      {controls && ask.url && !ask.reply_code && ask.ask_kind === 'decide' && (
+        <a className="src-link" href={ask.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
+      )}
       {action && <div className="btns">{action}</div>}
     </>
   )

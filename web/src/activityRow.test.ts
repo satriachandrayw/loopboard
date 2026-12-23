@@ -202,3 +202,9 @@ it('test_a_docs_only_merge_says_why_nothing_waits', () => {
   const code = { live_at: { from: null, to: 400 }, change_scope: 'code' }
   expect(rowLine(ev('item.updated', code, { item: pr(5) })).line).toBe('PR #5 went live · Store parties as rows')
 })
+
+it('test_a_paperclip_card_shows_no_internal_code', () => {
+  const at = { source: 'paperclip', ref: 'OPS-1', url: null }
+  expect(rowLine(dec({ reply_code: 'pc:0a1b2c3d', status: 'open', answer: null, question: 'Merge it?', answer_at: at }) as never).line)
+    .toBe('Paperclip OPS-1 asked · Merge it?')
+})

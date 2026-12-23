@@ -75,6 +75,8 @@ export interface Ask {
   missing_question: boolean
   // The ask's own decision view (task page): null when its reply code has no decision; absent from older servers.
   decision?: Decision | null
+  // Where it is answered. On the task page only for a Paperclip issue assigned to you.
+  url?: string | null
 }
 
 export interface ReleaseItem {

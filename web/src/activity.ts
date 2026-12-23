@@ -1,5 +1,6 @@
 // A task's activity row in plain words (issue #12): what changed ("Status: todo → in progress"), the text a
 // person wrote (runner messages, agent replies, decision answers) and who did it.
+import { codeName } from './decisionCopy'
 import { activityText, fmtWib } from './format'
 import type { ActivityRow, Decision } from './types'
 
@@ -203,7 +204,7 @@ function decisionLine(d: Decision & { type: 'decision' }): ActivityLine {
   const texts: ActivityText[] = [{ label: 'Question', body: d.question }]
   if (str(d.answer)) texts.push({ label: 'Answer', body: d.answer as string })
   if (str(d.outcome_evidence)) texts.push({ label: 'Outcome', body: d.outcome_evidence as string })
-  return { what: `Decision ${d.reply_code} ${verb}`, changes: [], texts, by: actorName(d.answered_by) }
+  return { what: `Decision ${codeName(d.reply_code, d.answer_at)} ${verb}`, changes: [], texts, by: actorName(d.answered_by) }
 }
 
 export function describeActivity(row: ActivityRow): ActivityLine {

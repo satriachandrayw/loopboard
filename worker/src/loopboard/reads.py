@@ -82,11 +82,12 @@ NOTE_SQL = ("(select json_object('state', case when m.delivered_at is null then 
 # Its `follow_ups` (loopboard#57 part 2): the open decisions asked after it about the same work, which follow it as
 # its next step: a decision whose task is the message's task, or whose target is the message's pull request or
 # target. Each as {code, question, asked_at, ask_task}, `ask_task` the decision's own question task (its mirror, the
-# row the epic page folds into this one). Same column, same select.
+# row the epic page folds into this one). A question card on a Paperclip issue is that issue's agent asking, not this
+# one. Same column, same select.
 FOLLOW_UPS_SQL = ("json((select json_group_array(json_object('code', d.reply_code, 'question', d.question, "
                   "'asked_at', d.created_at, 'ask_task', (select a.key from tasks a where a.reply_code = d.reply_code "
                   "and a.id != m.task_id order by a.id limit 1))) from decisions d where d.status = 'open' "
-                  "and d.created_at > m.created_at and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
+                  "and d.created_at > m.created_at and d.card is null and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
 PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
                "else 'delivered' end, 'runner', m.runner, 'at', m.created_at, 'follow_ups', " + FOLLOW_UPS_SQL + ") "
                "from runner_messages m "
@@ -1696,7 +1697,8 @@ async def _detail_ask(repo, row, now, asked=None):
     if a is None and _merged_links(row["items"]):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])
-    return a and {k: v for k, v in a.items() if k != "url"}
+    # The link goes with an ask that has no code and no form to answer it with: an issue assigned to him.
+    return a and {k: v for k, v in a.items() if k != "url" or (v and a["answer_how"] == ASSIGNED_HOW)}
 
 
 async def task_card(repo, *, key, now, since=None, fsince=None):

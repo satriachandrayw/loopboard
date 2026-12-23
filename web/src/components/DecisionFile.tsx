@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPut, ApiError, AuthError } from '../api'
-import { DECISION_STATUS_TEXT } from '../decisionCopy'
+import { codeName, DECISION_STATUS_TEXT } from '../decisionCopy'
 import { ageSince } from '../format'
 import type { Decision, Project, TasksBoardResponse } from '../types'
 import DecisionOptions from './DecisionOptions'
@@ -62,7 +62,7 @@ export default function DecisionFile({ decision: d, projects, onFiled, onAuth }:
   return (
     <li className={`card urow decision${d.status === 'moot' ? ' moot' : ''}`}>
       <div className="h">
-        <span className="key">{d.reply_code}</span>
+        <span className="key">{codeName(d.reply_code, d.answer_at)}</span>
         <span className={`status st-${d.status}`}>{DECISION_STATUS_TEXT[d.status] ?? d.status}</span>
         {asked && <span className="meta">{`Asked ${asked}`}</span>}
       </div>

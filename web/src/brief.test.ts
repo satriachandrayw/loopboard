@@ -269,3 +269,12 @@ it('test_last_names_who_wrote_a_nudge_row', () => {
   expect(lastOf(sent, null).text).toBe('You: Nudge · Use the short copy.')
   expect(lastOf(acted, null, 1, 'Bot')).toEqual({ at: 300, text: 'Bot: Acted · Done.', plain: false })
 })
+
+it('test_a_paperclip_card_goes_by_its_issue_not_its_internal_code', () => {
+  const card = (code: string) => ({ reply_code: code, ask_kind: 'decide', question: 'Merge it?',
+    decision: { answer_at: { source: 'paperclip', ref: 'OPS-1', url: null } } })
+  const next = (extra: object) => nextOf(task(extra as never), []).text
+  expect(next({ ask: card('pc:0a1b2c3d') })).toBe('answer Paperclip OPS-1 below')
+  expect(next({ open_asks: [card('pc:0a1b2c3d'), card('pc:9f8e7d6c')] })).toBe('answer Paperclip OPS-1 below')
+  expect(next({ open_asks: [{ reply_code: 'D-5' }, card('pc:9f8e7d6c')] })).toBe('answer D-5, Paperclip OPS-1 below')
+})
