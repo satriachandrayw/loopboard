@@ -537,15 +537,15 @@ Orca.
 **Which tasks:** every task of the project whose derived status is `todo`, `in_progress` or `review`, except
 the mirror tasks of decisions and tasks of canceled epics. Tasks of Backlog (parked) epics are only counted.
 
-**Last real progress** of a task: the newest of
+**Last real progress** of a task (as revised by loopboard#68): the newest of
 - its newest progress line (part A);
-- its live links' `last_activity_at`;
-- the task's `created_at`, only when it has no live link.
+- [the stalled clock](api.md#the-stalled-clock): its live links' activity, its own real work (status changes, answers,
+  notes), and its `created_at` only when it has no live link.
 
-The task's own `last_activity_at` is not used: field edits such as the work-type pass would make old work look
-fresh. Nor is a linked task's `created_at`: filing an issue nobody touched for weeks into a new task is no progress.
-This is the rule behind the 14 Dec counts below (16 forgotten and 7 not started at 7 days); counting `created_at`
-for every task gives 9 and 14 on the same day, because seven tasks were filed on 13 Dec from issues idle since
+The first version left the task's own `last_activity_at` out, because field edits such as the work-type pass moved it.
+Since loopboard#64 only real work does, so stalled and forgotten read one clock. A linked task's `created_at` still does
+not count: filing an issue nobody touched for weeks into a new task is no progress. That first version is behind the
+14 Dec counts below (16 forgotten and 7 not started at 7 days); counting `created_at` for every task gives 9 and 14 on the same day, because seven tasks were filed on 13 Dec from issues idle since
 October and November.
 
 **Groups** (first match wins; `FORGET_DAYS = 7`, one constant in the Worker, mirrored in the web code with a

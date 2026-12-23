@@ -11,8 +11,8 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (REASONS, Derived, derive_epic, derive_task, effective_category, live_links, moved_at, not_taken,
-                     open_items, untouched, untriaged)
+from .derive import (ASK_SOURCES, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
+                     moved_at, not_taken, open_items, untouched, untriaged)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
@@ -90,7 +90,33 @@ PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.deliver
 LINE_AT_SQL = ("(select max(p.at) from progress p join items i on i.id = p.item_id where i.task_id = t.id "
                "and i.filing != 'ignored' and i.status_category != 'canceled' and p.by not like 'human:%') "
                "as line_at")
-LINKS_SQL = "select i.* from items i join tasks t on t.id = i.task_id"
+# An open issue's `named_at` (loopboard#68): the newest activity of the work that names it in its title ("(#12)"),
+# whichever task that work is filed on, null with none. Only a title that names one issue counts: with several, which one
+# it works on is a guess. A pull request names an issue of its own repo; a card names no repo, so its number counts only
+# when one issue of the project has it. Questions, chat signals and other issues are no work. The expressions are those
+# of the indexes of migration 0028, so each issue is one lookup; a column of the links select, so no more D1 calls.
+_NO_WORK = "'github-issues', 'hermes-threads', " + ", ".join(f"'{s}'" for s in ASK_SOURCES)
+
+
+def _number(col: str) -> str:
+    return f"cast(substr({col}, instr({col}, '#') + 1) as integer)"
+
+
+def _repo_of(a: str) -> str:
+    return f"substr({a}.external_id, 1, instr({a}.external_id, '#'))"
+
+
+NAMED_AT_SQL = (
+    "case when i.source = 'github-issues' and i.status_category not in ('done', 'canceled') then "
+    f"(select max(w.last_activity_at) from items w where w.project_id = i.project_id "
+    f"and {_number('w.title')} = {_number('i.external_id')} "
+    "and length(w.title) - length(replace(w.title, '#', '')) = 1 "
+    "and substr(w.title, instr(w.title, '#') - 1, 1) not glob '[A-Za-z0-9]' "
+    f"and w.source not in ({_NO_WORK}) and w.filing != 'ignored' and w.status_category != 'canceled' "
+    f"and case when w.source = 'github' then {_repo_of('w')} = {_repo_of('i')} "
+    "else not exists (select 1 from items o where o.source = 'github-issues' and o.project_id = i.project_id "
+    f"and {_number('o.external_id')} = {_number('i.external_id')} and o.id != i.id) end) end as named_at")
+LINKS_SQL = f"select i.*, {NAMED_AT_SQL} from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
 _LIVE_LINK = "l.task_id = t.id and l.filing != 'ignored' and l.status_category != 'canceled'"
@@ -290,7 +316,7 @@ def _waiting_since(epic, items, tasks) -> int:
     the same clock epic_stalled uses."""
     op = open_items(items)
     if op:
-        return max([epic["last_activity_at"]] + [i["last_activity_at"] for i in op])
+        return max([epic["last_activity_at"]] + [link_at(i) for i in op])
     return max([epic["last_activity_at"]] + [task_activity(t["task"], t["items"]) for t in tasks
                                              if t["derived"].status in OPEN_TASK_STATUSES])
 

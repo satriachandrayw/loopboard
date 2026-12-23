@@ -131,6 +131,7 @@ Rules:
 
 An item or epic is **stalled** when it is not done or canceled and its `last_activity_at` is older than a threshold. The threshold is configurable per source, with a default of 24 hours.
 - `last_activity_at` moves on real work only (loopboard#64): source activity, status changes, questions, answers, notes and the agent's replies. Edits and filing never move it ([api.md](api.md), The stalled clock).
+- Work that names a task's GitHub issue in its title counts as activity on the task, filed there or not. The status page's forgotten date reads the same clock (loopboard#68).
 - A task nobody has taken (only an untriaged issue behind it) reads Not started with no owner, and waits on nobody. Quiet issues nobody started are one folded count on the Stalled screen, so they never bury work that stopped.
 - Stalled and waiting on an agent: listed for the Hermes driver cron.
 - Stalled and waiting on a human: listed for the nudge.

@@ -420,6 +420,13 @@ refs, owner or waiter are not work: they set `updated_at` only. The same holds f
 question count. A task that was only created counts from its creation while it has no links, and from its links once it
 has some, so filing an old issue does not make it look fresh. Taking an epic out of Backlog still restarts its tasks.
 
+Work that names a task's open GitHub issue in its title (`fix: ... (#12)`) is activity on that issue, even when it is
+unfiled or filed on another task (loopboard#68). It counts for `last_activity_at`, `waiting_since`, `stalled`,
+`not_started`, `untouched` and the forgotten window; it changes no status and files nothing. Only a title with exactly one
+`#n` counts. A pull request names an issue of its own repo. A card or run names no repo, so its number counts within its
+project, and only when one issue there has it. Closed unmerged and ignored work, questions, chat signals and other issues
+do not count.
+
 ### GET /api/unfiled
 
 Query: `project` (key), `state` (`open`, the default, or `all`; anything else 422). Items that are
@@ -454,7 +461,8 @@ For the epic page (issue #40) the read also carries:
 - `epic.stalled_since`: when the stall pass marked the epic stalled; null while it does not read as stalled.
 - `no_progress_since` on an open task of an open epic: when it last made real progress, present only when that is
   longer ago than the [status page](#get-apiprojectsproject_keystatus)'s forgotten window (7 days; not on a task waiting on
-  the owner or one only waiting for the release). Edits and the owner's own lines do not count as progress.
+  the owner or one only waiting for the release). Edits and the owner's own lines do not count
+  as progress.
 - `activity` rows include the runner's progress lines on the epic's tasks (newest 50, one select for the whole
   epic), and each row has `task_key` (the task it is about, null for the epic's own rows); an item's row and a
   progress line carry `item`, and the sync changes a task page folds have `sync: true`.
@@ -483,7 +491,8 @@ fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
 (its derived board column); a parked task is never `stalled`. `not_started` (boolean, absent when false) is `true` on
 a task nobody has taken (loopboard#64): only untriaged GitHub issues stand behind it, with no run, card or pull request
-(a canceled one does not count), no question, no owner of its own, and the triage default as its waiter. Such a task
+(a canceled one does not count; one that only names the issue in its title does, see
+[The stalled clock](#the-stalled-clock)), no question, no owner of its own, and the triage default as its waiter. Such a task
 reads `owner` and `waiting_on` null everywhere; the stored waiter stays, so a nudge still reaches the agent that would
 open its card. An untriaged issue's own `waiting_on` (a link, an Unfiled row) reads null too.
 
@@ -598,11 +607,10 @@ Each task falls in one group, first match wins:
 
 - **you:** `waits_on_you` (the quiet-board rule);
 - **release:** its only open work is merged, not live; never forgotten;
-- **forgotten:** its last real progress is older than `forget_days` (7) days. Last real progress is the newest of
-  its newest runner progress line (the owner's own lines, `by` `human:*`, never count) and its live links'
-  `last_activity_at`; a task with no live link counts its
-  `created_at` instead. The task's own `last_activity_at` (field edits) is not used, and neither is a linked
-  task's `created_at` (filing old work into a new task is no progress);
+- **forgotten:** its last real progress is older than `forget_days` (7) days. Last real
+  progress is [the stalled clock](#the-stalled-clock), the same one `stalled` reads (loopboard#68), or its newest runner
+  progress line when that is later (the owner's own lines, `by` `human:*`, never count). Field edits and filing old work
+  into a new task are no progress;
 - **moving:** derived `in_progress` or `review`;
 - **not started:** the rest.
 

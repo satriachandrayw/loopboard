@@ -1,5 +1,5 @@
 """Stall rules (D10)."""
-from .derive import Derived, TaskDerived, effective_category, live_links, moved_at, open_items
+from .derive import Derived, TaskDerived, effective_category, link_at, live_links, moved_at, open_items
 from .model import OPEN_CATEGORIES, PLANNED_SOURCE, PLANNED_STALL_HOURS, STALL_DEFAULT_HOURS
 from .waits import wake_stalled
 
@@ -16,7 +16,7 @@ def item_stalled(item: dict, now: int, thresholds: dict[str, float], parked: boo
     # A scheduled wait decides first (GitHub issue #7): a booked check never stalls, an overdue one does.
     if (by_wake := wake_stalled([item], now)) is not None:
         return by_wake
-    return now - item["last_activity_at"] > threshold_hours(thresholds, item["source"]) * 3600
+    return now - link_at(item) > threshold_hours(thresholds, item["source"]) * 3600
 
 
 OPEN_TASK_STATUSES = ("todo", "in_progress", "review")
@@ -35,7 +35,7 @@ def epic_stalled(epic: dict, items: list[dict], tasks: list[dict], derived: Deri
         return by_wake
     if op:
         limit = min(threshold_hours(thresholds, i["source"]) for i in op)
-        newest = max(i["last_activity_at"] for i in op)
+        newest = max(link_at(i) for i in op)
         return now - newest > limit * 3600
     open_tasks = [moved_at(t["task"], live_links(t["items"])) for t in tasks if t["derived"].status in OPEN_TASK_STATUSES]
     if open_tasks:

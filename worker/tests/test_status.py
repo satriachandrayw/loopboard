@@ -19,12 +19,13 @@ FRESH = NOW - DAY     # inside it
 # --- pure rules -------------------------------------------------------------------------------------------------
 
 def T(**kw):
-    """A task row as load_tasks gives it (only the fields the rules read)."""
+    """A task row as load_tasks gives it (only the fields the rules read). Its clock is its creation unless given:
+    only real work moves it on (loopboard#64)."""
     base = {"id": 1, "key": "DEMO-1", "summary": "Do the thing", "status": "todo", "waiting_on": "agent:a",
-            "question": None, "reply_code": None, "reply_status": None, "created_at": OLD, "last_activity_at": NOW,
+            "question": None, "reply_code": None, "reply_status": None, "created_at": OLD,
             "epic_id": None, "origin_item_id": None, "not_before": None, "ask_kind": None, "answer_how": None,
             "epic_key": None, "project_key": "DEMO", "goal": None}
-    return {**base, **kw}
+    return {**base, "last_activity_at": kw.get("created_at", OLD), **kw}
 
 
 def I(ext="c1", cat="in_progress", *, source="kanban", last=OLD, merged=None, live=None, waiting_on="agent:a",
@@ -74,9 +75,10 @@ def test_merged_not_live_beside_open_work_is_not_release():
     assert grp(T(), [merged, done]) == "release"
 
 
-def test_last_real_progress_ignores_task_field_edits():
-    # The task's own last_activity_at (a field edit, the work-type pass) never counts.
-    t = T(last_activity_at=NOW, created_at=OLD)
+def test_last_real_progress_is_the_stalled_clock_and_the_newest_line():
+    # The task's own clock counts: real work moves it, a field edit never does (loopboard#64, #68).
+    assert status.last_real_progress(T(last_activity_at=FRESH), [I(last=OLD)], None) == FRESH
+    t = T()
     assert status.last_real_progress(t, [], None) == OLD
     # Live links count, ignored and canceled ones do not.
     items = [I(last=OLD + 5, iid=1), I("c2", "canceled", last=NOW, iid=2), I("c3", last=NOW, filing="ignored", iid=3)]
@@ -87,9 +89,8 @@ def test_last_real_progress_ignores_task_field_edits():
 
 
 def test_filing_old_work_is_no_progress():
-    """A task filed this week for an issue nobody touched for weeks is forgotten: with live links, only the links
-    and the lines count, not when the task was made (the counts the owner picked 7 days on: 16 forgotten in one
-    project on 14 Dec, docs/design-task-page-f.md § Decisions). Without links, its creation does."""
+    """A task filed this week for an issue nobody touched for weeks last moved weeks ago: with live links, only the
+    links, the lines and its own work count, not when the task was made. Without links, its creation counts."""
     issue = I("acme/app#12", "backlog", source="github-issues", last=OLD)
     assert status.last_real_progress(T(created_at=FRESH), [issue], None) == OLD
     assert grp(T(created_at=FRESH), [issue]) == "forgotten"
@@ -213,7 +214,8 @@ def test_web_and_worker_share_forget_days():
 # --- the read ---------------------------------------------------------------------------------------------------
 
 async def at(repo, task_id, created):
-    await repo.execute("update tasks set created_at = ? where id = ?", (created, task_id))
+    """Made then, and no work of its own since."""
+    await repo.execute("update tasks set created_at = ?1, last_activity_at = ?1 where id = ?2", (created, task_id))
 
 
 async def line(repo, item_id, at_, text, by="bot", ref=None):

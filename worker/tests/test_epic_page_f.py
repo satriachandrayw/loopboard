@@ -57,12 +57,16 @@ async def seed_progress(repo):
     """One task per case of the status page's forgotten rule, in one open epic."""
     e = await mk_epic(repo, last=NOW - 30 * DAY)
     ids = {}
-    ids["old_plain"] = await mk_task(repo, epic_id=e, summary="old plain", last=NOW - 30 * DAY)
+    ids["old_plain"] = await mk_task(repo, epic_id=e, summary="old plain", last=NOW - 20 * DAY)
     await made(repo, ids["old_plain"], NOW - 20 * DAY)
     ids["fresh_plain"] = await mk_task(repo, epic_id=e, summary="fresh plain", last=NOW - H)
     await made(repo, ids["fresh_plain"], NOW - 2 * DAY)
-    # an edit moves the task's own clock, never its progress (status.last_real_progress)
-    ids["edited"] = await mk_task(repo, epic_id=e, summary="edited", last=NOW - H)
+    # an edit moves only `updated_at`, never the clock (loopboard#64)
+    ids["edited"] = await mk_task(repo, epic_id=e, summary="edited", last=NOW - 12 * DAY)
+    await repo.execute("update tasks set updated_at = ? where id = ?", (NOW - H, ids["edited"]))
+    # an answer or a status change does move it: progress, as on the stalled clock (loopboard#68)
+    ids["answered"] = await mk_task(repo, epic_id=e, summary="answered", last=NOW - H)
+    await made(repo, ids["answered"], NOW - 12 * DAY)
     await made(repo, ids["edited"], NOW - 12 * DAY)
     # a link that moved lately is progress; one quiet for weeks is not
     ids["moving_link"] = await mk_task(repo, epic_id=e, summary="moving link", last=NOW - 30 * DAY)
@@ -98,6 +102,7 @@ async def test_open_tasks_with_no_progress_for_the_forgotten_window_are_marked()
         "old plain": NOW - 20 * DAY,
         "fresh plain": None,
         "edited": NOW - 12 * DAY,
+        "answered": None,
         "moving link": None,
         "quiet link": NOW - 9 * DAY,
         "agent line": None,

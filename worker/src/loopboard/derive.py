@@ -97,10 +97,11 @@ def untriaged(i: dict) -> bool:
 
 def untouched(items: list[dict]) -> bool:
     """Only GitHub issues stand behind the task: no run, card or pull request, finished or not (a closed ask is no
-    work), and nobody is assigned. Triaged or not, nobody has started on it."""
+    work), none that names the issue either (`named_at`), and nobody is assigned. Triaged or not, nobody has started
+    on it."""
     links = [i for i in live_links(items) if not (i["source"] in ASK_SOURCES and effective_category(i) == "done")]
     return bool(links) and all(i["source"] == "github-issues" and effective_category(i) != "done" and not i.get("owner")
-                               for i in links)
+                               and not i.get("named_at") for i in links)
 
 
 def not_taken(task: dict, items: list[dict]) -> bool:
@@ -116,11 +117,17 @@ def not_taken(task: dict, items: list[dict]) -> bool:
             and task.get("waiting_on") in {None, *(i.get("waiting_on") for i in links)})
 
 
+def link_at(i: dict) -> int:
+    """When a link last moved: its own activity, or that of work that names it in its title (an open issue's `named_at`,
+    reads.NAMED_AT_SQL, loopboard#68)."""
+    return max(i["last_activity_at"] or 0, i.get("named_at") or 0)
+
+
 def moved_at(task: dict, links: list[dict]) -> int:
     """When work on the task last moved: its own clock (`last_activity_at`: status changes, questions, answers, notes
     and the agent's replies; plain edits never move it, loopboard#64) or a link's. A task that only was created has no
     work of its own, so with links theirs count alone: filing an old issue does not make it fresh."""
-    own, at = task["last_activity_at"], [i["last_activity_at"] for i in links]
+    own, at = task["last_activity_at"], [link_at(i) for i in links]
     return max(at) if at and own == task.get("created_at") else max([own, *at])
 
 

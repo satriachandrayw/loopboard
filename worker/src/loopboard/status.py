@@ -3,7 +3,7 @@ when work counts as forgotten, the week's update lines, the forgotten work per e
 
 Every rule reads only what a load_tasks row holds plus the task's newest runner progress line (`line`:
 `{at, by, text}` or None), so nothing on the page is made up."""
-from .derive import effective_category, live_links
+from .derive import effective_category, live_links, moved_at
 from .model import DAY
 from .waits import link_waits
 
@@ -23,15 +23,10 @@ def _merged_not_live(i: dict) -> bool:
 
 
 def last_real_progress(task: dict, items: list[dict], line: dict | None) -> int:
-    """The newest of the task's newest progress line and its live links' activity; a task with no live link counts
-    its own creation instead. The task's own `last_activity_at` is left out: field edits (the work-type pass, a
-    relabel) would make old work look fresh. So is a linked task's creation: filing an issue nobody touched for
-    weeks into a new task is no progress (these are the counts the owner picked 7 days on, design § Decisions)."""
-    links = live_links(items)
-    times = [i["last_activity_at"] or 0 for i in links] if links else [task.get("created_at") or 0]
-    if line:
-        times.append(line["at"])
-    return max(times)
+    """The stalled clock (derive.moved_at), or the task's newest progress line when that is later. One clock for both
+    (loopboard#68): only real work moves it (loopboard#64), so a field edit or filing an old issue into a new task is
+    no progress, and a status change, an answer or a note is."""
+    return max(moved_at(task, live_links(items)), line["at"] if line else 0)
 
 
 def only_release(items: list[dict]) -> bool:
