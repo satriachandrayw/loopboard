@@ -676,6 +676,7 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
         raise ConfigError("[paperclip] human_users must be a list of Paperclip user ids")
     return {"url": url, "key_env": key_env, "state": state_path, "scope": scope, "issue_url": issue_url,
             "questions": switch(pcfg, "paperclip", "questions"), "human_users": users,
+            "answers": switch(pcfg, "paperclip", "answers"),
             "approval_url": approval_url, "extra": extra, "closed_days": closed, "companies": companies,
             "projects": projects, "project_only": only, "send_body": body_flag(pcfg, "paperclip")}
 
@@ -709,7 +710,8 @@ def _sync_paperclip(args, env, post, get, now) -> int:
                               issue_url=p["issue_url"], approval_url=p["approval_url"],
                               closed_days=p["closed_days"], state=state, projects=p["projects"],
                               project_only=p["project_only"],
-                              send_body=p["send_body"], questions=p["questions"], human_users=p["human_users"], now=int(time.time()) if now is None else now)
+                              send_body=p["send_body"], questions=p["questions"], human_users=p["human_users"],
+                              answers=p["answers"], now=int(time.time()) if now is None else now)
     except SourceError as e:
         _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
         return 1

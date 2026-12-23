@@ -107,14 +107,22 @@ to that task.
 
 **Cards** (source `paperclip`; GitHub issues #4 and #5). An item may carry `cards`: every question card still pending
 on that issue, at most 20, each `{id, kind, question, answer_how, context, url, asked_at, buttons: [{id, label}],
-link_only}`. Each becomes a decision on the task the issue is filed to (`reply_code` `pc:<first 8 of id>`, `target`
+link_only, form}`. Each becomes a decision on the task the issue is filed to (`reply_code` `pc:<first 8 of id>`, `target`
 `paperclip:<external_id>`, `options` the button labels, none with `link_only`), with no item and no task of its own; the
-card's id, kind and buttons are kept with it. `cards` is live state: a stored card it no longer names closes, `[]`
+card's id, kind, buttons and `form` are kept with it. `cards` is live state: a stored card it no longer names closes, `[]`
 closes them all, and an item without the key changes nothing. `settled_cards` (`{id, answer, answered_by,
 answered_at}`, at most 50) says how a card ended: with an `answer` its decision is `done` with that answer, without one
 `moot`. An issue that is `done` or `canceled` closes its cards whatever it sends; a card pending again reopens. An item
 skipped as older changes no card. The response counts `cards_created` and `cards_closed`. A card is answered at its
 source, so the answer route refuses it (409 `answer_at_source`). Other sources' `cards` are ignored.
+`form` (GitHub issue #73) says the card may also be answered here, where that is switched on
+([card-answer](#post-apidecisionsreply_codecard-answer)): `{version, type, ...}`, `version` the source's fingerprint of the
+card as sent (16 to 64 hex characters). `type` `confirm` is the card's two buttons: `reason` (`no`, `optional`, `required`:
+whether the second takes one), `reason_label`, and for a card with a list to tick `options` (`{id, label, note?}`), `min`,
+`max`, `selected`. `type` `questions` has `questions` (1 to 8, each `{id, prompt, note?, required, mode, options, other}`,
+`mode` `single`, `multi` or `text`; `other`: he may type his own answer). `cut: true`: the text sent is shortened. A
+`link_only` card's form is dropped. A card he answered here whose answer is still on its way closes with what the source
+says of it, like an open one.
 
 An ask may carry a `decision` object (a decision record, see [Decisions](#decisions)). It needs
 `question` and `reply_code` on the item, else 422, and it is upserted whatever `skipped_older`
@@ -1033,6 +1041,29 @@ or `{"error": "stale_seq", "seq": <int>, "decision": view}` when it is open but 
 `expected_seq` (nothing is written); 422 bad body, no answer given (no option and blank text), text over 300
 characters, an unknown option, `expected_seq` missing for Access, `answered_by` missing for the relay or sent by Access.
 
+### POST /api/decisions/{reply_code}/card-answer
+
+Answers a question card on its Paperclip issue (GitHub issue #73). Off unless the Worker var `PAPERCLIP_ANSWERS` names the
+card's project (project keys separated by commas; empty, the default, is off) and `DECISIONS_ANSWER_ENABLED` is `true`:
+with either off the route is 404 for every caller. For a human: an Access session or a `human` token; every other token is 403.
+
+Body `{"expected_seq", "action", "options"?, "reason"?, "answers"?}`, no other fields. `action` is `accept` (with
+`options`, the ids ticked, on a card that has a list) or `reject` (with `reason`, at most 1000 characters) on a `confirm`
+card, and `respond` on a `questions` card, with `answers`: `[{"question", "options", "text"?}]`. It must fit the card's
+`form` (422 with a plain `detail` otherwise).
+
+It sets the decision `answered` with the answer in the card's own words (`answered_via` `loopboard`) and queues one
+`answer` message for the `paperclip` queue ([Runner queue](#runner-queue), Answers to cards). It calls nothing outside
+Loopboard, and accepting only records the choice: `Yes, merged` merges nothing. Returns the decision view.
+
+Status codes: 200 queued; 403; 404 switched off or unknown code; 409 `{"error", "decision": view}` with `already_answered`
+(not open, or a second click), `answer_at_source` (a card without a `form`, a D-code, another project, a closed or moved
+issue) or `stale_seq` (the question changed since he read it); 422.
+
+While it is on, `GET /api/needs-you`, `GET /api/tasks/{key}` (`ask`, `open_asks`) and `GET /api/decisions/{reply_code}` add
+`card_form` to such an open decision: the `form` without `version`, with the two labels as `accept` and `reject`, and
+`not_sent` (`{reason, at, text}`) when his last answer to it was not sent.
+
 ### GET /api/decisions
 
 Scope `read`. The mirror: `?since=<int>` (default 0), `?limit=` (1 to 200, default 200). Returns
@@ -1466,12 +1497,22 @@ Notes to Paperclip (GitHub issue #72): while the Worker var `PAPERCLIP_NOTES` na
 separated by commas; empty, the default, is off) and `NUDGE_ENABLED` is `true`, a `comment` on a task tracked only
 goes to the `paperclip` queue, target `paperclip:<issue>`: the task's open issue, else its origin, else the newest. No
 other kind does. The delivery script ([connectors.md](connectors.md#notes-to-paperclip)) posts it as one comment.
-Messages of this queue carry seven more keys: `link` and `source_ref` (the comment it became), `reply_by` (who wrote
+Messages of this queue carry seven more keys: `link` and `source_ref` (the comment it became, or the card), `reply_by` (who wrote
 `reply`), `held_reason` and `held_at` while it waits for a reason, `not_sent_reason` and `not_sent_at`; their `state`
 can also be `not_sent`. `held_reason` is `paperclip_down`, `login_refused` or `unsure` (the post was not confirmed).
 `not_sent_reason` is `agent_paused`, `agent_off`, `issue_paused`, `issue_done`, `issue_canceled`, `not_on_board`,
 `review_format`, `too_old` or `refused`. A note queued for over 24 hours reads `not_sent`, `too_old`, unless it is held
 as `unsure`.
+
+Answers to cards (GitHub issue #73): an `answer` in the `paperclip` queue is his answer to a question card
+([card-answer](#post-apidecisionsreply_codecard-answer)); its view adds `card_answer`, what to press:
+`{id, version, kind, url, action, options, reason, answers}`. It takes the reasons above except `review_format`, and more:
+`held_reason` `agent_busy` (Paperclip takes no answer while the asking run still saves its work); `not_sent_reason`
+`card_answered` (answered there first), `card_gone` (withdrawn, replaced or removed) and `card_changed` (not the card he
+read). The question follows it: `delivered` makes its decision `done`; `card_answered` makes it `done` with the answer
+found there; `card_gone`, `issue_done` and `issue_canceled` close it as `moot`; every other `not_sent` opens it again. An
+answer queued for over 24 hours is not sent (`too_old`) and its question opens again, by the cron, unless held as
+`unsure`. A D-code's answer stays in the `hermes` queue, unchanged.
 
 A message view is `{"id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary",
 "decision_code", "text", "created_by", "created_at", "delivered_at", "delivered_evidence", "acted_at",
@@ -1541,7 +1582,8 @@ Runner token (`runner:<runner>`) only. The runner's messages not yet delivered, 
 `{"messages": [view]}`, at most `limit` (1-50, default 50). A delivered message leaves the pull; the runner
 still acks it `acted` later. The `paperclip` queue adds `on_board` to each (its issue is still an item of the task),
 takes `state=delivered` (default `queued`; 422 on another queue) for the sent notes of the last 14 days that wait for
-a reply, newest first, and is empty while `PAPERCLIP_NOTES` is. 404 unknown runner; 403 another runner's token, any other token, or an Access
+a reply, newest first, and is empty while `PAPERCLIP_NOTES` is. Without `kind` it lists notes only; `kind=answer` (422 on
+another queue) lists the answers to cards instead, empty while `PAPERCLIP_ANSWERS` is. 404 unknown runner; 403 another runner's token, any other token, or an Access
 session.
 
 ### POST /api/runners/{runner}/messages/{mid}/ack
@@ -1558,5 +1600,6 @@ Returns the message view.
 The `paperclip` queue takes more (422 on another queue): `delivered` with `link` and `source_ref`; `acted` with
 `reply_by`, which changes nothing before `delivered`; `held` with a `reason` (it may repeat and writes no event); and
 `not_sent` with a `reason`, which ends the wait and writes `task.message_not_sent` (`{message, evidence, reason}`).
-Of `delivered` and `not_sent` the first stands.
+Of `delivered` and `not_sent` the first stands. `card_answered`, and only it, comes with `found`
+(`{answer, answered_by?, answered_at?}`), and the reasons of an answer are 422 on a note.
 404 unknown message, or a message of another runner; 422 bad body.

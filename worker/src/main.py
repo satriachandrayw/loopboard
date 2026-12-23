@@ -2,7 +2,7 @@ import time
 
 from workers import asgi
 
-from loopboard import autofile, cron, filing_format, worktype
+from loopboard import autofile, card_answers, cron, filing_format, worktype
 from loopboard.app import build_app
 from loopboard.db import Repo
 
@@ -16,6 +16,8 @@ class Default(asgi.entrypoint(app)):
         env = env if env is not None else self.env
         repo = Repo(env.DB)
         await cron.run_stall_transitions(repo, now=int(time.time()))
+        # An answer to a question card that waited over a day: not sent, and its question is open again (loopboard#73).
+        await card_answers.expire(repo, now=int(time.time()))
         # Off unless AUTO_FILING is `suggest` or `auto` (docs/design-auto-filing.md).
         await autofile.run(repo, now=int(time.time()), mode=getattr(env, "AUTO_FILING", "") or "")
         # Change types (docs/design-filing-format.md): the label and commit-prefix rules every run; the AI

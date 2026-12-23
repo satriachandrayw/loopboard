@@ -11,7 +11,8 @@ Who owns a task comes from its links. The task's origin item decides first, then
 - a Paperclip issue -> nobody: Paperclip is tracked only, and is answered at its source. The one exception is a note
   (`comment`): in the projects PAPERCLIP_NOTES names, it waits in a third queue, `paperclip`, for our own delivery
   script, which posts it as one comment on the issue (loopboard#72). Only a click by the owner queues one; the
-  agent's reply is stored on the message and shown, never queued.
+  agent's reply is stored on the message and shown, never queued. His answer to a question card on such an issue
+  (`answer` with `card_answer`, loopboard#73) waits in the same queue, behind its own switch (card_answers.py).
 
 The owner may also ask the owning agent to validate a task (`validate`): check each done-when outcome and the one check at the end, and reply.
 The runner acks it acted with the agent's reply, which the task page shows. A task no runner owns but with an open
@@ -48,8 +49,10 @@ REPLY_WATCH = 14 * 86400  # how long a sent note is still watched for the agent'
 # Why a note still waits, and why it was not sent; web/src/paperNote.ts words both (a test keeps the lists equal).
 UNSURE = "unsure"  # Paperclip did not confirm the post: it may be there already, so its age alone does not end it
 HELD = ("paperclip_down", "login_refused", UNSURE)
+HELD_ANSWER = ("agent_busy",)  # an answer only: Paperclip takes no answer while the asking run still saves its work
 NOT_SENT = ("agent_paused", "agent_off", "issue_paused", "issue_done", "issue_canceled", "not_on_board",
             "review_format", "too_old", "refused")
+NOT_SENT_ANSWER = ("card_answered", "card_gone", "card_changed")  # an answer only: what became of the card since he saw it
 # The bump box (issue #30): a task with no runner record is nudged as itself, `task:<KEY>`, through Hermes.
 TASK_TARGET = "task:"
 DESCRIPTION_MAX = 1500  # the task's description in a `task:` message's view, cut
@@ -277,6 +280,8 @@ def view(row: dict, *, base: str = "", notes: dict | None = None, now: int | Non
     out["state"] = state_of(row)
     if row["runner"] == PAPERCLIP:  # only these rows carry the keys, so every other message reads as before
         out.update(note_state(row, now))
+        if row.get("card_answer"):
+            out["card_answer"] = json.loads(row["card_answer"])
     return out
 
 

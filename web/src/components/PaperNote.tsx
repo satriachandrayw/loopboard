@@ -1,34 +1,40 @@
 import { CircleAlert, Clock } from 'lucide-react'
 import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
+import { ANSWER_HELD, answerNotSent, CARD, isOver } from '../cardAnswer'
 import { HELD, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
-import type { RunnerMessage } from '../types'
+import type { Decision, RunnerMessage } from '../types'
 import Panel from './Panel'
 
 const TONE: Record<RunnerMessage['state'], string> = { queued: 'st-todo', delivered: 'st-in_progress', acted: 'st-done', not_sent: 'st-blocked' }
 
 // His newest note to the task's Paperclip issue (loopboard#72) and what became of it: queued (and why it still waits),
 // sent with a link to the comment, the agent's reply, or not sent with the reason. Older notes are in the activity.
-export default function PaperNote({ note: m, issueUrl, now = nowSeconds() }: {
-  note: RunnerMessage; issueUrl: string | null; now?: number
+// His answer to a question card (loopboard#73) reads the same; `asked` is the question it answers.
+export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSeconds() }: {
+  note: RunnerMessage; issueUrl: string | null; asked?: Decision | null; now?: number
 }) {
+  const answer = m.kind === 'answer'
+  const over = answer && isOver(m.not_sent_reason)
+  const there = answer && m.not_sent_reason === 'card_answered' && asked?.answer
   const ref = issueRef(m.target)
   const at = (s: number) => <time dateTime={new Date(s * 1000).toISOString()} title={fmtWib(s)}>{shortTime(s, now)}</time>
-  const href = m.link ?? (helpsAtIssue(m.not_sent_reason) ? issueUrl : null)
+  const href = m.link ?? (helpsAtIssue(m.not_sent_reason) || there ? issueUrl : null)
   return (
-    <Panel title={PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : TONE[m.state]}`}>{PAPER.state[m.state]}</span>} className="pn">
+    <Panel title={answer ? CARD.title : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
       <div className="panel-body">
+        {asked && <p className="pn-asked">{asked.question}</p>}
         <p className="pn-text"><span className="pn-at">{at(m.created_at)}</span>{m.text}</p>
         {m.state === 'queued' && (
           <p className={`pn-line${m.held_reason ? ' pn-warn' : ''}`}>
             {m.held_reason ? <CircleAlert aria-hidden="true" /> : <Clock aria-hidden="true" />}
-            <span>{HELD[m.held_reason ?? ''] ?? PAPER.queued(ref)}</span>
+            <span>{(answer ? ANSWER_HELD : HELD)[m.held_reason ?? ''] ?? (answer ? CARD.goes : PAPER.queued)(ref)}</span>
           </p>
         )}
         {m.state === 'not_sent' && (
-          <p className="pn-line pn-bad">
+          <p className={`pn-line ${over ? 'pn-over' : 'pn-bad'}`}>
             <CircleAlert aria-hidden="true" />
-            <span>{notSent(m.not_sent_reason)}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{PAPER.open}</a></>}</span>
+            <span>{(answer ? answerNotSent : notSent)(m.not_sent_reason)}{there && ` ${CARD.there(asked.answer!)}`}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{PAPER.open}</a></>}</span>
           </p>
         )}
         {m.delivered_at !== null && (

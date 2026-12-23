@@ -4,8 +4,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from loopboard import card_answers
 from loopboard import runner_queue as rq
-from loopboard.app import get_bump_agents, get_now, get_nudge_enabled, get_paperclip_notes, get_repo
+from loopboard.app import (get_bump_agents, get_now, get_nudge_enabled, get_paperclip_answers, get_paperclip_notes,
+                           get_repo)
 from loopboard.auth import Principal, require
 from loopboard.recompute import recompute_epics
 
@@ -43,6 +45,15 @@ def _keep_lines(v):
     return v
 
 
+class FoundIn(BaseModel):
+    """What the card already said when the script came to answer it (`card_answered`)."""
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=1, max_length=300)
+    answered_by: str | None = Field(default=None, max_length=100, pattern=r"^(human|agent)(:.+)?$")
+    answered_at: int | None = Field(default=None, ge=0)
+
+
 class AckIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -54,6 +65,7 @@ class AckIn(BaseModel):
     source_ref: str | None = Field(default=None, min_length=1, max_length=100)
     reply_by: str | None = Field(default=None, min_length=1, max_length=100)
     reason: str | None = None
+    found: FoundIn | None = None
 
     @field_validator("evidence", mode="before")
     @classmethod
@@ -69,11 +81,13 @@ class AckIn(BaseModel):
     def _reply_when_acted(self):
         if self.reply is not None and self.state != "acted":
             raise ValueError("a reply comes with the acted ack")
-        reasons = {"held": rq.HELD, "not_sent": rq.NOT_SENT}.get(self.state)
+        reasons = {"held": rq.HELD + rq.HELD_ANSWER, "not_sent": rq.NOT_SENT + rq.NOT_SENT_ANSWER}.get(self.state)
         if reasons is None and self.reason is not None:
             raise ValueError("a reason comes with the held or not_sent ack")
         if reasons is not None and self.reason not in reasons:
             raise ValueError(f"{self.state} needs one of the reasons {', '.join(reasons)}")
+        if (self.found is not None) != (self.reason == "card_answered"):
+            raise ValueError("card_answered, and only it, comes with what was found")
         return self
 
     @property
@@ -201,23 +215,24 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
 
 @router.get("/api/runners/{runner}/messages")
 async def pull(runner: str, request: Request, limit: int = Query(rq.PULL_MAX, ge=1, le=rq.PULL_MAX),
-               state: Literal["queued", "delivered"] = "queued", p: Principal = runner_token(),
+               state: Literal["queued", "delivered"] = "queued", kind: Literal["comment", "answer"] = "comment", p: Principal = runner_token(),
                repo=Depends(get_repo), now: int = Depends(get_now)):
     """What the runner has not taken yet, oldest first. A delivered message leaves the pull; the runner still
     acks it acted on later. The paperclip queue also lists its delivered notes that wait for the agent's reply
-    (`state=delivered`), so its script keeps no list of its own; switched off, it hands out nothing."""
+    (`state=delivered`), so its script keeps no list of its own; switched off, it hands out nothing. His answers to
+    question cards come only when asked for (`kind=answer`), and have their own switch."""
     if runner == rq.PAPERCLIP:
-        if not get_paperclip_notes(request):
+        if not (get_paperclip_answers(request) if kind == "answer" else get_paperclip_notes(request)):
             return {"messages": []}
-        where = "m.runner = ? and m.acted_at is null and m.not_sent_at is null and "
+        where = f"m.runner = ? and m.kind = '{kind}' and m.acted_at is null and m.not_sent_at is null and "
         if state == "queued":
             msgs = await rq.views(repo, where + "m.delivered_at is null", (runner,), limit=limit,
                                   base=_base(request))
             return {"messages": await rq.on_board(repo, msgs)}
         return {"messages": await rq.views(repo, where + "m.delivered_at > ?", (runner, now - rq.REPLY_WATCH),
                                            order="m.delivered_at desc", limit=limit, base=_base(request))}
-    if state != "queued":
-        raise HTTPException(422, "only the paperclip queue lists delivered messages")
+    if state != "queued" or kind != "comment":
+        raise HTTPException(422, "only the paperclip queue lists delivered messages or card answers")
     return {"messages": await rq.views(repo, "m.runner = ? and m.delivered_at is null and m.acted_at is null",
                                        (runner,), limit=limit, base=_base(request))}
 
@@ -225,7 +240,7 @@ async def pull(runner: str, request: Request, limit: int = Query(rq.PULL_MAX, ge
 @router.post("/api/runners/{runner}/messages/{mid}/ack")
 async def ack(runner: str, mid: int, body: AckIn, request: Request, p: Principal = runner_token(),
               repo=Depends(get_repo), now: int = Depends(get_now)):
-    m = await repo.first("select id, task_id from runner_messages where id = ? and runner = ?", (mid, runner))
+    m = await repo.first("select id, task_id, kind, decision_id from runner_messages where id = ? and runner = ?", (mid, runner))
     if m is None:
         raise HTTPException(404, f"message {mid} not found")
     if body.only_paperclip and runner != rq.PAPERCLIP:
@@ -258,6 +273,8 @@ async def _ack_note(repo, m: dict, body: AckIn, request: Request, *, actor: str,
     event, since the script says it again on every run while Paperclip is down. `delivered` and `not_sent` each end the
     wait, whichever comes first; `acted` brings the agent's reply. None of them queues anything."""
     mid, waits = m["id"], "delivered_at is null and acted_at is null and not_sent_at is null"
+    if m["kind"] != "answer" and body.reason in rq.HELD_ANSWER + rq.NOT_SENT_ANSWER:
+        raise HTTPException(422, "only an answer to a card takes this reason")
     if body.state == "held":
         await repo.execute(f"update runner_messages set held_at = ?, held_reason = ? where id = ? and {waits}",
                            (now, body.reason, mid))
@@ -276,10 +293,14 @@ async def _ack_note(repo, m: dict, body: AckIn, request: Request, *, actor: str,
         if m["task_id"] is not None:
             payload = {"message": mid, "evidence": body.evidence}
             payload |= {k: v for k in ("link", "reply", "reply_by", "reason") if (v := getattr(body, k)) is not None}
+            if m["kind"] == "answer":
+                payload["kind"] = "answer"  # sent, it is where the task stands (reads._last)
             stmts.append(rq.event_stmt(m["task_id"], f"task.message_{body.state}", payload, actor=actor, via="api",
                                        now=now, guard=True))
             if body.state == "acted":
                 stmts.append(rq.moved_stmt(m["task_id"], now, guard=True))
+        if m["kind"] == "answer" and body.state != "acted":
+            stmts += card_answers.settle_stmts(m, body.state, reason=body.reason, found=body.found, actor=actor, now=now)
         await repo.batch(stmts)
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request), now=now)
     return out

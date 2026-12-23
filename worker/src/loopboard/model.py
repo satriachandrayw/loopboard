@@ -141,6 +141,45 @@ class CardButtonIn(BaseModel):
     label: str = Field(min_length=1, max_length=300)
 
 
+class CardOptionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=300)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class CardQuestionIn(BaseModel):
+    """One question of a question card. `other`: he may type an answer of his own; `text`: that is the only way."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=1000)
+    note: str | None = Field(default=None, max_length=500)
+    required: StrictBool = False
+    mode: Literal["single", "multi", "text"]
+    options: list[CardOptionIn] = Field(default_factory=list, max_length=40)
+    other: StrictBool = False
+
+
+class CardFormIn(BaseModel):
+    """How a card may be answered on the board (loopboard#73): `confirm` (its two buttons, a reason with the second,
+    options to tick with the first) or `questions`. `version` is the source's fingerprint of the card as sent: the
+    delivery script answers only a card that still has it. `cut`: the text shown is not the whole text."""
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(pattern=r"^[0-9a-f]{16,64}$")
+    type: Literal["confirm", "questions"]
+    reason: Literal["no", "optional", "required"] | None = None
+    reason_label: str | None = Field(default=None, max_length=240)
+    options: list[CardOptionIn] | None = Field(default=None, max_length=40)
+    min: StrictInt | None = Field(default=None, ge=0)
+    max: StrictInt | None = Field(default=None, ge=0)
+    selected: list[str] | None = Field(default=None, max_length=40)
+    questions: list[CardQuestionIn] | None = Field(default=None, max_length=8)
+    cut: StrictBool | None = None
+
+
 class CardIn(BaseModel):
     """A question card still pending on an issue at its source (loopboard#5): the agent's own words and buttons.
     `link_only`: a card that is not answered by a plain choice (it lets an agent use a tool), shown with its link."""
@@ -155,6 +194,7 @@ class CardIn(BaseModel):
     asked_at: StrictInt | None = Field(default=None, ge=0)
     buttons: list[CardButtonIn] | None = Field(default=None, max_length=40)
     link_only: StrictBool | None = None
+    form: CardFormIn | None = None
 
     _url = field_validator("url")(_http_url)
 

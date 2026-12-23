@@ -465,6 +465,35 @@ export interface AskedInPlace {
   topic?: string | null
 }
 
+export interface CardOption { id: string; label: string; note?: string }
+
+export interface CardQuestion {
+  id: string
+  prompt: string
+  note?: string
+  required: boolean
+  mode: 'single' | 'multi' | 'text'
+  options: CardOption[]
+  other: boolean
+}
+
+// How a question card may be answered here (loopboard#73, docs/api.md): `confirm` its two buttons (`accept`, `reject`
+// their labels), or `questions`. `not_sent`: his last answer to it, and why it did not go.
+export interface CardForm {
+  type: 'confirm' | 'questions'
+  accept?: string
+  reject?: string
+  reason?: 'no' | 'optional' | 'required'
+  reason_label?: string
+  options?: CardOption[]
+  min?: number
+  max?: number
+  selected?: string[]
+  questions?: CardQuestion[]
+  cut?: boolean
+  not_sent?: { reason: string; at: number; text: string }
+}
+
 export interface Decision {
   id: number
   reply_code: string
@@ -491,6 +520,8 @@ export interface Decision {
   // Where a decision owned by its target (Kanban card, Paperclip issue, GitHub PR whose own connector sent it) is
   // answered; null when it is answered in Loopboard. A Loopboard answer reaches none of them.
   answer_at?: AnswerAt | null
+  // Present only on an open question card that may be answered here (loopboard#73).
+  card_form?: CardForm
   // Where the answer of a decision answered in Loopboard is also posted afterwards (a Hermes ask's on_answer
   // target); null when none. Absent from older servers.
   answer_posted_to?: AnswerAt | null

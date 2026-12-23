@@ -1,6 +1,6 @@
-"""A fake Paperclip for the notes script: the four calls it makes, with the effects the deployed source has (a repeated
+"""A fake Paperclip for the notes script: the calls it makes, with the effects the deployed source has (a repeated
 request id returns the first comment, a person's comment starts the agent and reopens a closed issue, a paused issue
-answers 409). Tests and scripts/paperclip-notes-local.py start it in a thread."""
+answers 409; a question card takes one answer and refuses the next). Tests and scripts/paperclip-notes-local.py start it in a thread."""
 import json
 import re
 import threading
@@ -28,6 +28,8 @@ class Fake:
     def __init__(self, clock):
         self.clock = clock
         self.issues, self.comments, self.runs, self.calls = {}, {}, [], []
+        self.cards = {}  # issue id -> [question card, oldest first]
+        self.presses = []  # every answer a card took from a call: (card id, action, body)
         self.agents = {"a1": ("Builder", "idle")}
         self.down = False  # every call answers 503
         self.lose_answer = False  # the next post is stored, and its answer lost
@@ -45,6 +47,39 @@ class Fake:
         self.comments.setdefault(iid(n), []).append(row)
         return row
 
+    def ask(self, n, k=1, payload=None, kind="request_confirmation", **more):
+        """A question card on issue `n`, pending."""
+        x = {"id": f"{k:08x}-0000-4000-8000-00000000{n:04d}", "kind": kind, "status": "pending", "title": "Merge PR #7", "summary": None,
+             "payload": payload or {"version": 1, "prompt": "Did you merge PR #7?", "acceptLabel": "Yes, merged", "rejectLabel": "Not yet"},
+             "result": None, "createdByAgentId": "a1", "createdAt": iso(self.clock() - 3600), "resolvedAt": None, "resolvedByUserId": None, **more}
+        self.cards.setdefault(iid(n), []).append(x)
+        return x
+
+    def settle(self, x, action, body, user="u1"):
+        x["status"] = {"accept": "accepted", "reject": "rejected", "respond": "answered"}[action]
+        x["result"] = {"version": 1, "outcome": x["status"], **({"selectedOptionIds": body["selectedOptionIds"]} if "selectedOptionIds" in body else {}),
+                       **({"reason": body.get("reason")} if action == "reject" else {}), **({"answers": body["answers"]} if action == "respond" else {})}
+        x["resolvedAt"], x["resolvedByUserId"] = iso(self.clock()), user
+
+    def press(self, issue, x, action, body):
+        if self.before_post:
+            self.before_post()
+        if issue["status"] in ("done", "cancelled"):
+            return 409, {"error": "closed", "details": {"code": "interaction_issue_closed"}}
+        if x["status"] != "pending":
+            return 409, {"error": "Interaction has already been resolved", "details": {"code": "interaction_already_resolved"}}
+        if issue.get("saving") and action == "accept":
+            return 409, {"error": "not finished syncing", "details": {"executionWorkspaceId": "w1", "sourceRunId": "r1"}}
+        self.settle(x, action, body)
+        self.presses.append((x["id"], action, body))
+        self.runs.append(issue["agent"] or x["createdByAgentId"])
+        if self.after_post:
+            self.after_post()
+        if self.lose_answer:
+            self.lose_answer = False
+            return 0, None
+        return 200, x
+
     def answer(self, key, method, path, query, body):
         self.calls.append((key, method, path))
         if self.down:
@@ -61,7 +96,11 @@ class Fake:
                 return 200, {"items": []}
             return 200, {"items": [{"ref": query["ids"], "issue": {
                 "id": i["id"], "identifier": query["ids"], "companyId": i["company"], "status": i["status"],
-                "assigneeAgentId": i["agent"], "conversationAgentId": None}}]}
+                "assigneeAgentId": i["agent"], "conversationAgentId": None}, "interactions": json.loads(json.dumps(self.cards.get(i["id"], [])))}]}
+        if m := re.fullmatch(r"/api/issues/([^/]+)/interactions/([^/]+)/(accept|reject|respond)", path):
+            issue = next((i for i in self.issues.values() if i["id"] == m.group(1)), None)
+            x = next((c for c in self.cards.get(m.group(1), []) if c["id"] == m.group(2)), None)
+            return self.press(issue, x, m.group(3), body) if issue and x and method == "POST" else (404, {"error": "not found"})
         m = re.fullmatch(r"/api/issues/([^/]+)/comments", path)
         issue = next((i for i in self.issues.values() if m and i["id"] == m.group(1)), None)
         if issue is None:

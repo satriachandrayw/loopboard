@@ -25,7 +25,9 @@ export function Question({ ask, children, how = true }: { ask: Ask; children?: R
   // With the answer controls on, their own hint and code chip replace this plain line.
   const flagOn = useAnswerOn()
   const inBox = useContext(ControlsHere)
-  const controlsOn = flagOn && inBox
+  // A question card answered here: its stored line points to Paperclip, and its form (in the row beside this one, in the
+  // Needs you split) says what an answer does (loopboard#73).
+  const controlsOn = flagOn && (inBox || !!ask.decision?.card_form)
   return (
     <>
       {ask.missing_question && <span className="flag nq">No question recorded</span>}

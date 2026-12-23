@@ -10,6 +10,7 @@ import AskedIn from '../components/AskedIn'
 import MiniPrBar from '../components/MiniPrBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { useAnswerOn } from '../answerFlag'
+import { CARD } from '../cardAnswer'
 import { codeName, moreQuestions, OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
@@ -147,6 +148,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <div className="nr-main">
           <p className="nr-by">{by.filter(Boolean).join(' · ')}</p>
           <Question ask={{ ...ask, question: release ? `${n} merged, waiting for the release` : ask.question }} how={confirmRow} />
+          {r.decision?.card_form?.not_sent && !open && <p className="nr-back">{CARD.rowBack(r.decision.card_form.not_sent.reason)}</p>}
         </div>
         {confirmRow
           ? <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
@@ -170,7 +172,9 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
               )}
               <ControlsHere.Provider value={live}>
                 <Question ask={rest}>
-                  {r.context && !release && <p className="ctx">{r.context}</p>}
+                  {/* A card answered in the row is read in the row: all the agent wrote, not the task's own line. */}
+                  {r.decision?.card_form ? r.decision.context && <p className="ctx whole">{r.decision.context}</p>
+                    : r.context && !release && <p className="ctx">{r.context}</p>}
                   {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
                   {isDecision(r) && (
                     <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
@@ -291,7 +295,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
       total: Math.max(0, d.total - 1),
       toAnswer: r.ask_kind === 'later' ? d.toAnswer : Math.max(0, d.toAnswer - 1),
     })
-    setNotice(`Answer saved for ${r.ref}.`)
+    setNotice(r.decision?.card_form ? `Answer queued for ${r.ref}. Its task shows when it is sent.` : `Answer saved for ${r.ref}.`)
     // The answer's own event (AnswerControls) triggers the quiet reload; no second fetch here.
   }
   const pickProject = (key: string) => {

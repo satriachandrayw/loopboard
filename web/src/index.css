@@ -613,6 +613,37 @@ table.t a { color: var(--text); }
   white-space: nowrap; vertical-align: 1px; }
 /* His own choice: the same shape, outlined only, so the two tags tell apart without colour. */
 .ans-tag { background: transparent; border-color: var(--mute); }
+/* A question card answered here (loopboard#73). */
+.card.ask .ctx.whole { display: block; overflow: visible; white-space: pre-wrap; }
+.ca-fields { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ca .answer-option { min-height: 32px; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--muted); cursor: pointer; }
+.ca .answer-option input { flex: none; }
+.ca .answer-option > span { min-width: 0; overflow-wrap: anywhere; }
+.ca .answer-option:has(input:checked) { border-color: var(--text); }
+.ca .answer-option:has(input:disabled) { cursor: default; opacity: .6; }
+.ca .ca-sub { margin-left: 22px; }
+.answer-form.ca .ca-q legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: pre-wrap; margin-bottom: 6px;
+  font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.answer-form.ca .ca-q legend.ca-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ca-how { margin: 0; font-size: 12px; font-weight: 400; color: var(--mute); }
+.ca-note { display: block; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--mute); white-space: pre-wrap; }
+/* On the option's grey the plain mute is a little too light to read. */
+.ca .answer-option .ca-note { color: color-mix(in oklab, var(--mute) 70%, var(--text)); }
+.ca-only { margin: 0; line-height: 1.45; }
+.ca .btns { gap: 14px; margin-top: 0; }
+.answer-form.ca .ca-send { padding: 8px 16px; font-size: 13.5px; font-weight: 600; border-color: var(--text); background: var(--text); color: var(--panel); }
+.answer-form.ca .ca-send:disabled { opacity: .45; cursor: default; }
+.ca-see { padding: 4px 0; font-size: 13px; }
+@media (max-width: 1180px) {
+  .answer-form.ca .ca-send { min-height: 44px; }
+  .ca .answer-option { min-height: 44px; }
+  .ca-see { padding: 12px 0; }
+}
+.ca-back { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--red-line); border-radius: 8px;
+  background: var(--tint-red); font-size: 13px; line-height: 1.45; }
+.ca-back svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--red); }
+.ca-back p { margin: 0; overflow-wrap: anywhere; }
+.nr-back { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: var(--red); }
 .answer-done, .answer-stale { margin-top: 10px; }
 .answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 

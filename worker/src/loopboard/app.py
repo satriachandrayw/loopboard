@@ -33,7 +33,8 @@ class ApiHeaders:
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
-              nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None) -> FastAPI:
+              nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None,
+              paperclip_answers=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -51,6 +52,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.bump_agents = bump_agents
     app.state.telegram_topic_url = telegram_topic_url
     app.state.paperclip_notes = paperclip_notes
+    app.state.paperclip_answers = paperclip_answers
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -83,6 +85,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import decisions as decisions_routes
 
     app.include_router(decisions_routes.router)
+    from loopboard.routes import card_answers as card_answers_routes
+
+    app.include_router(card_answers_routes.router)
     from loopboard.routes import filing as filing_routes
 
     app.include_router(filing_routes.router)
@@ -176,6 +181,15 @@ def get_paperclip_notes(request) -> frozenset[str]:
     if override is not None:
         return parse_paperclip_notes(override)
     return parse_paperclip_notes(getattr(request.scope.get("env"), "PAPERCLIP_NOTES", None))
+
+
+def get_paperclip_answers(request) -> frozenset[str]:
+    """The projects whose question cards are answered on the board (loopboard#73); empty (switched off) unless
+    PAPERCLIP_ANSWERS names some. Its own switch, apart from the notes'. It needs DECISIONS_ANSWER_ENABLED too."""
+    override = getattr(request.app.state, "paperclip_answers", None)
+    if override is None:
+        override = getattr(request.scope.get("env"), "PAPERCLIP_ANSWERS", None)
+    return parse_paperclip_notes(override) if get_answer_enabled(request) else frozenset()
 
 
 def get_obsidian(request) -> tuple[str, str]:

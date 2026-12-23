@@ -1,11 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { answerEnabled } from '../answerFlag'
+import { errorBody, SEND_TIMEOUT_MS, withTimeout } from '../answerSend'
 import { ApiError, AuthError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
 import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
 import type { Decision } from '../types'
+import CardAnswer from './CardAnswer'
 import CopyCode from './CopyCode'
 import { RecommendedTag } from './DecisionTags'
 
@@ -20,21 +22,7 @@ const letter = (i: number) => String.fromCharCode(97 + i)
 // The pick value of the Other choice: never a letter, so it can't name an option.
 const OTHER = 'other'
 
-// Send never waits forever: after this long the form says it failed and can be sent again (the server may
-// still have saved it, and a second send then reads as already answered).
-export const SEND_TIMEOUT_MS = 15000
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  let t: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    t = setTimeout(() => reject(new Error('timeout')), ms)
-  })
-  return Promise.race([p, timeout]).finally(() => clearTimeout(t))
-}
-
-function errorBody(e: unknown): { error?: unknown; detail?: unknown; decision?: Decision } {
-  if (e instanceof ApiError && e.body && typeof e.body === 'object') return e.body as never
-  return {}
-}
+export { SEND_TIMEOUT_MS }
 
 // The owner's answer controls: pick an option (or type), then Send answer. Renders nothing unless the
 // server said answering is on for this caller and the decision is open.
@@ -89,12 +77,16 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   }, [enc, decision])
 
   const live = enabled && !!view && (outcome.kind === 'answered' || outcome.kind === 'already' ||
-    (outcome.kind === 'form' && view.status === 'open' && !view.answer_at))
+    (outcome.kind === 'form' && view.status === 'open' && (!view.answer_at || (choices && !!view.card_form))))
   // Layout effect: the parent swaps its plain how line out in the same commit as the form appears, so the
   // two never show together (no one-frame flash, and no test race on a slow machine).
   useLayoutEffect(() => { onLive?.(live) }, [live, onLive])
 
   if (!enabled || !view) return null
+  // A question card that may be answered here (loopboard#73). A Decisions row keeps the link: the card above it answers.
+  if (view.card_form && choices && view.status === 'open') {
+    return <CardAnswer decision={view} form={view.card_form} onAnswered={onAnswered} onChanged={setView} />
+  }
   if (view.answer_at && outcome.kind === 'form') {
     const at = view.answer_at
     const label = ANSWER_AT.label(at.source, at.ref)

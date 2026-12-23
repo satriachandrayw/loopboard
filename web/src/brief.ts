@@ -2,6 +2,7 @@
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
 import { codeName } from './decisionCopy'
 import { rowLine } from './activityRow'
+import { isCardAnswerRow } from './cardAnswer'
 import { isNudge } from './nudge'
 import { formatAge, NOBODY_TOOK, NOT_STARTED, nowSeconds } from './format'
 import { followUpOf, pendingNext, runnerName, SENT_TAG } from './pendingSend'
@@ -160,7 +161,7 @@ export function lastOf(last: ActivityRow | null | undefined, createdAt: number |
   }
   const r = rowLine(last, { repos, agent, said })
   // A runner's line reads `<who>: <text>` (design § Part A); so does a nudge row someone wrote (You, the agent).
-  const who = last.type === 'progress' || (isNudge(last) && r.tag)
+  const who = last.type === 'progress' || ((isNudge(last) || isCardAnswerRow(last)) && r.tag)
   return { at: last.at, text: who ? `${r.tag}: ${r.line}` : r.line, plain: false }
 }
 

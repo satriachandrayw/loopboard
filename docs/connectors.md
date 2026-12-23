@@ -660,6 +660,23 @@ kind the connector does not know is `link_only`: its title or one plain sentence
 would do. The state file keeps the ids of the cards sent, no text, so a card settled since is sent once as
 `settled_cards` with what was answered, also when that answer closed its issue.
 
+**Answered on the board.** With `[paperclip] answers = true` (off by default; only once the Worker that accepts `form` is
+live) a card whose answer does nothing but record the choice also carries its `form` and a `version`, a fingerprint of the
+whole card. The sync itself still answers nothing: the owner's answer goes out through the script below, in the projects the
+Worker var `PAPERCLIP_ANSWERS` names. Every kind, and how it is treated:
+
+| Card | On the board |
+|---|---|
+| `request_confirmation` | answered here: its two buttons, with a reason where the card takes one |
+| `request_checkbox_confirmation` | answered here: its two buttons and the options to tick |
+| `ask_user_questions` | answered here: each question with its options, and an own answer where the card takes one |
+| any of these with a tool call, secret, connection, Git access or quality review in it, or a field the connector does not know | link only: answering it can do more than record a choice |
+| a confirmation of a plan (`target` an issue document `plan`) | link only: accepting starts the work |
+| a confirmation with any other custom or attachment `target` (a completion review closes the issue) | link only |
+| questions an app or a running tool asks (`runtimeRequestId`, an `mcp-` or onboarding key), and any card no agent asked | link only |
+| over 8 questions, 40 options or a text too long to show whole, or a typed answer with a format rule | link only |
+| `suggest_tasks` (creates tasks), `suggest_routine`, `propose_dashboard_changes`, `request_item_verdicts`, `connection_intent`, any other kind | link only |
+
 A request for cards that fails loses only its ten issues: they are sent without `cards`, so the board keeps what it
 has, and `card_reads_failed` counts it. After two failures the run stops asking for more. Cards on issues the
 connector does not send (routine runs, chat issues) are not shown.
@@ -750,6 +767,22 @@ Every read uses the sync's Viewer-only key. Config, in a file of its own (`confi
 It prints one JSON line: `queued`, `sent`, `held`, `not_sent`, `replies`, and `stopped` when Paperclip was down or
 refused the login. `--dry-run` reads only and lists what it would do. Exit 0 also while Paperclip is down (the notes
 wait), 1 when Loopboard did not answer or the login was refused, 2 on a config error.
+
+### Answers to question cards
+
+With `[paperclip_notes] answers = true` (default false) the same run first delivers the owner's answers to question cards
+(GitHub issue #73). It pulls them with `kind=answer`, reads the card again, and presses the one button or gives the answers
+once; the agent's first comment after that is the reply. Off, it never asks for them and refuses the call. Its own
+allowlist entry, on top of the four above:
+
+| Call | Key | Used for |
+|---|---|---|
+| POST `/api/issues/<id>/interactions/<card>/accept` (`selectedOptionIds`?), `/reject` (`reason`?) or `/respond` (`answers`) | post | the answer |
+
+Any other body key is refused, so a call can never remember a tool's permission or create suggested tasks. Nothing is
+pressed unless the card is still pending, has the `version` he answered, still gets a `form`, and is addressed to him.
+`[paperclip_notes] human_users`: his Paperclip user ids, as in `[paperclip]`; needed for a card addressed to a person by id,
+and to say who answered a card there first. `[general] human` names him there, as in a sync. The summary line adds `answers`.
 
 ## Wiki hubs
 
@@ -934,6 +967,7 @@ it wins over the config key and cannot be combined with `--cli-replay`.
   approval link with `{id}` (it needs a company prefix, so it fits one company; both optional). `[paperclip] scope`: `non_routine`
   (default) or `v1`; `[paperclip] extra`: identifiers always sent in `v1`. `[paperclip] closed_days`:
   default 14. The Loopboard token is `[loopboard] token_env`, bound to source `paperclip`.
+- `[paperclip] questions`, `human_users`, `answers`: see Question cards, Assigned to the owner and Answered on the board.
 - `[wiki] path`: the wiki folder (required; a relative path is relative to the config file). `[wiki] hubs_dir`:
   the hubs' folder inside it (default `projects`). `[wiki] source`: the ingest source name (default `wiki`).
   `[wiki.projects]`: hub note name to project key (required; one hub per project). See [Wiki hubs](#wiki-hubs).

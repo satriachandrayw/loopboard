@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { User } from 'lucide-react'
+import { askedBy, shownAnswers } from '../cardAnswer'
 import { codeName } from '../decisionCopy'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
@@ -179,11 +180,15 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const serverAsks = t?.open_asks ?? (Object.keys(answeredHere).length ? [] : null)
   const decisionAsks = serverAsks ? orderAsks([...serverAsks, ...Object.values(answeredHere)
     .filter((a) => !serverAsks.some((o) => o.reply_code === a.reply_code))]).filter((a) => !follow.has(a.reply_code!)) : null
+  // Answered here, unless the question is open again since (loopboard#73: the answer was not sent).
+  const answeredNow = (a: Ask) => !!a.reply_code && a.reply_code in answeredHere
+    && (a.decision?.seq ?? 0) <= (answeredHere[a.reply_code].decision?.seq ?? 0)
+  const cardAnswers = shownAnswers(q, new Set((serverAsks ?? []).map((a) => a.reply_code)))
   const listed = new Set((decisionAsks ?? []).map((a) => a.reply_code))
   const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
     ? oneAsk : null
   const askTitle = (a: Ask, i: number, n: number) => (
-    <><User aria-hidden="true" />{[a.reply_code && answeredHere[a.reply_code] ? 'Answered here' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
+    <><User aria-hidden="true" />{[answeredNow(a) ? 'Answered here' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
       a.decision?.asked_at ? shortTime(a.decision.asked_at) : null, n > 1 ? `${i + 1} of ${n}` : null]
       .filter(Boolean).join(' · ')}</>
   )
@@ -237,6 +242,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 onAnswered={() => {
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
                   void reread()
+                  void queueLoad()
                 }} />
             ))}
             {plan && (
@@ -244,6 +250,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 q={nudge} agent={agent} nudgeHint={nudge?.note ? noteHint : plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
+            {cardAnswers.map((m) => (
+              <PaperNote key={m.id} note={m} issueUrl={q?.source_url ?? null} asked={askedBy(t.decisions, m.decision_code)} />
+            ))}
             {paperNote && <PaperNote note={paperNote} issueUrl={q?.note?.url ?? q?.source_url ?? null} />}
             <PrList links={t.links} sent={sentPrs} />
             {!wide && details}

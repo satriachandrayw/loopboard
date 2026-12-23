@@ -17,6 +17,6 @@
     "run_worker_first": ["/api/*"],
     "not_found_handling": "single-page-application"
   },
-  "vars": { "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": "", "DECISIONS_ANSWER_ENABLED": "false", "EVIDENCE_SINCE": "", "AUTO_FILING": "off", "FORMAT_SINCE": "", "WORK_TYPE_AI": "off", "OBSIDIAN_VAULT": "", "OBSIDIAN_PREFIX": "", "NUDGE_ENABLED": "false", "BUMP_AGENTS": "", "PAPERCLIP_NOTES": "", "TELEGRAM_TOPIC_URL": "" },
+  "vars": { "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": "", "DECISIONS_ANSWER_ENABLED": "false", "EVIDENCE_SINCE": "", "AUTO_FILING": "off", "FORMAT_SINCE": "", "WORK_TYPE_AI": "off", "OBSIDIAN_VAULT": "", "OBSIDIAN_PREFIX": "", "NUDGE_ENABLED": "false", "BUMP_AGENTS": "", "PAPERCLIP_NOTES": "", "PAPERCLIP_ANSWERS": "", "TELEGRAM_TOPIC_URL": "" },
   "triggers": { "crons": ["*/15 * * * *"] }
 }

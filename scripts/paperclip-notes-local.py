@@ -34,7 +34,7 @@ def check(label, ok, seen=""):
 
 
 class Stack:
-    def __init__(self, where: Path, port: int):
+    def __init__(self, where: Path, port: int, more=()):
         self.where, self.base, self.tokens = where, f"http://localhost:{port}", {}
         self.env = {**os.environ, "WRANGLER_SEND_METRICS": "false"}
         self.sh(["npx", "--yes", "wrangler", "d1", "migrations", "apply", "loopboard", "--local", "--persist-to", str(where / "d1")])
@@ -47,7 +47,8 @@ class Stack:
         (where / "ui.tok").write_text(self.tokens["ui"])
         self.dev = subprocess.Popen(
             [*UV, "pywrangler", "dev", "--port", str(port), "--persist-to", str(where / "d1"), "--var", "NUDGE_ENABLED:true",
-             "--var", "PAPERCLIP_NOTES:DEMO", "--var", 'BUMP_AGENTS:{"builder": "paperclip"}'],
+             "--var", "PAPERCLIP_NOTES:DEMO", "--var", 'BUMP_AGENTS:{"builder": "paperclip"}',
+             *(x for v in more for x in ("--var", v))],
             cwd=ROOT / "worker", env=self.env, stdout=open(where / "dev.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(90):
             try:
@@ -84,7 +85,8 @@ class Stack:
             pass
 
 
-def main():
+def main(checks=None, more=(), word="NOTES"):
+    checks = checks or run_checks
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8812)
     p.add_argument("--keep", type=Path)
@@ -93,9 +95,9 @@ def main():
     where.mkdir(parents=True, exist_ok=True)
     fake = Fake(time.time)
     server, paper = start(fake)
-    stack = Stack(where, args.port)
+    stack = Stack(where, args.port, more)
     try:
-        run_checks(stack, fake, paper, where)
+        checks(stack, fake, paper, where)
     except BaseException:
         failed.append("stopped early")
         raise
@@ -107,7 +109,7 @@ def main():
             stack.stop()
         if not args.keep:
             shutil.rmtree(where, ignore_errors=True)
-    print("NOTES PASS" if not failed else f"NOTES FAIL ({len(failed)})")
+    print(f"{word} PASS" if not failed else f"{word} FAIL ({len(failed)})")
     return bool(failed)
 
 

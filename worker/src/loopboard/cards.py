@@ -4,7 +4,8 @@ An agent asks the owner by putting a card with buttons on its issue. The connect
 there as `cards` on the issue's item, and each becomes a decision linked to the task the issue is filed to: no item and
 no task of its own, so an issue stays one task. The list is live state: a stored card it no longer names was settled at
 the source and closes here; an issue that closed closes its cards; a payload without `cards` (the read failed) changes
-nothing. The owner answers at the source: nothing here is ever sent back.
+nothing. The owner answers at the source, or here when the card came with its `form` (card_answers.py); this file never sends
+anything back.
 """
 import json
 
@@ -15,7 +16,8 @@ SOURCES = ("paperclip",)
 CARD_PREFIX = "card:"  # a card decision's external_id: `card:<the card's id at the source>`
 SETTLED = {"answered": "done", "gone": "moot"}
 
-STORED_SQL = ("select id, reply_code, external_id, target, status, question, options, context, card, task_id from decisions "
+STORED_SQL = ("select id, reply_code, external_id, target, status, question, options, context, card, task_id, answered_via "
+              "from decisions "
               "where source = ? and external_id like 'card:%' and target in (select value from json_each(?))")
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
@@ -33,7 +35,9 @@ def _fields(card) -> dict:
     options = [] if card.link_only else [b.label[:OPTION_MAX] for b in card.buttons or ()][:OPTIONS_MAX]
     return {"question": card.question, "options": json.dumps(options), "context": card.context,
             "card": json.dumps({"id": card.id, "kind": card.kind, "url": card.url, "link_only": bool(card.link_only),
-                                "buttons": [b.model_dump() for b in card.buttons or ()]}, sort_keys=True)}
+                                "buttons": [b.model_dump() for b in card.buttons or ()],
+                                **({"form": card.form.model_dump(exclude_none=True)} if card.form and not card.link_only else {})},
+                               sort_keys=True)}
 
 
 async def store(repo, items, *, source, stmts, out, actor, via, now) -> None:
@@ -66,7 +70,9 @@ async def store(repo, items, *, source, stmts, out, actor, via, now) -> None:
             if changes:
                 _update(cur, changes, "decision.updated", stmts=stmts, actor=actor, via=via, now=now)
         for card_ext, cur in have.items():
-            if cur["status"] != "open" or card_ext in pending:
+            # Answered here and still on its way counts as open too: what the source says about a settled card wins.
+            sent = cur["status"] == "answered" and cur["answered_via"] == "loopboard"
+            if not (cur["status"] == "open" or sent) or card_ext in pending:
                 continue
             s = settled.get(card_ext)
             answer = s.answer if s is not None else None
@@ -75,6 +81,8 @@ async def store(repo, items, *, source, stmts, out, actor, via, now) -> None:
                        "Its issue closed" if it.status_category not in OPEN_CATEGORIES else "Closed at the source"}
             if answer:
                 changes.update(answer=answer, answered_by=s.answered_by, answered_at=s.answered_at or now)
+            elif sent:
+                changes.update(answer=None, answered_by=None, answered_at=None, answered_via=None)
             _update(cur, changes, "decision.answered" if answer else "decision.updated",
                     stmts=stmts, actor=actor, via=via, now=now)
             out["cards_closed"] += 1

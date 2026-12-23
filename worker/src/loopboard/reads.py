@@ -50,7 +50,11 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              # an open question to the owner about the task from anywhere else (a D-code): it has its own row, so the
              # issue's card and its assignment get none
              "exists (select 1 from decisions d where d.task_id = t.id and d.status = 'open' and d.card is null "
-             "and d.reply_code != coalesce(t.reply_code, '')) as asked_elsewhere "
+             "and d.reply_code != coalesce(t.reply_code, '')) as asked_elsewhere, "
+             # when he last answered a question card of the task here (loopboard#73); far ahead while it is on its way
+             "(select max(case d.status when 'answered' then 9000000000000 else d.status_at end) from decisions d "
+             "where d.task_id = t.id and d.card is not null and d.answered_via = 'loopboard' "
+             "and d.status in ('answered', 'done')) as card_answered_at "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
@@ -930,8 +934,8 @@ def _says_where_it_stands(r: dict, sync: bool) -> bool:
     if sync or r["type"] != "event":
         return False
     p = r["payload"] if isinstance(r.get("payload"), dict) else {}
-    if r["kind"] in LAST_EVENTS:
-        return True
+    if r["kind"] in LAST_EVENTS or r["kind"] == "task.message_delivered" and p.get("kind") == "answer":
+        return True  # an answer to a question card closes the question once it is sent (loopboard#73)
     if r["kind"] == "item.updated":
         cat: dict | str | None = p.get("status_category")
         moved = (not _same(cat.get("from"), cat.get("to"))) if isinstance(cat, dict) and _from_to(cat) \
@@ -976,7 +980,7 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
-            if m["kind"] == "comment":  # every other kind reads exactly as before the nudge
+            if m["kind"] == "comment" or m["runner"] == rq.PAPERCLIP:  # every other kind reads exactly as before the nudge
                 r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
                 if m["runner"] == rq.PAPERCLIP:
                     r["message"].update({k: m[k] for k in ("link", "not_sent_reason")})

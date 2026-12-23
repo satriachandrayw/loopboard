@@ -246,6 +246,8 @@ section.panel-you { border-color: var(--you); }
   border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .ta-btn.btn.g { background: var(--panel); color: var(--text); border-color: var(--line); }
 .ta-btn.btn.ta-main { background: var(--text); border-color: var(--text); color: var(--panel); }
+/* While a question card waits for its Send answer (loopboard#73), that is the page's one filled button. */
+.tp-main:has(.answer-form.ca) .ta-btn.btn.ta-main, .split:has(.nr-panel:not([hidden]) .answer-form.ca) .ta-btn.btn.ta-main { background: var(--panel); border-color: var(--line); color: var(--text); }
 .ta-btn.btn.danger { background: var(--panel); color: var(--red); border-color: var(--red-line); }
 .ta-btn.btn:disabled { opacity: .45; }
 .ta-btn svg { flex: none; width: 16px; height: 16px; }
@@ -295,12 +297,13 @@ section.panel-you { border-color: var(--you); }
 
 /* His note to the task's Paperclip issue and what became of it (loopboard#72). */
 .pn-text { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pn-asked { margin: 0 0 4px; font-size: 13px; line-height: 1.4; color: var(--mute); overflow-wrap: anywhere; }
 .pn-at { margin-right: 8px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .pn-line { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
 .pn-line svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 .pn-line a { color: var(--td-blue); font-weight: 600; white-space: nowrap; }
 .pn-line.pn-next { margin-top: 4px; }
-.pn-line.pn-warn, .pn-line.pn-bad { color: var(--text); }
+.pn-line.pn-warn, .pn-line.pn-bad, .pn-line.pn-over { color: var(--text); }
 .pn-warn svg { color: var(--you); }
 .pn-bad svg { color: var(--red); }
 .pn-reply { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--muted); }

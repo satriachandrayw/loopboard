@@ -4,9 +4,15 @@ loopboard#5; docs/connectors.md, Question cards).
 Pure mapping, no request: `paperclip.collect` reads the cards with the issue. An agent's own title, prompt and button
 labels are sent as they are. A card that lets an agent use a tool, a secret or an account, and any kind not known here,
 is `link_only`: it is sent with its link and one plain sentence, never with what the tool would do or its arguments.
+
+With `answers = true` (loopboard#73) a card whose answer does nothing but record his choice also goes with its `form`:
+what may be answered, and the card's `version`, which the delivery script compares right before it answers. A card
+without one stays answered in Paperclip.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime
 
 QUESTION_MAX, CONTEXT_MAX, ANSWER_MAX, LABEL_MAX = 300, 1000, 300, 300
@@ -19,6 +25,15 @@ HOW_OTHER = "Open it in Paperclip to answer."
 NOT_ANSWERED = ("skipped", "withdrawn", "issue_closed", "addressee_deleted")
 # A confirmation carrying one of these grants something, instead of asking a question.
 GRANTS = ("toolAction", "secretProposal", "connectionAuthorization", "projectGitAuthorization")
+# Everything a plain yes/no card may carry. A key not listed here may make its answer do more, so such a card has no form.
+CONFIRM_KEYS = {"version", "prompt", "acceptLabel", "rejectLabel", "rejectRequiresReason", "rejectReasonLabel",
+                "allowDeclineReason", "declineReasonPlaceholder", "detailsMarkdown", "supersedeOnUserComment", "target",
+                "options", "defaultSelectedOptionIds", "minSelected", "maxSelected"}
+QUESTION_KEYS = {"version", "title", "submitLabel", "supersedeOnUserComment", "questions", "questionSet", "runtimeRequestId"}
+# Questions Paperclip, an app or a running tool asks through a card: the answer goes to it, or makes a task.
+NOT_AN_AGENTS = ("mcp-elicit:", "mcp-task-input:", "mcp-elicitation:", "onboarding-welcome-choice:",
+                 "paperclip-runner-question:")
+FORM_QUESTIONS_MAX, FORM_PROMPT_MAX, FORM_LABEL_MAX, FORM_NOTE_MAX = 8, 1000, 300, 500
 
 
 def _text(v) -> str:
@@ -67,8 +82,90 @@ def _yes_no(kind: str, p: dict) -> list[dict]:
             {"id": "reject", "label": _text(p.get("rejectLabel")) or no}]
 
 
-def card(x: dict, url: str | None) -> dict:
-    """One pending card as the Worker's `cards` entry."""
+def version(x: dict) -> str:
+    """A fingerprint of what the card asks and whom: another one means it is no longer the card he answered."""
+    seen = [x.get(k) for k in ("id", "kind", "title", "summary", "payload", "addresseeUserId", "addresseeAgentId")]
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
+
+
+def _form_options(rows: list[dict]) -> list[dict] | None:
+    """Options whole, never cut: he must see all he picks from. None when one does not fit."""
+    out = []
+    for o in rows:
+        label, note = _text(o.get("label")), _text(o.get("description"))
+        if not label or not o.get("id") or len(str(o["id"])) > 200 or len(label) > FORM_LABEL_MAX or len(note) > FORM_NOTE_MAX:
+            return None
+        out.append({"id": str(o["id"]), "label": label, **({"note": note} if note else {})})
+    return out if len(out) <= BUTTONS_MAX else None
+
+
+def _confirm_form(kind: str, p: dict) -> dict | None:
+    target = p.get("target")
+    if set(p) - CONFIRM_KEYS:
+        return None
+    # Accepting a plan starts its work and a completion review closes the issue; every other custom target is unknown.
+    if target and not (isinstance(target, dict) and target.get("type") == "issue_document" and target.get("key")
+                       and target["key"] != "plan"):
+        return None
+    out: dict = {"type": "confirm", "reason": "required" if p.get("rejectRequiresReason") is True
+                 else "no" if p.get("allowDeclineReason") is False else "optional"}
+    if label := _text(p.get("rejectReasonLabel")) or _text(p.get("declineReasonPlaceholder")):
+        out["reason_label"] = _cut(label, 240)
+    if kind == "request_checkbox_confirmation":
+        options = _form_options(_dicts(p.get("options")))
+        if not options:
+            return None
+        most = p.get("maxSelected")
+        out |= {"options": options, "min": int(p.get("minSelected") or 0),
+                "max": min(int(most), len(options)) if most is not None else len(options),
+                "selected": [str(i) for i in p.get("defaultSelectedOptionIds") or ()]}
+    return out
+
+
+def _question_form(x: dict, p: dict) -> dict | None:
+    if set(p) - QUESTION_KEYS or p.get("runtimeRequestId") or str(x.get("idempotencyKey") or "").startswith(NOT_AN_AGENTS):
+        return None
+    whole = {q.get("id"): q for q in _dicts((p.get("questionSet") or {}).get("questions"))} \
+        if isinstance(p.get("questionSet"), dict) else {}
+    out = []
+    for q in _dicts(p.get("questions")):
+        w = whole.get(q.get("id"), {})
+        prompt, note = _block(q.get("prompt")), _block(q.get("helpText")) or _block(w.get("helpText"))
+        text = w.get("answerMode") == "text"
+        options = [] if text else _form_options(
+            [o for o in _dicts(q.get("options")) if not o.get("freeText")])
+        # A rule for typed text (a number, a pattern) is checked in Paperclip's own form only.
+        if not q.get("id") or len(str(q["id"])) > 200 or not prompt or len(prompt) > FORM_PROMPT_MAX \
+                or len(note) > FORM_NOTE_MAX or options is None or w.get("textValidation"):
+            return None
+        free = any(o.get("freeText") for o in _dicts(q.get("options")))
+        allowed = (w.get("customAnswer") or {}).get("enabled") is not False if w else q.get("allowOther") is not False
+        other = text or free or allowed
+        if not options and not other:
+            return None
+        text = text or not options  # only a text box is left
+        out.append({"id": str(q["id"]), "prompt": prompt, "required": bool(q.get("required") or w.get("required")),
+                    "mode": "text" if text else "multi" if q.get("selectionMode") == "multi" else "single",
+                    "options": options, "other": other, **({"note": note} if note else {})})
+    return {"type": "questions", "questions": out} if 0 < len(out) <= FORM_QUESTIONS_MAX else None
+
+
+def form(x: dict) -> dict | None:
+    """How the card may be answered on the board, with its `version`; None when it is answered in Paperclip only: it
+    grants access, makes or starts work, closes the issue, was not asked by an agent, or is of a kind not known here."""
+    p, kind = x.get("payload"), str(x.get("kind"))
+    if not isinstance(p, dict) or not x.get("createdByAgentId"):
+        return None
+    try:
+        out = _confirm_form(kind, p) if kind in ("request_confirmation", "request_checkbox_confirmation") else \
+            _question_form(x, p) if kind == "ask_user_questions" else None
+    except (TypeError, ValueError):
+        return None
+    return out and {"version": version(x), **out}
+
+
+def card(x: dict, url: str | None, *, answers: bool = False) -> dict:
+    """One pending card as the Worker's `cards` entry; with `answers`, also its `form` when the board may answer it."""
     p = x.get("payload") if isinstance(x.get("payload"), dict) else {}
     kind, title, summary = str(x.get("kind")), _text(x.get("title")) or _text(p.get("title")), _block(x.get("summary"))
     out = {"id": x["id"], "kind": kind[:60], "url": f"{url}#interaction-{x['id']}" if url else None,
@@ -100,10 +197,17 @@ def card(x: dict, url: str | None) -> dict:
                 "answer_how": HOW_LINK if grants or kind == "connection_intent" else HOW_OTHER}
     # A question too long for its line is cut there, so its whole text then opens the context.
     question = _cut(title or " ".join(ask.split()) or "An agent asks you something", QUESTION_MAX)
+    f = form(x) if answers else None
+    if f is not None and f["type"] == "questions":  # the form says each question and option itself
+        ask, extra = "", []
+    elif f is not None and f.get("options"):
+        extra = extra[1:]
     parts = [t for t in (ask, summary, *extra) if t and " ".join(t.split()) != question]
     context = "\n\n".join(dict.fromkeys(parts))
+    if f is not None and len(context) > CONTEXT_MAX:
+        f["cut"] = True
     return {**out, "question": question, "answer_how": HOW,
-            **({"context": _cut(context, CONTEXT_MAX)} if context else {}),
+            **({"context": _cut(context, CONTEXT_MAX)} if context else {}), **({"form": f} if f else {}),
             "buttons": [{"id": str(b["id"])[:200], "label": _cut(_text(b["label"]), LABEL_MAX)} for b in buttons][:BUTTONS_MAX]}
 
 
@@ -143,13 +247,13 @@ def settled(x: dict, *, human: str, users, names: dict) -> dict:
     return out
 
 
-def of_issue(interactions, *, url, known, human: str, users, names: dict) -> tuple[list[dict], list[dict]]:
+def of_issue(interactions, *, url, known, human: str, users, names: dict, answers: bool = False) -> tuple[list[dict], list[dict]]:
     """(`cards`, `settled_cards`) of one issue: its cards pending for him, oldest first, and which of the ones sent
     before (`known` ids) are pending no more."""
     rows = [x for x in _dicts(interactions) if isinstance(x.get("id"), str) and x["id"]]
     pending = [x for x in rows if x.get("status") == "pending" and for_him(x, users)]
     pending.sort(key=lambda x: (_epoch(x.get("createdAt")) or 0, x["id"]))
-    cards = [card(x, url) for x in pending[:CARDS_MAX]]
+    cards = [card(x, url, answers=answers) for x in pending[:CARDS_MAX]]
     done = [settled(x, human=human, users=users, names=names) for x in rows
             if x["id"] in known and x.get("status") != "pending"]
     return cards, done[:SETTLED_MAX]

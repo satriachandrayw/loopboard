@@ -83,6 +83,7 @@ issue_url = "https://paperclip.example.test/issues/{identifier}"  # an issue's l
 # send_body = true             # send each issue's description, read once and after an edit
 # questions = true             # send agents' pending question cards, and who an issue is assigned to (needs the Worker that accepts `cards`)
 # human_users = ["<user id>"]  # your Paperclip user ids: an open issue assigned to one waits on you (with questions)
+# answers = true               # say which question cards may be answered on the board (needs `questions` and the Worker that accepts `form`)
 # project_only = ["00000000-0000-4000-8000-000000000002"]  # companies of which only issues in [paperclip.projects] are sent
 
 [paperclip.companies]          # Paperclip company id -> Loopboard project key; other companies are never read
@@ -102,6 +103,8 @@ path = "~/notes/wiki"          # the wiki folder; hubs are <path>/<hubs_dir>/<Na
 # config of its own, whose [loopboard] token_env names a token with the one scope runner:paperclip.
 [paperclip_notes]
 enabled = false                          # the switch on this side; the Worker var PAPERCLIP_NOTES is the other one
+# answers = true                         # also deliver answers to question cards; the Worker var PAPERCLIP_ANSWERS is the other switch
+# human_users = ["<user id>"]            # your Paperclip user ids, as in [paperclip]
 url = "https://paperclip.example.test"
 read_key_env = "PAPERCLIP_READ_KEY"      # every read: the sync's Viewer-only key
 post_key_env = "PAPERCLIP_POST_KEY"      # the one POST: the login whose name the comments show

@@ -182,6 +182,7 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
       const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
       const runner = str(p.runner)
       if (runner === 'paperclip' && p.kind === 'comment') return 'Note to Paperclip'
+      if (runner === 'paperclip' && p.kind === 'answer') return 'Answer queued for Paperclip'
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }
     case 'task.message_delivered': return str(p.link) ? 'Sent to Paperclip' : 'Delivered to the agent'

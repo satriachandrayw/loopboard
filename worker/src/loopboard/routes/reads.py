@@ -1,9 +1,9 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from loopboard import contexts, reads
-from loopboard.app import get_evidence_since, get_format_since, get_now, get_repo
+from loopboard import card_answers, contexts, reads
+from loopboard.app import get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
@@ -29,12 +29,16 @@ async def board(project: str | None = None, waiting_on: Group | None = None,
 
 
 @router.get("/api/needs-you")
-async def needs_you(project: str | None = None, limit: int | None = Query(None, ge=1, le=100),
+async def needs_you(request: Request, project: str | None = None, limit: int | None = Query(None, ge=1, le=100),
                     offset: int = Query(0, ge=0), sort: Literal["asc", "desc"] = "asc",
                     p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
     if limit is None:
-        return await reads.needs_you(repo, now=now, project_key=project, sort=sort)
-    return await reads.needs_you_page(repo, now=now, project_key=project, limit=limit, offset=offset, sort=sort)
+        out = rows = await reads.needs_you(repo, now=now, project_key=project, sort=sort)
+    else:
+        out = await reads.needs_you_page(repo, now=now, project_key=project, limit=limit, offset=offset, sort=sort)
+        rows = out["rows"]
+    await card_answers.attach(repo, [r.get("decision") for r in rows], get_paperclip_answers(request))
+    return out
 
 
 @router.get("/api/stalled")
@@ -95,7 +99,7 @@ async def project_context(project_key: str, p: Principal = require("read"), repo
 
 
 @router.get("/api/tasks/{key}")
-async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
+async def task_detail(key: str, request: Request, activity_limit: int = Query(10, ge=1, le=50),
                       activity_offset: int = Query(0, ge=0), changes: Changes = "default",
                       p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now),
                       since: int | None = Since, fsince: int | None = FSince):
@@ -103,6 +107,8 @@ async def task_detail(key: str, activity_limit: int = Query(10, ge=1, le=50),
                                   activity_offset=activity_offset, since=since, fsince=fsince, changes=changes)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
+    await card_answers.attach(repo, [a.get("decision") for a in (out.get("ask") or {}, *out.get("open_asks", ()))],
+                              get_paperclip_answers(request))
     return out
 
 

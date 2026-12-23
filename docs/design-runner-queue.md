@@ -3,6 +3,7 @@
 Status: done, 18 Dec 2026: the queue (944c9dc), review actions (90cec08), validate (f2afc9b), the nudge (9238ff1)
 and the note on a task waiting for Confirm done (a8655a8, 0ffc87f). The runner side is outside this repo.
 Notes to Paperclip (GitHub issue #72): built 24 Dec 2026, shipped switched off; their delivery script is in this repo.
+Answers to question cards (GitHub issue #73): built 24 Dec 2026, shipped switched off.
 
 Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
 asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
@@ -22,7 +23,8 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
   posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
   events, so the queue shows answers next to send-backs without a second delivery path.
 - **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
-  The one exception is a note, in the projects switched on for it (§ Notes to Paperclip).
+  The exceptions are a note and an answer to a question card, each in the projects switched on for it
+  (§ Notes to Paperclip, § Answers to cards).
 - **Reviews need no decision.** A task waiting on the owner with an open PR waiting on his review (the PR's own
   waiter is the owner, the "Your review" tag) offers Merge, Send back (with text) and Close about that PR, whether
   or not an agent asked a question. With several, the origin PR first, then the newest. A PR in checks or back with
@@ -89,7 +91,35 @@ became of it and brings the agent's first comment afterwards back as the reply.
 - **Two switches.** The Worker var `PAPERCLIP_NOTES` names the projects (none by default; `NUDGE_ENABLED` is needed
   too), and the script has its own `enabled`. Its token holds the one scope `runner:paperclip`.
 
-The other two queues are unchanged, and nothing else (Send back, Validate, Cancel) is sent to Paperclip.
+The other two queues are unchanged, and nothing else (Send back, Validate, Cancel) is sent to Paperclip but the answers
+below.
+
+## Answers to cards
+
+GitHub issue #73. An agent on a Paperclip issue asks with a card that has its own buttons, and a comment leaves most cards
+open. So the owner's answer on the board presses the button on that card. It waits in the same `paperclip` queue as an
+`answer` with what to press (`card_answer`), and the same script presses it.
+
+- **Only a card whose answer just records a choice.** The connector decides, by a list of what a harmless card may hold;
+  anything else, and anything new, stays link only ([every kind](connectors.md#paperclip-issues-and-approvals)). The form
+  says that accepting tells the agent the choice and does nothing else.
+- **Pressed once.** Paperclip takes no request id for an answer, so three things carry it: the card is read right before,
+  Paperclip itself takes one answer per card and refuses a second, and the script marks the message `held` (`unsure`) before
+  it presses. A run that finds his very answer on the card reads by that mark that an earlier run gave it. A press that is
+  not clearly taken or refused is never repeated in the same run: the next one reads the card first. One case stays open: if
+  a run dies between the mark and the press and he then gives the same answer in Paperclip, it reads Sent. The card has the
+  one answer he meant either way.
+- **Only the card he read.** Each card carries a fingerprint of all it asks. Changed, withdrawn or answered since: nothing is
+  sent, and the task says which. A changed one has no buttons until the sync brings its new text.
+- **The question follows the answer.** Queued, it leaves Needs you, and so does its issue when that is assigned to him.
+  Sent, it is done. Answered there first, it takes that answer. Not sent, it is open again and says why, above its buttons;
+  if the card or its issue is over, it closes.
+- **Not mixed with a D-code.** Each has its own route, and neither takes the other's question. A D-code's answer goes to
+  Hermes as before.
+- **Its own switches.** The Worker var `PAPERCLIP_ANSWERS` (projects, none by default), `answers` in the sync's config and
+  `answers` in the script's. A script or Worker that does not know answers never sees one as a note.
+
+`scripts/paperclip-answers-local.py` runs all of it on one machine against a fake Paperclip.
 
 ## Who owns a task
 
@@ -100,13 +130,13 @@ The task's origin item decides first; else its newest open link that a runner ow
 | Kanban card | hermes | `kanban:<card id>` |
 | Hermes ask | hermes | `hermes-ask:<reply code>` |
 | Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
-| Paperclip issue | none (tracked only); a note, where switched on: the `paperclip` queue | `paperclip:<issue>` |
+| Paperclip issue | none (tracked only); a note or a card's answer, where switched on: the `paperclip` queue | `paperclip:<issue>` |
 | Open PR waiting on the owner (review) | the open record's runner, else hermes | that record, else `github:<owner>/<repo>#<n>` (+ `relay` `paperclip:<issue>`) |
 
 ## Data
 
 `runner_messages` (migration 0011, expand-only; 0012 adds the `validate` kind and `reply`; 0016 adds the `comment`
-kind; 0030 the `paperclip` runner and a note's link, reply author, waiting and not-sent reason): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
+kind; 0030 the `paperclip` runner and a note's link, reply author, waiting and not-sent reason; 0031 `card_answer`): runner, kind (`answer`, `send_back`, `revise`, `cancel`, `merge`, `close`, `validate`, `comment`), task,
 decision (answers), target, text, who queued it and when, `delivered_at`/`delivered_evidence`,
 `acted_at`/`acted_evidence`. Task events `task.message_queued`, `task.message_delivered` and
 `task.message_acted` (and `task.message_not_sent`, a note to Paperclip) record each step in the task's activity.

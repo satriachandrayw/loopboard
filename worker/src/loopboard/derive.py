@@ -191,13 +191,20 @@ def card_ask(task: dict) -> dict | None:
     return json.loads(raw) if isinstance(raw, str) else raw
 
 
+def card_answer_out(task: dict, item: dict) -> bool:
+    """He answered a question card of the task here and the board has not heard from its issue since (loopboard#73):
+    the issue's stored state is from before the answer, so it does not wait on him."""
+    return item.get("source") == "paperclip" and (item.get("updated_at") or 0) <= (task.get("card_answered_at") or -1)
+
+
 def assigned_issue(task: dict, items: list[dict]) -> dict | None:
     """The open Paperclip issue behind the task that is assigned to the human (loopboard#4), else None; None too while
     another question about the task is open. An approval is an ask of its own."""
     if task.get("asked_elsewhere"):
         return None
     return next((i for i in live_links(items) if i.get("source") == "paperclip" and _human(i.get("waiting_on"))
-                 and effective_category(i) != "done" and not str(i.get("external_id")).startswith("approval:")), None)
+                 and effective_category(i) != "done" and not str(i.get("external_id")).startswith("approval:")
+                 and not card_answer_out(task, i)), None)
 
 
 def assigned_question(item: dict) -> str:
@@ -248,6 +255,7 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     else:
         d.stale_wait = (_human(task.get("waiting_on")) and not task.get("question") and not task.get("asked_elsewhere")
                         and "awaiting_confirmation" not in d.flags
+                        and not any(card_answer_out(task, i) for i in live_links(items))
                         and not any(_merged_not_live(i) for i in live_links(items)))
     return d
 

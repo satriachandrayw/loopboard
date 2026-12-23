@@ -346,7 +346,7 @@ def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict) -> tupl
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
             closed_days: int, now: int, state: dict, approval_url: str | None = None,
             projects: dict | None = None, project_only=(), send_body: bool = False, questions: bool = False,
-            human_users=()) -> Result:
+            human_users=(), answers: bool = False) -> Result:
     """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
     to a key that wins over its company's. An issue's project comes from the workspace made for it, or
     from an `issue.updated` row that moved it; until then it files under the company key.
@@ -357,7 +357,8 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     the Worker has, so the state only remembers that it was read.
     `questions` reads every open issue's question cards in each run (loopboard#5) and, with `human_users` (the
     owner's Paperclip user ids), who it is assigned to: an issue assigned to him waits on him (loopboard#4). The state
-    keeps the ids of the cards sent, so one settled since is sent with its answer, also when its issue closed."""
+    keeps the ids of the cards sent, so one settled since is sent with its answer, also when its issue closed.
+    `answers` sends with each card how it may be answered on the board (loopboard#73); the sync itself answers nothing."""
     get = guarded(get)
     projects = projects or {}
     st = copy.deepcopy(state) if state else {}
@@ -512,7 +513,8 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             task_refs=[ident] if REF.fullmatch(ident) else None)
         if uid in on_issue:
             cards, settled = paperclip_cards.of_issue(on_issue[uid], url=item.url, known=set(i.get("cards") or ()),
-                                                      human=human, users=human_users, names=names)
+                                                      human=human, users=human_users, names=names,
+                                                      answers=answers)
             item.cards, item.settled_cards = (cards if is_open else []), settled or None
             stats["cards"] += len(item.cards)
             i.pop("cards", None)

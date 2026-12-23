@@ -4,6 +4,7 @@
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
 import { codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
+import { answerNotSent, answerNotSentShort, isCardAnswerRow } from './cardAnswer'
 import { isNudge } from './nudge'
 import { notSent, notSentShort, PAPERCLIP } from './paperNote'
 import { QUEUE, targetName } from './runnerQueueCopy'
@@ -99,6 +100,25 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
+// His answer to a question card (loopboard#73): queued, sent, not sent and why, or the agent's reply. The decision's own
+// row beside it says what he answered, so these name it only when opened.
+function cardAnswerLine(row: Extract<ActivityRow, { type: 'event' }>): RowLine {
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const detail = [`Your answer: ${row.message!.text?.trim() ?? ''}`]
+  const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  if (row.kind === 'task.message_not_sent') {
+    return { line: join(['Answer not sent', answerNotSentShort(p.reason)]), detail: [answerNotSent(p.reason), ...detail], tag: null, wrap: false }
+  }
+  if (row.kind === 'task.message_delivered') {
+    return { line: 'Answer sent to Paperclip', detail, tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the question' }
+  }
+  if (row.kind === 'task.message_acted') {
+    const reply = said(p.reply)
+    return { line: join(['Replied', reply]), detail: [...(reply ? [reply] : []), ...detail], tag: said(p.reply_by), wrap: false }
+  }
+  return { line: 'Answer queued for Paperclip', detail, tag: 'You', wrap: false }
+}
+
 // `said`: the open questions the page already shows (the epic page, loopboard#57): a row's line leaves such a question
 // out (`D-12 asked`, `D-12 added`), so the page says it once. Opened, the row still shows it.
 export function rowLine(row: ActivityRow, opts: { repos?: number; agent?: string; said?: Set<string> } = {}): RowLine {
@@ -117,16 +137,20 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
     return { line: row.text, detail: [where], tag: runnerName(row.by), wrap: false, href: row.item?.url ?? undefined, name }
   }
   if (row.type === 'decision') {
-    const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
     const answer = row.answer?.trim()
+    const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
     const yours = actorName(row.answered_by) === 'you' || (!row.answered_by && !!row.answered_via && !!answer)
     const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
       row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
+    // A question card he answered, here or there: `Paperclip OPS-1 done` beside `You` would read as Paperclip's own act.
+    const card = yours && answer && row.status !== 'open' && row.reply_code.startsWith('pc:') && row.answer_at
+      ? `Answered ${row.answer_at.ref}${row.answered_via === 'loopboard' ? '' : ' in Paperclip'}` : null
     return {
-      line: join([`${codeName(row.reply_code, row.answer_at)} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
+      line: join([card ?? `${codeName(row.reply_code, row.answer_at)} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
       detail, tag: yours ? 'You' : null, wrap: !!answer,
     }
   }
+  if (isCardAnswerRow(row)) return cardAnswerLine(row as Extract<ActivityRow, { type: 'event' }>)
   if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
   // A rewrite's row says so; opened, it shows the original text of each field it changed.
   const rewrite = row.kind === 'task.updated' ? rewriteOf(row.payload as Record<string, unknown> | null) : null

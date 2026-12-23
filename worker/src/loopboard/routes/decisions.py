@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import ask_tasks, reads
+from loopboard import ask_tasks, card_answers, reads
 from loopboard import runner_queue as rq
-from loopboard.app import get_answer_enabled, get_now, get_repo
+from loopboard.app import get_answer_enabled, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
 from loopboard.recompute import recompute_epics
@@ -155,7 +155,7 @@ async def mirror(since: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=2
 
 
 @router.get("/api/decisions/{reply_code}")
-async def get_one(reply_code: str, p: Principal = require("read"), repo=Depends(get_repo)):
+async def get_one(reply_code: str, request: Request, p: Principal = require("read"), repo=Depends(get_repo)):
     d = await repo.first("select id, seq from decisions where reply_code = ?", (reply_code,))
     if d is None:
         raise HTTPException(404, f"decision {reply_code} not found")
@@ -164,6 +164,7 @@ async def get_one(reply_code: str, p: Principal = require("read"), repo=Depends(
     rows = await repo.query("select at, actor, via, kind, payload from decision_events where decision_id = ? "
                             "order by at, id", (d["id"],))
     out["events"] = [{**r, "payload": json.loads(r["payload"])} for r in rows]
+    await card_answers.attach(repo, [out], get_paperclip_answers(request))
     return out
 
 
