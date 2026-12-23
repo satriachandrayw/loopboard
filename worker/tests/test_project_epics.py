@@ -43,7 +43,7 @@ async def test_every_epic_of_the_project_with_its_state():
     rows = {e["key"]: (e["title"], e["column"], e["stage"], e["progress"], e["on_you"], e["stalled"])
             for e in out["epics"]}
     assert rows == {
-        "DEMO-E1": ("Busy", "todo", "build", {"done": 1, "total": 3}, 2, False),
+        "DEMO-E1": ("Busy", "in_progress", "build", {"done": 1, "total": 3}, 2, False),
         "DEMO-E2": ("Quiet", "in_progress", "build", {"done": 0, "total": 1}, 0, True),
         "DEMO-E3": ("Parked", "backlog", "build", {"done": 0, "total": 0}, 0, False),
         "DEMO-E4": ("Old done", "done", "build", {"done": 1, "total": 1}, 0, False),

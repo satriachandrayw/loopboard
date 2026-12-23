@@ -112,7 +112,7 @@ async def test_built_work_all_live_but_a_task_still_to_do_reads_build(repo):
     await mk_item(repo, "c30", e2, "done")
     await mk_item(repo, "owner/app#31", e2, "todo", source="github-issues")  # an issue nobody started
     c = await card(repo)
-    assert (c["column"], c["stage"], c["stage_set"] if "stage_set" in c else None) == ("todo", "build", None)
+    assert (c["column"], c["stage"], c["stage_set"] if "stage_set" in c else None) == ("in_progress", "build", None)
     assert await stage(repo, "DEMO-E2") == "build"
 
 
@@ -142,6 +142,17 @@ async def test_a_task_to_do_beside_one_in_review_reads_in_progress_and_build(rep
     await repo.execute("update tasks set status = 'done', done_confirmed_at = ? where id = ?", (NOW, t))
     c = await card(repo)
     assert (c["column"], c["stage"], c["review_owner"]) == ("review", "review", "human")
+
+
+async def test_a_started_epic_nobody_works_on_reads_in_progress_and_build(repo):
+    """Issue #69: finished work and a task to do. Parked in Backlog, or with only questions answered, it stays put."""
+    for n, (manual, source) in enumerate((("todo", "kanban"), ("backlog", "kanban"), ("todo", "hermes-asks")), 1):
+        e = await mk_epic(repo, key=f"DEMO-E{n}", manual=manual, stage="build")
+        await mk_item(repo, f"c5{n}", e, "done", source=source)
+        await mk_task(repo, epic_id=e, summary="the rest")
+    got = [await card(repo, f"DEMO-E{n}") for n in (1, 2, 3)]
+    assert [(c["column"], c["stage"]) for c in got] == [
+        ("in_progress", "build"), ("backlog", "build"), ("todo", "build")]
 
 
 async def test_an_open_ask_beside_work_in_review_reads_in_progress_until_answered(repo):

@@ -472,9 +472,10 @@ An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-wo
 epic under its current key, plus `redirected_from` (the key asked for).
 
 The epic column is derived from its tasks: review only when every open task is in review; any task in progress, or
-one in review beside one still to do, → in_progress; all done → done; else (only tasks still to do, or no tasks) the
-manual column (done if a human confirmed an epic with no tasks). A question to the owner is a task still to do until
-he answers it (issue #69). The stage says the same as the column, only finer ([design.md](design.md), Stage).
+one in review or done beside one still to do, → in_progress; all done → done; else (only tasks still to do, or no
+tasks) the manual column (done if a human confirmed an epic with no tasks). An epic parked in backlog by hand stays
+there while nothing in it runs or is in review, whatever is done. A question to the owner is a task still to do until
+he answers it; answered, it is not started work, so it alone does not move an epic out of todo (issue #69). The stage says the same as the column, only finer ([design.md](design.md), Stage).
 `progress` is done tasks / tasks. Canceled tasks are left out of both, also the ones closed at the source (issue #66).
 
 ### GET /api/projects/{project_key}/tasks

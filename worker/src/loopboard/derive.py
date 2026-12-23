@@ -75,6 +75,8 @@ class TaskDerived:
     # Canceled because every item it was made from was closed at the source without being done (an issue closed as not
     # planned): it no longer counts in its epic, whose page lists it apart (loopboard#66).
     closed_at_source: bool = False
+    # Only questions to the owner stand behind it: done, it was answered, which is no started work (loopboard#69).
+    only_asks: bool = False
     # What this open task asks the human (task_asks), behind its `blocked_needs_input` flag; and whether it
     # waits on the human with nothing to answer (a stale waiter, listed as "waiting on you, no question").
     asks: list[dict] = field(default_factory=list)
@@ -224,7 +226,7 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
     links = live_links(items)
     cats = [effective_category(i) for i in links]
     d = TaskDerived("todo", [], "", bool(links), sum(1 for c in cats if c == "done"), len(links),
-                    task.get("waiting_on"))
+                    task.get("waiting_on"), only_asks=bool(links) and all(i.get("source") in ASK_SOURCES for i in links))
     counted = [i for i in items if i.get("filing") != "ignored"]
     closed = bool(task.get("origin_item_id") and counted
                   and all(i["status_category"] == "canceled" for i in counted))
@@ -295,11 +297,14 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
         col = "done"
     elif not live and confirmed:
         col = "done"
+    elif epic["manual_column"] == "todo" and any(t.status == "done" and not t.only_asks for t in live):
+        col = "in_progress"  # started, though nobody works on it now (#69); one parked in Backlog stays there
     else:
         col = epic["manual_column"]
     d.board_column = col
 
-    if col == "todo" and epic.get("stage") in ("spec", "plan") and _human(epic.get("waiting_on")):
+    nobody = not {"in_progress", "review"} & set(stats)
+    if col in ("todo", "in_progress") and nobody and epic.get("stage") in ("spec", "plan") and _human(epic.get("waiting_on")):
         flags.append("awaiting_approval")
     if col == "review":
         human = any(t.status == "review" and ("awaiting_confirmation" in t.flags or _human(t.waiting_on))

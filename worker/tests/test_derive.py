@@ -109,7 +109,7 @@ def test_task_closed_at_the_source_no_longer_counts_in_its_epic():
 
 def test_task_closed_at_the_source_leaves_an_open_task_to_hold_its_epic():
     d = derive_epic(ep(), [derive_task(tk("done", confirmed=1), []), closed(), derive_task(tk(), [])], NOW)
-    assert (d.board_column, d.done, d.total) == ("todo", 1, 2)
+    assert (d.board_column, d.done, d.total) == ("in_progress", 1, 2)  # one finished, one to do: started (#69)
 
 
 def test_epic_with_only_tasks_closed_at_the_source_is_not_done():
@@ -185,13 +185,40 @@ def test_epic_no_tasks_confirmed_is_done():
     (("review", "in_progress"), "in_progress"),
     (("review", "done"), "review"),
     (("review", "canceled"), "review"),
-    (("todo", "done"), "backlog"),  # nothing running or in review: the hand-set column, as before
+    (("todo", "done"), "backlog"),  # nothing running or in review, and parked by hand: it stays parked
 ], ids=lambda v: v if isinstance(v, str) else "+".join(v))
 def test_epic_is_in_review_only_when_every_open_task_is(stats, column):
     """loopboard#69: one task still to do makes an epic with a task in review In progress."""
     d = derive_epic(ep("backlog"), [td(s) for s in stats], NOW)
     assert d.board_column == column
     assert d.review_owner == ("agent" if column == "review" else None)
+
+
+@pytest.mark.parametrize("manual,stats,column", [
+    ("todo", ("todo", "done"), "in_progress"),  # started, nobody working on it
+    ("todo", ("todo", "todo"), "todo"),
+    ("todo", ("todo", "canceled"), "todo"),  # a canceled task is no start
+    ("backlog", ("todo", "done"), "backlog"),  # parked by hand
+    ("todo", ("done", "done"), "done"),
+], ids=lambda v: v if isinstance(v, str) else "+".join(v))
+def test_a_started_epic_is_in_progress_even_with_nobody_working(manual, stats, column):
+    assert derive_epic(ep(manual), [td(s) for s in stats], NOW).board_column == column
+
+
+def test_an_answered_question_is_not_started_work():
+    """Only questions are done and a task is still to do: nobody has started, so the epic stays in To do."""
+    ask = {**it("done"), "source": "hermes-asks"}
+    assert derive_epic(ep(), one_task_per_item([ask, it("todo")]), NOW).board_column == "todo"
+    assert derive_epic(ep(), one_task_per_item([ask, it("todo"), it("done")]), NOW).board_column == "in_progress"
+    # the question sits on a task with finished work of its own: that work counts
+    both = derive_task(tk(), [ask, it("done")])
+    assert derive_epic(ep(), [both, td("todo")], NOW).board_column == "in_progress"
+
+
+def test_a_started_epic_nobody_works_on_still_awaits_his_approval():
+    e = ep("todo", stage="spec", waiting="human:owner")
+    assert "awaiting_approval" in derive_epic(e, [td("todo"), td("done")], NOW).flags
+    assert "awaiting_approval" not in derive_epic(e, [td("todo"), td("in_progress")], NOW).flags
 
 
 def test_an_open_question_keeps_an_epic_out_of_review():
