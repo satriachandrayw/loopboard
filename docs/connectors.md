@@ -426,6 +426,10 @@ chat; Loopboard only shows it. The connector never writes the file.
 
 A missing field, a bad type or status, or an unparseable file fails the whole run and posts nothing.
 
+The writer keeps a closed ask in the file, with its closed `status`, until a sync has sent it: an ask left out is not
+closed, and its task stays open. That holds for an ask answered on the board or on an Orca item too. The board has
+that decision already, so such an ask is sent closed with no decision key.
+
 Optional decision keys (written by the asks writer). A `decision` object is sent with the item only
 when `decision_status` is present; the key is omitted otherwise. Other decision keys without
 `decision_status` fail the run.

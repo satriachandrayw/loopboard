@@ -640,7 +640,7 @@ async def project_epics(repo, *, project_key, now) -> dict | None:
         you = sum(1 for t in row["tasks"] if t["task"]["key"] not in fold
                   and waits_on_you(t["task"], t["items"], t["derived"], now))
         card = fold_card({"progress": {"done": d.done, "total": d.total}}, row["tasks"], fold)
-        out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": e["stage"],
+        out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": d.state["stage"],
                     "progress": card["progress"], "on_you": you,
                     "stalled": epic_stalled(e, row["items"], row["tasks"], d, now, th)})
     return {"project": {"key": p["key"], "name": p["name"]}, "epics": out,

@@ -3621,7 +3621,7 @@
    {
     "column": "in_progress",
     "label": "In progress",
-    "count": 3,
+    "count": 4,
     "warn": false,
     "cards": [
      {
@@ -3722,6 +3722,57 @@
       "waiting_on_set": "human:owner"
      },
      {
+      "id": 8,
+      "key": "DEMO-E8",
+      "title": "Agent work",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 8,
+       "total": 10
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799999910,
+      "stalled": false,
+      "flags": [
+       "merged_not_live",
+       "blocked_needs_input"
+      ],
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-9",
+        "kind": "pr",
+        "text": "PR #3 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#3",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-11",
+        "kind": "question",
+        "text": "Ignored?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ],
+      "waiting_on_set": "agent:a"
+     },
+     {
       "id": 9,
       "key": "SAMPLE-E1",
       "title": "Sample epic",
@@ -3758,62 +3809,9 @@
    {
     "column": "review",
     "label": "Review",
-    "count": 1,
+    "count": 0,
     "warn": false,
-    "cards": [
-     {
-      "id": 8,
-      "key": "DEMO-E8",
-      "title": "Agent work",
-      "goal": null,
-      "project_key": "DEMO",
-      "column": "review",
-      "stage": "review",
-      "progress": {
-       "done": 8,
-       "total": 10
-      },
-      "owner": null,
-      "waiting_on": "human:owner",
-      "waiting_since": 1799999910,
-      "stalled": false,
-      "flags": [
-       "merged_not_live",
-       "blocked_needs_input"
-      ],
-      "review_owner": "human",
-      "change_type": null,
-      "change_class": null,
-      "change_type_source": null,
-      "change_type_confidence": null,
-      "format_missing": [
-       "goal",
-       "design",
-       "plan",
-       "type"
-      ],
-      "needs_input": [
-       {
-        "task_key": "DEMO-9",
-        "kind": "pr",
-        "text": "PR #3 waiting for your review",
-        "source": "github",
-        "ref": "owner/sample#3",
-        "url": null
-       },
-       {
-        "task_key": "DEMO-11",
-        "kind": "question",
-        "text": "Ignored?",
-        "source": null,
-        "ref": null,
-        "url": null
-       }
-      ],
-      "stage_set": "build",
-      "waiting_on_set": "agent:a"
-     }
-    ]
+    "cards": []
    },
    {
     "column": "done",
@@ -3940,7 +3938,7 @@
    {
     "column": "in_progress",
     "label": "In progress",
-    "count": 2,
+    "count": 3,
     "warn": false,
     "cards": [
      {
@@ -4011,6 +4009,57 @@
       "decisions_open": 3
      },
      {
+      "id": 8,
+      "key": "DEMO-E8",
+      "title": "Agent work",
+      "goal": null,
+      "project_key": "DEMO",
+      "column": "in_progress",
+      "stage": "build",
+      "progress": {
+       "done": 8,
+       "total": 10
+      },
+      "owner": null,
+      "waiting_on": "human:owner",
+      "waiting_since": 1799999910,
+      "stalled": false,
+      "flags": [
+       "merged_not_live",
+       "blocked_needs_input"
+      ],
+      "review_owner": null,
+      "change_type": null,
+      "change_class": null,
+      "change_type_source": null,
+      "change_type_confidence": null,
+      "format_missing": [
+       "goal",
+       "design",
+       "plan",
+       "type"
+      ],
+      "needs_input": [
+       {
+        "task_key": "DEMO-9",
+        "kind": "pr",
+        "text": "PR #3 waiting for your review",
+        "source": "github",
+        "ref": "owner/sample#3",
+        "url": null
+       },
+       {
+        "task_key": "DEMO-11",
+        "kind": "question",
+        "text": "Ignored?",
+        "source": null,
+        "ref": null,
+        "url": null
+       }
+      ],
+      "waiting_on_set": "agent:a"
+     },
+     {
       "id": 9,
       "key": "SAMPLE-E1",
       "title": "Sample epic",
@@ -4047,62 +4096,9 @@
    {
     "column": "review",
     "label": "Review",
-    "count": 1,
+    "count": 0,
     "warn": false,
-    "cards": [
-     {
-      "id": 8,
-      "key": "DEMO-E8",
-      "title": "Agent work",
-      "goal": null,
-      "project_key": "DEMO",
-      "column": "review",
-      "stage": "review",
-      "progress": {
-       "done": 8,
-       "total": 10
-      },
-      "owner": null,
-      "waiting_on": "human:owner",
-      "waiting_since": 1799999910,
-      "stalled": false,
-      "flags": [
-       "merged_not_live",
-       "blocked_needs_input"
-      ],
-      "review_owner": "human",
-      "change_type": null,
-      "change_class": null,
-      "change_type_source": null,
-      "change_type_confidence": null,
-      "format_missing": [
-       "goal",
-       "design",
-       "plan",
-       "type"
-      ],
-      "needs_input": [
-       {
-        "task_key": "DEMO-9",
-        "kind": "pr",
-        "text": "PR #3 waiting for your review",
-        "source": "github",
-        "ref": "owner/sample#3",
-        "url": null
-       },
-       {
-        "task_key": "DEMO-11",
-        "kind": "question",
-        "text": "Ignored?",
-        "source": null,
-        "ref": null,
-        "url": null
-       }
-      ],
-      "stage_set": "build",
-      "waiting_on_set": "agent:a"
-     }
-    ]
+    "cards": []
    },
    {
     "column": "done",

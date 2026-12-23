@@ -1,7 +1,7 @@
 """An epic's stage and waiting-on, worked out from its tasks and their linked work (GitHub issue #47), the way its
 Next step already is (issue #10). Stage: idea, spec and plan stay set by hand while the epic has no linked work;
-with work, anything still being built reads build, work handed over for review or merged but not live reads review,
-and work that is all live reads ship. Waiting-on: the holder of the task the epic's Next step names (an ask on the
+with work it follows the column (issue #69): build while any task is running or still to do, else review while any
+work is handed over or merged but not live, else ship. Waiting-on: the holder of the task the epic's Next step names (an ask on the
 owner, else the task in progress that moved last, else the first task to do), else the review task that moved last,
 else the hand-set value. Done and canceled epics keep what was set. The stored `stage` and `waiting_on` stay in
 the table and are written as before; the API shows the derived ones and keeps the stored ones beside them when
@@ -129,14 +129,63 @@ async def test_a_hand_set_ship_with_a_task_still_to_do_reads_build(repo):
     assert e2 != e3
 
 
-async def test_an_open_ask_is_not_a_task_still_to_do(repo):
-    """A question to the owner (its task holds only the ask) does not hold the stage at build."""
+async def test_a_task_to_do_beside_one_in_review_reads_in_progress_and_build(repo):
+    """Issue #69: the column and the stage say the same; Review only once no task is left to do."""
+    e = await mk_epic(repo, stage="review")
+    await mk_item(repo, "owner/app#40", e, "review", source="github", waiting_on="human:owner")
+    await mk_item(repo, "c40", e, "done")
+    t = await mk_task(repo, epic_id=e, summary="write the release note")
+    c = await card(repo)
+    assert (c["column"], c["stage"], c["review_owner"]) == ("in_progress", "build", None)
+    row = (await reads.project_epics(repo, project_key="DEMO", now=NOW))["epics"][0]
+    assert (row["column"], row["stage"]) == ("in_progress", "build")  # the Epics list says the same
+    await repo.execute("update tasks set status = 'done', done_confirmed_at = ? where id = ?", (NOW, t))
+    c = await card(repo)
+    assert (c["column"], c["stage"], c["review_owner"]) == ("review", "review", "human")
+
+
+async def test_an_open_ask_beside_work_in_review_reads_in_progress_until_answered(repo):
+    e = await mk_epic(repo, stage="build")
+    await mk_item(repo, "owner/app#41", e, "review", source="github", merged=NOW - H)
+    t = await mk_task(repo, epic_id=e, summary="pick a colour", waiting_on="human:owner")
+    await mk_item(repo, "D-10", None, "todo", source="hermes-asks", waiting_on="human:owner", task_id=t)
+    c = await card(repo)
+    assert (c["column"], c["stage"]) == ("in_progress", "build")
+    await repo.execute("update items set status_category = 'done' where external_id = 'D-10'")
+    c = await card(repo)
+    assert (c["column"], c["stage"]) == ("review", "review")
+
+
+async def test_a_hand_set_stage_never_contradicts_the_column(repo):
+    """No linked work: idea, spec and plan stay; build, review and ship give way to what the tasks say."""
+    e = await mk_epic(repo, key="DEMO-E1", stage="review")
+    await mk_task(repo, epic_id=e, summary="write it")
+    e2 = await mk_epic(repo, key="DEMO-E2", stage="build")
+    await mk_task(repo, epic_id=e2, summary="made by an agent", status="done")  # waits for a human to confirm
+    e3 = await mk_epic(repo, key="DEMO-E3", stage="spec")
+    await mk_task(repo, epic_id=e3, summary="the spec", status="done")
+    got = [await card(repo, k) for k in ("DEMO-E1", "DEMO-E2", "DEMO-E3")]
+    assert [(c["column"], c["stage"]) for c in got] == [("todo", "build"), ("review", "review"), ("review", "spec")]
+
+
+async def test_a_queued_link_on_a_task_in_review_reads_review(repo):
+    """The task is in review, so the epic is: its queued card does not make the stage say build."""
+    e = await mk_epic(repo, stage="build")
+    t = await mk_task(repo, epic_id=e, summary="export button")
+    await mk_item(repo, "owner/app#42", None, "review", source="github", task_id=t)
+    await mk_item(repo, "c42", None, "todo", task_id=t)
+    c = await card(repo)
+    assert (c["column"], c["stage"]) == ("review", "review")
+
+
+async def test_an_open_ask_is_a_task_still_to_do(repo):
+    """A question to the owner is open work (issue #69): all the work is live, but the epic is not shipped."""
     e = await mk_epic(repo, stage="review")
     await mk_item(repo, "owner/app#32", e, "review", source="github", merged=NOW - H, live=NOW - 1)
     t = await mk_task(repo, epic_id=e, summary="pick a colour", waiting_on="human:owner")
     await mk_item(repo, "D-9", None, "todo", source="hermes-asks", waiting_on="human:owner", task_id=t)
     await mk_task(repo, epic_id=e, summary="finished by hand", status="done", confirmed=NOW - H)
-    assert await stage(repo) == "ship"
+    assert await stage(repo) == "build"
 
 
 async def test_done_epic_keeps_the_hand_set_stage(repo):

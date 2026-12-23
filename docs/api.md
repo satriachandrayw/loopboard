@@ -471,8 +471,10 @@ For the epic page (issue #40) the read also carries:
 An old key of an epic moved to another project ([Old keys](#old-keys-of-moved-work)) answers with the
 epic under its current key, plus `redirected_from` (the key asked for).
 
-The epic column is derived from its tasks: any task in progress → in_progress; else any in review
-→ review; all done → done; no tasks → the manual column (done if a human confirmed it).
+The epic column is derived from its tasks: review only when every open task is in review; any task in progress, or
+one in review beside one still to do, → in_progress; all done → done; else (only tasks still to do, or no tasks) the
+manual column (done if a human confirmed an epic with no tasks). A question to the owner is a task still to do until
+he answers it (issue #69). The stage says the same as the column, only finer ([design.md](design.md), Stage).
 `progress` is done tasks / tasks. Canceled tasks are left out of both, also the ones closed at the source (issue #66).
 
 ### GET /api/projects/{project_key}/tasks
@@ -591,9 +593,9 @@ unchanged. `priority`
 
 Every epic of one project, for the Epics list (navigation D2, issue #41): open, backlog, done (also the ones the
 board hides after 7 days) and canceled, by id. `{project: {key, name}, open, epics: [{key, title, column, stage,
-progress: {done, total}, on_you, stalled}]}`: `column` is the derived board column, `on_you` counts the epic's open
-tasks that wait on the owner (the Needs you rule), `open` counts the epics in todo, in progress or review. The same
-few D1 calls whatever the number of epics. 200, or 404 for an unknown project.
+progress: {done, total}, on_you, stalled}]}`: `column` and `stage` are the derived ones, as on the board card,
+`on_you` counts the epic's open tasks that wait on the owner (the Needs you rule), `open` counts the epics in todo,
+in progress or review. The same few D1 calls whatever the number of epics. 200, or 404 for an unknown project.
 
 ### GET /api/projects/{project_key}/status
 

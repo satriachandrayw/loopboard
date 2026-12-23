@@ -109,7 +109,7 @@ async def _e1(repo, *, orca=False):
 
 async def test_e1_board_card_names_the_pr_task_not_the_stale_waiters(repo):
     await _e1(repo)
-    [card] = col(await reads.board(repo, now=NOW), "review")["cards"]
+    [card] = col(await reads.board(repo, now=NOW), "in_progress")["cards"]
     assert "blocked_needs_input" in card["flags"]
     assert card["needs_input"] == [{"task_key": "DEMO-3", "kind": "pr", "text": "PR #238 waiting for your review",
                                     "source": "github", "ref": "owner/app#238", "url": PR_URL}]

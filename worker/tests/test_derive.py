@@ -178,6 +178,30 @@ def test_epic_no_tasks_confirmed_is_done():
     assert derive_epic(ep(confirmed=5), [td("canceled")], NOW).board_column == "done"
 
 
+@pytest.mark.parametrize("stats,column", [
+    (("review", "todo"), "in_progress"),
+    (("review", "todo", "done"), "in_progress"),
+    (("review", "review", "todo", "canceled"), "in_progress"),
+    (("review", "in_progress"), "in_progress"),
+    (("review", "done"), "review"),
+    (("review", "canceled"), "review"),
+    (("todo", "done"), "backlog"),  # nothing running or in review: the hand-set column, as before
+], ids=lambda v: v if isinstance(v, str) else "+".join(v))
+def test_epic_is_in_review_only_when_every_open_task_is(stats, column):
+    """loopboard#69: one task still to do makes an epic with a task in review In progress."""
+    d = derive_epic(ep("backlog"), [td(s) for s in stats], NOW)
+    assert d.board_column == column
+    assert d.review_owner == ("agent" if column == "review" else None)
+
+
+def test_an_open_question_keeps_an_epic_out_of_review():
+    """A question to the owner is open work: its task (only an ask behind it) is still to do until he answers."""
+    ask = {**it("todo", waiting="human:owner"), "source": "hermes-asks"}
+    tasks = lambda i: one_task_per_item([it("review"), it("done"), i])  # noqa: E731
+    assert derive_epic(ep(), tasks(ask), NOW).board_column == "in_progress"
+    assert derive_epic(ep(), tasks({**ask, "status_category": "done"}), NOW).board_column == "review"
+
+
 def test_epic_flags_are_union_of_task_flags():
     d = derive_epic(ep(), [td("in_progress", ["blocked"]), td("review", ["merged_not_live"]),
                            td("in_progress", ["blocked", "blocked_needs_input"])], NOW)

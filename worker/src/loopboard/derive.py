@@ -289,8 +289,8 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
     confirmed = bool(epic.get("done_confirmed_at"))
     if "in_progress" in stats:
         col = "in_progress"
-    elif "review" in stats:
-        col = "review"
+    elif "review" in stats:  # Review only when every open task is: one still to do, a question too, holds it back (#69)
+        col = "in_progress" if "todo" in stats else "review"
     elif live and all(s == "done" for s in stats):
         col = "done"
     elif not live and confirmed:

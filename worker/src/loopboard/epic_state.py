@@ -1,15 +1,14 @@
 """An epic's stage and waiting-on, worked out from its tasks and their linked work (GitHub issue #47), the way its
 Next step is (next_step.py), so neither needs a person or a weekly job to keep it true.
 
-Stage, for an epic that is not done or canceled and has linked work (the live links of its open and finished
-tasks, except asks and tracker issues that have not started: they say what is wanted, not that it is being built):
-1. build: any piece of work is still being built: running, queued, blocked, or a draft pull request;
-2. else review: any piece is handed over for review (an open pull request, a card in review) or merged but not live;
-3. else ship: every piece of work is live or done, and so is the work of every open task; an open task with no live
-   work yet (no link, or only a tracker issue nobody started) keeps it at build. A task holding only an ask is a
-   question, not a task to do.
-With no linked work, idea, spec and plan (or any stage) stay as set by hand, except a hand-set ship while an open task
-is still to do, which reads build.
+Stage, for an epic that is not done or canceled: it says what the board column says, only finer (loopboard#69).
+1. idea, spec and plan stay as set by hand while the epic has no linked work (the live links of its open and
+   finished tasks, except asks and tracker issues that have not started: they say what is wanted, not that it is
+   being built), and so does any stage while the epic has no open task and no work;
+2. else build, unless the column is Review: a task is running or still to do. A question to the owner is one too;
+3. in Review, ship when every piece of work is live or done and so is the work of every open task;
+4. else review: a piece is handed over (an open pull request, a card in review), merged but not live, or a task
+   waits for a human to confirm it.
 
 Waiting-on, for an epic that is not done or canceled: whoever holds its next step.
 1. the epic's own question (set by hand, waiting on the owner): the owner;
@@ -29,7 +28,7 @@ TRACKER_SOURCES = ("github-issues",)  # an issue is work once started (or closed
 NOT_STARTED = ("backlog", "todo")
 SHUT = ("done", "canceled")
 OPEN_TASK = ("todo", "in_progress", "review")
-BUILDING = ("backlog", "todo", "in_progress", "blocked")
+EARLY = ("idea", "spec", "plan")
 OWN_WAIT = ("epic", "set")  # a wait that is the epic's own (hand-set), not one taken from its tasks
 
 
@@ -58,27 +57,17 @@ def _state(i: dict) -> str:
 def epic_stage(epic: dict, rows: list[dict], column: str) -> str:
     """The stage the pages show (module docstring)."""
     work = work_links(rows)
-    if column in SHUT:
+    opened = [r for r in rows if r["derived"].status in OPEN_TASK]
+    if column in SHUT or not work and (epic["stage"] in EARLY or not opened):
         return epic["stage"]
-    if not work:  # set by hand, except that ship with a task still to do is not true
-        return "build" if epic["stage"] == "ship" and any(_still_to_do(r) for r in rows) else epic["stage"]
-    states = {_state(i) for i in work}
-    if states & set(BUILDING):
+    if column != "review":
         return "build"
-    if states & {"review", "merged"}:
-        return "review"
-    return "build" if any(_still_to_do(r) for r in rows) else "ship"
+    live = all(_state(i) == "done" for i in work) and all(_has_live_work(r) for r in opened)
+    return "ship" if live else "review"
 
 
-def _still_to_do(row: dict) -> bool:
-    """An open task with no live work yet (no link, or only tracker issues nobody started). A task that holds only an
-    ask is a question to the owner, not work to build."""
-    if row["derived"].status not in OPEN_TASK:
-        return False
-    links = live_links(row["items"])
-    if links and all(i["source"] in ASK_SOURCES for i in links):
-        return False
-    return not any(_is_work(i) and _state(i) == "done" for i in links)
+def _has_live_work(row: dict) -> bool:
+    return any(_is_work(i) and _state(i) == "done" for i in live_links(row["items"]))
 
 
 def holder(row: dict) -> str | None:

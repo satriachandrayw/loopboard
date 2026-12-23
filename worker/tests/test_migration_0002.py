@@ -107,9 +107,10 @@ async def test_0002_constraints_and_relations_accept_tasks():
 
 async def test_0002_backfill_keeps_board_unchanged():
     # `before` is what the item-based board (base commit) showed for this data; the epic rows
-    # (column, done/total, flags) must read the same over the backfilled tasks.
+    # (column, done/total, flags) must read the same over the backfilled tasks. One column moved since: DEMO-E1 has a
+    # task in review and one still to do, which reads In progress now (loopboard#69), not Review.
     before = {"backlog": [], "todo": [("SAMPLE-E1", 1, 2, ())],
-              "in_progress": [], "review": [("DEMO-E1", 0, 2, ("merged_not_live",))], "done": []}
+              "in_progress": [("DEMO-E1", 0, 2, ("merged_not_live",))], "review": [], "done": []}
     db, repo = await seeded_0001()
     migrate(db)
     db.apply_migrations()  # the board reads the current schema (later migrations add tables it joins)
@@ -144,9 +145,9 @@ async def test_0002_board_changes_only_by_lifecycle_rules():
     cards = {k: (col, d, t, flags) for col, xs in after.items() for (k, d, t, flags) in xs}
     assert cards["DEMO-E3"] == ("in_progress", 0, 1, ("blocked",))
     assert cards["DEMO-E4"] == ("done", 2, 2, ())
-    # (c) the existing fixture's epics read as before
+    # (c) the existing fixture's epics read as before (DEMO-E1, in review beside a task still to do: loopboard#69)
     assert cards["SAMPLE-E1"] == ("todo", 1, 2, ())
-    assert cards["DEMO-E1"] == ("review", 0, 2, ("merged_not_live",))
+    assert cards["DEMO-E1"] == ("in_progress", 0, 2, ("merged_not_live",))
     assert "DEMO-E2" not in cards
 
 

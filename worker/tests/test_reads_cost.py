@@ -1,5 +1,6 @@
 """What the Inbox reads cost (Needs you, Stalled, Board), and proof that cutting the cost left their output
-unchanged: tests/data/reads_golden.json holds the responses the code before the cut gave on `seed()`."""
+unchanged: tests/data/reads_golden.json holds the responses the code before the cut gave on `seed()` (its board cards
+follow the epic column rule of issue #69 since)."""
 import json
 import os
 from pathlib import Path
