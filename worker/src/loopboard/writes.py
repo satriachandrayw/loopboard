@@ -347,13 +347,13 @@ async def _project_key(repo, project_id) -> str:
 
 
 async def check_issue_task(repo, item, *, task_id=None):
-    """Refuse a second task for a GitHub issue (#49): when the one Orca item that links it has a live task in the
-    issue's project, the issue goes on that task (`task_id` is it) or stays unfiled, never on another or a new one."""
+    """Refuse a second task for a GitHub issue (#49): when the one Orca item that links it has a live task, in
+    any project (#70), the issue goes on that task (`task_id` is it) or stays unfiled, never on another or a new one."""
     if item["source"] != ISSUES:
         return
     issue = item["external_id"]
     t = (await tasks_of_issues(repo, [issue])).get(issue)
-    if t is None or t["id"] == task_id or item["project_id"] not in (None, t["project_id"]):
+    if t is None or t["id"] == task_id:
         return
     raise Conflict(f"Orca item {t['item']} already links issue {issue} and is on task {t['key']}: link the issue to "
                    f"{t['key']}, or take the link off the Orca item first")

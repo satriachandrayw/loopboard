@@ -6,7 +6,7 @@ batches and one epic recompute. `plan` is its pure core, also used by the dry-ru
 import json
 from dataclasses import dataclass, field
 
-from . import writes
+from . import issue_links, writes
 from .autofile_match import TOP, Match, corpus, effective, item_candidate, match_items, match_tasks
 from .model import OPEN_CATEGORIES
 from .recompute import recompute_epics
@@ -23,7 +23,7 @@ NO_SUGGEST = ("dismissed", "undone", "moved")  # a pair with one of these is nev
 TASKS_SQL = ("select id, project_id, epic_id, key, summary, refs, status, question, created_at from tasks "
              "where status != 'canceled'")
 ITEMS_SQL = ("select id, source, external_id, project_id, task_id, filing, title, status_category, merged_at, "
-             "live_at, last_activity_at, branch, closes from items "
+             "live_at, last_activity_at, branch, closes, issue_ref, created_at from items "
              "where filing != 'ignored' and source != 'hermes-asks'")
 EPICS_SQL = "select id, project_id, key, title, goal, manual_column, board_column from epics"
 RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state "
@@ -58,7 +58,8 @@ def _visible(i) -> bool:
     return effective(i) in OPEN_CATEGORIES and not i.get("live_at")
 
 
-def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None) -> Plan:
+def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None, waiting=frozenset()) -> Plan:
+    """`waiting`: ids of items left alone, because their own issue will name their task (issue_links.waiting_items)."""
     max_auto = MAX_AUTO if max_auto is None else max_auto
     idfs = corpus(tasks, items)
     im = match_items(items, tasks, idfs=idfs)
@@ -95,6 +96,8 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
         for rank, m in enumerate(ms[:TOP], 1):
             p.open_rows[("task", tid, "epic", m.target_id)] = (m.score, rank, int(m.sure), m.reasons)
     for iid in sorted(im):
+        if iid in waiting:
+            continue
         it = item_by_id[iid]
         ms = allowed("item", iid, "task", im[iid])
         if not ms:
@@ -190,7 +193,7 @@ async def run(repo, *, now: int, mode: str | None) -> dict:
     items = await repo.query(ITEMS_SQL)
     epics = await repo.query(EPICS_SQL)
     records = await repo.query(RECORDS_SQL)
-    p = plan(tasks, items, epics, records, mode=mode)
+    p = plan(tasks, items, epics, records, mode=mode, waiting=issue_links.waiting_items(items, now=now))
     keys = {"task": {t["id"]: t["key"] for t in tasks}, "epic": {e["id"]: e["key"] for e in epics}}
     stmts = [("update filing_suggestions set state = 'moved', updated_at = ? where id = ? and state = 'auto'",
               (now, rid)) for rid in p.moved]

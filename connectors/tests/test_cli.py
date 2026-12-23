@@ -354,6 +354,15 @@ def test_orca_happy_path(tmp_path, capsys):
     assert (tmp_path / "orca-cache.json").exists()
 
 
+def test_orca_reads_task_pages_under_the_configured_url(tmp_path, capsys):
+    raw = {"number": 1, "title": "T", "status": "planned", "createdAt": 1799980000000,
+           "links": [{"kind": "url", "ref": "https://lb.example.test/#/task/DEMO-7"}]}
+    post = Poster()
+    code, _, _ = run_orca(tmp_path, capsys, post=post, replay=None,
+                          run_cli=lambda argv: json.dumps({"ok": True, "result": {"items": [raw]}}))
+    assert code == 0 and post.calls[0][1]["items"][0]["task_key"] == "DEMO-7"
+
+
 def test_pages_follow_next_cursor(tmp_path, capsys):
     code, out, _ = run_orca(tmp_path, capsys, "--dry-run", "--closed-days", "0")
     listed = sum(len(json.loads((ORCA_FIX / f).read_text())["result"]["items"]) for f in ("list-1.json", "list-2.json"))

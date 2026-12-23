@@ -15,9 +15,10 @@ its claimed items of other sources are all filed to (before the epic key). One t
 `own_task` and a project, and matched none of those, gets its own standalone task carrying
 `task_description` and `task_done_when`.
 
-An Orca item and the one GitHub issue it claims share a task (#49), whichever arrives first: right after the
-`task_key` step, a new or unfiled item joins the issue's task, and a new or unfiled issue the item's
-(`_linked_issue_task`). Two tasks that already exist are left alone.
+An Orca item and the one GitHub issue it claims share a task (#49), in any project and whichever arrives first
+(#70): right after the `task_key` step, a new or unfiled item joins the issue's task, and a new or unfiled issue the
+item's (`_linked_issue_task`). An item whose issue is not stored yet makes no task of its own for 45 minutes
+(`_waits_for_issue`). Two tasks that already exist are left alone.
 
 An item with a `question` (an ask) skips that linking: a new open one gets its own standalone task
 carrying the question, a new closed one is filed `ignored`, and a known one is only upserted.
@@ -320,8 +321,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         project_id = new.get("project_id", stored and stored["project_id"])
         task = tasks.get(it.task_key) if eligible else None
         if task is None and eligible and it.project_key:
-            task = _linked_issue_task(it, source=source, claimed=claimed, issue_tasks=issue_tasks,
-                                      project_id=projects[it.project_key]["id"])
+            task = _linked_issue_task(it, source=source, claimed=claimed, issue_tasks=issue_tasks)
         if task is None and eligible and project_id in refs:
             task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
         key_epic = None
@@ -333,7 +333,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             task = _join(it, source=source, claimed=claimed, project_id=projects[it.project_key]["id"])
         epic = key_epic or (epics.get(it.epic_key) if eligible and task is None else None)
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
-            and not keeps_project
+            and not keeps_project and not _waits_for_issue(it, source=source, claimed=claimed, stored=stored, now=now)
         if follow:
             task = _follow_up_target(it, tasks=tasks, claimed=claimed, state=state, made=made,
                                      standing_ext=standing_ext)
@@ -452,8 +452,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                           stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
     # Claims run on every ingest of a claiming item, changed or not (outside the gates above).
     if claimed:
-        _file_claims(items, source=source, state=state, made=made, claimed=claimed, stmts=stmts, out=out,
-                     touched=touched, actor=actor, via=via, now=now)
+        _file_claims(items, source=source, state=state, made=made, claimed=claimed, projects=projects, stmts=stmts,
+                     out=out, touched=touched, actor=actor, via=via, now=now)
     _follow_waiting_on(items, source=source, moved=moved, stmts=stmts, actor=actor, via=via, now=now)
     _follow_source_text(texts, source=source, stmts=stmts, actor=actor, via=via, now=now)
     await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
@@ -573,16 +573,24 @@ async def _claimed(repo, refs) -> dict:
     return {f"{r['source']}:{r['external_id']}": r for r in rows}
 
 
-def _linked_issue_task(it, *, source, claimed, issue_tasks, project_id):
-    """The task an Orca item and the one issue it claims share (#49), found from either side and only in the item's
-    own project, else None. From the issue: the live task of the one Orca item that links it. From the Orca item: the
-    task its issue is filed to, wherever its other claims are, unless an Orca item made that task."""
+def _linked_issue_task(it, *, source, claimed, issue_tasks):
+    """The task an Orca item and the one issue it claims share (#49), found from either side and in any project (#70:
+    an issue's key files it in another project than its repo's), else None. From the issue: the live task of the one
+    Orca item that links it. From the Orca item: the task its issue is filed to, wherever its other claims are, unless
+    an Orca item made that task."""
     if source == issue_links.SOURCE:
-        t = issue_tasks.get(it.external_id)
-        return t if t is not None and t["project_id"] == project_id else None
+        return issue_tasks.get(it.external_id)
     issue = issue_links.claimed_issue(it) if source == "orca" else None
-    return _task_of_all([claimed.get(issue_links.CLAIM_PREFIX + issue)], source=source, project_id=project_id) \
-        if issue else None
+    row = claimed.get(issue_links.CLAIM_PREFIX + issue) if issue else None
+    return _task_of_all([row], source=source, project_id=row["task_project_id"]) if row else None
+
+
+def _waits_for_issue(it, *, source, claimed, stored, now) -> bool:
+    """A new Orca item whose one issue the board has not seen yet stays unfiled until the issue arrives or the wait is
+    over (#70), so the pair gets the same task whichever syncs first."""
+    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    return bool(issue) and issue_links.CLAIM_PREFIX + issue not in claimed \
+        and (stored is None or now - stored["created_at"] < issue_links.ISSUE_WAIT_SECONDS)
 
 
 def _join(it, *, source, claimed, project_id):
@@ -623,9 +631,9 @@ def _task_of(ext, *, state, made):
     return None
 
 
-def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, actor, via, now):
-    """File each claimed item that is unfiled and in the same project to the claiming item's task;
-    count one filed to another task. Same-source claims see this request's writes through `state`."""
+def _file_claims(items, *, source, state, made, claimed, projects, stmts, out, touched, actor, via, now):
+    """File each claimed item that is unfiled and in the task's project to the claiming item's task (an Orca item
+    also takes the ones of its own project, and its one issue from any); count one filed to another task. Same-source claims see this request's writes through `state`."""
     last = {it.external_id: it for it in items if it.claims}
     for ext, it in last.items():
         mine = _task_of(ext, state=state, made=made)
@@ -633,6 +641,12 @@ def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, ac
             continue
         task_sql, arg, ref, project_id, epic_id = mine
         filing = "epic" if epic_id else "standalone"
+        homes, issue = {project_id}, None
+        if source == "orca":
+            # Its workers and pull requests sit in the project it was sent with, which is not its task's when its
+            # issue or its task page led it to another project (#70). Its one issue follows it from any project.
+            homes |= {projects[it.project_key]["id"]} if it.project_key else set()
+            issue = issue_links.claimed_issue(it)
         for c in it.claims:
             csrc, cext = c.split(":", 1)
             local = csrc == source and cext in state
@@ -640,7 +654,8 @@ def _file_claims(items, *, source, state, made, claimed, stmts, out, touched, ac
             if cur is None:
                 continue
             cref = cur.get("_task_ref") or (("id", cur["task_id"]) if cur["task_id"] is not None else None)
-            if cur["filing"] == "unfiled" and cur["project_id"] == project_id:
+            if cur["filing"] == "unfiled" and (
+                    cur["project_id"] in homes or c == f"{issue_links.CLAIM_PREFIX}{issue}"):
                 payload = {"filing": filing, "epic_id": epic_id, "project_id": project_id,
                            f"task_{ref[0]}": ref[1], "claimed_by": f"{source}:{ext}"}
                 stmts += [

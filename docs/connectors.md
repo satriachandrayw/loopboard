@@ -523,10 +523,20 @@ task (`own_task`), with the description and done-means as the task text, and cla
 (`github:<owner/repo>#<n>`) and its workers. Each worker dispatch is one more item
 (`<prefix>#<number>/<dispatch ref>`), posted before the Orca items.
 
-An item that links exactly one GitHub issue (a `https://github.com/<owner/repo>/issues/<n>` link, through the repo
-aliases) also claims that issue (`github-issues:<owner/repo>#<n>`), so the item and the issue are one task (GitHub issue
-#49; [api.md](api.md#post-apiingest), `claims`). An item that links several issues is an umbrella over them and claims
-none; an issue that several items link, open or closed, is claimed by none of them.
+An item joins an existing task through one of two links, so its title needs no key (GitHub issue #70). A `[KEY-n]` at
+the start of the title still wins over both.
+
+**Its task page.** An item that links the page of exactly one Loopboard task, under the configured `[loopboard] url`
+(`<url>/#/task/<KEY-n>` or `<url>/tasks/<KEY-n>`), sends that key as `task_key`. An item that links several task
+pages, or several issues, names no task. An item with no project of its own takes the task's project when the repo map
+has it. Link the page when the item is made: an item that has a task keeps it.
+
+**Its GitHub issue.** An item that links exactly one GitHub issue (a `https://github.com/<owner/repo>/issues/<n>`
+link, through the repo aliases) also claims that issue (`github-issues:<owner/repo>#<n>`), so the item and the issue
+are one task, in the project and epic the issue's title names (GitHub issue #49; [api.md](api.md#post-apiingest),
+`claims`). When the item syncs first, it waits in Unfiled for the issue, at most 45 minutes. An item that links
+several issues is an umbrella over them and claims none; an issue that several items link, open or closed, is claimed
+by none of them.
 
 | Orca status | Column | waiting_on | next_step |
 |---|---|---|---|

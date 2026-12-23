@@ -1,13 +1,16 @@
-"""The task of the Orca item that links a GitHub issue (GitHub issue #49).
+"""The task an Orca item and the one GitHub issue it links share (GitHub issues #49, #70).
 
 An Orca item claims the one issue it links (docs/connectors.md, Orca items) and ingest stores it as
-`items.issue_ref`. The issue belongs on that item's task: ingest files it there and the write API refuses a second
-task for it.
+`items.issue_ref`. The two belong on one task, in any project: ingest files the later one there and the write API
+refuses a second task for the issue.
 """
 import json
 
 SOURCE = "github-issues"
 CLAIM_PREFIX = f"{SOURCE}:"
+# How long a new Orca item stays unfiled for an issue that is not on the board yet: only the issue knows the task's
+# project and epic, and the issues sync brings it later than the Orca sync brings the item.
+ISSUE_WAIT_SECONDS = 45 * 60
 
 # Each issue is one lookup on the partial index. Every linking item gives a row, with or without a live task, so an
 # issue that two items link is seen as such.
@@ -21,6 +24,13 @@ def claimed_issue(it) -> str | None:
     """The external id of the one issue an ingest item claims, or None when it claims none or several."""
     refs = {c for c in it.claims or () if c.startswith(CLAIM_PREFIX)}
     return refs.pop()[len(CLAIM_PREFIX):] if len(refs) == 1 else None
+
+
+def waiting_items(items, *, now) -> set[int]:
+    """The ids of the stored items that wait for their issue. `items` holds every item that is not ignored."""
+    seen = {i["external_id"] for i in items if i["source"] == SOURCE}
+    return {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and i["issue_ref"] not in seen
+            and now - i["created_at"] < ISSUE_WAIT_SECONDS}
 
 
 async def tasks_of_issues(repo, issues) -> dict[str, dict]:

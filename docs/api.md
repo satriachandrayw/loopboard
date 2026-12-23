@@ -140,17 +140,20 @@ key (before the `epic_key` step and before making an `own_task` task) **joins** 
 existing task when every stored claimed item of another source is filed to that one task, none of
 them is `unfiled`, the task is not canceled, is in the item's project and was not made from an item
 of the same source; a partial overlap never joins. Then, on every ingest of the item (changed or
-not), each claimed item that is stored, `unfiled` and in the same project is filed to the item's task
-(`item.filed` event with `claimed_by`); one filed to another task is left there and counted in
-`claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
+not), each claimed item that is stored, `unfiled` and in the task's project (for an Orca item: or in the item's own
+`project_key`) is filed to the item's task (`item.filed` event with `claimed_by`); one filed to another task is left
+there and counted in `claims_elsewhere`; one not stored yet is skipped and filed by a later ingest.
 
-An Orca item that claims exactly one GitHub issue (`github-issues:<owner/repo>#<n>`) **shares one task** with it,
-whichever arrives first (GitHub issue #49). The Worker stores that issue on the item (`issue_ref`; a post without the
-claim clears it, and neither is an event). Right after the task key step, a new or `unfiled` item joins the task its
-issue is on, whatever its other claims are on, and a new or `unfiled` issue joins the item's task, even when it asks for
-its own (`own_task`) or names an epic. It holds only within one project, for a task that is not canceled, and while one
-Orca item names the issue. An item and an issue that already have two tasks keep them (`claims_elsewhere`): merge them
-by hand. The write API refuses a second task for such an issue (409, see
+An Orca item that claims exactly one GitHub issue (`github-issues:<owner/repo>#<n>`) **shares one task** with it, in
+any project and whichever arrives first (GitHub issues #49 and #70). The Worker stores that issue on the item
+(`issue_ref`; a post without the claim clears it, and neither is an event). Right after the task key step, a new or
+`unfiled` item joins the task its issue is on, whatever its other claims are on, and a new or `unfiled` issue joins
+the item's task, even when it asks for its own (`own_task`) or names an epic. The task keeps its project, so an issue
+whose title names another project's epic takes the item there. A new item whose issue is not stored yet stays
+`unfiled`, with no task of its own, until the issue arrives or 45 minutes have passed; auto-filing leaves it alone
+meanwhile. An item that names its task (`task_key`) or epic does not wait. It holds for a task that is not canceled,
+and while one Orca item names the issue. An item and an issue that already have two tasks keep them
+(`claims_elsewhere`): merge them by hand. The write API refuses a second task for such an issue (409, see
 [Filing](#post-apiitemsitem_idfiling)). Deploy the Worker, with its migration, before the connector sends the claim.
 
 While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
@@ -1183,7 +1186,7 @@ source:external_id>`, done_when `The linked work is live.`). `ignored` unlinks t
 the item row. 200, 404 unknown item or epic, 422 invalid.
 
 409 when this would make a second task for a GitHub issue that an Orca item already links (the item's one issue, its
-task live and in the issue's project; see `claims` under [POST /api/ingest](#post-apiingest)): `Orca item helper#1
+task live, in any project; see `claims` under [POST /api/ingest](#post-apiingest)): `Orca item helper#1
 already links issue acme/app#3 and is on task DEMO-2: link the issue to DEMO-2, or take the link off the Orca item
 first`. Creating a task with that issue as its `item_id`, and linking the issue to any other task, are refused the
 same way.

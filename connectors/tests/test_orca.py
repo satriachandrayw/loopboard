@@ -32,11 +32,11 @@ def mapped(r, project="DEMO", workers=()):
     return orca.map_item(r, prefix="helper", human="owner", project=project, worker_ids=list(workers))
 
 
-def collect(tmp_path=None, closed_days=0, run_cli=None, git_remote=None):
+def collect(tmp_path=None, closed_days=0, run_cli=None, git_remote=None, **kw):
     cache = (tmp_path / "cache.json") if tmp_path else None
     return orca.collect(run_cli or orca.replay_runner(FIX), cli="orca", bot="Helper", prefix="helper",
                         human="owner", repos=REPOS, aliases=ALIASES, cache=cache, closed_days=closed_days,
-                        now=NOW, git_remote=git_remote or (lambda path: None))
+                        now=NOW, git_remote=git_remote or (lambda path: None), **kw)
 
 
 def by_id(items):
@@ -296,6 +296,64 @@ def test_an_issue_claim_is_never_cut_by_the_claims_limit():
     prs = [{"kind": "pr", "ref": f"acme/app#{n}"} for n in range(100, 160)]
     claims = claims_of(raw(number=1, links=[*prs, url("acme/app/issues/3")]))["helper#1"]
     assert len(claims) == orca.MAX_CLAIMS and claims[0] == "github-issues:acme/app#3"
+
+
+# --- the task page an item links (loopboard#70) ---
+
+BOARD = "https://lb.example.test/"
+
+
+def page(path, base="https://lb.example.test"):
+    return {"kind": "url", "ref": base + path}
+
+
+def one(*links, board=BOARD, **over):
+    items = collect(run_cli=fake_cli([raw(number=1, links=list(links), **over)]), board=board)
+    return by_id(items)["helper#1"]
+
+
+@pytest.mark.parametrize("path", ["/#/task/OTHER-7", "/#/task/OTHER-7/", "/tasks/OTHER-7"])
+def test_an_item_names_the_one_task_whose_page_it_links(path):
+    it = one(page(path), url("acme/app/issues/3"))
+    assert (it.task_key, it.project_key, it.claims) == ("OTHER-7", "DEMO", ["github-issues:acme/app#3"])
+
+
+def test_the_same_page_linked_twice_is_one_task():
+    assert one(page("/#/task/OTHER-7"), page("/tasks/OTHER-7")).task_key == "OTHER-7"
+
+
+@pytest.mark.parametrize("links", [
+    [page("/#/task/OTHER-7"), page("/#/task/OTHER-8")],
+    [page("/#/task/OTHER-7"), url("acme/app/issues/3"), url("acme/app/issues/4")]])
+def test_an_item_that_links_several_pages_or_issues_names_no_task(links):
+    assert one(url("acme/app"), *links).task_key is None
+
+
+@pytest.mark.parametrize("link", [
+    page("/#/epic/OTHER-E1"), page("/#/task/OTHER-E1"), page("/#/task/"), page("/#/task/OTHER-7x"), page("/"),
+    page("/#/task/OTHER-7", base="https://lb.example.test.evil.test"),
+    page("/#/task/OTHER-7", base="https://tracker.example"),
+    {"kind": "file", "ref": "https://lb.example.test/#/task/OTHER-7"}, {"kind": "url", "ref": None}])
+def test_any_other_link_names_no_task(link):
+    assert one(url("acme/app"), link).task_key is None
+
+
+def test_a_key_in_the_title_wins_over_the_linked_page():
+    it = one(url("acme/app"), page("/#/task/OTHER-7"), title="[DEMO-3] Fix it")
+    assert (it.task_key, it.title) == ("DEMO-3", "Fix it")
+
+
+def test_an_item_with_only_a_task_page_takes_that_tasks_project():
+    d = dispatch(state="completed", settledAt=1799992000000)
+    items = by_id(collect(run_cli=fake_cli([raw(number=1, links=[page("/#/task/SITE-7"), d])]), board=BOARD))
+    assert {k: i.project_key for k, i in items.items()} == {"helper#1": "SITE", "helper#1/ctx_a": "SITE"}
+    # A project outside the repo map may not be on the board, and an unknown one refuses the whole request.
+    it = one(page("/#/task/OTHER-7"))
+    assert (it.task_key, it.project_key) == ("OTHER-7", None)
+
+
+def test_without_the_boards_address_no_page_is_read():
+    assert one(url("acme/app"), page("/#/task/OTHER-7"), board=None).task_key is None
 
 
 @pytest.mark.parametrize("argv", [

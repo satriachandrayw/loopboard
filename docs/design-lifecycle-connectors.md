@@ -124,7 +124,10 @@ workers as `orca:<id>`). For a new or `unfiled` item:
    `Created from orca:<id>`), done when = done-means (or the auto default), owner and waiting_on from
    the item.
 
-On every run, each claimed item that is stored, `unfiled` and in the same project is filed to the
+Since GitHub issue #70 two links come first: the one Loopboard task page the item links, then the one GitHub issue it
+links, in any project ([connectors.md](connectors.md#orca-items)).
+
+On every run, each claimed item that is stored, `unfiled` and in the task's or the item's project is filed to the
 item's task. One filed elsewhere is left there and counted (`claims_elsewhere`) so a task merge can
 be proposed through the existing merge write. A partial overlap does not join.
 

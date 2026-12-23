@@ -22,7 +22,7 @@ from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "src"), os.path.join(HERE, "..")]
-from loopboard import autofile  # noqa: E402
+from loopboard import autofile, issue_links  # noqa: E402
 from loopboard.db import Repo  # noqa: E402
 from tests.fakes.d1 import FakeD1  # noqa: E402
 
@@ -72,7 +72,8 @@ async def main():
     items = q(autofile.ITEMS_SQL)
     epics = q(autofile.EPICS_SQL)
     t0 = time.time()
-    p = autofile.plan(tasks, items, epics, [], mode="auto", max_auto=10 ** 6)
+    p = autofile.plan(tasks, items, epics, [], mode="auto", max_auto=10 ** 6,
+                      waiting=issue_links.waiting_items(items, now=a.now))
     plan_seconds = round(time.time() - t0, 2)
     from loopboard.autofile_match import task_candidate, linked_items
     links = linked_items(items)

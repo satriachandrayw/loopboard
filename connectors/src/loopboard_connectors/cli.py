@@ -534,7 +534,7 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"], answers=o["answers"], chat=o["chat"])
+                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url)
     except SourceError as e:
         _emit({"connector": "orca", "error": _scrub(str(e), token)})
         return 1

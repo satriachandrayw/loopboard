@@ -116,6 +116,20 @@ def own_issues(raws, *, aliases: dict) -> dict:
     return {n: i for n, refs in linked.items() if len(refs) == 1 for i in refs if counts[i] == 1}
 
 
+TASK_PAGE = re.compile(r"/(?:#/task|tasks)/([A-Z][A-Z0-9]{1,9}-[0-9]{1,6})/?")
+
+
+def linked_task(raw, *, board: str | None, aliases: dict) -> str | None:
+    """The key of the one Loopboard task whose page (under `board`, the configured url) the item links (loopboard#70),
+    or None. An item that links several task pages or several issues is an umbrella: it names no task."""
+    if not board:
+        return None
+    base = board.rstrip("/")
+    refs = [link.get("ref") or "" for link in raw.get("links") or [] if link.get("kind") == "url"]
+    keys = {m.group(1) for r in refs if r.startswith(base) and (m := TASK_PAGE.fullmatch(r[len(base):]))}
+    return keys.pop() if len(keys) == 1 and len(issue_refs(raw, aliases=aliases)) <= 1 else None
+
+
 def project_for(raw, *, repos: dict, aliases: dict, worker_repo: Callable[[dict], str | None]):
     """(project key, how): the PRs' repos, else GitHub URL links, else the repo most workers ran in
     (a tie goes to the newest worker); (None, None) when none maps."""
@@ -148,7 +162,7 @@ def decision_codes(raw) -> list[str] | None:
 
 
 def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: list[str],
-             aliases: dict | None = None, issue: str | None = None) -> Item:
+             aliases: dict | None = None, issue: str | None = None, page_task: str | None = None) -> Item:
     status = raw.get("status")
     if status not in STATUS:
         raise SourceError(f"unknown status: {status}")
@@ -176,6 +190,7 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
     if not stamps:
         raise SourceError(f"no timestamps on item {raw.get('number')}")
     epic_key, task_key, title = split_key_prefix(str(raw["title"]))
+    task_key = task_key or page_task  # a [KEY-n] in the title still wins over the linked task page
     issues = [f"github-issues:{issue}"] if issue else []
     claims = (issues + pr_claims(raw, aliases=aliases or {}) + worker_ids)[:MAX_CLAIMS] if project else []
     return Item(
@@ -576,7 +591,8 @@ def asked_codes(asked, *, skip) -> list[dict] | None:
 def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
             route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
-            wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False) -> list[Item]:
+            wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False,
+            board: str | None = None) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
@@ -680,16 +696,21 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             if r.get("status") not in STATUS:
                 raise SourceError(f"unknown status: {r.get('status')}")
             project, _ = project_for(r, repos=repos, aliases=aliases, worker_repo=worker_repo)
+            page_task = linked_task(r, board=board, aliases=aliases)
             # Routing rules read the item's own words and its workers' titles; its workers go with it.
             project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
                                             *(d.get("title") for d in _dispatches(r))])
+            # An item with only a task page takes the task's project, when the repo map knows it (an unknown project
+            # key would get the whole request refused).
+            if project is None and page_task and (k := page_task.rsplit("-", 1)[0]) in repos.values():
+                project = k
             ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d),
                              idle=worker_idle(d))
                   for d in _dispatches(r)] if project else []
             workers += ws
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases,
-                          issue=issues.get(r.get("number")))
+                          issue=issues.get(r.get("number")), page_task=page_task)
             it.own_chat = mine.get(r.get("number"))
             # Every Waiting item, with or without a project: one filed by hand has a task all the same.
             if wait and r.get("status") == "waiting":
