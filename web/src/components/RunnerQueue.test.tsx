@@ -146,6 +146,9 @@ it('test_task_page_loads_the_queue_only_for_a_task_an_agent_or_a_pr_owns', async
 it('test_activity_words_for_the_queue', () => {
   expect(activityText('task.message_queued', { kind: 'send_back', runner: 'orca' })).toBe('Sent back (Orca)')
   expect(activityText('task.message_queued', { kind: 'revise', runner: 'hermes' })).toBe('Asked for revision (Hermes)')
+  // A note to one of Hermes's cards names it; one on a task no agent record holds names no runner (#77).
+  expect(activityText('task.message_queued', { kind: 'comment', runner: 'hermes', target: 'kanban:k_1' })).toBe('Sent to the agent (Hermes)')
+  expect(activityText('task.message_queued', { kind: 'comment', runner: 'hermes', target: 'task:DEMO-41' })).toBe('Sent to the agent')
   expect(activityText('task.message_delivered', {})).toBe('Delivered to the agent')
   expect(activityText('task.message_acted', {})).toBe('Agent acted on it')
 })

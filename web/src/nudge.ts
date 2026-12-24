@@ -23,12 +23,12 @@ const CLOSED = new Set(['done', 'canceled'])
 const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
 // The line under the box: the agent is working; every agent record is closed, so the runner reopens one (state c);
-// no record at all, so Hermes opens a card (the bump box); else where it goes (an agent stopped to wait for the owner
+// no record at all, so an agent finds or starts the work (the bump box); else where it goes (an agent stopped to wait for the owner
 // keeps its record open: state a).
 export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target' | 'unlinked' | 'note' | 'messages'>,
   agent: string, links: Pick<TaskLink, 'source' | 'category'>[]): string {
   if (q.note) return paperHint(q.note, newestNote(q))
-  if (q.unlinked && q.runner) return NUDGE.noCard(runnerName(q.runner))
+  if (q.unlinked && q.runner) return NUDGE.unlinked
   // A quiet run (heartbeat: open but silent for over an hour) is not claimed as working: the hint says where it goes.
   if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
   const open = links.some((l) => AGENT_SOURCES.has(l.source) && !CLOSED.has(l.category))

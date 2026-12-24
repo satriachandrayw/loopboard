@@ -89,6 +89,19 @@ it('test_hint_follows_the_heartbeat', () => {
     .toBe('No agent is working: a nudge reopens Bot\u2019s record.')
 })
 
+it('test_a_waiting_continue_names_hermes_only_when_its_own_card_takes_the_note', () => {
+  stubApi({})
+  const waits = (target: string, unlinked?: true) => {
+    const messages = [{ kind: 'comment', state: 'queued', target }] as TaskMessagesResponse['messages']
+    const { panel } = form({ q: q({ runner: 'hermes', target, messages, ...(unlinked ? { unlinked } : {}) }), offerContinue: true })
+    const label = within(panel).getByRole('button').textContent
+    cleanup()
+    return label
+  }
+  expect(waits('kanban:k_1')).toBe('Queued, waiting for Hermes')
+  expect(waits('task:DEMO-41', true)).toBe('Queued, waiting for an agent')
+})
+
 it('test_send_button_carries_the_send_icon', () => {
   stubApi({})
   const { panel } = form()

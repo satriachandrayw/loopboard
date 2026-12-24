@@ -21,7 +21,10 @@ it('test_each_kind_has_its_sign_in_the_words_in_use', () => {
     [t('todo', { stalled: true }), 'stalled', 'Stalled'],
     [t('todo', beat('working', 2 * 3600)), 'quiet', 'Quiet 2 h · Coder'],
     [t('todo', beat('working', 60)), 'working', 'Working · Coder'],
-    [t('todo', queued), 'note', 'Queued for Hermes'],
+    [t('todo', queued), 'note', 'Note queued'], // no card or ask of Hermes: no runner is named (#77)
+    [t('todo', { ...queued, links_summary: { kanban: { count: 1, state: 'todo' } } }), 'note', 'Queued for Hermes'],
+    [t('todo', { ...queued, links_summary: { 'hermes-asks': { count: 1, state: 'todo' } } }), 'note', 'Queued for Hermes'],
+    [t('todo', { note: { ...queued.note, runner: 'orca' } }), 'note', 'Queued for Orca'],
     [t('todo', delivered), 'note', 'Delivered to Coder · 6m'],
     [t('todo', booked), 'waiting', 'Waiting: the nightly build'],
     [t('in_progress', beat('not_working', 600)), 'not_working', 'Not working · Coder'],

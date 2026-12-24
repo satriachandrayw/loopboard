@@ -1,3 +1,4 @@
+import { toTaskItself } from './runnerQueueCopy'
 import type { LinkSummary } from './types'
 
 const OPEN = new Set(['backlog', 'todo', 'in_progress', 'blocked', 'review'])
@@ -183,6 +184,7 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
       const runner = str(p.runner)
       if (runner === 'paperclip' && p.kind === 'comment') return 'Note to Paperclip'
       if (runner === 'paperclip' && p.kind === 'answer') return 'Answer queued for Paperclip'
+      if (toTaskItself(p.target)) return sent // no runner holds the task: none is named (issue #77)
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }
     case 'task.message_delivered': return str(p.link) ? 'Sent to Paperclip' : 'Delivered to the agent'

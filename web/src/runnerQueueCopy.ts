@@ -54,7 +54,9 @@ export const NUDGE = {
   notWorking: (agent: string) => `No agent is working: a nudge reopens ${agent}\u2019s record.`,
   off: QUEUE.refused.nudge_off,
   // The bump box (issue #30): a task with no agent record, a stalled one, and an agent no runner reaches.
-  noCard: (runner: string) => `No card yet: ${runner} opens one for this task when it reads this. Shows Delivered, then Acted.`,
+  // Its note goes to whoever takes notes on unowned work, which differs by setup (issue #77): no name and no card.
+  unlinked: 'An agent finds who has this work, or starts it, and replies here. Shows Delivered, then Acted.',
+  unlinkedRunner: 'an agent',
   continueNote: 'Carry on with this task. If something blocks you, tell me what you need.',
   continue: 'Continue',
   queuedFor: (runner: string) => `Queued, waiting for ${runner}`,
@@ -97,8 +99,7 @@ export const ACTIONS = {
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
   noAgent: 'No agent is named on this task, so there is no one to send it to.',
   closed: 'This task is closed, so there is nothing to send its agent.',
-  noCard: (agent: string, runner: string) =>
-    `${agent} has no card yet. A nudge makes ${runner} open one; Ask to validate works once the card is there.`,
+  unlinked: 'Ask to validate works once an agent\u2019s work is linked to this task. Until then, send a nudge.',
   validateQueued: (agent: string) => `Asked to validate. Waiting for ${agent} to pick it up.`,
   linkedConfirm: 'Links stop moving this task once you confirm it.',
   keepOpen: 'Keep it open',
@@ -113,8 +114,6 @@ export const ACTIONS = {
   noteOptional: 'Note for the agent (optional)',
 }
 
-// A runner-queue target as the page names it: a task with no agent record (`task:<KEY>`) is a card Hermes opens.
-export const NEW_CARD = 'new card'
-export function targetName(target: string): string {
-  return target.startsWith('task:') ? NEW_CARD : target
-}
+// A note on a task with no agent record is sent to the task itself (`task:<KEY>`), not to one runner's card or item.
+export const toTaskItself = (target: unknown): boolean => typeof target === 'string' && target.startsWith('task:')
+export const UNLINKED_GOES = 'Goes to an agent that finds who has this work, or starts it'

@@ -1,5 +1,5 @@
 // The bump box (issue #30, slice 2): with the Worker switch BUMP_AGENTS on, every open task that waits on an agent
-// offers the nudge: a task with no agent record goes to Hermes as a new card, a stalled one opens on a filled-in
+// offers the nudge: a task with no agent record says an agent finds or starts the work (issue #77), a stalled one opens on a filled-in
 // Continue, and an agent no runner reaches shows Nudge disabled with why and where the work stands at its source
 // (loopboard#55: the reason sits under the actions panel's row).
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -19,7 +19,7 @@ beforeEach(() => { clearToken(); resetNudgeFlag(); resetAnswerFlag(); mockWidth(
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetNudgeFlag(); resetAnswerFlag() })
 
 const CONTINUE = 'Carry on with this task. If something blocks you, tell me what you need.'
-const NO_CARD = 'No card yet: Hermes opens one for this task when it reads this. Shows Delivered, then Acted.'
+const UNLINKED = 'An agent finds who has this work, or starts it, and replies here. Shows Delivered, then Acted.'
 
 const link = (id: number, source: string, title: string, category: string, extra: Record<string, unknown> = {}) => ({
   id, ref: `${source}:${id}`, source, external_id: String(id), title, url: `https://x.test/${id}`, status_category: category,
@@ -49,17 +49,18 @@ const nudgeOff = async (panel: HTMLElement) =>
   waitFor(() => expect(within(panel).getByRole('button', { name: 'Nudge' }).matches(':disabled')).toBe(true))
 const textbox = (box: HTMLElement) => within(box).getByRole('textbox') as HTMLTextAreaElement
 
-it('test_a_task_with_no_record_shows_the_box_to_hermes', async () => {
+it('test_a_task_with_no_record_says_an_agent_finds_or_starts_the_work', async () => {
   stubApi(routes(task(), unlinked()))
   render(<TaskDetail taskKey="DEMO-41" />)
   const box = await openNudge('Builder')
-  expect(hint(box)).toBe(NO_CARD)
+  expect(hint(box)).toBe(UNLINKED)
   expect(textbox(box).value).toBe('')
   expect(within(box).getByRole('button', { name: 'Send' })).toBeTruthy()
-  // the task's other actions need a runner record: Ask to validate waits for the card, and says so
+  // the task's other actions need a runner record: Ask to validate waits for a link, and says so
   const panel = await actionsPanel()
   expect(within(panel).getByRole('button', { name: 'Ask to validate' }).matches(':disabled')).toBe(true)
-  expect(why(panel)).toBe(ACTIONS.noCard('Builder', 'Hermes'))
+  expect(why(panel)).toBe(ACTIONS.unlinked)
+  expect(panel.textContent).not.toMatch(/Hermes|\bcard\b/)
 })
 
 it('test_a_stalled_task_opens_on_continue', async () => {
@@ -87,7 +88,7 @@ it('test_continue_is_disabled_while_one_waits_but_a_typed_note_still_sends', asy
   render(<TaskDetail taskKey="DEMO-41" />)
   const box = await openNudge('Builder')
   expect(textbox(box).value).toBe('')
-  const wait = within(box).getByRole('button', { name: 'Queued, waiting for Hermes' }) as HTMLButtonElement
+  const wait = within(box).getByRole('button', { name: 'Queued, waiting for an agent' }) as HTMLButtonElement
   expect(wait.disabled).toBe(true)
   // its long label may wrap rather than squeeze the text box on a phone (taskDetail.css `.nudge-send.nudge-wait`)
   expect(wait.classList.contains('nudge-wait')).toBe(true)
@@ -158,7 +159,7 @@ it('test_an_unknown_agent_shows_the_box_disabled', async () => {
   expect(box.querySelector('.ta-source')!.textContent).toBe('GitHub issue acme/app#9: Needs triage. Last change synced 2 minutes ago.')
 })
 
-it('test_the_activity_names_a_new_card_not_the_raw_target', async () => {
+it('test_the_activity_says_what_happens_to_the_note_not_the_raw_target', async () => {
   const row = { type: 'event', id: 2, at: 20, actor: 'owner@example.com', via: 'api', kind: 'task.message_queued',
     payload: { kind: 'comment', message: 9, runner: 'hermes', target: 'task:DEMO-41' },
     message: { kind: 'comment', text: CONTINUE, runner: 'hermes', delivered_at: null, acted_at: null, reply: null } }
@@ -167,7 +168,7 @@ it('test_the_activity_names_a_new_card_not_the_raw_target', async () => {
   const act = await screen.findByRole('region', { name: 'Activity' })
   await waitFor(() => expect(act.querySelector('[data-id="e2"]')).toBeTruthy())
   await userEvent.click(act.querySelector('[data-id="e2"] .act-line') as HTMLElement)
-  expect(act.textContent).toContain('Goes to Hermes (new card)')
+  expect(act.textContent).toContain('Goes to an agent that finds who has this work, or starts it')
   expect(act.textContent).not.toContain('task:DEMO-41')
 })
 

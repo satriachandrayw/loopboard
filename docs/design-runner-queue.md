@@ -61,7 +61,7 @@ that does not know the kind reads it as a send-back. The runner change ships fir
 
 An agent's done on a task with no live link waits for the owner to confirm it. The Confirm card says "Press
 Confirm done, or tell your agent what is missing", so the same nudge box sits under it: with a runner record the
-note takes the nudge path; with none, the bump box's (Hermes opens a `[KEY]` card for the task); where no runner
+note takes the nudge path; with none, the bump box's (an agent finds who has the work, or starts it); where no runner
 carries a note (a Paperclip agent, an agent no runner takes), the box shows disabled and the card's line says where
 to tell the agent instead. The box asks what is missing and never offers Continue. Sending the note moves the task
 back to in progress, waiting on its agent, so it leaves Needs you until the agent reports done again; once the

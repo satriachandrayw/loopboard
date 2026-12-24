@@ -18,7 +18,7 @@ const KINDS: [string, Record<string, unknown>, string | null][] = [
   ['review', { summary: 'Needs you', waiting_on: 'human:owner', waits_on_you: true }, 'On you'],
   ['todo', { summary: 'Agent working', agent_state: { state: 'working', agent: 'coder', beat_at: NOW - 60, note: null } }, 'Working · Coder'],
   ['todo', { summary: 'Scheduled wait', wait: { what: 'the nightly build', until: NOW + 3600, event: null, state: 'booked' } }, 'Waiting: the nightly build'],
-  ['todo', { summary: 'Note queued', note: { state: 'queued', runner: 'hermes', at: NOW - 30 } }, 'Queued for Hermes'],
+  ['todo', { summary: 'Note queued', note: { state: 'queued', runner: 'hermes', at: NOW - 30 } }, 'Note queued'],
   ['todo', { summary: 'Note delivered', note: { state: 'delivered', runner: 'hermes', at: NOW - 360 } }, 'Delivered to Coder · 6m'],
   // the agent's done with no link deciding it: Review, waiting on him (the epic read on a seeded board)
   ['review', { summary: 'Done, to confirm', flags: ['awaiting_confirmation'], waiting_on: 'human:owner', waits_on_you: true }, 'awaiting your confirmation'],
@@ -105,7 +105,7 @@ it('test_the_board_card_says_the_same_thing_once', () => {
   expect(card(3)).toEqual({ ...none, next: 'Coder is working on it', marker: 'Working' })
   expect(card(4)).toEqual({ ...none, next: expect.stringMatching(/^Waiting: the nightly build · next check/), marker: 'Waiting' })
   // a message of his in flight is the Next line, in the epic row's words
-  expect(card(5)).toEqual({ ...none, next: 'Queued for Hermes', sign: 'Queued for Hermes' })
+  expect(card(5)).toEqual({ ...none, next: 'Note queued', sign: 'Note queued' })
   expect(card(6)).toEqual({ ...none, next: 'Delivered to Coder · 6m', sign: 'Delivered to Coder · 6m' })
   expect(card(7)).toEqual({ ...none, next: 'You confirm it is done', you: 'needs you' })
 })

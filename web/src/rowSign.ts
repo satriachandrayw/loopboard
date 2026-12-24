@@ -100,7 +100,9 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
       return { kind: 'note', text: 'Note waited over a day', look: 'marker', tone: 'note-queued', title: 'Open the task to see what became of it' }
     }
     if (n.state === 'queued') {
-      return { kind: 'note', text: `Queued for ${runner}`, look: 'marker', tone: 'note-queued', title: 'Nudge: waiting to be delivered' }
+      // Hermes holds no card or ask of this task, so the note went to the task itself (issue #77): no runner is named.
+      const unlinked = n.runner === 'hermes' && !t.links_summary?.kanban && !t.links_summary?.['hermes-asks']
+      return { kind: 'note', text: unlinked ? 'Note queued' : `Queued for ${runner}`, look: 'marker', tone: 'note-queued', title: 'Nudge: waiting to be delivered' }
     }
     const age = ageSince(n.at, now)
     if (n.runner === PAPERCLIP) {

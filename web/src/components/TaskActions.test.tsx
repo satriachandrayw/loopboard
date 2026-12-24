@@ -120,13 +120,13 @@ it('test_disabled_actions_say_why_in_plain_words', async () => {
   await userEvent.click(within(p).getByRole('button', { name: 'More' }))
   expect(reasons(p)).toEqual([ACTIONS.noAgent])
   r.unmount()
-  // No card yet: Ask to validate waits for the card Hermes opens on the first nudge.
+  // No agent record yet: Ask to validate waits until an agent's work is linked.
   stubApi(routes(CONFIRMING, queue({ target: 'task:DEMO-41', unlinked: true, agent: 'coder' })))
   render(<TaskDetail taskKey="DEMO-41" />)
   const c = await ready('Confirm done')
-  expect(c.querySelector('.ta-hint')!.textContent).toMatch(/^No card yet: Hermes opens one/) // where a nudge goes
+  expect(c.querySelector('.ta-hint')!.textContent).toMatch(/^An agent finds who has this work, or starts it/) // where a nudge goes
   await userEvent.click(within(c).getByRole('button', { name: 'More' }))
-  expect(reasons(c)).toEqual([ACTIONS.noCard('Coder', 'Hermes')])
+  expect(reasons(c)).toEqual([ACTIONS.unlinked])
   expect(c.querySelector('.ta-hint')).toBeNull() // the reason says it now: the page says it once
   // No reason or hint names a record id.
   expect(c.textContent).not.toMatch(/kanban:|task:DEMO|k_1/)

@@ -7,7 +7,7 @@ import { actorName, describeActivity, personName, rewriteOf, runnerName } from '
 import { answerNotSent, answerNotSentShort, isCardAnswerRow } from './cardAnswer'
 import { isNudge } from './nudge'
 import { notSent, notSentShort, PAPERCLIP } from './paperNote'
-import { QUEUE, targetName } from './runnerQueueCopy'
+import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
 import type { ActivityRow, TaskLink } from './types'
 
 export interface RowLine {
@@ -91,10 +91,10 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   }
   // Only a human may send one, so the queued row is always the owner's. Opened, it says where it went and, until the
   // agent acted, what it waits for (the delivered and acted rows follow it in the log).
-  // A task with no agent record is nudged as itself (`task:<KEY>`): Hermes opens a card for it, so it reads "new card".
-  // Where it went in plain words: the runner, and `new card` when it opens one; never the record's id (loopboard#55).
+  // Where it went in plain words: the runner, or for a task with no agent record what happens to the note (issue #77);
+  // never the record's id (loopboard#55).
   const target = said(p.target)
-  const goes = target ? `Goes to ${runner}${targetName(target) !== target ? ` (${targetName(target)})` : ''}` : null
+  const goes = toTaskItself(target) ? UNLINKED_GOES : target ? `Goes to ${runner}` : null
   const waits = m.acted_at ? null : m.not_sent_reason ? `Not sent: ${notSent(m.not_sent_reason)}`
     : m.runner === PAPERCLIP && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }

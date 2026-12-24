@@ -80,10 +80,9 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const canSend = !!q?.can_send
   const kinds = q && canSend ? queueKinds(q) : []
   const review = q && canSend ? q.review : null
-  // A task nobody has taken (loopboard#64) can still be started from here: the queue names who would open its card.
+  // A task nobody has taken (loopboard#64) can still be started from here: an agent finds who has it, or starts it.
   const agentTask = !closed && (!!t.waiting_on?.startsWith('agent:') || !!t.not_started)
   const named = agent !== NOBODY
-  const runner = q?.runner ? (QUEUE.runner[q.runner] ?? q.runner) : null
 
   // The nudge: shown on the old page while the switch is on, for a task an agent owns (or one waiting for his
   // Confirm done with the bump box on); disabled with why when nothing carries a note.
@@ -107,7 +106,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   } else if (shown && q.note) {
     validate.why = PAPER.onlyNotes
   } else {
-    validate.why = q && !canSend ? QUEUE.forbidden : q?.unlinked && runner ? ACTIONS.noCard(agent, runner)
+    validate.why = q && !canSend ? QUEUE.forbidden : q?.unlinked ? ACTIONS.unlinked
       : q?.tracked_only ? QUEUE.refused.tracked_only : !hasAgent ? ACTIONS.noAgent : closed ? ACTIONS.closed
       : NUDGE.unknown(agent)
   }
