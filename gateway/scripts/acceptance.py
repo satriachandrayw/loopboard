@@ -62,9 +62,16 @@ class Local:
         self.configs.append(path)
 
     def sql(self, part: str, name: str, text: str) -> list[dict]:
-        out = subprocess.run(["npx", "wrangler", "d1", "execute", name, "--local", "--json", "-c", LOCAL, "--persist-to", str(self.tmp / part),
-                              "--command", text], cwd=ROOT / part, env=self.env, capture_output=True, text=True, check=True).stdout
-        return json.loads(out[out.index("["):])[0]["results"]
+        # The command line opens the file that the running Worker has open, and rarely fails at it. Only a read is tried again.
+        tries = 3 if text.lstrip().lower().startswith("select") else 1
+        for n in range(1, tries + 1):
+            r = subprocess.run(["npx", "wrangler", "d1", "execute", name, "--local", "--json", "-c", LOCAL, "--persist-to", str(self.tmp / part),
+                                "--command", text], cwd=ROOT / part, env=self.env, capture_output=True, text=True)
+            if r.returncode == 0:
+                return json.loads(r.stdout[r.stdout.index("["):])[0]["results"]
+            print(f"     reading the local database failed (try {n}): {r.stdout[-300:]} {r.stderr[-300:]}", flush=True)
+            time.sleep(2)
+        raise SystemExit("FAIL the local database cannot be read or written")
 
     def migrate(self, part: str, name: str) -> None:
         subprocess.run(["npx", "wrangler", "d1", "migrations", "apply", name, "--local", "-c", LOCAL, "--persist-to", str(self.tmp / part)],
