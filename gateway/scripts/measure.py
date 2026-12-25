@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -26,8 +27,15 @@ def iso(t: float) -> str:
 def ask(path: str, body=None, key=None) -> tuple[dict, int]:
     req = urllib.request.Request(GATE + path, method="POST", data=json.dumps(body or {}).encode(), headers={
         "User-Agent": "loopboard-measure/1", "Content-Type": "application/json", "X-Kit-Later": "1", **({"Authorization": f"Bearer {key}"} if key else {})})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return json.loads(r.read()), int(r.headers["X-Rows-Written"])
+    for n in range(6):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return json.loads(r.read()), int(r.headers["X-Rows-Written"])
+        except urllib.error.HTTPError as e:  # wrangler dev loads a Worker again when a file beside it changes
+            if e.code != 500 or n == 5:
+                raise
+            time.sleep(5)
+    raise AssertionError
 
 
 class Source:
