@@ -436,6 +436,75 @@ def test_nonzero_exit_is_source_error(monkeypatch):
         orca.run_cli_subprocess(["orca", "repo", "list", "--json"])
 
 
+# --- a worker Orca no longer has (`dispatch_not_found`) ---
+
+def orca_process(monkeypatch, items, shows):
+    """The Orca CLI as a process: `shows[ref]` is a worker's repo id, or the (exit code, stdout) it fails with."""
+    class P:
+        def __init__(self, returncode, stdout):
+            self.returncode, self.stdout = returncode, stdout
+
+    def fake_run(argv, **kw):
+        if argv[1:3] == ["bot", "item"]:
+            return P(0, json.dumps({"ok": True, "result": {"items": items, "nextCursor": None}}))
+        if argv[1:3] == ["repo", "list"]:
+            return P(0, (FIX / "repos.json").read_text())
+        answer = shows[argv[4]]
+        if isinstance(answer, tuple):
+            return P(*answer)
+        return P(0, json.dumps({"ok": True, "result": {"workspace": f"{answer}::/x", "liveness": "live",
+                                                       "activity": "idle", "lastActivity": "just now"}}))
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return orca.run_cli_subprocess
+
+
+def failed(code):
+    return 1, json.dumps({"ok": False, "error": {"code": code, "message": "x"}})
+
+
+GONE = failed("dispatch_not_found")
+
+
+def missing(ref):
+    """A dropped worker as `bot item list` shows it: only its id is left."""
+    return dispatch(ref, state="missing", agent=None, title=None, started=None)
+
+
+def test_a_gone_worker_does_not_stop_the_sync(monkeypatch, tmp_path):
+    items = [raw(number=1, status="in_progress", links=[dispatch("ctx_gone"), dispatch("ctx_here")]),
+             raw(number=2, links=[missing("ctx_old")])]
+    run = orca_process(monkeypatch, items, {"ctx_gone": GONE, "ctx_here": "repo-1", "ctx_old": GONE})
+    got = by_id(collect(tmp_path, run_cli=run, beat=True))
+    assert got["helper#1"].project_key == "DEMO" and got["helper#1"].beat_at
+    assert got["helper#1/ctx_here"].beat_at and got["helper#1/ctx_here"].beat_idle
+    assert got["helper#1/ctx_gone"].beat_at is None and got["helper#1/ctx_gone"].beat_idle is None
+    assert got["helper#2"].project_key is None
+
+
+def test_a_gone_worker_is_not_cached_as_having_no_repo(monkeypatch, tmp_path):
+    items = [raw(links=[dispatch("ctx_a", state="completed")])]
+    assert collect(tmp_path, run_cli=orca_process(monkeypatch, items, {"ctx_a": GONE}))[-1].project_key is None
+    got = collect(tmp_path, run_cli=orca_process(monkeypatch, items, {"ctx_a": "repo-1"}))
+    assert got[-1].project_key == "DEMO"
+    # Once its repo is known, the worker going away does not move the item.
+    got = collect(tmp_path, run_cli=orca_process(monkeypatch, items, {"ctx_a": GONE}))
+    assert got[-1].project_key == "DEMO"
+
+
+def test_a_worker_orca_dropped_keeps_its_stored_record(monkeypatch):
+    items = [raw(links=[{"kind": "pr", "ref": "acme/app#7"}, missing("ctx_old"), dispatch("ctx_b", state="completed")])]
+    got = by_id(collect(run_cli=orca_process(monkeypatch, items, {}), beat=True))
+    assert set(got) == {"helper#9", "helper#9/ctx_b"}  # an empty record would overwrite its title and state
+    assert "orca:helper#9/ctx_old" in got["helper#9"].claims
+
+
+@pytest.mark.parametrize("answer", [failed("runtime_unavailable"), (1, ""), (1, "not json"), (1, "[]"), (0, "not json")])
+def test_any_other_worker_show_failure_ends_the_sync(monkeypatch, answer):
+    run = orca_process(monkeypatch, [raw(links=[dispatch("ctx_a")])], {"ctx_a": answer})
+    with pytest.raises(SourceError, match="orca exited 1|orca returned invalid JSON"):
+        collect(run_cli=run, beat=True)
+
+
 def test_envelope_not_ok_is_source_error():
     run = lambda argv: json.dumps({"ok": False, "error": {"code": "bot_not_found", "message": "x"}})  # noqa: E731
     with pytest.raises(SourceError, match="orca error: bot_not_found"):

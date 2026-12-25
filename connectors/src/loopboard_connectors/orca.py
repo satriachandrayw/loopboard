@@ -362,15 +362,25 @@ def repo_name(rec: dict, *, git_remote) -> str | None:
     return None
 
 
+class DispatchNotFound(SourceError):
+    """Orca no longer has the asked worker dispatch (`dispatch_not_found`). Any other Orca error is a plain
+    SourceError, so an Orca that is down never reads as "no workers"."""
+
+
+def _error_code(d) -> str | None:
+    err = d.get("error") if isinstance(d, dict) else None
+    code = err.get("code") if isinstance(err, dict) else err
+    return code if isinstance(code, str) else None
+
+
 def _envelope(out: str):
     try:
         d = json.loads(out)
     except (TypeError, ValueError):
         raise SourceError("orca returned invalid JSON") from None
     if not isinstance(d, dict) or not d.get("ok"):
-        err = d.get("error") if isinstance(d, dict) else None
-        code = err.get("code") if isinstance(err, dict) else err
-        raise SourceError(f"orca error: {code or 'unknown'}")
+        code = _error_code(d)
+        raise (DispatchNotFound if code == "dispatch_not_found" else SourceError)(f"orca error: {code or 'unknown'}")
     return d.get("result")
 
 
@@ -654,8 +664,12 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         return autos
 
     def worker_show(ref: str):
+        """The dispatch's worker-show, or None when Orca no longer has it (any other failure ends the sync)."""
         if ref not in shown:
-            shown[ref] = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
+            try:
+                shown[ref] = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
+            except DispatchNotFound:
+                shown[ref] = None
         return shown[ref]
 
     def worker_beat(d: dict) -> int | None:
@@ -679,6 +693,8 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             return None
         if ref not in seen:
             res = worker_show(ref)
+            if res is None:
+                return None  # gone: no vote, and not cached as "no repo", which could move the item for good
             ws = (res or {}).get("workspace") or "" if isinstance(res, dict) else ""
             seen[ref] = ws.split("::", 1)[0] or None
         if seen[ref] is None:
@@ -707,7 +723,10 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d),
                              idle=worker_idle(d))
                   for d in _dispatches(r)] if project else []
-            workers += ws
+            # The item still claims a worker Orca dropped, but its record is not sent: the list has only its id left,
+            # which would overwrite the title, agent and state the board already holds.
+            gone = {f"{prefix}#{r['number']}/{d['ref']}" for d in _dispatches(r) if d.get("state") == "missing"}
+            workers += [w for w in ws if w.external_id not in gone]
             it = map_item(r, prefix=prefix, human=human, project=project,
                           worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases,
                           issue=issues.get(r.get("number")), page_task=page_task)
@@ -777,7 +796,11 @@ def run_cli_subprocess(argv: list[str], *, exclude=()) -> str:
     except (OSError, subprocess.SubprocessError):
         raise SourceError("cannot run orca") from None
     if p.returncode != 0:
-        raise SourceError(f"orca exited {p.returncode}")
+        try:
+            code = _error_code(json.loads(p.stdout))
+        except (TypeError, ValueError):
+            code = None
+        raise (DispatchNotFound if code == "dispatch_not_found" else SourceError)(f"orca exited {p.returncode}")
     return p.stdout
 
 

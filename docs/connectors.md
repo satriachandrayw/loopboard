@@ -567,6 +567,11 @@ no project and stays in Unfiled with no task (its workers are not sent); items a
 their chat siblings. A worker's repo comes from `worker-show` (its workspace's Orca repo id), then
 the repo's recorded remote identity, its upstream, or its folder's `origin` remote.
 
+A worker Orca no longer has (`worker-show` answers `dispatch_not_found`) does not stop the sync: it gives no beat,
+idle state or repo, and that is never cached. When the item list shows it as `missing`, with only its id left, the
+item still claims it but its own record is not sent, so the board keeps the title and state it had. Any other Orca
+failure still fails the whole sync.
+
 A closed item is sent until `closed_days` after it closed; `--closed-days 0` sends every item (the
 first import).
 
