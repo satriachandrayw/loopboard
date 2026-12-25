@@ -37,6 +37,9 @@ class _Stmt:
         self.args = ()
 
     def bind(self, *args):
+        for a in args:  # past this a number reaches D1 as a BigInt, which it refuses
+            if isinstance(a, int) and abs(a) > 2**53 - 1:
+                raise TypeError(f"D1_TYPE_ERROR: Type 'bigint' not supported for value '{a}'")
         s = _Stmt(self._db, self.sql)
         s.args = tuple(None if a is jsnull else a for a in args)  # D1 maps JS null to SQL NULL
         return s

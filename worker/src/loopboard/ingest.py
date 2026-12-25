@@ -257,7 +257,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         stored = state.get(it.external_id)
         if newest_with is not None and stored is not None:
             ts = max(ts, stored["last_activity_at"])
-        upto = ts if newest_with is None else 2**53  # the row may have moved since: these items are the newest anyway
+        upto = ts if newest_with is None else 2**40  # the row may have moved since: these items are the newest anyway
         if stored is None and it.closed_ask_without_project:
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
