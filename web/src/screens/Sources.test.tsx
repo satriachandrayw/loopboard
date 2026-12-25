@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from '../App'
 import { nowSeconds } from '../format'
-import { board, epicCard, mockMatchMedia, mockWidth, PROJECTS, stubApi, taskView, tasksBoard } from '../test/api'
+import { board, epicCard, mockMatchMedia, mockWidth, posts, PROJECTS, stubApi, taskView, tasksBoard } from '../test/api'
 import { clearToken } from '../token'
 
 const now = nowSeconds()
@@ -91,4 +91,79 @@ it('test_the_sources_page_lists_every_source_with_its_state_and_skipped_records'
   fireEvent.click(main.getByRole('button', { name: 'Show all 6' }))
   expect(main.getByText('worker w4')).toBeTruthy()
   expect(main.getByText('and 2 more, not listed')).toBeTruthy()
+})
+
+// --- what waits at the gateway ---
+const aside = (n: number, extra: Record<string, unknown> = {}) => ({
+  id: `m${n}`, record: `R-${n}`, type: 'record.changed', title: `Record ${n}`, reason: 'record.state is missing', by: 'gateway', at: now - 600, ...extra })
+const gate = (name: string, extra: Record<string, unknown> = {}) => ({
+  name, label: name, every_minutes: 5, switched_on: true, waiting: 0, waiting_since: null, set_aside_total: 0, set_aside: [], ...extra })
+const page = async (gateway: unknown, more: Record<string, unknown> = {}) => {
+  const f = stubApi({ ...routes, '/api/sources': { sources: [run('kanban', 'good'), run('my-tracker', 'good')] }, '/api/ingest/gateway': gateway, ...more })
+  window.location.hash = '#/sources'
+  render(<App />)
+  const main = within(await screen.findByRole('main'))
+  await main.findByRole('heading', { name: 'Kanban' })
+  return { f, main }
+}
+
+it('test_without_a_gateway_the_page_is_as_it_was', async () => {
+  for (const gateway of [{ connected: false, sources: [] }, { connected: true, answers: true, sources: [gate('kanban'), gate('my-tracker')] }]) {
+    const { main } = await page(gateway)
+    await new Promise((done) => setTimeout(done, 20))
+    expect(document.querySelector('.src-gate, .src-off-line')).toBeNull()
+    expect(main.queryAllByRole('button')).toEqual([])
+    cleanup()
+  }
+})
+
+it('test_set_aside_records_show_their_reason_and_try_again', async () => {
+  let left = [aside(1), aside(2), aside(3), aside(4)]
+  const { f, main } = await page(() => ({ connected: true, answers: true, sources: [gate('my-tracker', { set_aside_total: left.length, set_aside: left })] }), {
+    'POST /api/ingest/gateway/my-tracker/retry': () => { left = left.slice(1); return { state: 'used', reason: null } } })
+  expect(await main.findByText('4 records set aside')).toBeTruthy()
+  expect(main.getAllByRole('heading', { level: 2 })[0].textContent).toBe('My tracker')
+  expect(main.getAllByText('record.state is missing')).toHaveLength(3)
+  fireEvent.click(main.getByRole('button', { name: 'Show all 4' }))
+  fireEvent.click(main.getByRole('button', { name: 'Try again: Record 1' }))
+  expect(await main.findByText('3 records set aside')).toBeTruthy()
+  expect(posts(f)).toEqual([{ url: '/api/ingest/gateway/my-tracker/retry', body: { id: 'm1' } }])
+})
+
+it('test_try_again_says_when_it_did_not_help', async () => {
+  const { main } = await page({ connected: true, answers: true, sources: [gate('kanban', { set_aside_total: 1, set_aside: [aside(1)] })] }, {
+    'POST /api/ingest/gateway/kanban/retry': { state: 'aside', reason: 'x' } })
+  fireEvent.click(await main.findByRole('button', { name: 'Try again: Record 1' }))
+  expect((await main.findByRole('status')).textContent).toBe('Tried again. It still can’t be used.')
+})
+
+it('test_a_held_listing_can_be_let_through_or_dropped', async () => {
+  for (const [button, action] of [['Close 12 records', 'close'], ['Keep them open', 'keep']]) {
+    let held: unknown = { code: 'c1', at: now - 60, records: 12, open_records: 40, ids: Array.from({ length: 12 }, (_, n) => `R-${n}`) }
+    const { f, main } = await page(() => ({ connected: true, answers: true, sources: [gate('kanban', held ? { held } : {})] }), {
+      'POST /api/ingest/gateway/kanban/held': () => { held = undefined; return { closed: 12 } } })
+    expect(await main.findByText('12 of 40 open records missing at the source')).toBeTruthy()
+    fireEvent.click(main.getByRole('button', { name: button }))
+    await waitFor(() => expect(main.queryByText(/missing at the source/)).toBeNull())
+    expect(posts(f)).toEqual([{ url: '/api/ingest/gateway/kanban/held', body: { code: 'c1', action } }])
+    cleanup()
+  }
+})
+
+it('test_a_held_listing_that_changed_says_so', async () => {
+  const { main } = await page({ connected: true, answers: true, sources: [gate('kanban', { held: { code: 'c1', at: now, records: 3, open_records: 9, ids: ['a', 'b', 'c'] } })] }, {
+    'POST /api/ingest/gateway/kanban/held': () => new Response(JSON.stringify({ detail: 'changed' }), { status: 409 }) })
+  fireEvent.click(await main.findByRole('button', { name: 'Close 3 records' }))
+  expect((await main.findByRole('alert')).textContent).toMatch(/^Nothing was closed: the list changed/)
+})
+
+it('test_the_page_says_when_changes_wait_and_when_the_gateway_is_away', async () => {
+  const { main } = await page({ connected: true, answers: true, sources: [
+    gate('kanban', { waiting: 3, waiting_since: now - 1200 }), gate('my-tracker', { waiting: 1, waiting_since: now - 30 }), gate('new-one', { switched_on: false })] })
+  expect(await main.findByText(/^3 changes not on the board yet, the oldest since /)).toBeTruthy()
+  expect(main.queryByText(/^1 change not/)).toBeNull()
+  expect(main.getByRole('heading', { name: 'New one' }).closest('li')?.getAttribute('data-state')).toBe('off')
+  cleanup()
+  const away = await page({ connected: true, answers: false, sources: [] })
+  expect(await away.main.findByText(/^The gateway does not answer right now/)).toBeTruthy()
 })

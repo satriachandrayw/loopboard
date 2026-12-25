@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import SourceGateway from '../components/SourceGateway'
 import TokenPrompt from '../components/TokenPrompt'
 import { formatAge, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { exactTime, sinceTime, sourceName, SOURCES_REFRESH_MS } from '../sources'
 import { useApi } from '../useApi'
-import type { Source, SourceState } from '../types'
+import type { GatewayOverview, GatewaySource, Source, SourceState } from '../types'
 
 const STATE: Record<SourceState, string> = {
   quiet: 'Quiet', partly_good: 'Partly good', good: 'Good', unknown: 'No report yet', off: 'Switched off',
@@ -51,7 +52,20 @@ function SkippedList({ s }: { s: Source }) {
   )
 }
 
-function Row({ s, now }: { s: Source; now: number }) {
+const asks = (g?: GatewaySource) => !!g && (g.set_aside_total > 0 || !!g.held)
+
+// Each source once, with what the gateway says about it. One that only the gateway knows yet has a row too.
+function withGateway(sources: Source[], gateway: GatewaySource[]): { s: Source; g?: GatewaySource }[] {
+  const by = new Map(gateway.map((g) => [g.name, g]))
+  const known = new Set(sources.map((s) => s.name))
+  const all: Source[] = [...sources, ...gateway.filter((g) => !known.has(g.name)).map((g) => ({ name: g.name, state: 'unknown' as const }))]
+  return all.map((s) => {
+    const g = by.get(s.name)
+    return { s: g && !g.switched_on ? { ...s, state: 'off' as const } : s, g }
+  })
+}
+
+function Row({ s, g, now, reload }: { s: Source; g?: GatewaySource; now: number; reload: () => Promise<void> }) {
   return (
     <li className="card src-row" data-state={s.state}>
       <div className="h">
@@ -67,17 +81,22 @@ function Row({ s, now }: { s: Source; now: number }) {
       <Facts s={s} now={now} />
       {s.last_run === 'failed' && s.state !== 'quiet' && s.state !== 'off' && <p className="src-failed">{lastRun(s)}</p>}
       {s.state !== 'off' && <SkippedList s={s} />}
+      {g && <SourceGateway g={g} now={now} reload={reload} />}
     </li>
   )
 }
 
 export default function Sources() {
   const { data, needsAuth, error, load } = useApi<{ sources: Source[] }>('/api/sources', 'Could not load the sources.')
-  useLiveRefresh(load, true, SOURCES_REFRESH_MS)
-  if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
+  const { data: gateway, load: loadGateway } = useApi<GatewayOverview>('/api/ingest/gateway', '')
+  const reload = useCallback(async () => { await Promise.all([load(), loadGateway()]) }, [load, loadGateway])
+  useLiveRefresh(reload, true, SOURCES_REFRESH_MS)
+  if (needsAuth) return <TokenPrompt onSaved={() => void reload()} />
   const now = nowSeconds()
-  const rows = [...(data?.sources ?? [])].sort((a, b) =>
-    ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || sourceName(a.name).localeCompare(sourceName(b.name)))
+  // A quiet source first, then one that waits for a decision, then the rest.
+  const place = ({ s, g }: { s: Source; g?: GatewaySource }) => s.state === 'quiet' ? 0 : asks(g) ? 1 : 2 + ORDER.indexOf(s.state)
+  const rows = withGateway(data?.sources ?? [], gateway?.sources ?? []).sort((a, b) =>
+    place(a) - place(b) || sourceName(a.s.name).localeCompare(sourceName(b.s.name)))
   return (
     <main className="screen list sources">
       <div className="top">
@@ -86,8 +105,11 @@ export default function Sources() {
       </div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
+        {gateway?.connected && gateway.answers === false && (
+          <p className="src-failed src-off-line">The gateway does not answer right now. Records it set aside are not shown.</p>
+        )}
         {data != null && rows.length === 0 && <p className="s none">No source has a key yet.</p>}
-        <ul className="rows">{rows.map((s) => <Row key={s.name} s={s} now={now} />)}</ul>
+        <ul className="rows">{rows.map(({ s, g }) => <Row key={s.name} s={s} g={g} now={now} reload={reload} />)}</ul>
       </div>
     </main>
   )
