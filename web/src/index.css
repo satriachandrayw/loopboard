@@ -869,7 +869,7 @@ table.t a { color: var(--text); }
 .src-gate { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .src-gate > p { margin: 0; color: var(--mute); }
 .src-gate > p > b { display: block; font-weight: 600; color: var(--text); }
-.src-gate li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0 0; }
+.src-gate li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 11px 0 0; }
 .src-gate li .btn { flex: none; }
 .src-gate .btn.g { color: var(--text); }
 .src-gate .btn.src-close { color: var(--red); }
@@ -877,6 +877,7 @@ table.t a { color: var(--text); }
 .src-gate > .chip { margin-top: 8px; }
 .src-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .src-what b { font-weight: 500; }
+.src-ids > span { display: inline-block; max-width: 100%; white-space: pre-wrap; }
 .src-meta { color: var(--mute); }
 .src-gate > .src-ids { margin-top: 6px; color: var(--text); overflow-wrap: anywhere; }
 .src-gate .src-said { color: var(--red); margin-top: 4px; }

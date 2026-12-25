@@ -16,7 +16,7 @@ from .model import OPEN_CATEGORIES, ItemIn, ValidationError
 from .recompute import _qs, chunks, recompute_epics
 
 ACTOR = VIA = "gateway"
-NOT_YET = ("question", "context")
+NOT_YET = {"question": "questions", "context": "project notes"}
 # `seq = ?`: the number this change was worked out from. Another one by now stops the whole transaction (the trigger refuses
 # a number that does not rise), and the change is worked out again.
 USED = ("insert into gateway_records(source, record, seq, message) values (?, ?, ?, ?) on conflict(source, record) "
@@ -87,7 +87,7 @@ def _used(source: str, record: str, m: dict, was: int):
 async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     r = m["record"]
     if r["kind"] in NOT_YET:
-        raise Refused(f"the board can't use a record of the kind {r['kind']} yet")
+        raise Refused(f"the board can't use {NOT_YET[r['kind']]} from the gateway yet")
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
     it = item(r, at=min(m["at"], now), projects=known)
     await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now,

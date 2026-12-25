@@ -4,7 +4,7 @@ import json
 from . import intake
 from .source import Refused, change, dumps
 
-SHOWN = 50  # set-aside messages named per source
+SHOWN, HELD_SHOWN = 50, 500  # set-aside messages and held records named per source
 
 
 async def overview(repo) -> dict:
@@ -30,7 +30,7 @@ async def overview(repo) -> dict:
                "set_aside": [_shown(a) for a in mine]}
         if h := hold.get(name):
             one["held"] = {"code": h["code"], "at": h["at"] // 1000, "records": h["n"], "open_records": h["open_records"],
-                           "ids": json.loads(h["ids"])[:SHOWN]}
+                           "ids": json.loads(h["ids"])[:HELD_SHOWN]}
         out.append(one)
     return {"sources": out}
 

@@ -299,7 +299,7 @@ Scope `read`. What waits at the [gateway](gateway.md): `{"connected", "answers"?
 this board has no gateway, and `answers` is false when it does not answer; `sources` is then empty. Each source has `name`, `label`,
 `every_minutes`, `switched_on`, `waiting` (messages not on the board yet), `waiting_since`, `set_aside_total`, `set_aside`
 (the newest 50: `{id, record, type, title, reason, by, at}`, `by` is `gateway` or `board`) and, only while a listing is held, `held`:
-`{code, at, records, open_records, ids}` (at most 50 ids). 200.
+`{code, at, records, open_records, ids}` (at most 500 ids). 200.
 
 ### POST /api/ingest/gateway/{source}/retry
 

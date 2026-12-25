@@ -3,7 +3,7 @@ import SourceGateway from '../components/SourceGateway'
 import TokenPrompt from '../components/TokenPrompt'
 import { formatAge, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
-import { exactTime, sinceTime, sourceName, SOURCES_REFRESH_MS } from '../sources'
+import { exactTime, late, sinceTime, sourceName, SOURCES_REFRESH_MS } from '../sources'
 import { useApi } from '../useApi'
 import type { GatewayOverview, GatewaySource, Source, SourceState } from '../types'
 
@@ -66,11 +66,14 @@ function withGateway(sources: Source[], gateway: GatewaySource[]): { s: Source; 
 }
 
 function Row({ s, g, now, reload }: { s: Source; g?: GatewaySource; now: number; reload: () => Promise<void> }) {
+  // "Good" is about the source's runs. It must not stand beside something that waits for a decision.
+  const word = s.state !== 'good' && s.state !== 'partly_good' && s.state !== 'unknown' ? null : asks(g) ? 'Needs a look' : g && late(g, now) ? 'Catching up' : null
+  const pill = word ? <span className="pill">{word}</span> : <span className={`pill src-${s.state}`}>{STATE[s.state]}</span>
   return (
     <li className="card src-row" data-state={s.state}>
       <div className="h">
         <h2 className="ti">{sourceName(s.name)}</h2>
-        <span className={`pill src-${s.state}`}>{STATE[s.state]}</span>
+        {pill}
       </div>
       {s.state === 'quiet' && (
         <p className="src-failed">

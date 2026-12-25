@@ -2,7 +2,7 @@
 // the bar on the board, the mark on a task and the Sources page.
 import { createContext, useContext } from 'react'
 import { fmtWib } from './format'
-import type { LinkSummary, Source } from './types'
+import type { GatewaySource, LinkSummary, Source } from './types'
 
 // Re-read while a page stays open: a source turns quiet by the clock, with no change to announce it.
 export const SOURCES_REFRESH_MS = 60_000
@@ -29,6 +29,9 @@ export function sinceTime(at: number, now: number): string {
   return WIB_DATE.format(d) === WIB_DATE.format(new Date(now * 1000)) ? clock : `${WIB_DAY.format(d)} ${clock}`
 }
 export const exactTime = fmtWib
+
+const LATE = 300 // seconds a change may wait at the gateway before the page says so
+export const late = (g: GatewaySource, now: number): boolean => g.waiting > 0 && g.waiting_since != null && now - g.waiting_since > LATE
 
 // The ways to the Sources page show once a source has reported: until then the board is exactly as it was.
 export const anyReported = (sources: Source[]): boolean => sources.some((s) => s.state !== 'unknown')

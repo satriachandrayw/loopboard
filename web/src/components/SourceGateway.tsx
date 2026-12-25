@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { ApiError, apiPost } from '../api'
-import { exactTime, sinceTime } from '../sources'
+import { exactTime, late, sinceTime } from '../sources'
 import type { GatewaySource, SetAside } from '../types'
 
 const SHOWN = 3 // rows shown before "Show all"
-const LATE = 300 // seconds a message may wait before the page says so
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`
 const path = (source: string, what: string) => `/api/ingest/gateway/${encodeURIComponent(source)}/${what}`
 const WHAT: Record<string, string> = { listing: 'A full list', 'run.report': 'A run report' }
 // The gateway names a fault by its field (`record.waits_on is missing`), for the connector's author. Here in plain words.
-const plain = (reason: string) => reason.replace(/`/g, '')
+const plain = (reason: string) => reason.replace(/`/g, '').replace(/'/g, '’')
   .replace(/^(?:record|listing|run)\.([a-z_]+)( is missing$|: )/, (_, field: string, rest: string) =>
     rest === ': ' ? `Wrong ${field.replace(/_/g, ' ')}: ` : `It has no “${field.replace(/_/g, ' ')}”`)
+  .replace(/^[a-z]/, (c) => c.toUpperCase())
 const nameOf = (a: SetAside) => a.title ?? a.record ?? WHAT[a.type ?? ''] ?? 'A message without an id'
 
 function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now: number; reload: () => Promise<void> }) {
@@ -41,7 +41,7 @@ function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now
           {a.title && a.record ? `${a.record} · ` : ''}since <time dateTime={new Date(a.at * 1000).toISOString()} title={exactTime(a.at)}>{sinceTime(a.at, now)}</time>
         </span>
         <span title={a.reason}>{plain(a.reason)}</span>
-        {said && <span className="src-meta" role="status">{said}</span>}
+        {said && <span role="status">{said}</span>}
       </div>
       <button type="button" className="btn g" disabled={busy} aria-label={`Try again: ${nameOf(a)}`} onClick={() => void retry()}>
         {busy ? 'Trying…' : 'Try again'}
@@ -56,7 +56,7 @@ function Aside({ g, now, reload }: { g: GatewaySource; now: number; reload: () =
   const more = g.set_aside_total - g.set_aside.length
   return (
     <div className="src-gate">
-      <p><b>{`${count(g.set_aside_total, 'record')} set aside`}</b> The board can’t use {g.set_aside_total === 1 ? 'it' : 'them'} as sent. A newer version from the source clears this. Try again sends the same record once more.</p>
+      <p><b>{`${count(g.set_aside_total, 'record')} set aside`}</b> The board can’t use {g.set_aside_total === 1 ? 'it' : 'them'} as sent. A newer version from the source clears this. Try again sends the same record to the board once more.</p>
       <ul>
         {(all ? g.set_aside : g.set_aside.slice(0, SHOWN)).map((a) => <AsideRow key={a.id} source={g.name} a={a} now={now} reload={reload} />)}
         {all && more > 0 && <li><span className="src-meta">{`and ${more} more, not listed`}</span></li>}
@@ -91,10 +91,10 @@ function Held({ g, reload }: { g: GatewaySource; reload: () => Promise<void> }) 
   const more = h.records - ids.length
   return (
     <div className="src-gate">
-      <p><b>{`${h.records} of ${count(h.open_records, 'open record')} missing from the source’s latest full list`}</b> So many at once can be a fault at the source, so nothing is closed until you decide.</p>
+      <p><b>{`${h.records} of ${count(h.open_records, 'open record')} missing from the source’s latest full list`}</b> {h.records.toLocaleString('en-GB')} missing at once can mean a fault at the source. Nothing is closed until you decide.</p>
       <p className="src-ids">
-        {ids.join(', ')}
-        {more > 0 && (all ? ` and ${more} more, not listed` : <> <button type="button" className="chip" onClick={() => setAll(true)}>{`Show all ${h.records}`}</button></>)}
+        {ids.map((id, n) => <span key={id}>{id}{n < ids.length - 1 && ', '}</span>)}
+        {more > 0 && (all ? ` and ${more} more, not listed` : <> <button type="button" className="chip" onClick={() => setAll(true)}>{h.ids.length < h.records ? `Show ${h.ids.length} of ${h.records}` : `Show all ${h.records}`}</button></>)}
       </p>
       <div className="btns">
         <button type="button" className="btn g src-close" disabled={busy} onClick={() => void decide('close')}>{`Close ${count(h.records, 'record')}`}</button>
@@ -109,8 +109,8 @@ function Held({ g, reload }: { g: GatewaySource; reload: () => Promise<void> }) 
 export default function SourceGateway({ g, now, reload }: { g: GatewaySource; now: number; reload: () => Promise<void> }) {
   return (
     <>
-      {g.waiting > 0 && g.waiting_since != null && now - g.waiting_since > LATE && (
-        <p className="src-late">{`${count(g.waiting, 'change')} not on the board yet, the oldest since ${sinceTime(g.waiting_since, now)}. ${g.waiting === 1 ? 'It is' : 'They are'} stored and will arrive when the board can take ${g.waiting === 1 ? 'it' : 'them'}.`}</p>
+      {late(g, now) && (
+        <p className="src-late">{`${count(g.waiting, 'change')} not on the board yet, the oldest since ${sinceTime(g.waiting_since!, now)}. ${g.waiting === 1 ? 'It is' : 'They are'} stored and will arrive when the board can take ${g.waiting === 1 ? 'it' : 'them'}.`}</p>
       )}
       <Held g={g} reload={reload} />
       <Aside g={g} now={now} reload={reload} />
