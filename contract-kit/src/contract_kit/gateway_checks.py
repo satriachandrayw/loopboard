@@ -65,8 +65,8 @@ class Peer:
         expect(r["status"] == status, f"expected `{status}`, got {r}")
         return r
 
-    def listing(self, listed: dict[str, str], *, complete=False, started: float | None = None, status="accepted") -> dict:
-        return self.one(self.kit.listing(listed, complete=complete, started=started), status)
+    def listing(self, listed: dict[str, str], *, complete=False, started: float | None = None, status="accepted", **more) -> dict:
+        return self.one(self.kit.listing(listed, complete=complete, started=started, **more), status)
 
     def asked(self, listed: dict[str, str]) -> dict[str, int | None]:
         return {x["id"]: x.get("version") for x in self.listing(listed).get("send", [])}
@@ -141,11 +141,11 @@ class Kit:
     def gone(self, rid: str, version: int) -> dict:
         return self._message("record.gone", record={"id": rid, "version": version})
 
-    def listing(self, listed: dict[str, str], *, complete=False, started: float | None = None) -> dict:
+    def listing(self, listed: dict[str, str], *, complete=False, started: float | None = None, **more) -> dict:
         return self._message("listing", listing={
             # a minute ahead: what the kit just sent is older than this listing, also when the two clocks differ a little
             "started_at": iso(self.now() + MINUTE if started is None else started), "complete": complete,
-            "records": [{"id": i, "fingerprint": f} for i, f in listed.items()]})
+            "records": [{"id": i, "fingerprint": f} for i, f in listed.items()], **more})
 
     def filled(self, n: int, who: Peer | None = None) -> dict[str, str]:
         """n open records the gateway has had for an hour, as a listing would name them."""
@@ -165,6 +165,22 @@ def one_report_alone(k: Kit):
     expect(status == 200 and isinstance(got, dict) and got.get("accepted") is True, f"got {status} {got}")
     status, _ = k.main.ask("POST", "/messages", k._message("run.report", run={"outcome": "fine"}))
     expect(status == 422, f"a report with an unknown outcome got {status}, not 422")
+
+
+def late_report(k: Kit):
+    """A report of an older run gets `older`. One without a time, or with a time in the future, does not block the others."""
+    def report(started=None):
+        run = {"outcome": "good", **({} if started is None else {"started_at": iso(k.now() + started)})}
+        return k._message("run.report", run=run)
+    k.main.one(report(-10 * MINUTE))
+    k.main.one(report(-30 * MINUTE), "older")
+    k.main.one(report(-5 * MINUTE))
+    status, got = k.main.ask("POST", "/messages", report(-30 * MINUTE))
+    expect(status == 200 and got.get("accepted") is True, f"an older report alone got {status} {got}")
+    k.main.one(report())
+    k.main.one(report(-20 * MINUTE))  # the last one had no time, so there is nothing to compare
+    k.main.one(report(HOUR))
+    k.main.one(report(-MINUTE))
 
 
 def all_four_messages(k: Kit):
@@ -439,11 +455,23 @@ def just_below_the_guard(k: Kit):
     expect((r.get("closed"), r.get("held")) == (2, 0), f"2 of 2 missing must close 2: {r}")
 
 
+def unread_is_left_alone(k: Kit):
+    """A complete listing leaves the records it names in `unread` as they are, and closes the others it does not name."""
+    listed = k.filled(12)
+    seen = {i: f for i, f in listed.items() if i not in ("r3", "r4", "r5", "r6")}
+    r = k.main.listing(seen, complete=True, unread=["r3", "r4", "never-sent"])
+    expect((r.get("closed"), r.get("held")) == (2, 0), f"2 of 12 missing and 2 unread must close 2: {r}")
+    expect(r.get("send") == [], f"a record nobody could read must not be asked for: {r}")
+    k.main.holds({"r3": "a", "r4": "a"}, "a record that could not be read was closed")
+    k.main.lacks({"r5": "a", "r6": "a"}, "a record that is missing was not closed")
+
+
 def listing_names_an_id_twice(k: Kit):
-    """A listing that names an id twice is set aside."""
+    """A listing that names an id twice, or both as read and as unread, is set aside."""
     m = k.listing({"a": "f"})
     m["listing"]["records"] *= 2
     k.main.one(m, "set_aside")
+    k.main.listing({"a": "f"}, complete=True, unread=["a"], status="set_aside")
 
 
 # --- commands ---
@@ -641,9 +669,10 @@ def large_listing(k: Kit):
     expect(len(r.get("send", ())) == 5000, f"{len(r.get('send', ()))} of 5000 missing records were asked for")
 
 
-CHECKS = (one_report_alone, all_four_messages, every_kind_of_record, repeated_message, repeated_listing, same_id_twice_at_once,
+CHECKS = (one_report_alone, late_report, all_four_messages, every_kind_of_record, repeated_message, repeated_listing, same_id_twice_at_once,
           wrong_order, same_version, bad_among_good, bad_change_keeps_the_record, unknown_field, gone, gone_before_known, old_removal, comes_back,
           listing_asks, finished_record_listed, complete_listing_closes, partial_listing_closes_nothing, out_of_date_listing,
-          slow_listing, clocks_differ, too_much_would_close, just_below_the_guard, listing_names_an_id_twice, command_taken_once,
+          slow_listing, clocks_differ, too_much_would_close, just_below_the_guard, unread_is_left_alone,
+          listing_names_an_id_twice, command_taken_once,
           command_as_given, hold_ends, report_repeated, waiting_frees_the_command, unsure_and_no_way_to_look,
           not_unsure_before_acting, too_old, order_of_commands, wrong_report, keys, connectors_are_apart, two_keys, limits, large_listing)

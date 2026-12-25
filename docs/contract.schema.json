@@ -1053,7 +1053,7 @@
     },
     "complete": {
      "type": "boolean",
-     "description": "`true` only when this run read everything the source has"
+     "description": "`true` only when every open record the source has is named here, in `records` or in `unread`"
     },
     "records": {
      "type": "array",
@@ -1062,6 +1062,14 @@
      },
      "maxItems": 5000,
      "description": "every open record, each id once. Finished ones may be named too"
+    },
+    "unread": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/record_id"
+     },
+     "maxItems": 5000,
+     "description": "ids of the records this run saw but could not read. This listing never closes them, and they are not asked for"
     }
    },
    "required": [
@@ -1134,6 +1142,10 @@
      "minimum": 1,
      "maximum": 10080,
      "description": "how often the connector runs"
+    },
+    "started_at": {
+     "$ref": "#/$defs/time",
+     "description": "when this run started, by the connector's own clock"
     }
    },
    "required": [

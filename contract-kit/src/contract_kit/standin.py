@@ -51,6 +51,7 @@ class Source:
         self.listed_at: float | None = None
         self.commands: list[dict] = []
         self.report: dict | None = None
+        self.report_started: float | None = None
 
 
 class Gateway:
@@ -139,7 +140,14 @@ class Gateway:
         return {"status": "accepted"}
 
     def _run_report(self, src: Source, msg: dict) -> dict:
-        src.report = msg["run"]
+        run = msg["run"]
+        started = epoch(run["started_at"]) if "started_at" in run else None
+        if started is not None and started > self.now() + MARGIN and "future_report_counts" not in self.faults:
+            started = None  # a wrong clock must not make every later report look old
+        if started is not None and src.report_started is not None and started < src.report_started \
+                and "late_report_wins" not in self.faults:
+            return {"status": "older"}
+        src.report, src.report_started = run, started
         return {"status": "accepted"}
 
     def _listing(self, src: Source, msg: dict) -> dict:
@@ -150,6 +158,11 @@ class Gateway:
         listed = {x["id"]: x["fingerprint"] for x in got["records"]}
         if len(listed) != len(got["records"]):
             return {"status": "set_aside", "reason": "listing.records names an id twice"}
+        unread = set(got.get("unread", ()))
+        if (both := unread & listed.keys()) and "unread_and_read" not in self.faults:
+            return {"status": "set_aside", "reason": f"listing.unread names a record that listing.records names too: {min(both)}"[:300]}
+        if "closes_unread" in self.faults:
+            unread = set()
         if src.listed_at is not None and started < src.listed_at and "older_listing" not in self.faults:
             return {"status": "older"}
         src.listed_at = started
@@ -167,7 +180,7 @@ class Gateway:
             return out
         now_open = {rid: r for rid, r in src.records.items() if r["open"]}
         late = MARGIN if "no_margin" not in self.faults else 0
-        away = [rid for rid, r in now_open.items() if rid not in listed
+        away = [rid for rid, r in now_open.items() if rid not in listed and rid not in unread
                 and (r["at"] <= started - late or "closes_newer" in self.faults)]
         if len(away) > HELD_OVER and len(away) > HELD_SHARE * len(now_open) and "no_share_guard" not in self.faults:
             return {**out, "held": len(away)}

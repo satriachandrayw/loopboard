@@ -224,12 +224,13 @@ def send(path, body, fits=lambda answer: True):
     raise NoAnswer(f"{path}: {why}")
 
 
-def send_listing(started, listed, complete):
+def send_listing(started, listed, unread, complete):
     """Send the listing, alone in its request. Returns the records the gateway asks for."""
     listing = {
         "started_at": iso(started),
         "complete": complete,
         "records": [{"id": r["id"], "fingerprint": r["fingerprint"]} for r in listed],
+        "unread": unread,
     }
     message = {"contract": 1, "id": new_id(), "type": "listing", "listing": listing}
     answer = send("/messages", {"messages": [message]}, results_fit(1))
@@ -327,12 +328,17 @@ def sync(started):
     """Read the desk, send its requests, carry out the notes. Returns the run report."""
     raws = read_export()
     records, skipped = [], []
+    unread, nameless = [], False
     for raw in raws:
         try:
             records.append(to_record(raw, started))
         except Unreadable as err:
-            rid = raw.get("id") if isinstance(raw, dict) else None
-            skipped.append({"id": cut(str(rid or "?"), 200), "reason": str(err)})
+            rid = str(raw.get("id") or "").strip() if isinstance(raw, dict) else ""
+            if 0 < len(rid) <= 200:
+                unread.append(rid)  # the gateway leaves it as it is
+            else:
+                nameless = True  # nobody can tell which record this is, so the listing is not complete
+            skipped.append({"id": cut(rid or "?", 200), "reason": str(err)})
     if raws and not records:
         raise SourceFailed("no request in the desk can be read")
 
@@ -341,7 +347,7 @@ def sync(started):
         r for r in records
         if r["state"] in OPEN or started - parse_time(r["last_activity_at"]) <= RECENT
     ]
-    sends = send_listing(started, listed, complete=not skipped)
+    sends = send_listing(started, listed, unread, complete=not nameless)
 
     by_id = {r["id"]: r for r in listed}
     changes = []
@@ -397,6 +403,7 @@ def main():
         run = failed("gateway did not answer")
     except Exception as err:  # anything else still gets a report
         run = failed(f"connector error: {type(err).__name__}")
+    run["started_at"] = iso(started)
     send_report(run)
     return 1 if run["outcome"] == "failed" else 0
 

@@ -37,8 +37,8 @@ This is a whole connector that keeps nothing between runs. A made-up library des
 1. Note the time. This is `started_at`.
 2. Read every open request at the desk. Turn each into a [record](#record) and work out its fingerprint. If one cannot be
    read, note its id and the reason, and go on.
-3. Send a [listing](#listing) with the ids and fingerprints, before any record. It is `complete` only if step 2 read
-   everything.
+3. Send a [listing](#listing) with the ids and fingerprints, before any record. Name the ids you could not read in
+   `unread`. It is `complete` only if step 2 saw every record.
 4. The answer names the records to send. Send each one as `record.changed`.
 5. Send the [report](#runreport).
 
@@ -132,7 +132,7 @@ There is one result per message, in the same order. A bad message never stops th
 | `status` | Meaning | What you do |
 | --- | --- | --- |
 | `accepted` | the gateway has stored it | nothing |
-| `older` | the gateway already has something newer, so this changed nothing | nothing for a record: the next listing settles it. For a listing see below |
+| `older` | the gateway already has something newer, so this changed nothing | nothing for a record, the next listing settles it, and nothing for a report. For a listing see below |
 | `set_aside` | the message cannot be used. It is kept with its `reason` for a person to see | name the record in `skipped` of the run's report. Do not send it again in this run |
 
 <!-- table: result -->
@@ -244,7 +244,8 @@ you name it in `not_read`.
 
 ### Text and times
 
-- Text is counted in characters (Unicode code points), not bytes.
+- Text is counted in characters (Unicode code points), not bytes. The character U+0000 and half of a surrogate pair are not
+  text: a message with one of them is set aside.
 - A time is written like `2026-12-26T09:30:00Z` or `2026-12-26T16:30:00+07:00`. It always has an offset or `Z`.
 - Never send a password or a key. Send a person's private text only when showing it is what the connector is for.
 
@@ -538,8 +539,9 @@ The board closes a record that is gone and keeps its history.
 | Field | Needed | Holds | Meaning |
 | --- | --- | --- | --- |
 | `started_at` | yes | time | when the connector began to read the source for this listing, by its own clock |
-| `complete` | yes | `true` or `false` | `true` only when this run read everything the source has |
+| `complete` | yes | `true` or `false` | `true` only when every open record the source has is named here, in `records` or in `unread` |
 | `records` | yes | list, at most 5,000, each [listed](#listing) | every open record, each id once. Finished ones may be named too |
+| `unread` |  | list, at most 5,000, each text, 1 to 200 characters | ids of the records this run saw but could not read. This listing never closes them, and they are not asked for |
 <!-- end -->
 
 <!-- table: listed -->
@@ -552,10 +554,16 @@ The board closes a record that is gone and keeps its history.
 Send one at least every hour. Send it in a request of its own. If you also send changes by yourself, as a connector with
 a memory does, send those first. The run in which a listing is due always reads the source, so it is never `unchanged`.
 
-**`complete` is `true` only when this run read everything the source has.** If one record could not be read, or one page
-of results failed, it is `false`. Results that come in pages can shift while you read, and a record then slips through
-between two pages. Read them in an order that does not shift, such as by id, or say `false`. A record that the gateway
-set aside was read, so it is listed and does not count against this. A source with more than 5,000 open records, or
+**`complete` is `true` only when every open record the source has is named here.** That is for you to know:
+
+- **A record you could not read, but whose id you know,** goes in `unread`. The listing may still be complete. The gateway
+  leaves that record as it is, and the others can still be closed.
+- **You cannot tell which records you missed,** because a page of results failed or a record has no id you can read: say
+  `false`. Naming the ones you do know in `unread` is still useful.
+- An id is in `records` or in `unread`, never in both. A record that the gateway set aside was read, so it is in `records`.
+
+Results that come in pages can shift while you read, and a record then slips through between two pages. Read them in an
+order that does not shift, such as by id, or say `false`. A source with more than 5,000 open records, or
 whose listing is over 1,000,000 bytes, cannot send a complete listing. It names as many as fit and says `false`, and
 must tell the gateway itself when a record is finished or gone.
 
@@ -588,7 +596,7 @@ Send each one now:
 An open record that is not in the listing is closed, because the source no longer has it open. The board takes it off
 the open ones without saying that it was done. Three guards protect it:
 
-1. **Only a complete listing closes anything.**
+1. **Only a complete listing closes anything,** and never a record it names in `unread`.
 2. **Recent records are left alone.** That is every record the gateway got a message about after `started_at`, or in the
    five minutes before it, because two clocks may differ. So an old listing never closes a brand-new record.
 3. **A large loss is held.** A listing that would close more than two records **and** more than 20% of the open records
@@ -616,6 +624,7 @@ Send one after **every** run, also a run with nothing new, and also one that fai
 | `skipped_total` | how many were left out in all |
 | `reason` | why a `failed` run failed, one line of at most 200 characters |
 | `every_minutes` | how often the connector is scheduled to run (1 to 10080). Without it the board assumes 15 |
+| `started_at` | when this run started, a [time](#text-and-times) by your own clock. A report of an older run then never replaces that of a newer one |
 
 | Outcome | When |
 | --- | --- |
@@ -636,6 +645,12 @@ Never put a secret or a person's text in a reason.
 
 The answer is then 200 `{"accepted": true}`, or 422 when the report is not in this format.
 
+### A report that comes late
+
+Send `started_at` if you can. When the last report used says that its run started later, this one gets `older` and changes
+nothing. The two are compared only when both have the time, so a report without it is always used. A `started_at` more
+than five minutes in the future is not compared: a wrong clock must not make a healthy source look quiet.
+
 ### What counts as a run
 
 - A run reads the source. Looking only for commands is not a run and sends no report. Else a source would look healthy
@@ -655,8 +670,8 @@ The answer is then 200 `{"accepted": true}`, or 422 when the report is not in th
 1. **One bad record costs only itself.** A record that cannot be read, or that is set aside, is named in `skipped`; the
    others are sent.
 2. **A source that cannot be read at all is a failed run.** So is one in which no record can be read. It sends no listing.
-3. **A run that could not read something never closes records as missing.** Its listing is not complete. An unreadable
-   record is not gone.
+3. **What a run could not read is never closed as missing.** Its listing names the record in `unread`. If the run cannot
+   tell what it missed, its listing is not complete. An unreadable record is not gone.
 4. **The report never changes the run.** When the report cannot be sent, the records still count.
 
 ## What the board does with it

@@ -173,6 +173,7 @@ class Bench:
             if m["type"] == "listing":
                 ids = [x["id"] for x in m["listing"]["records"]]
                 expect(len(ids) == len(set(ids)), "a listing names an id twice")
+                expect(not set(ids) & set(m["listing"].get("unread", ())), "a listing names a record both as read and as unread")
         if not quiet:
             reports = {m["id"]: m for m in messages if m["type"] == "run.report"}
             expect(len(reports) == runs, f"{len(reports)} run reports for {runs} run{'s' if runs > 1 else ''}{note}")
@@ -311,7 +312,9 @@ def unreadable_record(b: Bench):
     sent = b.run()
     expect(set(b.changed(sent)) == {ids[1], ids[-1]}, f"records {ids[1]} and {ids[-1]} changed, but {sorted(b.changed(sent))} was sent")
     expect(ids[0] not in b.gone(sent), "an unreadable record is not gone")
-    expect(not any(x["complete"] for x in b.listings(sent)), "a run that could not read a record must not send a complete listing")
+    expect(not any(x["complete"] and ids[0] not in x.get("unread", ()) for x in b.listings(sent)),
+           f"a listing that does not name record {ids[0]} in `unread` must not be complete")
+    expect(ids[0] in b.is_open(), "the unreadable record was closed")
     report = b.report(sent)
     expect(report["outcome"] == "partly_good", f"the report must say `partly_good`, was {report}")
     expect(any(ids[0] in s["id"] for s in report.get("skipped", ())), f"the report must name record {ids[0]}, was {report}")

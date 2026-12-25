@@ -94,12 +94,12 @@ def record(r):
 def run(listing):
     skipped, found, memory = {}, {}, read(MEMORY, {})
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    report = {"outcome": "good", "every_minutes": 15}
+    report = {"outcome": "good", "every_minutes": 15, "started_at": started}
     source = read(SOURCE, {})
     if source.get("down") and FAULT != "down_is_empty":
         report |= {"outcome": "failed", "reason": "the source does not answer"}
         if FAULT == "failure_is_good":
-            report = {"outcome": "good"}
+            report = {"outcome": "good", "started_at": started}
         return finish(report)
     for r in [] if source.get("down") else source["records"]:
         if r.get("broken"):
@@ -133,7 +133,7 @@ def run(listing):
             is_open = [r for r in found.values() if r["state"] in OPEN]
             unread = [i for i, why in skipped.items() if i not in found]
             [got] = send([message("listing", listing={
-                "started_at": started, "complete": not unread or FAULT == "always_complete",
+                "started_at": started, "complete": True, "unread": unread if FAULT != "always_complete" else [],
                 "records": [{"id": r["id"], "fingerprint": r["fingerprint"]} for r in is_open]})])
             if got["status"] != "accepted" and FAULT != "ignores_listing_answer":
                 raise GatewayDown(f"the listing got {got['status']}")

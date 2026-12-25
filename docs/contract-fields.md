@@ -204,6 +204,7 @@ It stays as it is.
 | `skipped_total` | `run.skipped_total` |
 | `reason` | `run.reason` |
 | `every_minutes` | `run.every_minutes` |
+| `started_at` | `run.started_at`. New and optional, so no connector of today sends it |
 
 ## A message in the queue
 
@@ -303,7 +304,7 @@ thing to look at when a connector moves.
 4. **`beat_at`:** a sign of life changes every few minutes, and each change is a whole record with its text. It is the largest
    part of what will be sent. The last sign of life must also be sent on after the agent stops.
 5. **`cards`:** today the list on the item is the whole truth: a card that is not in it closes. As records of their own, cards
-   that could not be read make the listing incomplete, and then nothing at that source is closed until they can be read.
+   that could not be read are named in the listing's `unread` and stay as they are, while the others can close.
 6. **`standing`:** one record of a source is marked as the place for loose follow-ups. It is a filing rule of the board that
    travels in a record. It would be better as a setting of the source.
 7. **`pr` and `relay`:** a merge goes to a connector that has no record of the change, and may have to be told to another
