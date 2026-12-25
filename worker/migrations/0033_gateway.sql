@@ -8,7 +8,7 @@ create table gateway_records (
   seq integer not null,
   message text not null,
   primary key (source, record)
-) without rowid;
+);
 
 create trigger gateway_records_seq before update of seq on gateway_records
 when new.seq <= old.seq
