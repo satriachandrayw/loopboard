@@ -18,3 +18,4 @@ python_modules/
 worker/pylock.toml
 gateway/pylock.toml
 wrangler.gateway-local.jsonc
+wrangler.local.jsonc
