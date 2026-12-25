@@ -46,6 +46,7 @@ steps:
       # The node image has no pip; install the pinned uv the scripts expect (they skip their own bootstrap).
       - curl -LsSf https://astral.sh/uv/0.13.7/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh > /dev/null
       - bash scripts/acceptance-local.sh
+      - bash scripts/acceptance-gateway.sh
 
   - name: preview
     image: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31

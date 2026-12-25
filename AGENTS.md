@@ -17,6 +17,8 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - `web/src/` (`screens/`, `components/`, tests next to the code). `npm run build` writes to
   `worker/public/` (git-ignored), which the Worker serves as assets.
 - `connectors/src/loopboard_connectors/` (`kanban.py`, `github.py`, `asks.py`), `connectors/tests/`.
+- `gateway/` the gateway, a Worker of its own with its own D1 (`docs/gateway.md`): stores what connectors send and passes it to the
+  board. It names no product, and the board's end of it is `worker/src/loopboard/gateway.py`. No source uses it yet.
 - `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
 - `docs/contract.md` (the connector contract), `docs/contract.schema.json` (the source of its field tables) and
   `docs/contract-fields.md` (today's fields and their place in it). `contract-kit/` tests a connector or a gateway against it.
@@ -25,8 +27,9 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 ## Commands
 - `bash scripts/test.sh`: worker, connector and contract kit pytest, web `npm ci` + vitest + build, built `_headers` check.
 - `bash scripts/acceptance-local.sh`: local D1 + `pywrangler dev` on port 8799; must print `ACCEPTANCE PASS`.
-- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/` and `contract-kit/`).
-- `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`.
+- `bash scripts/acceptance-gateway.sh`: the gateway and the board as local Workers (ports 8797, 8798); must print `GATEWAY ACCEPTANCE PASS`.
+- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/` and `gateway/`).
+- `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`; it also writes the gateway's copy.
 - `cd web && npm ci`, then `npx vitest run`, `npm run lint`, `npm run build`, `npm run dev` (Vite only;
   the API runs in the Worker, see `scripts/acceptance-local.sh` for the local `pywrangler dev` call).
 - Tokens: `cd worker && uv run python scripts/make_token.py --name <n> --scopes read`; see `docs/install.md`.

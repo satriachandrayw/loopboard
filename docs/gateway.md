@@ -1,0 +1,93 @@
+# The gateway
+
+Connectors send to the gateway, and the gateway passes each change on to the board. It is a Worker of its own with a database
+of its own (`gateway/`), so sources keep delivering while the board is down or a release broke it. What a connector sends and
+gets back is in [contract.md](contract.md). This page is about what is behind that.
+
+No source uses it yet. Until one does, the board works as before: connectors send to `POST /api/ingest`.
+
+## In short
+
+1. A request is checked, worked out in memory, and stored in one transaction. Only then comes the answer.
+2. Right after the answer the stored messages go to the board. Once a minute the gateway passes on whatever is left.
+3. The board uses each message once. Per record it keeps the number of the last message it used, and writes that number in the
+   same transaction as the change. A message that comes twice, or after a newer one, changes nothing.
+4. The gateway marks a message as used when the board says so. Until then it waits.
+
+The gateway knows no product. A source is a row in its database, with a key.
+
+## When something goes wrong
+
+| What happens | What the gateway does | Test in `gateway/tests/test_failures.py` |
+| --- | --- | --- |
+| Same message twice | gives the first answer again and stores nothing | `the_same_message_twice` |
+| Messages in the wrong order | an older version changes nothing | `messages_in_the_wrong_order`, `a_newer_message_overtakes_one_that_is_retried`, `gone_overtakes_the_change_before_it` |
+| It stops after storing | the minute check passes the message on | `stopped_after_storing` |
+| The board used a message, but its answer was lost | sends it again, and the board sees that it has it | `confirmation_from_the_board_lost` |
+| The board is down | messages wait. No try is used up | `board_down_for_a_while` |
+| One record can't be used | sets it aside with the reason. The others go through | `one_record_the_board_cannot_use`, `a_record_the_gateway_cannot_use` |
+| One record fails for another reason | tries again after 1, 5, 15 and 60 minutes and 6 hours, then sets it aside | `a_temporary_error_on_one_record` |
+| One record makes the board stop | sends that batch one by one, so only that record fails | `a_record_that_breaks_the_board_does_not_stop_the_others` |
+| Its own database refuses a write | answers 503 `not_stored`. The connector sends it again on its next run | `the_gateways_own_database_refuses_a_write` |
+
+To tell a bad record from a board in trouble, the gateway asks the board after a failure whether it can write at all
+(`probe`). If it can't, everything waits.
+
+Each source is passed on by itself, all at the same time, so a slow or failing one holds up nobody. A source may send 300
+requests a minute; above that it gets a 429.
+
+## What stays, and for how long
+
+| | How long |
+| --- | --- |
+| A used message, whole | 30 days. Its id is known that long, so the same message is recognised that long |
+| A message set aside | until it is solved: a later message about the same record is accepted, or someone presses Try again and it works |
+| A message that waits | until the board has used it |
+| What the gateway holds of a record (id, version, fingerprint) | for good |
+| Commands, and who decided what on the Sources page | for good |
+
+## Set aside and held
+
+The Sources page shows both, under their source. An agent does the same with a token of scope `write`
+([api.md](api.md#get-apiingestgateway)):
+
+- **Set aside:** Try again sends the message once more. Never over something newer.
+- **Held:** a full list from the source would close more than two records and more than 20% of the open ones. *Close* lets it
+  through for exactly the records that were shown, except any that changed since. *Keep them open* drops it. The next full list
+  that is just as short is held again. If the records turn up again, the hold goes away by itself.
+
+First look at the source: did somebody clear it out, or did the connector read only a part?
+
+## Sources and keys
+
+`gateway/scripts/make_source.py` prints the SQL for a new source from its declaration, for a second key, and for switching a
+source off or on. It prints the key once; the database holds only its fingerprint. To change a key: add the second, let the
+connector use it, then set `revoked_at` on the first.
+
+## Run it here
+
+- `bash scripts/acceptance-gateway.sh` starts both Workers with fresh local databases. It runs the contract kit and the example
+  connector, then stops the board and the gateway in turn. It must print `GATEWAY ACCEPTANCE PASS`.
+- `cd gateway && uv run --python 3.13 pytest -q` is the fast half, on a stand-in for the database.
+- `cd gateway && uv run --python 3.13 python scripts/measure.py profile.json` replays a day and counts the written rows.
+
+`src/kit_main.py` holds the kit's test address, which can delete everything. Only the local run uses it; `src/main.py` does not
+import it, and a test checks that.
+
+## Between the two Workers
+
+They call each other over service bindings, never over a public address:
+
+| From | Binding | Entrypoint | Methods |
+| --- | --- | --- | --- |
+| gateway | `BOARD` | `FromGateway` in `worker/src/main.py` | `take_in`, `probe` |
+| board | `GATEWAY` | `FromBoard` in `gateway/src/main.py` | `overview`, `try_again`, `held`, `give` |
+
+The board runs without `GATEWAY`; the Sources page then shows no part of the gateway. A Worker can be bound only to one that is
+there already, so the board is released first, then the gateway, then the board once more with the binding.
+
+## Not yet
+
+- The board makes a plain linked item of every record. A record of the kind `question` or `context` is set aside with that reason.
+- `links` and `answers` are stored at the gateway but not used by the board. A `text` that is left out stays on the board.
+- The board gives the gateway no commands yet; its own queue does that work.

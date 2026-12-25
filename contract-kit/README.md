@@ -114,7 +114,7 @@ Time that passes must have its effect at the next request, without waiting for a
 
 What a gateway stored cannot be seen from outside. The kit sees it in the answer to a listing: `send` names every record that the
 gateway does not have in that form. So this kit cannot see what the board shows, what became of a record's fields, or whether a
-message survives a restart. Test those in the gateway itself.
+message survives a restart. Test those in the gateway itself. This repository's own gateway does: `scripts/acceptance-gateway.sh`.
 
 ## Work on the kit
 

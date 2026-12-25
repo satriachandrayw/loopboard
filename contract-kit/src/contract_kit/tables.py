@@ -1,16 +1,18 @@
-"""The field tables of docs/contract.md, written from the schema so that the two cannot drift apart.
+"""The field tables of docs/contract.md and the gateway's copy, written from the schema so that they cannot drift apart.
 
     uv run --project contract-kit python -m contract_kit.tables          say whether the document is up to date
     uv run --project contract-kit python -m contract_kit.tables --write  bring it up to date
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 
-from .schema import DEFS, PATH
+from .schema import DEFS, PATH, SCHEMA
 
 DOC = PATH.with_name("contract.md")
+COPY = PATH.parents[1] / "gateway" / "src" / "loopboard_gateway" / "contract.py"
 BLOCK = re.compile(r"(<!-- table: ([a-z_]+) -->\n).*?(<!-- end -->)", re.S)
 ANCHOR = {"link": "links-by-address", "listed": "listing", "asked": "the-answer-to-a-listing"}
 NAMED = {"time": "time", "address": "address", "who": "who", "version": "whole number", "page": "note path"}
@@ -63,14 +65,22 @@ def render(text: str) -> str:
     return BLOCK.sub(lambda m: m.group(1) + table(m.group(2)) + m.group(3), text)
 
 
+def copy() -> str:
+    """The schema as a Python module: a Worker reads no files, so the gateway carries it in its code."""
+    return ('"""docs/contract.schema.json, written by `python -m contract_kit.tables --write`. Do not edit."""\n'
+            f"import json\n\nSCHEMA = json.loads(r\"\"\"{json.dumps(SCHEMA, indent=1, ensure_ascii=False)}\"\"\")\n")
+
+
 def main() -> int:
     old = DOC.read_text(encoding="utf-8")
     new = render(old)
     if "--write" in sys.argv:
         DOC.write_text(new, encoding="utf-8")
+        COPY.write_text(copy(), encoding="utf-8")
         return 0
-    print("up to date" if new == old else "docs/contract.md does not match the schema: run it again with --write")
-    return int(new != old)
+    same = new == old and COPY.read_text(encoding="utf-8") == copy()
+    print("up to date" if same else "docs/contract.md or the gateway's copy does not match the schema: run it again with --write")
+    return int(not same)
 
 
 if __name__ == "__main__":

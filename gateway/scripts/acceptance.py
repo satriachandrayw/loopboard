@@ -1,0 +1,216 @@
+"""The gateway and the board as real local Workers with real local databases. scripts/acceptance-gateway.sh starts this.
+
+It runs the contract kit's gateway checks, then the example connector, then stops the board and the gateway in turn and
+looks for anything lost or doubled. Everything lives in a temporary folder; nothing outside this machine is touched."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BOARD_PORT, GATE_PORT = 8797, 8798
+BOARD, GATE = f"http://localhost:{BOARD_PORT}", f"http://localhost:{GATE_PORT}"
+UV = ["uv", "run", "--python", "3.13"]
+LOCAL = "wrangler.gateway-local.jsonc"
+FAILED = []
+
+
+def check(what: str, ok, shown="") -> None:
+    print(f"{'ok  ' if ok else 'FAIL'} {what}{'' if ok else f': {shown}'}", flush=True)
+    if not ok:
+        FAILED.append(what)
+
+
+def call(method: str, url: str, key: str | None = None, body=None, headers=None):
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers={
+        "User-Agent": "loopboard-acceptance/1", "Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {}), **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            text = r.read()
+            return r.status, json.loads(text) if text[:1] in (b"{", b"[") else text
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")[:300]
+    except OSError as e:
+        return 0, str(e)
+
+
+class Local:
+    """The two Workers, each with a config of its own next to the real one (a config's paths are read from where it lies)."""
+
+    def __init__(self, tmp: Path):
+        self.tmp, self.procs = tmp, {}
+        self.env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "WRANGLER_REGISTRY_PATH": str(tmp / "registry"), "XDG_CONFIG_HOME": str(tmp / "xdg")}
+        self.configs = []
+        self._config("worker", lambda c: c | {"services": [{"binding": "GATEWAY", "service": "loopboard-gateway", "entrypoint": "FromBoard"}]})
+        # Without the request limit: the kit sends far more in a minute than a connector may.
+        self._config("gateway", lambda c: {k: v for k, v in c.items() if k != "ratelimits"} | {"main": "src/kit_main.py"})
+        (ROOT / "worker" / "public").mkdir(exist_ok=True)
+
+    def _config(self, part: str, change) -> None:
+        text = (ROOT / part / "wrangler.jsonc").read_text()
+        plain = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
+        path = ROOT / part / LOCAL
+        path.write_text(json.dumps(change(json.loads(plain)), indent=1))
+        self.configs.append(path)
+
+    def sql(self, part: str, name: str, text: str) -> list[dict]:
+        out = subprocess.run(["npx", "wrangler", "d1", "execute", name, "--local", "--json", "-c", LOCAL, "--persist-to", str(self.tmp / part),
+                              "--command", text], cwd=ROOT / part, env=self.env, capture_output=True, text=True, check=True).stdout
+        return json.loads(out[out.index("["):])[0]["results"]
+
+    def migrate(self, part: str, name: str) -> None:
+        subprocess.run(["npx", "wrangler", "d1", "migrations", "apply", name, "--local", "-c", LOCAL, "--persist-to", str(self.tmp / part)],
+                       cwd=ROOT / part, env=self.env, capture_output=True, check=True)
+
+    def start(self, part: str) -> None:
+        port = {"worker": BOARD_PORT, "gateway": GATE_PORT}[part]
+        log = (self.tmp / f"{part}.log").open("a")
+        self.procs[part] = subprocess.Popen(
+            [*UV, "pywrangler", "dev", "-c", LOCAL, "--port", str(port), "--inspector-port", str(port + 1000), "--test-scheduled",
+             "--persist-to", str(self.tmp / part)], cwd=ROOT / part, env=self.env, stdout=log, stderr=log, start_new_session=True)
+        for _ in range(180):
+            if call("GET", f"http://localhost:{port}/api/health")[0] in (401, 404):
+                return
+            time.sleep(1)
+        print((self.tmp / f"{part}.log").read_text()[-3000:])
+        raise SystemExit(f"FAIL {part} did not start")
+
+    def stop(self, part: str) -> None:
+        """Killed, not asked: what is in memory is lost."""
+        p = self.procs.pop(part, None)
+        if p:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            time.sleep(2)
+
+    def close(self) -> None:
+        for part in list(self.procs):
+            self.stop(part)
+        for c in self.configs:
+            c.unlink(missing_ok=True)
+
+
+def script(part: str, name: str, *args) -> tuple[str, str]:
+    r = subprocess.run([*UV, "python", f"scripts/{name}", *args], cwd=ROOT / part, capture_output=True, text=True, check=True)
+    return r.stdout, r.stderr
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="gateway-"))
+    w = Local(tmp)
+    try:
+        w.migrate("worker", "loopboard")
+        w.migrate("gateway", "loopboard-gateway")
+        declaration = tmp / "kit.json"
+        declaration.write_text(json.dumps({"contract": 1, "name": "Kit", "every_minutes": 15, "commands": ["note", "answer", "cancel"], "can_look_up": True}))
+        keys = {}
+        for name, source, more in (("main", "main", ["--declaration", str(declaration)]), ("second", "main", ["--new-key"]),
+                                   ("other", "other", ["--declaration", str(declaration)]),
+                                   ("desk", "desk", ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")])):
+            out, err = script("gateway", "make_source.py", "--source", source, *more)
+            w.sql("gateway", "loopboard-gateway", out)
+            keys[name] = err.split("KEY=", 1)[1].strip()
+        out, _ = script("worker", "make_token.py", "--name", "acceptance", "--scopes", "read,write")
+        token = next(x for x in out.splitlines() if x.startswith("TOKEN=")).removeprefix("TOKEN=")
+        w.sql("worker", "loopboard", next(x for x in out.splitlines() if x.startswith("INSERT")))
+        check("two databases, four keys, one token", True)
+
+        w.start("worker")
+        w.start("gateway")
+        check("both Workers answer", True)
+
+        kit = subprocess.run([*UV, "contract-kit", "gateway", "--address", GATE, "--test-address", GATE + "/kit", "--key", keys["main"],
+                              "--second-key", keys["second"], "--other-key", keys["other"]], cwd=ROOT / "contract-kit", capture_output=True, text=True)
+        lines = kit.stdout.strip().splitlines()
+        check(f"contract kit: {lines[-1] if lines else kit.stderr[-500:]}", kit.returncode == 0 and " 0 do not apply" in lines[-1],
+              "\n".join(x for x in lines if not x.startswith("ok")))
+        call("POST", GATE + "/kit/reset", body={"connectors": {}})
+
+        def desk(requests: list[dict]) -> None:
+            (tmp / "desk.json").write_text(json.dumps({"requests": requests}))
+            r = subprocess.run([sys.executable, str(ROOT / "contract-kit" / "example" / "desk.py")], capture_output=True, text=True, env={
+                **os.environ, "LOOPBOARD_ADDRESS": GATE, "LOOPBOARD_KEY": keys["desk"], "DESK_SOURCE": str(tmp / "desk.json"), "DESK_BOOK": str(tmp / "book.txt")})
+            if r.returncode:
+                raise RuntimeError(f"desk.py failed: {r.stdout[-300:]} {r.stderr[-500:]}")
+
+        def request(n: int, state="new", minute=0) -> dict:
+            return {"id": str(n), "title": f"Book request {n}, {state}", "state": state, "assignee": "staff", "text": "t", "revision": minute,
+                    "url": f"https://desk.example/requests/{n}", "last_activity_at": time.strftime(f"%Y-%m-%dT0{minute}:00:00Z", time.gmtime(time.time() - 86400))}
+
+        def items() -> dict[str, str]:
+            return {r["external_id"]: r["title"] for r in w.sql("worker", "loopboard", "select external_id, title from items where source = 'desk'")}
+
+        def wait_for(want, seconds=30) -> bool:
+            for _ in range(seconds):
+                if want():
+                    return True
+                time.sleep(1)
+            return False
+
+        def created_once() -> bool:
+            return not w.sql("worker", "loopboard", "select subject_id from events where kind = 'item.created' group by subject_id having count(*) > 1")
+
+        def minute() -> None:
+            call("GET", GATE + "/cdn-cgi/handler/scheduled")
+
+        desk([request(n) for n in range(1, 6)])
+        check("the example connector's 5 records are on the board", wait_for(lambda: len(items()) == 5), items())
+        desk([request(1, "working", 1), *[request(n) for n in range(2, 6)]])
+        check("its change is on the board", wait_for(lambda: items().get("1") == "Book request 1, working"), items())
+        status, src = call("GET", BOARD + "/api/sources", token)
+        check("the board knows the source and calls it good", status == 200 and "good" in [s["state"] for s in src["sources"] if s["name"] == "desk"], src)
+
+        w.stop("worker")
+        desk([request(1, "done", 2), *[request(n) for n in range(2, 8)]])
+        waiting = w.sql("gateway", "loopboard-gateway", "select count(*) as n from messages where source = 'desk' and state = 'waiting'")[0]["n"]
+        check(f"board stopped: the gateway accepts, {waiting} messages wait", waiting >= 3, waiting)
+        w.stop("gateway")
+        w.start("gateway")
+        left = w.sql("gateway", "loopboard-gateway", "select count(*) as n from messages where source = 'desk' and state = 'waiting'")[0]["n"]
+        check("they are still there after the gateway was killed", left == waiting, (left, waiting))
+        time.sleep(31)
+        minute()
+        w.start("worker")
+        check("not on the board yet", len(items()) == 5, items())
+
+        def caught_up() -> bool:
+            minute()  # on Cloudflare this comes every minute; here a few seconds apart
+            return len(items()) == 7 and items()["1"] == "Book request 1, done"
+        check("board back: the minute check catches up by itself", wait_for(caught_up), items())
+        tried = w.sql("gateway", "loopboard-gateway", "select max(tries) as n from messages where source = 'desk'")[0]["n"]
+        check("waiting used up no tries", tried == 0, tried)
+        check("no record was made twice", created_once())
+
+        ask = {"contract": 1, "id": "aside-1", "type": "record.changed", "record": {
+            "id": "q1", "version": 1, "kind": "question", "title": "Which edition?", "state": "todo", "waits_on": "human:owner", "fingerprint": "f",
+            "question": {"text": "Which edition?", "status": "open"}}}
+        call("POST", GATE + "/messages", keys["desk"], {"messages": [ask]})
+
+        def aside():
+            _, got = call("GET", BOARD + "/api/ingest/gateway", token)
+            return [a for s in got["sources"] if s["name"] == "desk" for a in s["set_aside"]]
+        check("a record the board cannot use is shown with its reason", wait_for(lambda: len(aside()) == 1) and "question" in aside()[0]["reason"], aside())
+        status, said = call("POST", BOARD + "/api/ingest/gateway/desk/retry", token, {"id": "aside-1"})
+        check("Try again goes through both Workers and back", status == 200 and said["state"] == "aside", (status, said))
+        status, said = call("POST", BOARD + "/api/ingest/gateway/desk/held", token, {"code": "none", "action": "close"})
+        check("a held listing that is not there is a 409", status == 409, (status, said))
+
+        w.stop("gateway")
+        status, said = call("GET", BOARD + "/api/ingest/gateway", token)
+        check("gateway stopped: the board says so and goes on", status == 200 and said["answers"] is False and call("GET", BOARD + "/api/board", token)[0] == 200, (status, said))
+    finally:
+        w.close()
+    print("GATEWAY ACCEPTANCE " + ("FAIL" if FAILED else "PASS"))
+    if FAILED:
+        print(f"logs: {tmp}")
+    return bool(FAILED)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

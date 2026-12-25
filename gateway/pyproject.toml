@@ -1,0 +1,29 @@
+[project]
+name = "loopboard-gateway"
+version = "0.1.0"
+description = "Takes messages from connectors, stores them, and passes each one to the board"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "loopboard-contract-kit", "loopboard", "workers-py", "workers-runtime-sdk"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loopboard_gateway"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+
+[tool.uv]
+required-version = ">=0.13.4"
+
+[tool.uv.sources]
+loopboard-contract-kit = { path = "../contract-kit", editable = true }
+loopboard = { path = "../worker", editable = true }

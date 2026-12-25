@@ -54,6 +54,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
       - run: bash scripts/acceptance-local.sh
+      - run: bash scripts/acceptance-gateway.sh
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

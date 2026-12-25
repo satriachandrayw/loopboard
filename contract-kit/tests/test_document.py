@@ -17,6 +17,7 @@ def test_the_schema_is_a_schema():
 
 def test_the_tables_come_from_the_schema():
     assert tables.render(DOC) == DOC, "run: uv run --project contract-kit python -m contract_kit.tables --write"
+    assert tables.COPY.read_text(encoding="utf-8") == tables.copy(), "run the same: the gateway's copy is old"
 
 
 def test_every_part_of_the_schema_is_in_the_document():
