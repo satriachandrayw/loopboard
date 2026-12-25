@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Inbox, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react'
+import { Clock, Inbox, LayoutGrid, Monitor, Moon, Plug, Sun } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -9,17 +9,18 @@ import type { Route } from '../nav'
 import { setProject } from '../project'
 import { getTheme, setTheme } from '../theme'
 import type { Theme } from '../theme'
+import { anyReported, quietSources } from '../sources'
 import type { Nav, NavProject } from '../useNav'
 
 const row = 'flex h-[32px] items-center gap-2.5 rounded-md px-2 text-[13px] hover:bg-accent hover:no-underline'
 const on = 'bg-accent font-medium text-accent-foreground'
 
-function Count({ n, you }: { n: number | null; you?: boolean }) {
+function Count({ n, you, word }: { n: number | null; you?: boolean; word?: string }) {
   if (n === null) return null
   const pill = Boolean(you && n > 0)
   return (
     <span className={cn('ml-auto text-xs tabular-nums text-muted-foreground', pill && 'rounded-full bg-you px-1.5 font-semibold text-background')}>
-      {n}
+      {word ? `${n} ${word}` : n}
     </span>
   )
 }
@@ -83,7 +84,7 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
     <a href={href} className={cn(row, current && on)} aria-current={current ? 'page' : undefined} onClick={click}>
       <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
       <span>{label}</span>{' '}
-      <Count n={n} you={screen === 'inbox'} />
+      <Count n={n} you={screen === 'inbox'} word={screen === 'sources' ? 'quiet' : undefined} />
     </a>
   )
   return (
@@ -95,6 +96,7 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
         {link('board', navHref({ screen: 'board' }), 'All work', LayoutGrid, null,
           route.screen === 'board' && !route.project && !route.epic, () => setProject(''))}
         {link('stalled', navHref({ screen: 'stalled' }), 'Stalled', Clock, nav.stalled, route.screen === 'stalled')}
+        {anyReported(nav.sources) && link('sources', navHref({ screen: 'sources' }), 'Sources', Plug, quietSources(nav.sources).length || null, route.screen === 'sources')}
       </nav>
       <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
         <h2 className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Projects</h2>

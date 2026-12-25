@@ -1,6 +1,6 @@
 // Hash routes and the filters kept in them.
 // `projects`: the project picker, before any project was opened on the device (navigation D2, issue #41).
-export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects'
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources'
 export type InboxTab = 'needs' | 'unfiled' | 'evidence' | 'format'
 const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence', 'format']
 
@@ -50,7 +50,7 @@ function split(hash: string): Split | null {
   }
 }
 
-const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects']
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources']
 
 const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
 
@@ -80,7 +80,7 @@ export function navHref(r: Partial<Route> & { screen: Screen }): string {
   if (r.screen === 'epic' || r.screen === 'task') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
   const params: Record<string, string | null | undefined> =
     r.screen === 'board' ? { project: r.project, epic: r.epic }
-    : r.screen === 'projects' ? {}
+    : r.screen === 'projects' || r.screen === 'sources' ? {}
     : r.screen === 'stalled' || r.screen === 'status' ? { project: r.project }
     : { project: r.project, tab: r.tab, sel: r.sel }
   const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
@@ -96,6 +96,6 @@ export function redirectFor(hash: string): string | null {
   if (head === 'unfiled') return navHref({ screen: 'inbox', tab: 'unfiled' })
   if (head === 'tasks') return navHref({ screen: 'board', project: s.query.project, epic: s.query.epic })
   if (head === 'epic' || head === 'task') return arg ? null : BOARD
-  if (head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects') return null
+  if (head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects' || head === 'sources') return null
   return BOARD
 }

@@ -9,7 +9,8 @@ puts it on the task it is `about` (a card review names its Kanban card; the feed
 of the source's one standing row, which every request carries. It is the agent's step (todo, waiting on the agent)
 unless the signal says `needs_input`. A feed that is fresh and reports no source error is a full listing: the run
 sends every signal id still open (`still_open`, sent rows and rows below the threshold alike), and the Worker closes
-the source's other open rows. A partial feed (a source error, a stale file, no `errors` list) closes nothing.
+the source's other open rows. A partial feed (a source error, a stale file, no `errors` list) closes nothing, and
+neither does a run that skipped a signal it could not read; both are reported (runs.Skips).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .contract import Item, SourceError
+from .runs import Skips
 
 SOURCE = "hermes-threads"
 KINDS = ("promise_forgotten", "promise_unclear", "reply_unanswered", "midturn_stopped", "card_idle",
@@ -63,14 +65,15 @@ def _about(s: dict) -> list[str] | None:
     return refs[:MAX_ABOUT] or None
 
 
-def _clean(raw) -> dict | None:
+def _clean(raw) -> dict:
+    """The signal's own fields. SourceError for one that cannot be read."""
     if not isinstance(raw, dict):
-        return None
+        raise SourceError("not an object")
     s = {k: raw[k] for k in FIELDS if k in raw}
-    if s.get("kind") not in KINDS:
-        return None
     if not isinstance(s.get("id"), str) or not s["id"].strip():
-        return None
+        raise SourceError("it has no id")
+    if s.get("kind") not in KINDS:
+        raise SourceError("unknown kind")
     title = s.get("title")
     s["title"] = scrub(_clip(title if isinstance(title, str) and title.strip() else s["id"], MAX_TITLE))
     step = s.get("next_step")
@@ -94,8 +97,24 @@ def _read(path) -> dict:
     return data
 
 
+def _signals(data: dict, skips: Skips) -> list[dict]:
+    out = []
+    for n, raw in enumerate(data["signals"], 1):
+        try:
+            out.append(_clean(raw))
+        except SourceError as e:
+            rid = raw.get("id") if isinstance(raw, dict) else None
+            skips.add(rid if isinstance(rid, str) and rid.strip() else f"signal {n} in the file", e)
+    skips.require(len(out))
+    errors = data.get("errors")
+    for e in errors if isinstance(errors, list) else ():  # `<part>: <message>`: a part the feed could not read
+        part, _, why = str(e).partition(":")
+        skips.add(f"feed: {part.strip()}", scrub(why.strip()) or "could not be read")
+    return out
+
+
 def load_signals(path) -> list[dict]:
-    return [s for raw in _read(path)["signals"] if (s := _clean(raw)) is not None]
+    return _signals(_read(path), Skips())
 
 
 def _complete(data: dict, now: int) -> bool:
@@ -190,9 +209,10 @@ class Run:
 
 def collect_run(signals_path, state_path, *, human: str, project_key: str, threshold: int, now: int,
                 write_state: bool = True, standing_task: str | None = None,
-                standing_title: str | None = None) -> Run:
+                standing_title: str | None = None, skips: Skips | None = None) -> Run:
     data = _read(signals_path)
-    signals = [s for raw in data["signals"] if (s := _clean(raw)) is not None]
+    skips = Skips() if skips is None else skips
+    signals = _signals(data, skips)
     for s in signals:
         if "seen_at" not in s:
             s["seen_at"] = now
@@ -200,7 +220,7 @@ def collect_run(signals_path, state_path, *, human: str, project_key: str, thres
     if write_state:
         _write_state(state_path, new_state)
     ready.sort(key=lambda s: s["id"])
-    still = sorted({s["id"] for s in signals} | {STANDING_ID}) if _complete(data, now) else None
+    still = sorted({s["id"] for s in signals} | {STANDING_ID}) if _complete(data, now) and not skips else None
     return Run([row_for(s, human=human, project_key=project_key) for s in ready],
                standing_row(project_key=project_key, now=now, task_key=standing_task, title=standing_title), still)
 

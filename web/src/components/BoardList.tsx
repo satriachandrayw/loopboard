@@ -7,6 +7,7 @@ import { rowSign } from '../rowSign'
 import type { Card, ColumnData, TaskLane, TaskView } from '../types'
 import { Waiting as EpicWaiting } from './Card'
 import Menu from './Menu'
+import { QuietMark } from './QuietSources'
 import RowSign from './RowSign'
 import { Waiting as TaskWaiting } from './TaskCard'
 
@@ -116,6 +117,7 @@ function TaskRow({ task, nowSeconds }: { task: TaskView & { parked?: boolean }; 
             ? <YouAge since={task.decision_ask ? task.decision_ask.asked_at : task.waiting_since} stalled={!task.decision_ask && task.stalled && !task.parked} nowSeconds={nowSeconds} />
             : <TaskWaiting task={task} nowSeconds={nowSeconds} />}
         </div>
+        <QuietMark task={task} />
       </div>
     </article>
   )

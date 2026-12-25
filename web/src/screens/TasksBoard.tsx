@@ -5,6 +5,7 @@ import NewTaskForm from '../components/NewTaskForm'
 import Breadcrumb from '../components/Breadcrumb'
 import { usePhoneView } from '../boardList'
 import { TasksList, ViewSwitch } from '../components/BoardList'
+import { QuietBar } from '../components/QuietSources'
 import TaskCard, { MarkerLegend } from '../components/TaskCard'
 import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
@@ -209,6 +210,7 @@ export default function TasksBoard() {
           )}
         </div>
       )}
+      <QuietBar />
       {error && <p className="error" role="alert">{error}</p>}
       {epic && data != null && !epicLane && <p className="s none">No tasks in this epic yet.</p>}
       {!project ? (

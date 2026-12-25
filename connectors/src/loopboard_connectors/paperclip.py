@@ -32,6 +32,7 @@ from typing import Any, Callable
 from . import paperclip_cards
 from .client import USER_AGENT
 from .contract import ConfigError, Item, SourceError, clean_body
+from .runs import Skips
 
 SOURCE = "paperclip"
 LIMIT = 500  # rows per activity page, the server's maximum
@@ -66,6 +67,9 @@ TEXT_MAX = 100  # issue descriptions read per run, open issues first; the rest w
 CARD_ISSUES_MAX = 300  # open issues whose question cards are read per run, the ones that moved last first
 CARD_FAILS_MAX = 2  # requests for cards that may fail before the run stops asking for more
 FETCH_ATTEMPTS = 3
+
+# What reading a record with an unexpected shape raises.
+MALFORMED = (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError)
 
 Getter = Callable[[str, dict], Any]
 
@@ -147,18 +151,28 @@ def http_getter(base_url: str, key: str, *, sleep: Callable[[float], None] = tim
                 return once(path, query)
             except _Transient:
                 if attempt == FETCH_ATTEMPTS:
-                    raise SourceError("Paperclip request failed") from None
+                    raise PaperclipUnreachable("Paperclip request failed") from None
             except _HTTPStatus as e:
                 if 300 <= e.status < 400:
                     raise SourceError(f"Paperclip answered with a redirect (HTTP {e.status}); refused") from None
                 if e.status < 500 or attempt == FETCH_ATTEMPTS:
-                    raise SourceError(scrub(f"Paperclip request failed (HTTP {e.status})")) from None
+                    raise PaperclipHTTPError(e.status) from None
             sleep(2 ** (attempt - 1))
     return get
 
 
 class _Transient(Exception):
     pass
+
+
+class PaperclipUnreachable(SourceError):
+    """No answer after every attempt."""
+
+
+class PaperclipHTTPError(SourceError):
+    def __init__(self, status: int):
+        super().__init__(f"Paperclip request failed (HTTP {status})")
+        self.status = status
 
 
 class _HTTPStatus(Exception):
@@ -237,10 +251,33 @@ def _name(s: str) -> str:
     return (re.sub(r"[^A-Za-z0-9._-]+", "-", s).strip("-") or "agent")[:64]
 
 
-def _list(data, what: str) -> list:
-    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+def _list(data, what: str, skips: Skips) -> list[dict]:
+    """The rows of a listing; one that is no object is skipped."""
+    if not isinstance(data, list):
         raise SourceError(f"unexpected Paperclip response ({what})")
-    return data
+    for n, r in enumerate(data, 1):
+        if not isinstance(r, dict):
+            skips.add(f"row {n} of {what}", "its data could not be read")
+    return [r for r in data if isinstance(r, dict)]
+
+
+def _dated(rows: list[dict], what: str, skips: Skips) -> list[dict]:
+    """The activity rows with a time and an id: the others can neither be put in order nor remembered as seen."""
+    out = []
+    for r in rows:
+        try:
+            _epoch(r.get("createdAt"))
+            if not isinstance(r.get("id"), str):
+                raise SourceError("an activity row without an id")
+            out.append(r)
+        except SourceError as e:
+            skips.add(_label(r, what), e)
+    return out
+
+
+def _label(r: dict, what: str) -> str:
+    d = r.get("details") if isinstance(r.get("details"), dict) else {}
+    return str(d.get("identifier") or r.get("entityId") or r.get("id") or f"a row of {what}")
 
 
 @dataclass
@@ -292,8 +329,9 @@ def _apply(issue: dict, r: dict) -> None:
         issue["closed_at"] = at if status in CLOSED else None
 
 
-def _read_issues(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, dict]:
-    """`(company id, issue id)` pairs -> each issue as Paperclip has it. An issue the key cannot see is left out."""
+def _read_issues(get: Getter, wanted: list[tuple[str, str]], skips: Skips) -> dict[str, dict]:
+    """`(company id, issue id)` pairs -> each issue as Paperclip has it. An issue the key cannot see, or whose row
+    cannot be read, is left out."""
     found: dict[str, dict] = {}
     by_company: dict[str, list[str]] = {}
     for cid, uid in wanted:
@@ -302,16 +340,18 @@ def _read_issues(get: Getter, wanted: list[tuple[str, str]]) -> dict[str, dict]:
         for k in range(0, len(uids), TEXT_IDS):
             part = uids[k:k + TEXT_IDS]
             data = get(f"/api/companies/{cid}/issues/chat-bootstrap", {"ids": ",".join(part)})
-            for row in _list(data.get("items") if isinstance(data, dict) else None, "chat bootstrap"):
+            for row in _list(data.get("items") if isinstance(data, dict) else None, "chat bootstrap", skips):
                 issue = row.get("issue")
                 if not isinstance(issue, dict) or issue.get("id") not in part \
                         or not isinstance(issue.get("description"), str | None):
-                    raise SourceError("unexpected Paperclip response (chat bootstrap)")
+                    named = (issue.get("identifier") or issue.get("id")) if isinstance(issue, dict) else None
+                    skips.add(str(named or "an issue in chat bootstrap"), "unexpected Paperclip response (chat bootstrap)")
+                    continue
                 found[issue["id"]] = issue
     return found
 
 
-def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict) -> tuple[dict[str, dict], dict[str, list]]:
+def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict, skips: Skips) -> tuple[dict[str, dict], dict[str, list]]:
     """The issues of `wanted` as Paperclip has them, and the question cards on each. Ten per request, and a request
     that fails loses only its ten: they are left out of both, so the board keeps what it has. After CARD_FAILS_MAX
     failures the rest is left for the next run (each may have waited out its retries)."""
@@ -335,9 +375,10 @@ def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict) -> tupl
                         seen[row["issue"].get("id")] = row["interactions"]
                 return data
             try:
-                found |= _read_issues(keep, [(cid, uid) for uid in part])
-            except SourceError:
+                found |= _read_issues(keep, [(cid, uid) for uid in part], skips)
+            except SourceError as e:
                 stats["card_reads_failed"] += 1
+                skips.add(f"question cards, request {stats['card_reads_failed']}", e)
                 continue
             cards |= {uid: seen[uid] for uid in part if uid in seen}
     return found, cards
@@ -346,7 +387,7 @@ def _read_cards(get: Getter, wanted: list[tuple[str, str]], stats: dict) -> tupl
 def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issue_url: str | None,
             closed_days: int, now: int, state: dict, approval_url: str | None = None,
             projects: dict | None = None, project_only=(), send_body: bool = False, questions: bool = False,
-            human_users=(), answers: bool = False) -> Result:
+            human_users=(), answers: bool = False, skips: Skips | None = None) -> Result:
     """`companies` maps a company id to its project key; `projects` (optional) maps a Paperclip project id
     to a key that wins over its company's. An issue's project comes from the workspace made for it, or
     from an `issue.updated` row that moved it; until then it files under the company key.
@@ -358,7 +399,9 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     `questions` reads every open issue's question cards in each run (loopboard#5) and, with `human_users` (the
     owner's Paperclip user ids), who it is assigned to: an issue assigned to him waits on him (loopboard#4). The state
     keeps the ids of the cards sent, so one settled since is sent with its answer, also when its issue closed.
-    `answers` sends with each card how it may be answered on the board (loopboard#73); the sync itself answers nothing."""
+    `answers` sends with each card how it may be answered on the board (loopboard#73); the sync itself answers nothing.
+    What cannot be read (one row, one issue, one approval) is noted in `skips` and the rest is returned."""
+    skips = Skips() if skips is None else skips
     get = guarded(get)
     projects = projects or {}
     st = copy.deepcopy(state) if state else {}
@@ -376,16 +419,18 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     for cid in [*companies, *project_only]:
         key = companies.get(cid)  # None: a project_only company
         base = f"/api/companies/{cid}"
-        rows = _list(get(base + "/activity", {"limit": str(LIMIT), "entityType": "issue"}), "activity")
+        listed = _list(get(base + "/activity", {"limit": str(LIMIT), "entityType": "issue"}), "activity", skips)
+        rows = _dated(listed, "activity", skips)
         seen = seen_by_company.get(cid) or {}
         last = seen.get("last_seen")
         last_ids = set(seen.get("last_ids") or ())
         last_at = _epoch(last) if last else None
         fresh = [r for r in rows if last_at is None or _epoch(r.get("createdAt")) > last_at
                  or (_epoch(r.get("createdAt")) == last_at and r.get("id") not in last_ids)]
-        if last_at is not None and len(rows) >= LIMIT and _epoch(rows[-1].get("createdAt")) > last_at:
+        if last_at is not None and rows and len(listed) >= LIMIT and _epoch(rows[-1].get("createdAt")) > last_at:
             gap = True
             stats["gap_companies"].append(key or cid)
+            skips.add(f"activity of {key or cid}", "more changes than one run can list, so some were missed")
         stats["activity_rows"] += len(fresh)
         for r in sorted(fresh, key=lambda r: _epoch(r.get("createdAt"))):
             if r.get("entityType") != "issue" or not isinstance(r.get("entityId"), str):
@@ -405,7 +450,10 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
                 continue
             if known.get("routine"):
                 continue
-            _apply(known, r)
+            try:
+                _apply(known, r)
+            except MALFORMED as e:
+                skips.add(_label(r, "activity"), e)
         if rows:
             newest = max(_epoch(r.get("createdAt")) for r in rows)
             top = [r for r in rows if _epoch(r.get("createdAt")) == newest]
@@ -414,16 +462,19 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             elif newest == last_at:
                 seen_by_company[cid] = {"last_seen": last, "last_ids": sorted(last_ids | {r["id"] for r in top})}
 
-        for a in _list(get(base + "/agents", {}), "agents"):
+        for a in _list(get(base + "/agents", {}), "agents", skips):
             if isinstance(a.get("id"), str) and isinstance(a.get("name"), str):
                 names[a["id"]] = _name(a["name"])
         if key is None:
             continue
-        for a in _list(get(base + "/approvals", {"status": "pending"}), "approvals"):
-            if isinstance(a.get("id"), str) and a.get("status") == "pending":
+        for a in _list(get(base + "/approvals", {"status": "pending"}), "approvals", skips):
+            if not isinstance(a.get("id"), str) or not isinstance(a.get("status"), str):
+                skips.add(f"approval:{a.get('id') or '?'}", "its data could not be read")
+            elif a["status"] == "pending":
                 open_approvals[a["id"]] = {**a, "_company": cid}
         for pid in sorted(projects):
-            for w in _list(get(base + "/execution-workspaces", {"projectId": pid, "status": "active"}), "execution workspaces"):
+            for w in _list(get(base + "/execution-workspaces", {"projectId": pid, "status": "active"}),
+                           "execution workspaces", skips):
                 sid = w.get("sourceIssueId")
                 if (w.get("projectId") == pid and w.get("companyId") in (cid, None)
                         and isinstance(sid, str) and re.fullmatch(UUID, sid)):
@@ -434,7 +485,17 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         pending.remove(uid)
         if uid in issues or not re.fullmatch(UUID, uid):
             continue
-        rows = _list(get(f"/api/issues/{uid}/activity", {}), "issue activity")
+        try:
+            rows = _dated(_list(get(f"/api/issues/{uid}/activity", {}), "issue activity", skips), "issue activity", skips)
+        except PaperclipUnreachable:
+            raise
+        except SourceError as e:
+            if isinstance(e, PaperclipHTTPError) and 400 <= e.status < 500 and e.status not in (401, 429):
+                skips.add(uid, e)  # Paperclip will not show it: reported once, and read again if it moves
+            else:
+                skips.failed_read(uid, e)
+                pending.append(uid)  # at the end of the line, so one that never answers holds up no other
+            continue
         stats["backfilled"] += 1
         cid = next((r.get("companyId") for r in rows if isinstance(r.get("companyId"), str)), None)
         issue = issues[uid] = {"company_id": cid}
@@ -442,7 +503,10 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             issue["routine"] = True  # a routine execution issue has no issue.created row: out of scope
             continue
         for r in sorted(rows, key=lambda r: _epoch(r.get("createdAt"))):
-            _apply(issue, r)
+            try:
+                _apply(issue, r)
+            except MALFORMED as e:
+                skips.add(_label(r, "issue activity"), e)
 
     def recent(i: dict) -> bool:
         return (i.get("status") or "todo") not in CLOSED or (i.get("closed_at") or 0) >= now - closed_days * 86400
@@ -450,7 +514,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     # Asked again every run, never remembered: a move the feed's gap swallowed must not send a private issue.
     asked = [(i["company_id"], uid) for uid, i in issues.items()
              if i.get("company_id") in project_only and i.get("created_seen") and i.get("identifier") and recent(i)]
-    private = _read_issues(get, asked)
+    private = _read_issues(get, asked, skips)
     if project_only:
         stats["left_out"] = 0
 
@@ -463,7 +527,7 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
                and i.get("identifier") and not i.get("routine")
                and ((i.get("status") or "todo") not in CLOSED or i.get("cards"))]
         ask.sort(key=lambda x: -(x[1].get("last_activity_at") or 0))
-        now_there, on_issue = _read_cards(get, [(i["company_id"], uid) for uid, i in ask[:CARD_ISSUES_MAX]], stats)
+        now_there, on_issue = _read_cards(get, [(i["company_id"], uid) for uid, i in ask[:CARD_ISSUES_MAX]], stats, skips)
         for uid, there in now_there.items():
             i, status = issues[uid], there.get("status")
             i["assignee_user_id"] = there.get("assigneeUserId")
@@ -476,28 +540,29 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
     items: list[Item] = []
     sent: list[tuple[str, dict, Item]] = []
     extra = set(extra or ())
-    for uid, i in sorted(issues.items(), key=lambda kv: (kv[1].get("identifier") or "", kv[0])):
+
+    def add_issue(uid: str, i: dict) -> None:
         cid = i.get("company_id")
         if cid not in companies and cid not in project_only:
-            continue
+            return
         if i.get("routine") or not i.get("created_seen") or not i.get("identifier"):
-            continue
+            return
         if cid in project_only:
             if not recent(i):
-                continue
+                return
             key = projects.get(private.get(uid, {}).get("projectId"))
             if key is None:
                 stats["left_out"] += 1
-                continue
+                return
         else:
             key = projects.get(i.get("project_id") or issue_projects.get(uid)) or companies[cid]
         if scope == "v1" and i["identifier"] not in extra and not i.get("blocked_seen"):
-            continue
+            return
         status = i.get("status") or "todo"
         if status not in CATEGORY:
             raise SourceError(f"unknown status: {status}")
         if not recent(i):
-            continue
+            return
         ident = i["identifier"]
         agent = i.get("assignee_agent_id")
         owner = f"agent:{names.get(agent) or _name(agent[:8])}" if isinstance(agent, str) and agent else None
@@ -525,12 +590,18 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
         items.append(item)
         sent.append((uid, i, item))
 
+    for uid, i in sorted(issues.items(), key=lambda kv: (str(kv[1].get("identifier") or ""), kv[0])):
+        try:
+            add_issue(uid, i)
+        except (SourceError, *MALFORMED) as e:
+            skips.add(i.get("identifier") or uid, e)
+
     if send_body:
         due = [(uid, i, item) for uid, i, item in sent if not i.get("text_read")]
         due.sort(key=lambda x: x[1].get("status") in CLOSED)  # open issues first
         due = due[:TEXT_MAX]
         read = private | now_there
-        read |= _read_issues(get, [(i["company_id"], uid) for uid, i, _ in due if uid not in read])
+        read |= _read_issues(get, [(i["company_id"], uid) for uid, i, _ in due if uid not in read], skips)
         texts = 0
         for uid, i, item in due:
             if uid in read:
@@ -541,12 +612,17 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
 
     for aid, a in sorted(open_approvals.items()):
         key = companies[a["_company"]]
-        question = _approval_question(a)
-        at = max(_epoch(a.get("updatedAt") or a.get("createdAt")), 0)
+        try:
+            question = _approval_question(a)
+            at = max(_epoch(a.get("updatedAt") or a.get("createdAt")), 0)
+        except (SourceError, *MALFORMED) as e:
+            skips.add(f"approval:{aid}", e)
+            continue
         approvals[aid] = {"company_id": a["_company"], "title": question, "last_activity_at": at}
         items.append(_approval_item(aid, question, key, human=human, status="todo", raw="pending",
                                     at=at, url=approval_url))
-    for aid in sorted(set(approvals) - set(open_approvals)):
+    # An approval no longer listed is closed, but only by a run that read everything: a skipped one is not gone.
+    for aid in sorted(set(approvals) - set(open_approvals)) if not skips else ():
         a = approvals[aid]
         key = companies.get(a.get("company_id"))
         del approvals[aid]  # sent once as done, then forgotten
@@ -554,7 +630,22 @@ def collect(get: Getter, *, companies: dict, human: str, scope: str, extra, issu
             continue
         items.append(_approval_item(aid, a.get("title") or "Paperclip approval", key, human=human,
                                     status="done", raw="resolved", at=now, url=approval_url))
+    skips.require(len(items) + stats.get("left_out", 0))
     return Result(items=items, state=st, gap=gap, stats=stats)
+
+
+def keep_refused(state: dict, before: dict, refused: set[str]) -> None:
+    """What the server refused was not stored, so the state must not say it was sent: an issue's text and the question
+    cards it had go again, and a closed approval is sent as done once more."""
+    old_issues, old_approvals = before.get("issues") or {}, before.get("approvals") or {}
+    for uid, i in state.get("issues", {}).items():
+        if i.get("identifier") in refused:
+            i.pop("text_read", None)
+            if cards := sorted(set(i.get("cards") or ()) | set(old_issues.get(uid, {}).get("cards") or ())):
+                i["cards"] = cards
+    for aid, a in old_approvals.items():
+        if f"approval:{aid}" in refused:
+            state.setdefault("approvals", {}).setdefault(aid, a)
 
 
 def _approval_question(a: dict) -> str:

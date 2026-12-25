@@ -138,9 +138,10 @@ class ConfigError(RuntimeError):
 
 
 class IngestRejected(RuntimeError):
-    def __init__(self, status: int, message: str = ""):
+    def __init__(self, status: int, message: str = "", detail: str = ""):
         super().__init__(f"ingest rejected ({status}): {message}" if message else f"ingest rejected ({status})")
         self.status = status
+        self.detail = detail  # what the server said is wrong with the request, when it said so
 
 
 @dataclass

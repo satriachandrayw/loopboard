@@ -232,11 +232,11 @@ def test_graphql_error_names_no_secret():
     assert str(ei.value) == "GitHub GraphQL error"
 
 
-def test_malformed_issue_is_a_source_error():
+def test_a_malformed_issue_is_left_out():
     page = json.loads((FIX / "open-1.json").read_text())
-    del page["data"]["repository"]["issues"]["nodes"][0]["number"]
-    with pytest.raises(SourceError, match="unexpected GitHub response"):
-        collect(Replay({"open-1": page}))
+    gone = page["data"]["repository"]["issues"]["nodes"][0].pop("number")
+    got = {i.external_id for i in collect(Replay({"open-1": page}))}
+    assert got == set(by_id()) - {f"acme/app#{gone}"}
 
 
 # --- the GraphQL client: POST, same User-Agent and retry rules as the REST GETs ---

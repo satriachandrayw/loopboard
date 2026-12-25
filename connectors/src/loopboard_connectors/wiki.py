@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .contract import ConfigError, SourceError
 from .routing import normalise
+from .runs import Skips
 
 SUMMARY_MAX = 600
 LINE_MAX = 300
@@ -173,13 +174,17 @@ class _Notes:
 
 def _read(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:  # never half a note: it would replace the context the board holds
+        raise SourceError(f"{path.name} is not readable text") from None
     except OSError as e:
         raise SourceError(f"cannot read {path.name}: {e.strerror or e}") from None
 
 
-def collect(root, projects: dict[str, str], *, hubs_dir: str = "projects") -> list[dict]:
-    """One context per mapped hub, in the map's order: `{project_key, hub, summary, topics}`."""
+def collect(root, projects: dict[str, str], *, hubs_dir: str = "projects", skips: Skips | None = None) -> list[dict]:
+    """One context per mapped hub, in the map's order: `{project_key, hub, summary, topics}`. A hub that cannot be
+    read is noted in `skips` and not sent, so the board keeps the context it has."""
+    skips = Skips() if skips is None else skips
     root = Path(root)
     if not root.is_dir():
         raise SourceError("the wiki folder does not exist")
@@ -195,7 +200,11 @@ def collect(root, projects: dict[str, str], *, hubs_dir: str = "projects") -> li
         if path is None:
             out.append({"project_key": key, "hub": None, "summary": None, "topics": []})
             continue
-        hub = parse_hub(_read(path))
+        try:
+            hub = parse_hub(_read(path))
+        except SourceError as e:
+            skips.add(key, e)
+            continue
         topics = []
         for topic, line in (hub.topics or [])[:TOPICS_MAX]:
             rel = notes.find(topic)
@@ -207,4 +216,5 @@ def collect(root, projects: dict[str, str], *, hubs_dir: str = "projects") -> li
             topics.append({"name": topic.rsplit("/", 1)[-1][:NAME_MAX], "path": rel, "line": line})
         out.append({"project_key": key, "hub": path.relative_to(root).as_posix(),
                     "summary": hub.summary if topics else None, "topics": topics})
+    skips.require(len(out))
     return out

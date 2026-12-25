@@ -34,6 +34,7 @@ from pathlib import Path
 from . import routing
 from .contract import BEAT_NOTE_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
 from .plainline import MAX as PLAIN_MAX, plain_line
+from .runs import Skips
 
 # Orca status -> (status_category, who it waits on)
 STATUS = {
@@ -69,6 +70,24 @@ MAX_CLAIMS = 50
 MAX_CODES = 20
 CHAT_MAX = 100  # the Worker's `own_chat` limit
 MAX_PAGES = 50
+
+
+def _record_id(raw, n: int, prefix: str) -> str:
+    """How the report names an item, also one with no number."""
+    number = raw.get("number") if isinstance(raw, dict) else None
+    return f"{prefix}#{number}" if isinstance(number, int) else f"item {n} in the list"
+
+
+def _check_item(raw) -> None:
+    """The parts every listed item is read for before it is mapped: a bad one must not reach the other items."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("number"), int) or isinstance(raw["number"], bool):
+        raise SourceError("it has no number")
+    closed, links = raw.get("closedAt"), raw.get("links")
+    if closed is not None and (isinstance(closed, bool) or not isinstance(closed, (int, float))):
+        raise SourceError("its closing time cannot be read")
+    if links is not None and not (isinstance(links, list) and all(
+            isinstance(x, dict) and isinstance(x.get("ref"), str | None) for x in links)):
+        raise SourceError("its links cannot be read")
 
 
 def slug(s: str) -> str:
@@ -362,9 +381,17 @@ def repo_name(rec: dict, *, git_remote) -> str | None:
     return None
 
 
+# What reading a record with an unexpected shape raises.
+MALFORMED = (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError)
+
+
 class DispatchNotFound(SourceError):
     """Orca no longer has the asked worker dispatch (`dispatch_not_found`). Any other Orca error is a plain
     SourceError, so an Orca that is down never reads as "no workers"."""
+
+
+class OrcaDown(SourceError):
+    """A read the whole run needs failed, so the run fails; never one record's fault."""
 
 
 def _error_code(d) -> str | None:
@@ -602,7 +629,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
             route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
             wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False,
-            board: str | None = None) -> list[Item]:
+            board: str | None = None, skips: Skips | None = None) -> list[Item]:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
     With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
@@ -626,7 +653,12 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
 
     With `chat` (LOOPBOARD-181), each item whose Orca chat no other item of the bot shares sends it as `own_chat`
     (`own_chats`), so the Worker links a decision asked in that chat to the item's task. A chat several items
-    share (a project's main chat) names no single card and is never sent."""
+    share (a project's main chat) names no single card and is never sent.
+
+    `skips` (runs.Skips) notes what could not be read, and the rest is returned: an item (it and its workers are left
+    out), or one worker's or one item's own read (the record goes without what that read adds). After such a failed read
+    Orca is asked for its repos once more: when that fails too, Orca is down and the run fails."""
+    skips = Skips() if skips is None else skips
     raws, cursor = [], None
     for _ in range(MAX_PAGES):
         page = _envelope(run_cli([cli, "bot", "item", "list", "--bot", bot, "--all", "--json", "--limit", "100",
@@ -639,6 +671,13 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             break
     else:
         raise SourceError("too many item pages")
+    listed, raws = raws, []
+    for n, r in enumerate(listed, 1):
+        try:
+            _check_item(r)
+            raws.append(r)
+        except SourceError as e:
+            skips.add(_record_id(r, n, prefix), e)
     mine = own_chats(raws) if chat else {}  # over every listed item, closed long ago or not
     issues = own_issues(raws, aliases=aliases)  # over every listed item too
     if closed_days:
@@ -656,20 +695,45 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     def automations() -> dict:
         nonlocal autos
         if autos is None:
-            res = _envelope(run_cli([cli, "automations", "list", "--json"]))
+            try:
+                res = _envelope(run_cli([cli, "automations", "list", "--json"]))
+            except SourceError as e:
+                raise OrcaDown(str(e)) from None
             listed = res.get("automations") if isinstance(res, dict) else None
             if not isinstance(listed, list):
-                raise SourceError("unexpected automations shape")
+                raise OrcaDown("unexpected automations shape")
             autos = {a["id"]: a for a in listed if isinstance(a, dict) and isinstance(a.get("id"), str)}
         return autos
 
-    def worker_show(ref: str):
-        """The dispatch's worker-show, or None when Orca no longer has it (any other failure ends the sync)."""
+    def repo_records() -> dict:
+        try:
+            listed = _envelope(run_cli([cli, "repo", "list", "--json"]))
+            return {r.get("id"): r for r in (listed or {}).get("repos") or []}
+        except (SourceError, *MALFORMED) as e:
+            raise OrcaDown(str(e) if isinstance(e, SourceError) else "unexpected repo list shape") from None
+
+    def read_failed(what: str, e: Exception) -> None:
+        """One read failed: the record's own fault when Orca still answers, else the run's."""
+        nonlocal records
+        records = repo_records()
+        try:
+            skips.failed_read(what, e)
+        except (SourceError, *MALFORMED):
+            raise OrcaDown(str(e)) from None
+
+    def worker_show(d: dict):
+        """The dispatch's worker-show, or None when Orca no longer has it or cannot read it (`read_failed`). One the
+        item list already calls missing is no fault: Orca dropped it on purpose."""
+        ref = d.get("latest") or d.get("ref")
         if ref not in shown:
+            shown[ref] = None
             try:
                 shown[ref] = _envelope(run_cli([cli, "orchestration", "worker-show", "--dispatch", ref, "--json"]))
             except DispatchNotFound:
-                shown[ref] = None
+                if d.get("state") != "missing":
+                    skips.add(f"worker {ref}", "Orca no longer has this worker")
+            except SourceError as e:
+                read_failed(f"worker {ref}", e)
         return shown[ref]
 
     def worker_beat(d: dict) -> int | None:
@@ -679,12 +743,12 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         if d.get("state") != "working":
             return int(d["settledAt"]) // 1000 if d.get("settledAt") else None
         ref = d.get("latest") or d.get("ref")
-        return dispatch_beat(worker_show(ref), now) if ref else None
+        return dispatch_beat(worker_show(d), now) if ref else None
 
     def worker_idle(d: dict) -> bool:
         """A working dispatch idle at its prompt, from the same worker-show (#26)."""
         ref = d.get("latest") or d.get("ref")
-        return bool(beat and d.get("state") == "working" and ref and dispatch_idle(worker_show(ref)))
+        return bool(beat and d.get("state") == "working" and ref and dispatch_idle(worker_show(d)))
 
     def worker_repo(d: dict) -> str | None:
         nonlocal records
@@ -692,7 +756,7 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         if not ref:
             return None
         if ref not in seen:
-            res = worker_show(ref)
+            res = worker_show(d)
             if res is None:
                 return None  # gone: no vote, and not cached as "no repo", which could move the item for good
             ws = (res or {}).get("workspace") or "" if isinstance(res, dict) else ""
@@ -700,77 +764,88 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         if seen[ref] is None:
             return None
         if records is None:
-            listed = _envelope(run_cli([cli, "repo", "list", "--json"]))
-            records = {r.get("id"): r for r in (listed or {}).get("repos") or []}
+            records = repo_records()
         rec = records.get(seen[ref])
         return repo_name(rec, git_remote=git_remote) if rec else None
 
     workers, items = [], []
     asked: dict[str, list] = {}  # item external id -> [code, chat] its bot asked (history, newest first)
-    try:
-        for r in raws:
-            if r.get("status") not in STATUS:
-                raise SourceError(f"unknown status: {r.get('status')}")
-            project, _ = project_for(r, repos=repos, aliases=aliases, worker_repo=worker_repo)
-            page_task = linked_task(r, board=board, aliases=aliases)
-            # Routing rules read the item's own words and its workers' titles; its workers go with it.
-            project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
-                                            *(d.get("title") for d in _dispatches(r))])
-            # An item with only a task page takes the task's project, when the repo map knows it (an unknown project
-            # key would get the whole request refused).
-            if project is None and page_task and (k := page_task.rsplit("-", 1)[0]) in repos.values():
-                project = k
-            ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d),
-                             idle=worker_idle(d))
-                  for d in _dispatches(r)] if project else []
-            # The item still claims a worker Orca dropped, but its record is not sent: the list has only its id left,
-            # which would overwrite the title, agent and state the board already holds.
-            gone = {f"{prefix}#{r['number']}/{d['ref']}" for d in _dispatches(r) if d.get("state") == "missing"}
-            workers += [w for w in ws if w.external_id not in gone]
-            it = map_item(r, prefix=prefix, human=human, project=project,
-                          worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases,
-                          issue=issues.get(r.get("number")), page_task=page_task)
-            it.own_chat = mine.get(r.get("number"))
-            # Every Waiting item, with or without a project: one filed by hand has a task all the same.
-            if wait and r.get("status") == "waiting":
-                it.wait = item_wait(r, automations(), now)
-                it.next_step = _text(wait_what((r.get("wait") or {}).get("text")), 200)
-            # The item beats with its newest dispatch (a working one's note rides along). It is idle at its prompt
-            # only when every working dispatch is (#26).
-            beating = [w for w in ws if w.beat_at]
-            if beating:
-                top = max(beating, key=lambda w: w.beat_at)
-                it.beat_at, it.beat_note = top.beat_at, top.beat_note
-                running = [w for w in ws if w.raw_status == "working"]
-                it.beat_idle = True if running and all(w.beat_idle for w in running) else None
-            num = str(r["number"])
-            if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
-                st = prog.get(num)
-                if st is not None and ("asked" not in st or (own and "own" not in st)
-                                       or (own and answers and "answers" not in st)):
-                    # Read before asked codes (or the owner's lines) were kept: read the whole history again once
-                    # (lines dedupe).
-                    st = {k: v for k, v in st.items() if k != "last_event"}
-                    st["last_activity"] = None
-                if st is None or st.get("last_activity") != r.get("lastActivityAt"):
+    def read_item(r: dict) -> None:
+        if r.get("status") not in STATUS:
+            raise SourceError(f"unknown status: {r.get('status')}")
+        project, _ = project_for(r, repos=repos, aliases=aliases, worker_repo=worker_repo)
+        page_task = linked_task(r, board=board, aliases=aliases)
+        # Routing rules read the item's own words and its workers' titles; its workers go with it.
+        project = route(project, texts=[r.get("title"), r.get("description"), r.get("doneMeans"),
+                                        *(d.get("title") for d in _dispatches(r))])
+        # An item with only a task page takes the task's project, when the repo map knows it (an unknown project
+        # key would get the whole request refused).
+        if project is None and page_task and (k := page_task.rsplit("-", 1)[0]) in repos.values():
+            project = k
+        ws = [map_worker(d, item=r, prefix=prefix, project=project, progress=progress, beat=worker_beat(d),
+                         idle=worker_idle(d))
+              for d in _dispatches(r)] if project else []
+        # The item still claims a worker Orca dropped, but its record is not sent: the list has only its id left,
+        # which would overwrite the title, agent and state the board already holds.
+        gone = {f"{prefix}#{r['number']}/{d['ref']}" for d in _dispatches(r) if d.get("state") == "missing"}
+        mine_ws = [w for w in ws if w.external_id not in gone]
+        it = map_item(r, prefix=prefix, human=human, project=project,
+                      worker_ids=[f"orca:{w.external_id}" for w in ws], aliases=aliases,
+                      issue=issues.get(r.get("number")), page_task=page_task)
+        it.own_chat = mine.get(r.get("number"))
+        # Every Waiting item, with or without a project: one filed by hand has a task all the same.
+        if wait and r.get("status") == "waiting":
+            it.wait = item_wait(r, automations(), now)
+            it.next_step = _text(wait_what((r.get("wait") or {}).get("text")), 200)
+        # The item beats with its newest dispatch (a working one's note rides along). It is idle at its prompt
+        # only when every working dispatch is (#26).
+        beating = [w for w in ws if w.beat_at]
+        if beating:
+            top = max(beating, key=lambda w: w.beat_at)
+            it.beat_at, it.beat_note = top.beat_at, top.beat_note
+            running = [w for w in ws if w.raw_status == "working"]
+            it.beat_idle = True if running and all(w.beat_idle for w in running) else None
+        num = str(r["number"])
+        if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
+            st = prog.get(num)
+            if st is not None and ("asked" not in st or (own and "own" not in st)
+                                   or (own and answers and "answers" not in st)):
+                # Read before asked codes (or the owner's lines) were kept: read the whole history again once
+                # (lines dedupe).
+                st = {k: v for k, v in st.items() if k != "last_event"}
+                st["last_activity"] = None
+            if st is None or st.get("last_activity") != r.get("lastActivityAt"):
+                try:
                     st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st, own=own, human=human,
                                     answers=own and answers)
+                except (SourceError, *MALFORMED) as e:  # its comments wait for the next run; the item still goes
+                    read_failed(f"{prefix}#{num} (its comments)", e)
+                    st = prog.get(num) or {}
+            if st:
                 kept[num] = st
-                it.progress = item_progress(st, own)
-                if own and answers and st.get("answers"):
-                    it.decision_answers = [dict(a) for a in st["answers"]]
-                asked[it.external_id] = st.get("asked") or []
-            items.append(it)
-        # A code an item's open question or description names now goes with that item only, never from another
-        # item's history: the item being answered on gets the decision.
-        open_now = {c for it in items if it.project_key for c in it.decision_codes or ()}
-        for it in items:
-            if it.external_id in asked:
-                it.asked_codes = asked_codes(asked[it.external_id], skip=open_now)
-    except SourceError:
-        raise
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise SourceError("malformed orca item") from None
+            it.progress = item_progress(st, own)
+            if own and answers and st.get("answers"):
+                it.decision_answers = [dict(a) for a in st["answers"]]
+            asked[it.external_id] = st.get("asked") or []
+        # Only now: an item that could not be read to the end leaves nothing half done.
+        workers.extend(mine_ws)
+        items.append(it)
+    for r in raws:
+        try:
+            read_item(r)
+        except OrcaDown:
+            raise
+        except (SourceError, *MALFORMED) as e:
+            skips.add(f"{prefix}#{r['number']}", e)
+            if (old := prog.get(str(r["number"]))) is not None:
+                kept[str(r["number"])] = old  # what was read of it before stays for the next run
+    skips.require(len(items))
+    # A code an item's open question or description names now goes with that item only, never from another
+    # item's history: the item being answered on gets the decision.
+    open_now = {c for it in items if it.project_key for c in it.decision_codes or ()}
+    for it in items:
+        if it.external_id in asked:
+            it.asked_codes = asked_codes(asked[it.external_id], skip=open_now)
     if cache and (seen != loaded or (progress and json.dumps(kept, sort_keys=True) != prog_loaded)):
         # The progress map rides in the same file; with progress off, a map kept earlier is left as it was.
         rest = kept if progress else _load_progress(cache)

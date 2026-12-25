@@ -6,6 +6,7 @@ import pytest
 
 from loopboard_connectors import orca
 from loopboard_connectors.contract import SourceError
+from loopboard_connectors.runs import Skips
 
 FIX = Path(__file__).parent / "fixtures" / "orca"
 NOW = 1_800_000_000
@@ -499,9 +500,26 @@ def test_a_worker_orca_dropped_keeps_its_stored_record(monkeypatch):
 
 
 @pytest.mark.parametrize("answer", [failed("runtime_unavailable"), (1, ""), (1, "not json"), (1, "[]"), (0, "not json")])
-def test_any_other_worker_show_failure_ends_the_sync(monkeypatch, answer):
-    run = orca_process(monkeypatch, [raw(links=[dispatch("ctx_a")])], {"ctx_a": answer})
-    with pytest.raises(SourceError, match="orca exited 1|orca returned invalid JSON"):
+def test_a_worker_show_that_fails_while_orca_answers_costs_only_that_worker(monkeypatch, answer):
+    skips = Skips()
+    run = orca_process(monkeypatch, [raw(number=1, links=[dispatch("ctx_a")]),
+                                     raw(number=2, links=[dispatch("ctx_b")])], {"ctx_a": answer, "ctx_b": "repo-1"})
+    got = by_id(collect(run_cli=run, beat=True, skips=skips))
+    assert {"helper#1", "helper#2", "helper#2/ctx_b"} <= set(got) and list(skips.reasons) == ["worker ctx_a"]
+
+
+def test_a_worker_show_that_fails_because_orca_is_down_ends_the_sync():
+    listed = json.dumps({"ok": True, "result": {"items": [raw(links=[dispatch("ctx_a")])], "nextCursor": None}})
+    calls = []
+
+    def run(argv):
+        calls.append(argv[1:3])
+        if argv[1:3] == ["bot", "item"]:
+            return listed
+        if argv[1:3] == ["repo", "list"] and calls.count(["repo", "list"]) == 1 and len(calls) < 3:
+            return (FIX / "repos.json").read_text()
+        raise SourceError("orca exited 1")
+    with pytest.raises(SourceError, match="orca exited 1"):
         collect(run_cli=run, beat=True)
 
 

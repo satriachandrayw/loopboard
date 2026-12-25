@@ -819,3 +819,18 @@ export interface ProjectEpicsResponse {
   open: number
   epics: ProjectEpic[]
 }
+
+// GET /api/sources: how each source's runs go. A source that never reported has only `name` and `state: 'unknown'`.
+export type SourceState = 'good' | 'partly_good' | 'quiet' | 'off' | 'unknown'
+export interface Source {
+  name: string
+  state: SourceState
+  last_heard_at?: number
+  last_good_at?: number | null
+  last_run?: 'good' | 'partly_good' | 'failed' | 'off'
+  reason?: string | null
+  records?: number | null
+  skipped_total?: number
+  skipped?: { id: string; reason: string }[]
+  every_minutes?: number | null
+}

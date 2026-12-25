@@ -192,15 +192,16 @@ def test_locked_db_is_source_error(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("payload", ["not json", "[1, 2]", '"str"'])
-def test_malformed_blocked_payload_is_source_error(tmp_path, payload):
+def test_malformed_blocked_payload_costs_only_that_card(tmp_path, payload):
     db = make_db(tmp_path / "k.db", [])
     conn = sqlite3.connect(db)
     conn.execute("INSERT INTO task_events (task_id, kind, payload, created_at) "
                  "VALUES (5, 'blocked', ?, 1762900600)", (payload,))
     conn.commit()
     conn.close()
-    with pytest.raises(SourceError):
-        kanban.collect(list_only(), human="owner", tenants=TENANTS, board=None, events_db=str(db))
+    got = {i.external_id for i in kanban.collect(list_only(), human="owner", tenants=TENANTS, board=None,
+                                                 events_db=str(db))}
+    assert len(got) > 1 and "5" not in got
 
 
 def cli_cfg(tmp_path, extra=""):

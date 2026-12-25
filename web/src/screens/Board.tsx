@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Plug } from 'lucide-react'
 import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
 import { usePhoneView } from '../boardList'
@@ -6,12 +7,15 @@ import { EpicsList, ViewSwitch } from '../components/BoardList'
 import Column from '../components/Column'
 import NewEpicForm from '../components/NewEpicForm'
 import ProjectBar from '../components/ProjectBar'
+import { QuietBar } from '../components/QuietSources'
 import TokenPrompt from '../components/TokenPrompt'
 import { announceChange, epicHref, isOpenItem, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { useProjects, useRoute, withProject } from '../project'
 import TasksBoard from './TasksBoard'
-import { useNarrow } from '../useNarrow'
+import { navHref } from '../nav'
+import { anyReported, useSources } from '../sources'
+import { useBottomNav, useNarrow } from '../useNarrow'
 import type { BoardResponse, UnfiledRow } from '../types'
 
 function EmptyBoard({ project, onNew }: { project: string; onNew: () => void }) {
@@ -52,6 +56,8 @@ function EpicsBoard() {
   const [tab, setTab] = useState(0)
   const [creating, setCreating] = useState(false)
   const narrow = useNarrow()
+  const bottom = useBottomNav()
+  const reported = anyReported(useSources())
   const [view, setView] = usePhoneView()
   const list = narrow && view === 'list'
   // Only the newest request may set state.
@@ -123,7 +129,10 @@ function EpicsBoard() {
           </select>
         </label>
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
+        {/* The bottom bar has no room for a fifth tab, so on phones and tablets the Sources page opens from here. */}
+        {bottom && reported && <a className="chip sources-link" href={navHref({ screen: 'sources' })}><Plug aria-hidden="true" />Sources</a>}
       </div>
+      <QuietBar />
       {error && <p className="error" role="alert">{error}</p>}
       {empty ? (
         <EmptyBoard project={project} onNew={() => setCreating(true)} />

@@ -11,6 +11,7 @@ import pytest
 
 from loopboard_connectors import cli, paperclip
 from loopboard_connectors.contract import Item, SourceError
+from loopboard_connectors.runs import Skips
 
 FIX = Path(__file__).parent / "fixtures" / "paperclip"
 NOW = 1_800_000_000  # 2027-01-15T08:00:00Z
@@ -132,12 +133,14 @@ def test_status_mapping(status, cat):
     assert paperclip.CATEGORY[status] == cat
 
 
-def test_unknown_status_fails_the_run():
+def test_an_unknown_status_costs_only_that_issue():
     state = {"issues": {iid(1): {"identifier": "OPS-1", "title": "T", "status": "parked", "company_id": C,
                                  "assignee_agent_id": None, "last_activity_at": NOW - 60, "closed_at": None,
                                  "created_seen": True}}}
-    with pytest.raises(SourceError, match="unknown status: parked"):
-        collect(Recorder(activity=[]), state=state)
+    skips = Skips()
+    r = collect(Recorder(activity=[]), state=state, skips=skips)
+    assert skips.reasons == {"OPS-1": "unknown status: parked"}
+    assert "OPS-1" not in by_id(r) and by_id(r)  # the approvals still go
 
 
 def test_issue_items_from_the_feed():
@@ -483,12 +486,21 @@ def test_issue_texts_are_read_in_tens_open_ones_first_up_to_the_cap(monkeypatch)
 
 
 @pytest.mark.parametrize("answer", [
-    [], {"items": None}, {"items": [{"ref": "x"}]}, {"items": [{"issue": {"id": iid(9), "description": "x"}}]},
-    {"items": [{"issue": {"id": iid(1), "description": 5}}]}])
+    [], {"items": None}])
 def test_an_unexpected_text_answer_fails_the_run(answer):
     board = Board([created(1)], {})
     with pytest.raises(SourceError, match=r"unexpected Paperclip response \(chat bootstrap\)"):
         collect(lambda p, q: answer if p == BOOT else board(p, q), send_body=True)
+
+
+@pytest.mark.parametrize("answer", [
+    {"items": [{"ref": "x"}]}, {"items": [{"issue": {"id": iid(9), "description": "x"}}]},
+    {"items": [{"issue": {"id": iid(1), "description": 5}}]}])
+def test_one_unexpected_text_row_is_sent_without_text_and_reported(answer):
+    board, skips = Board([created(1)], {}), Skips()
+    r = collect(lambda p, q: answer if p == BOOT else board(p, q), send_body=True, skips=skips)
+    assert by_id(r)["OPS-1"].body is None and len(skips) == 1
+    assert not r.state["issues"][iid(1)].get("text_read")  # asked again next run
 
 
 # --- project_only: a company whose other work is private ---

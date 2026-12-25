@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { apiGet } from './api'
 import { isOpenItem, nowSeconds, REFRESH_EVENT, UNFILED_WINDOW } from './format'
-import type { BoardResponse, EvidenceResponse, FormatResponse, NeedsYouPage, NeedsYouRow, Project, StalledRow, UnfiledRow } from './types'
+import { useLiveRefresh } from './liveRefresh'
+import { SOURCES_REFRESH_MS } from './sources'
+import type { BoardResponse, EvidenceResponse, FormatResponse, NeedsYouPage, NeedsYouRow, Project, Source, StalledRow, UnfiledRow } from './types'
 
 export interface NavEpic { key: string; title: string; column: string }
 export interface NavProject {
@@ -20,10 +22,11 @@ export interface Nav {
   format: number | null // /api/format rows (its own Inbox tab count; not in `inbox`)
   stalled: number | null // /api/stalled rows, without the untouched ones
   projects: NavProject[] | null
+  sources: Source[] // /api/sources; empty until read, and when the read failed
 }
 
 const OPEN = ['todo', 'in_progress', 'review']
-const EMPTY: Nav = { needs: null, unfiled: null, inbox: null, evidence: null, format: null, stalled: null, projects: null }
+const EMPTY: Omit<Nav, 'sources'> = { needs: null, unfiled: null, inbox: null, evidence: null, format: null, stalled: null, projects: null }
 
 // One read; any failure (auth, network, a non-list body) is null, so only what it feeds is hidden.
 async function read<T>(path: string): Promise<T | null> {
@@ -65,7 +68,8 @@ function evidenceCount(body: EvidenceResponse | FormatResponse | null): number |
 }
 
 export function useNav(): Nav {
-  const [nav, setNav] = useState<Nav>(EMPTY)
+  const [nav, setNav] = useState(EMPTY)
+  const [sources, setSources] = useState<Source[]>([])
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const h = () => setTick((t) => t + 1)
@@ -112,5 +116,12 @@ export function useNav(): Nav {
     })
     return () => { live = false }
   }, [tick])
-  return nav
+  // On its own: a source turns quiet by the clock, so an open page re-reads it every minute while it is visible.
+  const loadSources = useCallback(async () => {
+    const d = await read<{ sources: Source[] }>('/api/sources')
+    if (Array.isArray(d?.sources)) setSources(d.sources)
+  }, [])
+  useEffect(() => { void loadSources() }, [loadSources, tick])
+  useLiveRefresh(loadSources, true, SOURCES_REFRESH_MS)
+  return { ...nav, sources }
 }

@@ -13,6 +13,7 @@ from typing import Any
 
 from . import routing
 from .contract import Item, SourceError, clean_body, clean_labels, split_key_prefix
+from .runs import Skips
 
 SOURCE = "github-issues"
 TITLE_MAX = 300
@@ -118,14 +119,38 @@ def map_issue(raw: dict, *, repo: str, project_key: str, human: str, agent_login
                 body=clean_body(raw.get("body")) if send_body else None)
 
 
+def _bad_nodes(errors) -> set[int]:
+    """The issues of a page that GitHub says it could not read, by position. An error about anything else fails the
+    run."""
+    out = set()
+    for e in errors or ():
+        path = e.get("path") if isinstance(e, dict) else None
+        if not isinstance(path, list) or path[:3] != ["repository", "issues", "nodes"] or len(path) < 4 \
+                or not isinstance(path[3], int):
+            raise SourceError("GitHub GraphQL error")
+        out.add(path[3])
+    return out
+
+
+def _oldest(nodes) -> float:
+    """When the page's last readable issue was updated: one that cannot be read never ends or extends the paging."""
+    for raw in reversed(nodes):
+        try:
+            return _epoch(raw["updatedAt"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return float("inf")
+
+
 def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: float | None, query: str = QUERY):
     """Yield issue nodes page by page; with a cutoff, stop after a page whose last issue is older."""
     owner, name = repo.split("/", 1)
     after = None
     for _ in range(MAX_PAGES):
         resp = graphql(query, {"owner": owner, "name": name, **kind, "after": after})
-        if not isinstance(resp, dict) or resp.get("errors"):
+        if not isinstance(resp, dict):
             raise SourceError("GitHub GraphQL error")
+        bad = _bad_nodes(resp.get("errors"))
         try:
             issues = resp["data"]["repository"]["issues"]
             nodes, info = issues["nodes"], issues["pageInfo"]
@@ -133,8 +158,9 @@ def _pages(graphql: Callable[[str, dict], Any], repo: str, kind: dict, cutoff: f
             raise SourceError("GitHub GraphQL error") from None
         if not isinstance(nodes, list):
             raise SourceError("unexpected GitHub response")
-        yield from nodes
-        if not info.get("hasNextPage") or (cutoff is not None and nodes and _epoch(nodes[-1]["updatedAt"]) < cutoff):
+        for n, raw in enumerate(nodes):
+            yield {"number": raw.get("number") if isinstance(raw, dict) else None, "unreadable": True} if n in bad else raw
+        if not info.get("hasNextPage") or (cutoff is not None and _oldest(nodes) < cutoff):
             return
         after = info.get("endCursor")
     raise SourceError("too many issues to fetch")
@@ -144,24 +170,28 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
             agent_logins: dict[str, str], lookback_days: int, triage_waiting_on: str, now: int,
             triage_by_project: dict[str, str] | None = None, needs_info_waiting_on: str | None = None,
             send_labels: bool = False, route: routing.Route = routing.identity,
-            send_body: bool = False) -> list[Item]:
+            send_body: bool = False, skips: Skips | None = None) -> list[Item]:
     """Every open issue, plus issues closed within the lookback, of every watched repo. A project in
     `triage_by_project` has its own triage waiter (its triage runner); the rest use `triage_waiting_on`.
     `route` may move an issue to another project by its title and labels (routing rules). `send_body`
-    reads and sends each issue's body."""
+    reads and sends each issue's body. An issue that cannot be read is noted in `skips` and the others are
+    returned."""
+    skips = Skips() if skips is None else skips
     cutoff = now - lookback_days * 86400
     query = QUERY_WITH_BODY if send_body else QUERY
     items: list[Item] = []
     for repo, repo_project in repos.items():
         seen: set[int] = set()
-        try:
-            for kind, window in ((OPEN, None), (CLOSED, cutoff)):
-                for raw in _pages(graphql, repo, kind, window, query):
-                    if raw["number"] in seen:  # an issue that moved pages mid-run
-                        continue
+        for kind, window in ((OPEN, None), (CLOSED, cutoff)):
+            for raw in _pages(graphql, repo, kind, window, query):
+                number = raw.get("number") if isinstance(raw, dict) else None
+                if number is not None and number in seen:  # an issue that moved pages mid-run
+                    continue
+                try:
+                    if raw.get("unreadable"):
+                        raise SourceError("GitHub could not read it")
                     if raw["state"] == "CLOSED" and _epoch(raw.get("closedAt") or raw["updatedAt"]) < cutoff:
                         continue
-                    seen.add(raw["number"])
                     labels = [x.get("name") for x in (raw.get("labels") or {}).get("nodes") or []]
                     project = route(repo_project, texts=[raw.get("title"), *labels])
                     triager = (triage_by_project or {}).get(project, triage_waiting_on)
@@ -169,6 +199,8 @@ def collect(graphql: Callable[[str, dict], Any], *, repos: dict[str, str], human
                                            agent_logins=agent_logins, repos=repos,
                                            triage_waiting_on=triager, needs_info_waiting_on=needs_info_waiting_on,
                                            send_labels=send_labels, send_body=send_body))
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise SourceError("unexpected GitHub response") from None
+                    seen.add(number)
+                except (SourceError, KeyError, TypeError, ValueError, AttributeError) as e:
+                    skips.add(f"{repo}#{number if number is not None else '?'}", e)
+    skips.require(len(items))
     return items

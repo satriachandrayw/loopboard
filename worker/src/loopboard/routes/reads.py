@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from loopboard import card_answers, contexts, reads
+from loopboard import card_answers, contexts, reads, source_runs
 from loopboard.app import get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 
@@ -19,6 +19,11 @@ FormatKind = Literal["task", "epic", "pr"]
 @router.get("/api/projects")
 async def projects(p: Principal = require("read"), repo=Depends(get_repo)):
     return await reads.projects(repo)
+
+
+@router.get("/api/sources")
+async def sources(p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    return {"sources": await source_runs.listing(repo, now=now)}
 
 
 @router.get("/api/board")

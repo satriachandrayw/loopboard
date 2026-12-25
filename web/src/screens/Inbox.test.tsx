@@ -7,7 +7,7 @@ import type { Nav } from '../useNav'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = '' })
 
-const NAV: Nav = { needs: 2, unfiled: 1, inbox: 3, evidence: 5, format: 7, stalled: 0, projects: [] }
+const NAV: Nav = { sources: [], needs: 2, unfiled: 1, inbox: 3, evidence: 5, format: 7, stalled: 0, projects: [] }
 
 it('test_inbox_tabs_show_counts_and_switch_via_url', async () => {
   stubApi({})

@@ -339,13 +339,13 @@ def test_reviews_follow_pagination():
     assert any(items[k].waiting_on != base[k].waiting_on for k in items)
 
 
-def test_unbounded_pagination_is_a_source_error():
+def test_unbounded_pagination_costs_only_that_pull_request():
     def f(url):
         if "/check-runs" in url:
             return {"total_count": 10**9, "check_runs": [_green(1)] * 100}
         return fake_fetch(url)
-    with pytest.raises(SourceError):
-        collect(f)
+    got, whole = collect(f), collect()
+    assert got and set(got) < set(whole)  # the open ones, whose checks never end, are left out
 
 
 # D23a: a release PR into a live branch brings earlier feature PRs live

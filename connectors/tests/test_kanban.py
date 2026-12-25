@@ -111,7 +111,7 @@ def test_collect_replay_matches_expected_board():
     assert sum(1 for it in items if it.status_category != "canceled") == exp["unfiled"]
 
 
-def test_one_show_failure_fails_whole_run():
+def test_one_show_failure_costs_only_that_card():
     base = kanban.replay_runner(FIX)
 
     def run(argv):
@@ -119,11 +119,24 @@ def test_one_show_failure_fails_whole_run():
             raise SourceError("boom")
         return base(argv)
 
-    with pytest.raises(SourceError):
+    whole = {i.external_id for i in kanban.collect(base, human="owner", tenants=TENANTS, board=None)}
+    got = {i.external_id for i in kanban.collect(run, human="owner", tenants=TENANTS, board=None)}
+    assert got == whole - {"5"}
+
+
+def test_every_show_failing_fails_the_run():
+    base = kanban.replay_runner(FIX)
+
+    def run(argv):
+        if "show" in argv:
+            raise SourceError("boom")
+        return base(argv)
+
+    with pytest.raises(SourceError, match="boom"):
         kanban.collect(run, human="owner", tenants=TENANTS, board=None)
 
 
-def test_missing_field_fails_run():
+def test_missing_field_costs_only_that_card():
     lst = load("list.json")
     del lst[0]["status"]
     base = kanban.replay_runner(FIX)
@@ -131,8 +144,8 @@ def test_missing_field_fails_run():
     def run(argv):
         return json.dumps(lst) if "list" in argv else base(argv)
 
-    with pytest.raises(SourceError):
-        kanban.collect(run, human="owner", tenants=TENANTS, board=None)
+    got = {i.external_id for i in kanban.collect(run, human="owner", tenants=TENANTS, board=None)}
+    assert got == {str(t["id"]) for t in lst[1:]}
 
 
 def test_board_flag_and_argv():
@@ -172,7 +185,6 @@ import pytest as _pt
 @_pt.mark.parametrize("mutate", [
     lambda s: s.update(events=None),
     lambda s: s.update(events=["x"]),
-    lambda s: s.update(events=[{"kind": "blocked", "payload": "str", "created_at": 5}]),
     lambda s: s.update(events=[{"kind": "blocked", "payload": {}}]),
     lambda s: s.update(events=[{"kind": "blocked", "payload": {}, "created_at": "abc"}]),
 ])

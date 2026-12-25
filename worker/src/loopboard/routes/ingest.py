@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from loopboard import contexts
+from loopboard import contexts, source_runs
 from loopboard.app import get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.ingest import ingest_items
@@ -28,3 +28,13 @@ async def ingest(body: IngestIn, p: Principal = require("ingest"),
         out["contexts"] = await contexts.store(repo, source=body.source, contexts=body.contexts,
                                                projects=projects, now=now)
     return out
+
+
+@router.post("/api/ingest/messages")
+async def message(body: source_runs.MessageIn, p: Principal = require("ingest"),
+                  repo=Depends(get_repo), now: int = Depends(get_now)):
+    """One message of the connector contract (docs/contract.md). Which source it is about comes from the key alone."""
+    if p.source is None:
+        raise HTTPException(403, "only a connector token bound to a source may send this")
+    await source_runs.store(repo, source=p.source, run=body.run, now=now)
+    return {"accepted": True}

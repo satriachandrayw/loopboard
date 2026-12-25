@@ -3,9 +3,9 @@ written by the owner's assistant. Each ask becomes an Item carrying its own ques
 the Worker gives a new open one its own task on Needs you. Answering stays in chat.
 
 File shape: {"asks": [{"code", "question", "project", "status", "updated_at", "url"?}]}, plus optional
-decision keys (see DECISION_KEYS). Any bad core field fails the whole run, so nothing is posted; a bad
-optional decision value is cut or dropped and counted, except an unknown decision_status or
-answered_via, which fails the run.
+decision keys (see DECISION_KEYS). An ask with a bad core field, an unknown decision_status or an unknown
+answered_via is skipped and reported (runs.Skips), and the others are sent; a file that cannot be read, or in
+which no ask can, fails the run. Any other bad optional decision value is cut or dropped and counted.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import routing
 from .contract import Item, SourceError
+from .runs import Skips
 
 STATUSES = ("open", "answered", "resolved", "expired", "dropped")
 DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dropped")
@@ -70,7 +71,7 @@ def _text(ask: dict, key: str) -> str:
 def _decision(ask: dict, stats: dict | None = None) -> dict | None:
     """Build the decision object from the flat decision keys. Lenient on content (a bad or long value is
     cut or dropped and counted in stats["decision_fields_dropped"]), strict on vocabulary (an unknown
-    decision_status or answered_via fails the run). None when the ask has no decision key."""
+    decision_status or answered_via skips the ask). None when the ask has no decision key."""
     present = [k for k in DECISION_KEYS if ask.get(k) is not None]
     if not present:
         return None
@@ -261,11 +262,19 @@ def load(path) -> list:
 
 
 def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None, route: routing.Route = routing.identity) -> list[Item]:
+            stats: dict | None = None, route: routing.Route = routing.identity,
+            skips: Skips | None = None) -> list[Item]:
     stats = {} if stats is None else stats
-    items = [map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
-                     stats=stats, route=route)
-             for a in load(path)]
+    skips = Skips() if skips is None else skips
+    items = []
+    for n, a in enumerate(load(path), 1):
+        try:
+            items.append(map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
+                                 stats=stats, route=route))
+        except (SourceError, KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as e:
+            code = a.get("code") if isinstance(a, dict) else None
+            skips.add(code if isinstance(code, str) and code.strip() else f"ask {n} in the file", e)
+    skips.require(len(items))
     if stats.get("decision_fields_dropped"):
         print(f"decision_fields_dropped: {stats['decision_fields_dropped']}", file=sys.stderr)
     return items

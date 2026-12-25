@@ -11,9 +11,11 @@ import EpicDetail from './screens/EpicDetail'
 import Inbox from './screens/Inbox'
 import ChooseProject from './screens/ChooseProject'
 import ProjectStatus from './screens/ProjectStatus'
+import Sources from './screens/Sources'
 import Stalled from './screens/Stalled'
 import TaskDetail from './screens/TaskDetail'
 import { useSidebarWidth } from './sidebarWidth'
+import { SourcesContext } from './sources'
 import { useBottomNav, useNarrow } from './useNarrow'
 import { useNav } from './useNav'
 
@@ -40,12 +42,14 @@ export default function App() {
   let screen
   if (route.screen === 'inbox') screen = <Inbox nav={nav} />
   else if (route.screen === 'stalled') screen = <Stalled />
+  else if (route.screen === 'sources') screen = <Sources />
   else if (route.screen === 'status' && route.project) screen = <ProjectStatus key={route.project} />
   else if (route.screen === 'projects') screen = <ChooseProject />
   else if (route.screen === 'epic' && route.key) screen = <EpicDetail key={route.key} epicKey={route.key} />
   else if (route.screen === 'task' && route.key) screen = <TaskDetail key={route.key} taskKey={route.key} />
   else screen = <Board />
   return (
+    <SourcesContext value={nav.sources}>
     <div className={`app${narrow ? ' narrow' : ''}${bottom ? ' with-bottom-nav' : ''}`}>
       <div className="shell" style={{ '--sidebar-w': `${sidebar.width}px` } as CSSProperties}>
         {!bottom && (
@@ -58,5 +62,6 @@ export default function App() {
       </div>
       {bottom && <BottomNav nav={nav} route={route} />}
     </div>
+    </SourcesContext>
   )
 }

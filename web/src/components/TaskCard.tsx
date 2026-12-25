@@ -8,6 +8,7 @@ import { waitLabel, waitTail } from '../waitLabel'
 import AgentMarker from './AgentMarker'
 import CardGoal from './CardGoal'
 import MiniPrBar from './MiniPrBar'
+import { QuietMark } from './QuietSources'
 import RowSign from './RowSign'
 
 // `parked`: the task's epic is in Backlog (set by the worker); such a task never shows as stalled.
@@ -103,6 +104,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
         </span>
       </div>
       <h3 className="ti"><a href={taskHref(task.key)}>{task.summary}</a></h3>
+      <QuietMark task={task} />
       {goal && <CardGoal goal={goal} />}
       <dl className="card-facts">
         <Fact name="PRs">

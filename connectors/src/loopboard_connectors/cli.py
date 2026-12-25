@@ -9,16 +9,31 @@ import time
 from pathlib import Path
 
 from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
-from .client import COUNTS, IngestClient
+from .client import COUNTS, IngestClient, _urllib_post
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
+from .runs import Reporter
 
 
 def _emit(obj: dict) -> None:
     print(json.dumps(obj))
 
 
-def _sync_kanban(args, env, post, run_cli) -> int:
+def _fail(rep: Reporter, name: str, reason: str) -> None:
+    """The run's error line, and the same reason for its report."""
+    _emit({"connector": name, "error": reason})
+    rep.failed(reason)
+
+
+def _done(rep: Reporter, summary: dict) -> None:
+    """The run's summary line, with how many records it skipped when it did, and its report."""
+    if rep.skips:
+        summary["skipped"] = len(rep.skips)
+    _emit(summary)
+    rep.done(summary["collected"])
+
+
+def _sync_kanban(rep, args, env, post, run_cli) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -26,6 +41,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         if args.cli_replay and args.events_db:
             raise ConfigError("--events-db and --cli-replay cannot be combined")
         # Replay mode reads events from the replay files, so [kanban] events_db does not apply there.
@@ -41,7 +57,7 @@ def _sync_kanban(args, env, post, run_cli) -> int:
         if send_progress and events_db is None:
             raise ConfigError("[kanban] send_progress needs events_db")
     except ConfigError as e:
-        _emit({"connector": "kanban", "error": str(e)})
+        _fail(rep, "kanban", str(e))
         return 2
     if run_cli is None:
         if args.cli_replay:
@@ -58,21 +74,21 @@ def _sync_kanban(args, env, post, run_cli) -> int:
         items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
                                events_db=events_db, route=route, send_body=send_body,
-                               send_progress=send_progress, send_beat=send_beat, send_wait=send_wait)
+                               send_progress=send_progress, send_beat=send_beat, send_wait=send_wait, skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": "kanban", "error": str(e)})
+        _fail(rep, "kanban", str(e))
         return 1
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("kanban", items)
+            totals = client.send("kanban", items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "kanban", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "kanban", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "kanban", "collected": len(items), **totals, "posts": posts,
+    _done(rep, {"connector": "kanban", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {}),
            **({"beats": beat_count(items)} if send_beat else {}),
            **({"waits": wait_count(items)} if send_wait else {})})
@@ -86,7 +102,7 @@ def _scrub(msg: str, *secrets) -> str:
     return msg
 
 
-def _sync_github(args, env, post, fetch_json, now) -> int:
+def _sync_github(rep, args, env, post, fetch_json, now) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -94,6 +110,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         gcfg = cfg.get("github", {})
         gname = gcfg.get("token_env")
         if not gname:
@@ -101,6 +118,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         gtoken = env.get(gname)
         if not gtoken:
             raise ConfigError("GitHub token environment variable is not set")
+        rep.hide(gtoken)
         repos = gcfg.get("repos", {})
         if not repos:
             raise ConfigError("[github.repos] is empty")
@@ -123,7 +141,7 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
-        _emit({"connector": "github", "error": str(e)})
+        _fail(rep, "github", str(e))
         return 2
     scope_cache = _read_scope_cache(scope_path) if scope_path else None
     if fetch_json is None:
@@ -133,9 +151,10 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
-                               send_labels=send_labels, route=route, scope_cache=scope_cache, send_body=send_body)
+                               send_labels=send_labels, route=route, scope_cache=scope_cache, send_body=send_body,
+                               skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": "github", "error": _scrub(str(e), token, gtoken)})
+        _fail(rep, "github", _scrub(str(e), token, gtoken))
         return 1
     if scope_path and not args.dry_run:
         _write_scope_cache(scope_path, scope_cache)
@@ -144,12 +163,12 @@ def _sync_github(args, env, post, fetch_json, now) -> int:
     if items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("github", items)
+            totals = client.send("github", items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "github", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "github", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "github", "collected": len(items), **totals, "posts": posts,
+    _done(rep, {"connector": "github", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
 
@@ -261,7 +280,7 @@ def switch(section: dict, name: str, key: str) -> bool:
 _WAITING = re.compile(r"^(agent|human|source):[A-Za-z0-9._-]{1,64}$")
 
 
-def _sync_github_issues(args, env, post, graphql, now) -> int:
+def _sync_github_issues(rep, args, env, post, graphql, now) -> int:
     name = "github-issues"
     try:
         cfg = load_config(args.config)
@@ -279,12 +298,14 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
             token = env.get(tname)
             if not token:
                 raise ConfigError("[github.issues] token environment variable is not set")
+            rep.connect(url, token)
         gname = gcfg.get("token_env")
         if not gname:
             raise ConfigError("[github] token_env is not configured")
         gtoken = env.get(gname)
         if not gtoken:
             raise ConfigError("GitHub token environment variable is not set")
+        rep.hide(gtoken)
         repos = gcfg.get("repos", {})
         if not repos:
             raise ConfigError("[github.repos] is empty")
@@ -314,7 +335,7 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
         send_body = body_flag(icfg, "github.issues")
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
-        _emit({"connector": name, "error": str(e)})
+        _fail(rep, name, str(e))
         return 2
     if graphql is None:
         graphql = github.default_graphql(gtoken)
@@ -323,9 +344,9 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
                                       lookback_days=lookback, triage_waiting_on=waiting,
                                       triage_by_project=by_project, needs_info_waiting_on=needs_info,
                                       now=int(time.time()) if now is None else now, send_labels=send_labels,
-                                      route=route, send_body=send_body)
+                                      route=route, send_body=send_body, skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": name, "error": _scrub(str(e), token, gtoken)})
+        _fail(rep, name, _scrub(str(e), token, gtoken))
         return 1
     extra = {"open": sum(not (i.raw_status or "").startswith("closed:") for i in items),
              "own_task": sum(bool(i.own_task) for i in items),
@@ -335,12 +356,12 @@ def _sync_github_issues(args, env, post, graphql, now) -> int:
     if items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send(github_issues.SOURCE, items)
+            totals = client.send(github_issues.SOURCE, items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": name, "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, name, f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": name, "collected": len(items), **extra, **totals, "posts": posts,
+    _done(rep, {"connector": name, "collected": len(items), **extra, **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
 
@@ -370,7 +391,7 @@ def _asks_config(cfg: dict, config_path) -> tuple[Path, str, dict, str]:
     return path, source, projects, default
 
 
-def _sync_asks(args, env, post) -> int:
+def _sync_asks(rep, args, env, post) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -378,29 +399,30 @@ def _sync_asks(args, env, post) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         path, source, projects, default = _asks_config(cfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
-        _emit({"connector": "asks", "error": str(e)})
+        _fail(rep, "asks", str(e))
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
         items = asks.collect(path, source=source, human=human, projects=projects, default_project=default,
-                             route=route)
+                             route=route, skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": "asks", "error": str(e)})
+        _fail(rep, "asks", str(e))
         return 1
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send(source, items)
+            totals = client.send(source, items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "asks", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "asks", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "asks", "collected": len(items), **totals, "posts": posts,
+    _done(rep, {"connector": "asks", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
 
@@ -426,7 +448,7 @@ def _wiki_config(cfg: dict, config_path) -> tuple[Path, str, str, dict]:
     return root, source, hubs_dir, projects
 
 
-def _sync_wiki(args, env, post) -> int:
+def _sync_wiki(rep, args, env, post) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -434,24 +456,25 @@ def _sync_wiki(args, env, post) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         root, source, hubs_dir, projects = _wiki_config(cfg, args.config)
-        contexts = wiki.collect(root, projects, hubs_dir=hubs_dir)
+        contexts = wiki.collect(root, projects, hubs_dir=hubs_dir, skips=rep.skips)
     except ConfigError as e:
-        _emit({"connector": "wiki", "error": str(e)})
+        _fail(rep, "wiki", str(e))
         return 2
     except SourceError as e:
-        _emit({"connector": "wiki", "error": str(e)})
+        _fail(rep, "wiki", str(e))
         return 1
     stored, posts = 0, 0
     if contexts and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            stored = client.send_contexts(source, contexts)
+            stored = client.send_contexts(source, contexts, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "wiki", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "wiki", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "wiki", "collected": len(contexts),
+    _done(rep, {"connector": "wiki", "collected": len(contexts),
            "with_topics": sum(1 for c in contexts if c["topics"]),
            "topics": sum(len(c["topics"]) for c in contexts),
            "no_hub": [c["project_key"] for c in contexts if c["hub"] is None],
@@ -509,7 +532,7 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
             "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg)}
 
 
-def _sync_orca(args, env, post, run_cli, now) -> int:
+def _sync_orca(rep, args, env, post, run_cli, now) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -517,9 +540,10 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         o = _orca_config(cfg, args.config, args)
     except ConfigError as e:
-        _emit({"connector": "orca", "error": str(e)})
+        _fail(rep, "orca", str(e))
         return 2
     if run_cli is None:
         if args.cli_replay:
@@ -534,9 +558,9 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url)
+                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url, skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": "orca", "error": _scrub(str(e), token)})
+        _fail(rep, "orca", _scrub(str(e), token))
         return 1
     own = [i for i in items if i.own_task]
     extra = {"items": len(own), "workers": len(items) - len(own),
@@ -551,17 +575,17 @@ def _sync_orca(args, env, post, run_cli, now) -> int:
     if items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("orca", items)
+            totals = client.send("orca", items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "orca", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "orca", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "orca", "collected": len(items), **extra, **totals, "posts": posts,
+    _done(rep, {"connector": "orca", "collected": len(items), **extra, **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
 
 
-def _sync_hermes_threads(args, env, post, now) -> int:
+def _sync_hermes_threads(rep, args, env, post, now) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -569,6 +593,7 @@ def _sync_hermes_threads(args, env, post, now) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         hcfg = cfg.get("hermes_threads", {})
         paths = {}
         for key in ("signals_file", "state_file"):
@@ -593,28 +618,30 @@ def _sync_hermes_threads(args, env, post, now) -> int:
         if standing_title is not None and not (isinstance(standing_title, str) and standing_title.strip()):
             raise ConfigError("[hermes_threads] standing_title must be text")
     except ConfigError as e:
-        _emit({"connector": "hermes-threads", "error": str(e)})
+        _fail(rep, "hermes-threads", str(e))
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
         run = hermes_threads.collect_run(
             paths["signals_file"], paths["state_file"], human=human, project_key=project,
             threshold=threshold, now=int(time.time()) if now is None else now,
-            write_state=not args.dry_run, standing_task=standing_task, standing_title=standing_title)
+            write_state=not args.dry_run, standing_task=standing_task, standing_title=standing_title,
+            skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": "hermes-threads", "error": _scrub(str(e), token)})
+        _fail(rep, "hermes-threads", _scrub(str(e), token))
         return 1
     totals = {k: 0 for k in COUNTS}
     posts = 0
     if not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send("hermes-threads", run.items, lead=run.standing, still_open=run.still_open)
+            totals = client.send("hermes-threads", run.items, lead=run.standing, still_open=run.still_open,
+                                 skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": "hermes-threads", "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, "hermes-threads", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _emit({"connector": "hermes-threads", "collected": len(run.items), "full_listing": run.still_open is not None,
+    _done(rep, {"connector": "hermes-threads", "collected": len(run.items), "full_listing": run.still_open is not None,
            **totals, "posts": posts, "dry_run": bool(args.dry_run)})
     return 0
 
@@ -681,7 +708,7 @@ def _paperclip_config(cfg: dict, config_path) -> dict:
             "projects": projects, "project_only": only, "send_body": body_flag(pcfg, "paperclip")}
 
 
-def _sync_paperclip(args, env, post, get, now) -> int:
+def _sync_paperclip(rep, args, env, post, get, now) -> int:
     name = paperclip.SOURCE
     key = None
     try:
@@ -691,6 +718,7 @@ def _sync_paperclip(args, env, post, get, now) -> int:
             raise ConfigError("[loopboard] url is not set")
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
+        rep.connect(url, token)
         p = _paperclip_config(cfg, args.config)
         if get is None:
             if args.replay:
@@ -699,9 +727,10 @@ def _sync_paperclip(args, env, post, get, now) -> int:
                 key = env.get(p["key_env"])
                 if not key:
                     raise ConfigError("Paperclip key environment variable is not set")
+                rep.hide(key)
                 get = paperclip.http_getter(p["url"], key)
     except ConfigError as e:
-        _emit({"connector": name, "error": str(e)})
+        _fail(rep, name, str(e))
         return 2
     human = cfg.get("general", {}).get("human", "owner")
     try:
@@ -711,9 +740,9 @@ def _sync_paperclip(args, env, post, get, now) -> int:
                               closed_days=p["closed_days"], state=state, projects=p["projects"],
                               project_only=p["project_only"],
                               send_body=p["send_body"], questions=p["questions"], human_users=p["human_users"],
-                              answers=p["answers"], now=int(time.time()) if now is None else now)
+                              answers=p["answers"], now=int(time.time()) if now is None else now, skips=rep.skips)
     except SourceError as e:
-        _emit({"connector": name, "error": _scrub(str(e), token, key, env.get(p["key_env"]))})
+        _fail(rep, name, _scrub(str(e), token, key, env.get(p["key_env"])))
         return 1
     asks_ = [i for i in r.items if i.question is not None]
     by_status: dict = {}
@@ -733,20 +762,48 @@ def _sync_paperclip(args, env, post, get, now) -> int:
     if r.items and not args.dry_run:
         client = IngestClient(url, token, post=post)
         try:
-            totals = client.send(name, r.items)
+            totals = client.send(name, r.items, skips=rep.skips)
         except IngestRejected as e:
-            _emit({"connector": name, "error": f"ingest rejected (HTTP {e.status})"})
+            _fail(rep, name, f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
     if not args.dry_run:
+        paperclip.keep_refused(r.state, state, rep.skips.refused)
         paperclip.save_state(p["state"], r.state)
-    _emit({"connector": name, "collected": len(r.items), **extra, **totals, "posts": posts,
+    _done(rep, {"connector": name, "collected": len(r.items), **extra, **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 4 if r.gap else 0
 
 
+def _report(args, env, post) -> int:
+    """`loopboard report`: what the scheduler knows and a connector cannot say, because it never started."""
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token_env = cfg.get("github", {}).get("issues", {}).get("token_env") if args.connector == "github-issues" else None
+        token = resolve_token({"loopboard": {"token_env": token_env}} if token_env else cfg, env)
+    except ConfigError as e:
+        _emit({"connector": args.connector, "error": str(e)})
+        return 2
+    rep = Reporter(env, post=post)
+    rep.connect(url, token)
+    if args.off:
+        rep.off()
+    elif args.unchanged:
+        rep.unchanged()
+    else:
+        rep.failed(args.failed)
+    sent = rep.send()
+    _emit({"connector": args.connector, "report": rep.run["outcome"], "sent": sent})
+    return 0 if sent else 3
+
+
 def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, graphql=None, now=None,
-         paperclip_get=None) -> int:
+         paperclip_get=None, report_post=None) -> int:
+    """`post` sends the records and `report_post` the run's report. A caller that gives only `post` gets no report."""
     p = argparse.ArgumentParser(prog="loopboard")
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sync").add_subparsers(dest="connector", required=True)
@@ -782,22 +839,45 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     w = sp.add_parser("wiki")
     w.add_argument("--config", required=True)
     w.add_argument("--dry-run", action="store_true")
+    r = sub.add_parser("report", help="say how a source's run went when its connector did not start")
+    r.add_argument("connector", choices=list(sp.choices))
+    r.add_argument("--config", required=True)
+    how = r.add_mutually_exclusive_group(required=True)
+    how.add_argument("--failed", metavar="REASON", help="a step before the connector failed")
+    how.add_argument("--unchanged", action="store_true", help="good, and nothing changed since the last run")
+    how.add_argument("--off", action="store_true", help="switched off on purpose, until the next run reports")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
+    if report_post is None and post is None:
+        report_post = _urllib_post
+    if args.cmd == "report":
+        return _report(args, env, report_post)
+    rep = Reporter(env, post=report_post)
+    try:
+        code = _sync(rep, args, env, post, run_cli, fetch_json, graphql, now, paperclip_get)
+    except Exception as e:
+        rep.failed(f"the connector stopped with an error ({type(e).__name__})")
+        rep.send()
+        raise
+    rep.send()
+    return code
+
+
+def _sync(rep, args, env, post, run_cli, fetch_json, graphql, now, paperclip_get) -> int:
     if args.connector == "paperclip":
-        return _sync_paperclip(args, env, post, paperclip_get, now)
+        return _sync_paperclip(rep, args, env, post, paperclip_get, now)
     if args.connector == "orca":
-        return _sync_orca(args, env, post, run_cli, now)
+        return _sync_orca(rep, args, env, post, run_cli, now)
     if args.connector == "hermes-threads":
-        return _sync_hermes_threads(args, env, post, now)
+        return _sync_hermes_threads(rep, args, env, post, now)
     if args.connector == "asks":
-        return _sync_asks(args, env, post)
+        return _sync_asks(rep, args, env, post)
     if args.connector == "wiki":
-        return _sync_wiki(args, env, post)
+        return _sync_wiki(rep, args, env, post)
     if args.connector == "github":
-        return _sync_github(args, env, post, fetch_json, now)
+        return _sync_github(rep, args, env, post, fetch_json, now)
     if args.connector == "github-issues":
-        return _sync_github_issues(args, env, post, graphql, now)
-    return _sync_kanban(args, env, post, run_cli)
+        return _sync_github_issues(rep, args, env, post, graphql, now)
+    return _sync_kanban(rep, args, env, post, run_cli)
 
 
 if __name__ == "__main__":

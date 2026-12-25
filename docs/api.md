@@ -283,6 +283,15 @@ twice, is 422 for the whole request (items included); contexts are checked befor
 after the items. The response then also has `contexts` (how many were stored); without `contexts` it is the
 response above, unchanged. Loopboard never edits a context: the wiki is the one place to write it.
 
+### POST /api/ingest/messages
+
+One message of the [connector contract](contract.md): today `run.report`, how a source's run went. Body:
+`{"contract": 1, "id", "type": "run.report", "run": {"outcome": "good|partly_good|failed|off", "records"?, "unchanged"?,
+"skipped"?: [{"id", "reason"}], "skipped_total"?, "reason"?, "every_minutes"?}}`. The source is the token's own, so a token
+bound to none gets 403 and a source in the body is ignored, like any unknown field. 200 `{"accepted": true}`. It replaces what
+the source's last report said (one row per source) and writes no event. The path starts with `/api/ingest`, so a Cloudflare Access
+bypass for that path covers it too.
+
 ## Reads (scope `read`)
 
 ### GET /api/health
@@ -305,6 +314,14 @@ Telegram topic to `<telegram_topic_url>/<topic>` ([install](install.md#telegram-
 ### GET /api/projects
 
 List of `{id, key, name, created_at}`. 200.
+
+### GET /api/sources
+
+`{"sources": [Source, ...]}` by name: every source with a live ingest token, and every one that ever reported. A `Source` has
+`name` and `state` (`good`, `partly_good`, `quiet`, `off` or `unknown`; see [contract.md](contract.md#what-the-board-does-with-it)),
+worked out at this read. One that has reported also has `last_heard_at`, `last_good_at` (null when it never had a good run),
+`last_run` (the last outcome), `reason` (of a failed last run, else null), `records`, `skipped_total`, `skipped`
+(`[{id, reason}]`, at most 50) and `every_minutes`. 200.
 
 ### GET /api/board
 

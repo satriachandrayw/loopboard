@@ -12,6 +12,8 @@ CHUNK = 100
 # A timeout, a dropped connection (status 0) or a Worker 5xx is retried; a 4xx is not. Repeating an
 # ingest is safe: every sync sends the full state and the Worker upserts by external id (D-6181 a).
 INGEST_ATTEMPTS = 3
+REFUSED = 422  # the request's content is not accepted: with several records in it, one of them may be at fault
+REFUSED_MAX = 20  # records one run may leave out this way; more means the source or the format is wrong, not a record
 COUNTS = ("accepted", "created", "updated", "skipped_older", "unknown_epic", "linked_task", "auto_tasks",
           "unknown_task", "ask_tasks", "own_tasks", "claims_filed", "claims_elsewhere", "decisions_linked",
           "decision_link_refused", "title_key_links", "follow_ups_placed", "follow_ups_unplaced", "closed_gone",
@@ -34,9 +36,22 @@ def _urllib_post(url: str, body: bytes, headers: dict) -> dict:
         with _OPENER.open(req, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise IngestRejected(e.code, e.reason if isinstance(e.reason, str) else "") from None
+        detail = _refusal(e) if e.code == REFUSED else ""
+        raise IngestRejected(e.code, e.reason if isinstance(e.reason, str) else "", detail) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise IngestRejected(0, "request failed") from None
+
+
+def _refusal(e) -> str:
+    """Why the server refused a request, from its 422 body: its own sentence, or the first field at fault."""
+    try:
+        detail = json.loads(e.read(65536))["detail"]
+        if isinstance(detail, list):
+            field = ".".join(str(p) for p in detail[0]["loc"][3:])  # after body, items, <n>
+            return f"{field}: {detail[0]['msg']}" if field else str(detail[0]["msg"])
+        return detail if isinstance(detail, str) else ""
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return ""
 
 
 class IngestClient:
@@ -57,38 +72,88 @@ class IngestClient:
             self._sleep(2 ** (attempt - 1))
         raise AssertionError("unreachable")
 
-    def send(self, source: str, items, *, lead=None, still_open: list[str] | None = None) -> dict:
+    def _each(self, rows: list, post, name, skips) -> None:
+        """Post `rows`, halving a refused request until the record at fault stands alone. That one is skipped and
+        every other one arrives, in the same order."""
+        try:
+            post(rows)
+        except IngestRejected as e:
+            if e.status != REFUSED or skips is None or not rows:
+                raise
+            if len(rows) == 1:
+                skips.refuse(name(rows[0]), e)
+                if len(skips.refused) > REFUSED_MAX:
+                    raise
+                return
+            half = len(rows) // 2
+            self._each(rows[:half], post, name, skips)
+            self._each(rows[half:], post, name, skips)
+
+    def send(self, source: str, items, *, lead=None, still_open: list[str] | None = None, skips=None) -> dict:
         """Post items in chunks. `lead` (the hermes-threads standing row, #43) leads every chunk, so each request
         can place its follow-ups; `still_open` (a full listing) rides on the last chunk only, after every item of
-        the run is stored. With a lead, a run with no other item still posts it."""
+        the run is stored. With a lead, a run with no other item still posts it.
+
+        With `skips` (runs.Skips), a record the Worker refuses (422) is noted there and the rest arrive; when none
+        arrives, the refusal is raised. A run that skipped anything never sends `still_open`: a skipped record would
+        be closed as missing."""
         totals = {k: 0 for k in COUNTS}
         items = list(items)
         headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
                    "User-Agent": USER_AGENT}
         size = CHUNK - 1 if lead is not None else CHUNK
         starts = list(range(0, len(items), size)) or ([0] if lead is not None else [])
-        for n, i in enumerate(starts):
-            chunk = ([lead] if lead is not None else []) + items[i:i + size]
+
+        def name(it) -> str:
+            return it.external_id
+
+        def post(rows, still=None) -> None:
+            chunk = ([lead] if lead is not None else []) + rows
             payload: dict = {"source": source, "items": [it.to_payload() for it in chunk]}
-            if still_open is not None and n == len(starts) - 1:
-                payload["still_open"] = still_open
-            body = json.dumps(payload).encode()
-            res = self._post_with_retry(body, headers)
+            if still is not None:
+                payload["still_open"] = still
+            res = self._post_with_retry(json.dumps(payload).encode(), headers)
             self.posts += 1
             for k in COUNTS:
                 totals[k] += int(res.get(k, 0))
+
+        for n, i in enumerate(starts):
+            rows = items[i:i + size]
+            if still_open is None or n < len(starts) - 1 or skips:
+                self._each(rows, post, name, skips)
+                continue
+            try:
+                post(rows, still_open)
+            except IngestRejected as e:
+                if e.status != REFUSED or skips is None or not rows:
+                    raise
+                self._each(rows, post, name, skips)
+                if not skips:  # every record arrived: the list goes on its own, or the run fails
+                    post([], still_open)
+        self._some_arrived(items, skips)
         return totals
 
-    def send_contexts(self, source: str, contexts) -> int:
+    @staticmethod
+    def _some_arrived(rows, skips) -> None:
+        if rows and skips is not None and len(skips.refused) >= len(rows):
+            raise IngestRejected(REFUSED, "every record was refused", skips.reasons[sorted(skips.refused)[0]])
+
+    def send_contexts(self, source: str, contexts, *, skips=None) -> int:
         """Project contexts (the wiki leg, issue #42) ride on /api/ingest with no items; returns how many the
         Worker stored."""
         stored = 0
         contexts = list(contexts)
         headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
                    "User-Agent": USER_AGENT}
-        for i in range(0, len(contexts), CHUNK):
-            body = json.dumps({"source": source, "items": [], "contexts": contexts[i:i + CHUNK]}).encode()
+
+        def post(rows) -> None:
+            nonlocal stored
+            body = json.dumps({"source": source, "items": [], "contexts": rows}).encode()
             res = self._post_with_retry(body, headers)
             self.posts += 1
             stored += int(res.get("contexts", 0))
+
+        for i in range(0, len(contexts), CHUNK):
+            self._each(contexts[i:i + CHUNK], post, lambda c: c["project_key"], skips)
+        self._some_arrived(contexts, skips)
         return stored

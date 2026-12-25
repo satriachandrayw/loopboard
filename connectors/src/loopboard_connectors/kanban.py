@@ -19,6 +19,7 @@ from pathlib import Path
 from . import routing
 from .contract import BEAT_NOTE_MAX, Item, SourceError, card_body, cut, newest_lines, progress_line, split_key_prefix
 from .plainline import plain_line
+from .runs import Skips
 
 CATEGORY = {
     "triage": "todo", "todo": "todo", "ready": "todo", "scheduled": "todo", "running": "in_progress",
@@ -237,7 +238,7 @@ def read_events(path, task_ids: list, *, progress: bool = False, beat: bool = Fa
     """Every listed task's events in one read-only query, keyed by str(task id), in the
     `{"events": [...]}` shape `hermes kanban show --json` returns. With `progress`, the same query also
     returns each event's id, the result and block texts, and the task's `comments`; with `beat`, each
-    heartbeat's note."""
+    heartbeat's note. A task with an event that cannot be read carries the reason in `unreadable`."""
     if progress:
         return _read_progress(path, task_ids, beat=beat)
     conn = open_events_db(path)
@@ -256,11 +257,14 @@ def read_events(path, task_ids: list, *, progress: bool = False, beat: bool = Fa
         conn.close()
     shows: dict[str, dict] = {str(t): {"events": []} for t in task_ids}
     for task_id, kind, payload, created_at in rows:
-        event = {"kind": kind,
-                 "payload": _blocked_payload(payload) if kind == "blocked"
-                 else _beat_payload(payload) if kind == "heartbeat" else {},
-                 "created_at": created_at}
-        shows.setdefault(str(task_id), {"events": []})["events"].append(event)
+        show = shows.setdefault(str(task_id), {"events": []})
+        try:
+            show["events"].append({"kind": kind,
+                                   "payload": _blocked_payload(payload) if kind == "blocked"
+                                   else _beat_payload(payload) if kind == "heartbeat" else {},
+                                   "created_at": created_at})
+        except SourceError as e:
+            show["unreadable"] = str(e)
     return shows
 
 
@@ -285,41 +289,56 @@ def _read_progress(path, task_ids: list, *, beat: bool = False) -> dict[str, dic
         show = shows.setdefault(str(task_id), {"events": [], "comments": []})
         if src == "c":
             show["comments"].append({"id": row_id, "author": author, "body": body, "created_at": created_at})
-        else:
+            continue
+        try:
             show["events"].append({"id": row_id, "kind": kind, "payload": _progress_payload(kind, payload)
                                    if payload is not None or kind == "blocked" else {}, "created_at": created_at})
+        except SourceError as e:
+            show["unreadable"] = str(e)
     return shows
 
 
 def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
             board: str | None, events_db=None, route: routing.Route = routing.identity,
             send_body: bool = False, send_progress: bool = False, send_beat: bool = False,
-            send_wait: bool = False) -> list[Item]:
+            send_wait: bool = False, skips: Skips | None = None) -> list[Item]:
     """`route` may move a card to another project by its title (routing rules); `send_body` sends each
     card's body (already in the list output, no extra read); `send_beat` each card's newest heartbeat (from the
-    events already read); `send_wait` a scheduled card's `scheduled_until` (in the list output, no extra read)."""
+    events already read); `send_wait` a scheduled card's `scheduled_until` (in the list output, no extra read).
+    A card that cannot be read is noted in `skips` and the others are returned."""
+    skips = Skips() if skips is None else skips
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
     if not isinstance(tasks, list):
         raise SourceError("unexpected list shape")
     if send_progress and not events_db:
         raise SourceError("send_progress needs events_db")
-    shows = read_events(events_db, [_need(t, "id") for t in tasks], progress=send_progress,
+    listed = []
+    for n, t in enumerate(tasks, 1):
+        try:
+            listed.append((str(_need_value(t, "id")), t))
+        except SourceError as e:
+            skips.add(f"card {n} in the list", e)
+    shows = read_events(events_db, [t["id"] for _, t in listed], progress=send_progress,
                         beat=send_beat) if events_db else None
     items = []
-    for t in tasks:
-        tid = _need(t, "id")
+    for tid, t in listed:
         if shows is not None:
-            show = shows[str(tid)]
+            show = shows[tid]
         else:
-            show = _parse(run_cli(base + ["show", str(tid), "--json"]))
+            try:
+                show = _parse(run_cli(base + ["show", tid, "--json"]))
+            except SourceError as e:
+                skips.failed_read(tid, e)
+                continue
         try:
+            if "unreadable" in show:
+                raise SourceError(show["unreadable"])
             items.append(map_task(t, show, human=human, tenants=tenants, route=route, send_body=send_body,
                                   send_progress=send_progress, send_beat=send_beat, send_wait=send_wait))
-        except SourceError:
-            raise
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise SourceError(f"malformed data for task {tid}") from None
+        except (SourceError, KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as e:
+            skips.add(tid, e)
+    skips.require(len(items))
     return items
 
 

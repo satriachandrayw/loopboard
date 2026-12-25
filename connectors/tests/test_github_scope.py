@@ -108,9 +108,15 @@ def test_an_unknown_file_list_sends_nothing():
         assert "change_scope" not in scoped({5: v})["owner/app#5"].to_payload()
 
 
-def test_a_github_error_on_the_file_list_fails_the_run():
+def test_a_github_error_on_the_file_list_sends_the_pr_without_its_scope():
+    assert scoped({5: github.GitHubHTTPError(500)})["owner/app#5"].change_scope is None
+
+
+@pytest.mark.parametrize("error", [github.GitHubHTTPError(401), github.GitHubHTTPError(403),
+                                   github.GitHubHTTPError(429), github.GitHubUnreachable("GitHub request failed")])
+def test_a_refused_login_a_rate_limit_or_no_connection_fails_the_run(error):
     with pytest.raises(SourceError):
-        scoped({5: github.GitHubHTTPError(500)})
+        scoped({5: error})
 
 
 def test_the_cache_reads_each_merge_commit_once():

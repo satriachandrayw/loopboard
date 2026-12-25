@@ -6,8 +6,15 @@ A connector reads one external source and pushes its items to Loopboard through
 ## Contract
 
 - Abilities are read-only: `ABILITIES = ("read",)`. A connector never writes to its source.
-- Find/fetch: list the source's items, then fetch the detail needed per item. Any failure,
-  unparseable output or missing field fails the whole run and nothing is posted.
+- Find/fetch: list the source's items, then fetch the detail needed per item. A listing that fails or cannot be
+  parsed fails the whole run and nothing is posted.
+- One bad record costs only itself ([contract.md](contract.md)): a record with a missing or unexpected field, one whose own
+  detail cannot be read, or one the Worker refuses (422) is skipped and the others are sent. A refused request is halved until
+  the record at fault stands alone. The run fails when no record can be read, when more than 20 single reads fail or more
+  than 20 records are refused, and at once on a refused login, a rate limit or a source that stops answering.
+- Report: after every run the CLI sends a `run.report` ([contract.md](contract.md)) with the source's own token: good, partly
+  good (with the skipped ids and reasons), or failed (with the error). It is best effort: a report that cannot be sent is one line
+  on stderr and never changes the exit code. A dry run sends none.
 - Map: each source record becomes an `Item` (`source`, `external_id`, `title`, `url`,
   `status_category`, `raw_status`, `owner`, `waiting_on`, `blocked_reason`, `next_step`,
   `project_key`, `epic_key`, `task_key`, `last_activity_at`, `merged_at`, `live_at`, and for asks
@@ -215,7 +222,7 @@ null; `next_step` is always null. Tenant maps to `project_key` through `[kanban.
 | done | done | null |
 | archived | canceled | null |
 
-An unknown status fails the run.
+A card with an unknown status is skipped.
 
 The title is truncated to 300 characters. An assignee that does not match the worker name
 pattern (`[A-Za-z0-9._-]{1,64}`) is treated as unassigned: `owner` is null and `waiting_on` falls
@@ -308,7 +315,7 @@ today's rule.
   the pull request template, and site content. It also includes CI files, lockfiles and scripts.
 - **Unknown.** The scope is unknown when GitHub answers 404 or 422, or the PR has 3,000 files or more (GitHub
   lists no more than that). The connector then sends nothing, and the Worker keeps today's rule; an unknown
-  list never reads as done. Any other error from the files call fails the run, as the other calls do.
+  list never reads as done. Any other error on one PR's own calls (files, checks, reviews) costs only that PR; a refused login, a rate limit or no connection fails the run.
 - **Cost.** One request per 100 changed files, and only for a merged PR into a base that is not live. A
   merged PR into a live branch is done already, and an open PR is not asked. The answer is kept by merge
   commit in `change_scope_cache` (default `github-change-scope.json` beside the config, rewritten each run with
@@ -351,7 +358,7 @@ issue is sent only when it closed within that window. Pages hold 100 issues; a r
 than 20 pages of either kind (2,000 issues) fails the run, which posts nothing. Fields read: number,
 title, url, state and state reason, update and close times, author, the first 20 labels, the first
 5 assignees and the first 10 pull requests that close the issue, and the body only with
-`[github.issues] send_body = true`. Comments are never read. A GraphQL error fails the run (exit 1) and posts nothing.
+`[github.issues] send_body = true`. Comments are never read. A GraphQL error fails the run (exit 1) and posts nothing, unless it names single issues: those are skipped.
 
 Each issue is one item, `external_id` `<owner/repo>#<n>` (the repo as written in `[github.repos]`),
 its title (a leading `[KEY-n]`/`[KEY-En]` files it), its URL, `owner` the first assignee (`agent:`
@@ -424,7 +431,7 @@ chat; Loopboard only shows it. The connector never writes the file.
 - `updated_at`: epoch seconds (a number).
 - `url`: optional; null or an `http://` / `https://` URL.
 
-A missing field, a bad type or status, or an unparseable file fails the whole run and posts nothing.
+An ask with a missing field, a bad type or a bad status is skipped; an unparseable file fails the whole run and posts nothing.
 
 The writer keeps a closed ask in the file, with its closed `status`, until a sync has sent it: an ask left out is not
 closed, and its task stays open. That holds for an ask answered on the board or on an Orca item too. The board has
@@ -436,14 +443,14 @@ when `decision_status` is present; the key is omitted otherwise. Other decision 
 
 | File key | `decision` key | Rule |
 |---|---|---|
-| `decision_status` | `status` | `open`, `answered`, `done`, `failed`, `moot`, `expired` or `dropped`; unknown fails the run |
+| `decision_status` | `status` | `open`, `answered`, `done`, `failed`, `moot`, `expired` or `dropped`; unknown skips the ask |
 | `task` | `task` | `KEY-n` or `KEY-En`; otherwise dropped (the Worker counts an unknown task) |
 | `options` | `options` | each stripped, blanks dropped, cut to 80 characters, first 6 kept |
 | `pick` | `pick` | kept when it equals an option or is an option letter (`^[a-z]{1,2}$`); otherwise dropped |
 | `target` | `target` | `thread`, `kanban:<id>`, `paperclip:<id>` or `github:<owner>/<repo>#<n>`; otherwise dropped |
 | `answer` | `answer` | cut to 300 characters |
 | `answered_by` | `answered_by` | `human` or `agent`, optionally `:<name>`, at most 100 characters; otherwise dropped |
-| `answered_via` | `answered_via` | `loopboard` or `telegram`; unknown fails the run |
+| `answered_via` | `answered_via` | `loopboard` or `telegram`; unknown skips the ask |
 | `answered_at` | `answered_at` | integer epoch seconds (not a boolean, not ISO 8601); otherwise dropped |
 | `outcome_evidence` | `outcome_evidence` | cut to 300 characters |
 | `context` | `context` | why it is asked, what the options mean, where it came from; plain text or light Markdown, trimmed at the ends (line breaks kept), cut to 1000 characters |
@@ -547,7 +554,7 @@ by none of them.
 | `done` | Done | none | |
 | `canceled` | Canceled | none | |
 
-Any other status fails the run (exit 1). A worker that is `working` is In progress, `completed` is
+A record with any other status is skipped. A worker that is `working` is In progress, `completed` is
 Done, `failed` or `stopped` is Canceled, any other state is Done with its raw state kept. The item
 never sends `question`: Orca questions arrive as decision asks with their own Needs you row; the
 item sends the `D-<n>` codes in its question and description as `decision_codes` instead. With
@@ -721,7 +728,7 @@ project gets no more updates, and its last state stays on the board.
 | `done` | Done | none |
 | `cancelled` | Canceled | none |
 
-Any other status fails the run (exit 1). A closed issue is sent until `closed_days` (14) after it
+A record with any other status is skipped. A closed issue is sent until `closed_days` (14) after it
 closed. `[paperclip] scope` `non_routine` (default) sends every issue with an `issue.created` row;
 `v1` sends only identifiers in `[paperclip] extra` and issues that turned blocked.
 
@@ -879,7 +886,13 @@ loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
 loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
+loopboard report <connector> --config PATH (--failed REASON | --unchanged | --off)
 ```
+
+`loopboard report` sends the run report for a connector that did not start: a step before it failed (`--failed`), nothing changed
+since the last run (`--unchanged`), or it is switched off on purpose (`--off`, until the next run reports). Exit 3 when the report
+could not be sent. Set `LOOPBOARD_EVERY_MINUTES` in the environment of both commands to how often the job runs: the board calls a
+source quiet after three missed runs, and at least 15 minutes. Without it the board assumes every 15 minutes.
 
 It prints one JSON summary line, for example
 `{"connector":"kanban","collected":8,"accepted":8,"created":8,"updated":0,"skipped_older":0,"unknown_epic":0,"linked_task":0,"auto_tasks":0,"unknown_task":0,"ask_tasks":0,"posts":1,"dry_run":false}`.
@@ -889,6 +902,7 @@ summary also has `items`, `workers` and `unfiled` (the Orca items with no projec
 `--dry-run` collects and maps but posts nothing and needs no token.
 `--events-db PATH` reads card events from the Hermes Kanban SQLite file (see `[kanban] events_db`);
 it wins over the config key and cannot be combined with `--cli-replay`.
+The line also has `skipped`, how many records were left out, when there were any.
 
 | Exit | Meaning |
 | --- | --- |

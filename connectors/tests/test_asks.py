@@ -201,9 +201,9 @@ def test_cli_dry_run_posts_nothing_and_needs_no_token(tmp_path, capsys):
     assert code == 0 and post.calls == [] and (s["collected"], s["posts"], s["dry_run"]) == (1, 0, True)
 
 
-def test_cli_malformed_file_posts_nothing(tmp_path, capsys):
+def test_cli_file_with_no_readable_ask_posts_nothing(tmp_path, capsys):
     post = Poster()
-    code, s = run(tmp_path, capsys, {"asks": [a(), a(code="D-2", status="maybe")]}, post=post)
+    code, s = run(tmp_path, capsys, {"asks": [a(code="D-2", status="maybe")]}, post=post)
     assert code == 1 and post.calls == [] and s["connector"] == "asks" and "error" in s
 
 

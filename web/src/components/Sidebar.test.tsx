@@ -13,7 +13,7 @@ beforeEach(() => { clearToken(); mockMatchMedia(false) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = '' })
 
 const NAV: Nav = {
-  needs: 2, unfiled: 1, inbox: 3, evidence: 99, format: 98, stalled: 4,
+  sources: [], needs: 2, unfiled: 1, inbox: 3, evidence: 99, format: 98, stalled: 4,
   projects: [{ key: 'DEMO', name: 'Demo', open: 1, parked: 1, done: 0,
     epics: [{ key: 'DEMO-E1', title: 'Epic 1', column: 'todo' }, { key: 'DEMO-E2', title: 'Epic 2', column: 'backlog' }] }],
 }

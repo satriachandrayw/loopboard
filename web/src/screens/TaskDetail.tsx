@@ -7,6 +7,7 @@ import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
 import PaperNote from '../components/PaperNote'
 import PrList from '../components/PrList'
+import { QuietNote } from '../components/QuietSources'
 import TaskActivity from '../components/TaskActivity'
 import TaskBrief from '../components/TaskBrief'
 import { EpicChip, shortEpicKey } from '../components/TaskChips'
@@ -227,6 +228,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
         <div className={`tp-cols${wide ? ' wide' : ''}`}>
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
+            <QuietNote task={t} />
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={

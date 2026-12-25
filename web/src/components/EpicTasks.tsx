@@ -6,6 +6,7 @@ import { nowSeconds, taskHref } from '../format'
 import { rowAgent, rowSign } from '../rowSign'
 import ColumnIcon from './ColumnIcon'
 import Panel from './Panel'
+import { QuietMark } from './QuietSources'
 import RowSign from './RowSign'
 
 // One task: its status word (a pill), its summary, its key, the agent on it and its sign (#37), all one link to
@@ -32,6 +33,7 @@ function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow:
             <span className="et-key">{narrow ? shortKey(t.key) : t.key}</span>
             {agent && !named && <span className="et-agent"><Bot aria-hidden="true" />{agent}</span>}
             <RowSign sign={sign} />
+            <QuietMark task={t} />
           </span>
           {/* Its open questions (loopboard#57): the ones its summary is not, including the questions its agent asked
               after his Merge, whose own rows fold into this one. The page says each once, here. */}

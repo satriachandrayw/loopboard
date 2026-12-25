@@ -17,7 +17,7 @@ const detail = (n: number) => ({ ...taskView(n, 'review', { summary: `Title DEMO
   decisions: [], activity: [], activity_total: 0 })
 const ON = { '/api/needs-you': ROWS, '/api/projects': PROJECTS, '/api/health': { ok: true },
   '/api/tasks/DEMO-1': detail(1), '/api/tasks/DEMO-2': detail(2), '/api/tasks/DEMO-3': detail(3) }
-const NAV: Nav = { needs: 3, unfiled: 1, inbox: 4, evidence: 0, format: 0, stalled: 0, projects: [] }
+const NAV: Nav = { sources: [], needs: 3, unfiled: 1, inbox: 4, evidence: 0, format: 0, stalled: 0, projects: [] }
 const query = () => new URLSearchParams(window.location.hash.slice(window.location.hash.indexOf('?') + 1))
 const listUrls = (f: Parameters<typeof urls>[0]) => [...new Set(urls(f).filter((u) => u.startsWith('/api/needs-you')))]
 

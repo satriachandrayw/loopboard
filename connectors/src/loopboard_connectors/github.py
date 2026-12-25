@@ -16,6 +16,7 @@ from typing import Any
 from . import routing
 from .client import USER_AGENT
 from .contract import Item, SourceError, clean_labels, pr_body, split_key_prefix
+from .runs import Skips
 
 API = "https://api.github.com"
 TITLE_MAX = 300
@@ -176,7 +177,8 @@ def _fetch_files(fetch_json, repo: str, number: int) -> list[str] | None:
     return None
 
 
-def _mark_scope(fetch_json, items: list[Item], listings: dict[str, list[dict]], cache: dict) -> list[Item]:
+def _mark_scope(fetch_json, items: list[Item], listings: dict[str, list[dict]], cache: dict,
+                skips: Skips) -> list[Item]:
     """Each merged pull request that is not live yet gets its `change_scope`, from its file list: one call per
     page of 100 files, once per merge commit (`cache`, `<repo>#<n>` -> {sha, scope}, updated in place; entries no
     longer needed are dropped). A live one needs none: it is done already."""
@@ -190,7 +192,11 @@ def _mark_scope(fetch_json, items: list[Item], listings: dict[str, list[dict]], 
         if hit and hit.get("sha") == sha:
             scope = hit.get("scope")
         else:
-            paths = _fetch_files(fetch_json, item.external_id.rsplit("#", 1)[0], pr["number"])
+            try:
+                paths = _fetch_files(fetch_json, item.external_id.rsplit("#", 1)[0], pr["number"])
+            except (SourceError, KeyError, TypeError, ValueError, AttributeError) as e:
+                _skip_pr(skips, item.external_id, e)  # sent without its scope, which the next run reads again
+                continue
             scope = None if paths is None else change_scope(paths)
         keep[item.external_id] = {"sha": sha, "scope": scope}
         if scope is not None:
@@ -213,19 +219,21 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
             filing_hints: bool = False, send_labels: bool = False,
             route: routing.Route = routing.identity, scope_cache: dict | None = None,
-            send_body: bool = False) -> list[Item]:
+            send_body: bool = False, skips: Skips | None = None) -> list[Item]:
     """`route` may move a PR to another project by its title, head branch and labels (routing rules). With
     `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`.
     `send_body` sends each PR's body, and also every open PR older than the window: its task is still open, and
-    would otherwise never get its text."""
+    would otherwise never get its text. A PR that cannot be read is noted in `skips` and the others are returned;
+    a repo that cannot be listed, a refused login or a rate limit fails the run."""
+    skips = Skips() if skips is None else skips
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
     for repo, project in repos.items():
-        prs = _fetch_pulls(fetch_json, repo, cutoff)
+        prs = _fetch_pulls(fetch_json, repo, cutoff, skips)
         if send_body:
             seen = {pr["number"] for pr in prs}
-            prs += [pr for pr in _fetch_idle_open(fetch_json, repo, cutoff) if pr["number"] not in seen]
+            prs += [pr for pr in _fetch_idle_open(fetch_json, repo, cutoff, skips) if pr["number"] not in seen]
         listings[repo] = prs
         for pr in prs:
             try:
@@ -243,17 +251,30 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
                 items.append(map_pr(pr, checks=checks, reviews=reviews, project_key=key, human=human,
                                     agent_logins=agent_logins, live_branches=live_branches.get(repo, []),
                                     filing_hints=filing_hints, send_labels=send_labels, send_body=send_body))
-            except (KeyError, TypeError, ValueError, AttributeError):
-                raise SourceError("unexpected GitHub response") from None
+            except (SourceError, KeyError, TypeError, ValueError, AttributeError) as e:
+                _skip_pr(skips, f"{repo}#{pr['number']}", e)
+    skips.require(len(items))
     try:
-        items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now)
-        return items if scope_cache is None else _mark_scope(fetch_json, items, listings, scope_cache)
+        items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now,
+                               skips=skips)
+        return items if scope_cache is None else _mark_scope(fetch_json, items, listings, scope_cache, skips)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("unexpected GitHub response") from None
 
 
+def _skip_pr(skips: Skips, pr_id: str, e: Exception) -> None:
+    """Leave one PR out. A refused login, a rate limit or a dropped connection is GitHub's, not the PR's, so it fails
+    the run; so do more failures than one bad PR explains."""
+    if isinstance(e, GitHubHTTPError) and e.status in (401, 403, 429) or isinstance(e, GitHubUnreachable):
+        raise e
+    if isinstance(e, SourceError):
+        skips.failed_read(pr_id, e)
+    else:
+        skips.add(pr_id, e)
+
+
 def _mark_released(fetch_json, items: list[Item], listings: dict[str, list[dict]], *,
-                   live_branches: dict[str, list[str]], cutoff: int, now: int) -> list[Item]:
+                   live_branches: dict[str, list[str]], cutoff: int, now: int, skips: Skips) -> list[Item]:
     """D23a: a merged PR whose base B is not live becomes live once a live branch L contains its merge commit.
 
     One branch compare per (repo, B, L) lists the commits B has and L lacks; a PR is live in L iff its
@@ -270,12 +291,15 @@ def _mark_released(fetch_json, items: list[Item], listings: dict[str, list[dict]
             merged_at = pr.get("merged_at")
             if pr.get("state") != "closed" or not merged_at:
                 continue
-            base = (pr.get("base") or {}).get("ref")
-            if base in live:
-                releases[base].append((_epoch(merged_at), merged_at))
-            elif pr.get("merge_commit_sha") and f"{repo}#{pr['number']}" in by_id \
-                    and _epoch(merged_at) >= cutoff:
-                candidates.setdefault(base, []).append((_epoch(merged_at), pr))
+            try:
+                merged = _epoch(merged_at)
+                base = (pr.get("base") or {}).get("ref")
+                if base in live:
+                    releases[base].append((merged, merged_at))
+                elif pr.get("merge_commit_sha") and f"{repo}#{pr['number']}" in by_id and merged >= cutoff:
+                    candidates.setdefault(base, []).append((merged, pr))
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                skips.add(f"{repo}#{pr['number']}", e)
         for base, merged_prs in candidates.items():
             live_at: dict[int, str] = {}
             for branch in live:
@@ -325,7 +349,20 @@ MAX_PAGES = 20
 PER_PAGE = 100
 
 
-def _fetch_pulls(fetch_json, repo: str, cutoff: float) -> list[dict]:
+def _readable(batch: list, repo: str, skips: Skips) -> list[dict]:
+    """The page's PRs that can be named and dated; the others are skipped."""
+    out = []
+    for pr in batch:
+        number = pr.get("number") if isinstance(pr, dict) else None
+        try:
+            hash(pr["number"]), _epoch(pr["updated_at"])
+            out.append(pr)
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            skips.add(f"{repo}#{number if number is not None else '?'}", e)
+    return out
+
+
+def _fetch_pulls(fetch_json, repo: str, cutoff: float, skips: Skips) -> list[dict]:
     """Pages the pulls listing (updated desc) until a page is empty or short, or ends before the cutoff."""
     url = f"{API}/repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page={PER_PAGE}"
     prs: list[dict] = []
@@ -334,19 +371,17 @@ def _fetch_pulls(fetch_json, repo: str, cutoff: float) -> list[dict]:
         batch = fetch_json(f"{url}&page={page}")
         if not isinstance(batch, list):
             raise SourceError("unexpected GitHub response")
-        try:
-            for pr in batch:
-                if pr["number"] not in seen:  # a PR updated mid-run can move onto a later page
-                    seen.add(pr["number"])
-                    prs.append(pr)
-            if len(batch) < PER_PAGE or _epoch(batch[-1]["updated_at"]) < cutoff:
-                return prs
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise SourceError("unexpected GitHub response") from None
+        good = _readable(batch, repo, skips)
+        for pr in good:
+            if pr["number"] not in seen:  # a PR updated mid-run can move onto a later page
+                seen.add(pr["number"])
+                prs.append(pr)
+        if len(batch) < PER_PAGE or (good and _epoch(good[-1]["updated_at"]) < cutoff):
+            return prs
     raise SourceError("too many pull requests to fetch")
 
 
-def _fetch_idle_open(fetch_json, repo: str, cutoff: float) -> list[dict]:
+def _fetch_idle_open(fetch_json, repo: str, cutoff: float, skips: Skips) -> list[dict]:
     """The open pull requests last updated before the cutoff, oldest first: one call, unless over 100 are idle."""
     url = f"{API}/repos/{repo}/pulls?state=open&sort=updated&direction=asc&per_page={PER_PAGE}"
     prs: list[dict] = []
@@ -354,12 +389,10 @@ def _fetch_idle_open(fetch_json, repo: str, cutoff: float) -> list[dict]:
         batch = fetch_json(f"{url}&page={page}")
         if not isinstance(batch, list):
             raise SourceError("unexpected GitHub response")
-        try:
-            idle = [pr for pr in batch if _epoch(pr["updated_at"]) < cutoff]
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise SourceError("unexpected GitHub response") from None
+        good = _readable(batch, repo, skips)
+        idle = [pr for pr in good if _epoch(pr["updated_at"]) < cutoff]
         prs += idle
-        if len(batch) < PER_PAGE or len(idle) < len(batch):
+        if len(batch) < PER_PAGE or len(idle) < len(good):
             return prs
     raise SourceError("too many pull requests to fetch")
 
@@ -451,7 +484,7 @@ def _requester(token: str, *, allowed_prefix: str,
                 return fetch_once(url, body)
             except _TransientFetchError:
                 if attempt == FETCH_ATTEMPTS:
-                    raise SourceError("GitHub request failed") from None
+                    raise GitHubUnreachable("GitHub request failed") from None
             except GitHubHTTPError as e:
                 if e.status < 500 or attempt == FETCH_ATTEMPTS:
                     raise
@@ -461,3 +494,7 @@ def _requester(token: str, *, allowed_prefix: str,
 
 class _TransientFetchError(Exception):
     pass
+
+
+class GitHubUnreachable(SourceError):
+    """No answer after every attempt."""
