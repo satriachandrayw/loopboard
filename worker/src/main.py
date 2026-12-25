@@ -1,8 +1,9 @@
+import json
 import time
 
-from workers import asgi
+from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, cron, filing_format, worktype
+from loopboard import autofile, card_answers, cron, filing_format, gateway, worktype
 from loopboard.app import build_app
 from loopboard.db import Repo
 
@@ -24,6 +25,16 @@ class Default(asgi.entrypoint(app)):
         # pass only when WORK_TYPE_AI is `on` and the Workers AI binding `AI` is configured.
         await worktype.run(repo, now=int(time.time()), ai=clef_caller(env))
         await filing_format.run(repo, now=int(time.time()))
+
+
+class FromGateway(WorkerEntrypoint):
+    """What the gateway may ask, over its own binding (docs/gateway.md). It has no address."""
+
+    async def take_in(self, text: str) -> str:
+        return json.dumps(await gateway.take_in(Repo(self.env.DB), json.loads(text), now=int(time.time())))
+
+    async def probe(self) -> str:
+        return await gateway.probe(Repo(self.env.DB), now=int(time.time()))
 
 
 def clef_caller(env):

@@ -158,20 +158,24 @@ async def _refs_and_seqs(repo, project_ids) -> tuple[dict[int, list], dict[int, 
 
 
 async def ingest_items(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
-                       still_open: list[str] | None = None) -> dict:
+                       still_open: list[str] | None = None, newest_with: tuple | None = None) -> dict:
     """Upsert items. The write batch is one transaction, so a lost create race rolls everything
-    back; it is retried once, re-reading state, so the raced item goes through the update path."""
+    back; it is retried once, re-reading state, so the raced item goes through the update path.
+
+    `newest_with` is for the gateway (gateway.py), which knows by itself that these items are the newest: they are not
+    compared by `last_activity_at`, and this statement is written in the same transaction."""
     try:
         return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now,
-                                  still_open=still_open)
+                                  still_open=still_open, newest_with=newest_with)
     except Exception as e:
         if not _lost_create_race(e):
             raise
-    return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now, still_open=still_open)
+    return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now, still_open=still_open,
+                              newest_with=newest_with)
 
 
 async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
-                       still_open: list[str] | None = None) -> dict:
+                       still_open: list[str] | None = None, newest_with: tuple | None = None) -> dict:
     # Reject far-future timestamps up front: nothing is written for the request.
     for it in items:
         for name in ("last_activity_at", "merged_at", "live_at", "beat_at"):
@@ -251,6 +255,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     for it in items:
         ts = parse_ts(it.last_activity_at)
         stored = state.get(it.external_id)
+        if newest_with is not None and stored is not None:
+            ts = max(ts, stored["last_activity_at"])
         if stored is None and it.closed_ask_without_project:
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
@@ -469,6 +475,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     await question_cards.store(repo, current, source=source, stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
     _store_progress(items, source=source, stmts=stmts, now=now)
+    if newest_with is not None:
+        stmts.append(newest_with)
     if stmts:
         changes = await repo.batch(stmts)
         for i in guarded:

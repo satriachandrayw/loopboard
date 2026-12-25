@@ -5,8 +5,9 @@ One row per source, no history and no events: a report replaces what the one bef
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .model import parse_ts
 from .redact import redact
 
 MINUTE = 60
@@ -14,6 +15,7 @@ MINUTE = 60
 QUIET_RUNS, QUIET_FLOOR = 3, 15 * MINUTE
 EVERY_DEFAULT = 15  # minutes, for a source that has not said how often it runs
 SKIPPED_MAX = 50
+CLOCKS_DIFFER = 5 * MINUTE  # a run that says it started further ahead than this is not compared
 
 Text = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -36,6 +38,14 @@ class Run(_Open):
     skipped_total: int = Field(default=0, ge=0, le=10_000_000)
     reason: Text | None = None
     every_minutes: int | None = Field(default=None, ge=1, le=10080)
+    started_at: str | None = Field(default=None, max_length=40)
+
+    @field_validator("started_at")
+    @classmethod
+    def _time(cls, v):
+        if v is not None:
+            parse_ts(v)
+        return v
 
     @model_validator(mode="after")
     def _agrees(self):
@@ -53,23 +63,35 @@ class MessageIn(_Open):
 
 
 _COLUMNS = ("source", "first_heard_at", "last_heard_at", "last_good_at", "outcome", "reason", "records", "skipped_total",
-            "skipped", "every_minutes")
+            "skipped", "every_minutes", "started_at", "via_gateway")
 _INSERT = f"insert into source_runs({', '.join(_COLUMNS)}) values ({', '.join('?' * len(_COLUMNS))}) on conflict(source) do update set "
 _ALWAYS = ("last_heard_at = excluded.last_heard_at, last_good_at = coalesce(excluded.last_good_at, last_good_at), "
-           "every_minutes = coalesce(excluded.every_minutes, every_minutes), reason = excluded.reason, ")
+           "every_minutes = coalesce(excluded.every_minutes, every_minutes), reason = excluded.reason, "
+           "started_at = excluded.started_at, via_gateway = excluded.via_gateway, ")
+# A run that started before the one last reported says nothing new. Without both times there is nothing to compare.
+_NOT_OLDER = " where excluded.started_at is null or source_runs.started_at is null or excluded.started_at >= source_runs.started_at"
 _REPLACE = _INSERT + _ALWAYS + ("outcome = excluded.outcome, records = coalesce(excluded.records, records), "
-                                "skipped_total = excluded.skipped_total, skipped = excluded.skipped")
+                                "skipped_total = excluded.skipped_total, skipped = excluded.skipped") + _NOT_OLDER
 # Nothing changed at the source, so nothing was read or sent: what the last read skipped is still skipped.
-_UNCHANGED = _INSERT + _ALWAYS + "outcome = case outcome when 'partly_good' then outcome else excluded.outcome end"
+_UNCHANGED = _INSERT + _ALWAYS + "outcome = case outcome when 'partly_good' then outcome else excluded.outcome end" + _NOT_OLDER
 
 
-async def store(repo, *, source: str, run: Run, now: int) -> None:
+async def store(repo, *, source: str, run: Run, now: int, newest_with: tuple | None = None) -> None:
+    """`newest_with`: the gateway's own statement, written in the same transaction (gateway.py)."""
     good = run.outcome in ("good", "partly_good")
     partly = run.outcome == "partly_good"
     skipped = [{"id": redact(s.id), "reason": redact(s.reason)} for s in run.skipped] if partly else []
     values = (source, now, now, now if good else None, run.outcome, redact(run.reason) if run.outcome == "failed" and run.reason else None,
-              run.records, run.skipped_total if partly else 0, json.dumps(skipped) if skipped else None, run.every_minutes)
-    await repo.batch([(_UNCHANGED if run.unchanged and run.outcome == "good" else _REPLACE, values)])
+              run.records, run.skipped_total if partly else 0, json.dumps(skipped) if skipped else None, run.every_minutes,
+              _started(run, now), int(newest_with is not None))
+    await repo.batch([(_UNCHANGED if run.unchanged and run.outcome == "good" else _REPLACE, values),
+                      *([newest_with] if newest_with else [])])
+
+
+def _started(run: Run, now: int) -> int | None:
+    """When the run started, or None when it did not say or its clock is wrong: that must not make later reports look old."""
+    at = parse_ts(run.started_at) if run.started_at else None
+    return at if at is not None and at <= now + CLOCKS_DIFFER else None
 
 
 def quiet_after(every_minutes: int | None) -> int:
@@ -100,7 +122,7 @@ async def listing(repo, *, now: int) -> list[dict]:
         if r is None:
             out.append({"name": name, "state": "unknown"})
             continue
-        out.append({"name": name, "state": state(r, now=now, connected=keys.get(name, False)),
+        out.append({"name": name, "state": state(r, now=now, connected=keys.get(name, False) or bool(r["via_gateway"])),
                     "last_heard_at": r["last_heard_at"], "last_good_at": r["last_good_at"],
                     "last_run": r["outcome"], "reason": r["reason"], "records": r["records"],
                     "skipped_total": r["skipped_total"], "skipped": json.loads(r["skipped"]) if r["skipped"] else [],

@@ -34,7 +34,7 @@ class ApiHeaders:
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
               nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None,
-              paperclip_answers=None) -> FastAPI:
+              paperclip_answers=None, gateway=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -53,6 +53,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.telegram_topic_url = telegram_topic_url
     app.state.paperclip_notes = paperclip_notes
     app.state.paperclip_answers = paperclip_answers
+    app.state.gateway = gateway
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -94,6 +95,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import runners as runners_routes
 
     app.include_router(runners_routes.router)
+    from loopboard.routes import gateway as gateway_routes
+
+    app.include_router(gateway_routes.router)
     return app
 
 

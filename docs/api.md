@@ -290,7 +290,27 @@ One message of the [connector contract](contract.md): today `run.report`, how a 
 "skipped"?: [{"id", "reason"}], "skipped_total"?, "reason"?, "every_minutes"?}}`. The source is the token's own, so a token
 bound to none gets 403 and a source in the body is ignored, like any unknown field. 200 `{"accepted": true}`. It replaces what
 the source's last report said (one row per source) and writes no event. The path starts with `/api/ingest`, so a Cloudflare Access
-bypass for that path covers it too.
+bypass for that path covers it too. `run.started_at` is optional: a report whose run started before that of the last report is
+accepted and changes nothing.
+
+### GET /api/ingest/gateway
+
+Scope `read`. What waits at the [gateway](gateway.md): `{"connected", "answers"?, "sources": [...]}`. `connected` is false while
+this board has no gateway, and `answers` is false when it does not answer; `sources` is then empty. Each source has `name`, `label`,
+`every_minutes`, `switched_on`, `waiting` (messages not on the board yet), `waiting_since`, `set_aside_total`, `set_aside`
+(the newest 50: `{id, record, type, title, reason, by, at}`, `by` is `gateway` or `board`) and, only while a listing is held, `held`:
+`{code, at, records, open_records, ids}` (at most 50 ids). 200.
+
+### POST /api/ingest/gateway/{source}/retry
+
+Scope `write`. Try a set-aside message once more: `{"id"}`. 200 `{"state": "used|waiting|aside", "reason"}`: on the board, sent but
+not answered yet, or set aside again. 404 for an unknown source or without a gateway, 409 when the message is not set aside (any more),
+503 when the gateway does not answer.
+
+### POST /api/ingest/gateway/{source}/held
+
+Scope `write`. Decide on a held listing: `{"code", "action": "close|keep"}`. `code` stands for exactly the records that `held` showed.
+200 `{"closed": <n>}`. 409 when they changed since: read them again. 404 and 503 as above.
 
 ## Reads (scope `read`)
 
