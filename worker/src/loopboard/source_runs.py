@@ -109,20 +109,36 @@ def state(row: dict, *, now: int, connected: bool = True) -> str:
     return "partly_good" if row["outcome"] == "partly_good" else "good"
 
 
-async def listing(repo, *, now: int) -> list[dict]:
+async def _switches(repo, rows: dict[str, dict], ask) -> None:
+    """Whether each source that reports through the gateway is switched on there. Kept in its row, so that without an answer
+    the board goes on with what it last knew. `ask()` gives {source: on}, or None."""
+    through = {n: r for n, r in rows.items() if r["via_gateway"]}
+    said = await ask() if through and ask is not None else None
+    moved = [(int(said[n]), n) for n, r in through.items() if n in (said or {}) and bool(said[n]) != bool(r["gateway_on"])]
+    for on, n in moved:
+        rows[n]["gateway_on"] = on
+    if moved:
+        try:
+            await repo.batch([("update source_runs set gateway_on = ? where source = ?", m) for m in moved])
+        except Exception as e:  # noqa: BLE001 - this read still answers right, and the next one writes it
+            print(json.dumps({"level": "warn", "at": "sources", "error": f"{type(e).__name__}: {e}"[:300]}))
+
+
+async def listing(repo, *, now: int, ask=None) -> list[dict]:
     """Every source with a key that may send records, and every one that ever reported, by name. One that never
-    reported is `unknown`, never quiet."""
+    reported is `unknown`, never quiet. One that reports through the gateway is `off` while it is switched off there."""
     keys = {r["source"]: bool(r["live"]) for r in await repo.query(
         "select source, max(revoked_at is null) as live from api_tokens where source is not null "
         "and instr(',' || replace(scopes, ' ', '') || ',', ',ingest,') > 0 group by source")}
-    rows = {r["source"]: r for r in await repo.query(f"select {', '.join(_COLUMNS)} from source_runs")}
+    rows = {r["source"]: r for r in await repo.query(f"select {', '.join(_COLUMNS)}, gateway_on from source_runs")}
+    await _switches(repo, rows, ask)
     out = []
     for name in sorted({*rows, *(n for n, live in keys.items() if live)}):
         r = rows.get(name)
         if r is None:
             out.append({"name": name, "state": "unknown"})
             continue
-        out.append({"name": name, "state": state(r, now=now, connected=keys.get(name, False) or bool(r["via_gateway"])),
+        out.append({"name": name, "state": state(r, now=now, connected=bool(r["gateway_on"]) if r["via_gateway"] else keys.get(name, False)),
                     "last_heard_at": r["last_heard_at"], "last_good_at": r["last_good_at"],
                     "last_run": r["outcome"], "reason": r["reason"], "records": r["records"],
                     "skipped_total": r["skipped_total"], "skipped": json.loads(r["skipped"]) if r["skipped"] else [],

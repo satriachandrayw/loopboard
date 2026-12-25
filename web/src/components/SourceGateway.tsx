@@ -16,13 +16,13 @@ const plain = (reason: string) => reason.replace(/`/g, '').replace(/'/g, '’')
 const nameOf = (a: SetAside) => a.title ?? a.record ?? WHAT[a.type ?? ''] ?? 'A message without an id'
 
 function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now: number; reload: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'retry' | 'dismiss' | null>(null)
   const [said, setSaid] = useState<string | null>(null)
-  const retry = async () => {
-    setBusy(true)
+  const act = async (what: 'retry' | 'dismiss') => {
+    setBusy(what)
     setSaid(null)
     try {
-      const got = await apiPost<{ state: string }>(path(source, 'retry'), { id: a.id })
+      const got = await apiPost<{ state: string }>(path(source, what), { id: a.id })
       if (got.state === 'aside') setSaid('Tried again. It still can’t be used.')
       else if (got.state === 'waiting') setSaid('Sent again. The board has not answered yet.')
       await reload()
@@ -31,7 +31,7 @@ function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now
       setSaid(e instanceof ApiError && e.status === 409 ? null : 'No answer. Check the list again in a minute.')
       await reload()
     }
-    setBusy(false)
+    setBusy(null)
   }
   return (
     <li>
@@ -43,9 +43,14 @@ function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now
         <span title={a.reason}>{plain(a.reason)}</span>
         {said && <span role="status">{said}</span>}
       </div>
-      <button type="button" className="btn g" disabled={busy} aria-label={`Try again: ${nameOf(a)}`} onClick={() => void retry()}>
-        {busy ? 'Trying…' : 'Try again'}
-      </button>
+      <div className="src-acts">
+        <button type="button" className="btn g" disabled={!!busy} aria-label={`Try again: ${nameOf(a)}`} onClick={() => void act('retry')}>
+          {busy === 'retry' ? 'Trying…' : 'Try again'}
+        </button>
+        <button type="button" className="btn g" disabled={!!busy} aria-label={`Dismiss: ${nameOf(a)}`} onClick={() => void act('dismiss')}>
+          {busy === 'dismiss' ? 'Dismissing…' : 'Dismiss'}
+        </button>
+      </div>
     </li>
   )
 }
@@ -56,7 +61,7 @@ function Aside({ g, now, reload }: { g: GatewaySource; now: number; reload: () =
   const more = g.set_aside_total - g.set_aside.length
   return (
     <div className="src-gate">
-      <p><b>{`${count(g.set_aside_total, 'record')} set aside`}</b> The board can’t use {g.set_aside_total === 1 ? 'it' : 'them'} as sent. A newer version from the source clears this. Try again sends the same record to the board once more.</p>
+      <p><b>{`${count(g.set_aside_total, 'record')} set aside`}</b> The board can’t use {g.set_aside_total === 1 ? 'it' : 'them'} as sent. A newer version from the source clears this. Try again sends the same record to the board once more. Dismiss only takes it off this page.</p>
       <ul>
         {(all ? g.set_aside : g.set_aside.slice(0, SHOWN)).map((a) => <AsideRow key={a.id} source={g.name} a={a} now={now} reload={reload} />)}
         {all && more > 0 && <li><span className="src-meta">{`and ${more} more, not listed`}</span></li>}

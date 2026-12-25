@@ -1,4 +1,5 @@
 """The board's end of the gateway: each message used once, by itself, and nothing of today changed without it."""
+import asyncio
 import json
 
 import httpx
@@ -204,6 +205,10 @@ class FakeGateway:
         self.asked.append(a)
         return json.dumps({"status": 200, "body": {"state": "used", "reason": None}})
 
+    async def dismiss(self, *a):
+        self.asked.append(a)
+        return json.dumps({"status": 200, "body": {"state": "dismissed"}})
+
     async def held(self, *a):
         self.asked.append(a)
         return json.dumps({"status": 409, "body": {"error": "changed", "detail": "look again"}})
@@ -235,6 +240,92 @@ async def test_with_a_gateway(client):
     assert (r.status_code, r.json()["detail"]) == (409, "look again")
     assert (await c.post("/api/ingest/gateway/desk/held", json={"code": "c", "action": "all"})).status_code == 422
     assert [a[:3] for a in g.asked] == [("desk", "m", g.asked[0][2]), ("desk", "c", "close")]
+
+
+async def test_dismiss(client):
+    g = FakeGateway()
+    c = await client(g)
+    assert (await c.post("/api/ingest/gateway/desk/dismiss", json={"id": "m"})).json() == {"state": "dismissed"}
+    assert g.asked[0][:2] == ("desk", "m")
+    assert (await (await client(FakeGateway(), scopes="ingest")).post("/api/ingest/gateway/desk/dismiss", json={"id": "m"})).status_code == 403
+
+
+# --- switched off at the gateway: every screen reads /api/sources ---
+
+class Switch:
+    def __init__(self, on=True):
+        self.on, self.answers, self.asked = on, True, 0
+
+    async def switches(self):
+        self.asked += 1
+        if self.answers == "never":
+            await asyncio.sleep(60)
+        if not self.answers:
+            raise RuntimeError("gone")
+        return json.dumps({"status": 200, "body": {"sources": {"desk": self.on}}})
+
+
+@pytest.fixture
+def board(make_app, client_for):
+    """One source `desk` that reported `ago` seconds before now, through the gateway or the old way."""
+    from tests.test_auth import add_token, bearer
+
+    async def _board(switch, *, through=True, ago=100_000):
+        app, repo = make_app(gateway=switch, clock=lambda: NOW)
+        from loopboard import source_runs
+        await source_runs.store(repo, source="desk", run=source_runs.Run(outcome="good", every_minutes=5), now=NOW - ago,
+                                newest_with=gateway._used("desk", "", {"seq": 1, "id": "r"}, -1) if through else None)
+        token = await add_token(repo, scopes="read")
+
+        async def state():
+            async with client_for(app) as c:
+                r = await c.get("/api/sources", headers=bearer(token))
+            assert r.status_code == 200
+            return {s["name"]: s["state"] for s in r.json()["sources"]}["desk"]
+        return state, repo
+    return _board
+
+
+async def test_switched_off_at_the_gateway_is_off_and_never_quiet(board):
+    g = Switch()
+    state, _ = await board(g)
+    assert await state() == "quiet"
+    g.on = False
+    assert await state() == "off"
+    g.on = True
+    assert await state() == "quiet", "switched on again, and still nothing came"
+
+
+@pytest.mark.parametrize("answers", [False, "never"])
+async def test_without_an_answer_the_board_goes_on_with_what_it_last_knew(board, monkeypatch, answers):
+    from loopboard.routes import gateway as routes
+    monkeypatch.setattr(routes, "SWITCH_SECONDS", 0.05)
+    g = Switch(on=False)
+    state, _ = await board(g)
+    assert await state() == "off"
+    g.answers = answers
+    assert await state() == "off"
+    g.answers, g.on = True, True
+    assert await state() == "quiet"
+    g.answers = answers
+    assert await state() == "quiet"
+
+
+async def test_it_still_answers_when_it_cannot_note_the_switch(board, monkeypatch):
+    state, repo = await board(Switch(on=False))
+
+    async def refuse(self, stmts):
+        raise RuntimeError("D1 is overloaded")
+    monkeypatch.setattr(type(repo), "batch", refuse)
+    assert await state() == "off"
+
+
+async def test_a_source_that_went_back_to_the_old_way_does_not_follow_the_gateways_switch(board):
+    g = Switch(on=False)
+    state, repo = await board(g, through=False)
+    from tests.test_auth import add_token
+    await add_token(repo, name="desk-sync", scopes="ingest", source="desk")
+    assert await state() == "quiet" and g.asked == 0, "and with no source on the gateway it is not even asked"
 
 
 async def test_a_reader_may_look_but_not_decide(client):

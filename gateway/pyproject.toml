@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "loopboard-contract-kit", "loopboard", "workers-py", "workers-runtime-sdk"]
+dev = ["pytest", "pytest-asyncio", "loopboard-contract-kit", "loopboard", "workers-py", "workers-runtime-sdk", "pyyaml"]
 
 [build-system]
 requires = ["hatchling"]

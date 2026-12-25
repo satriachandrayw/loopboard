@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import trial
+
 ROOT = Path(__file__).resolve().parents[2]
 BOARD_PORT, GATE_PORT = 8797, 8798
 BOARD, GATE = f"http://localhost:{BOARD_PORT}", f"http://localhost:{GATE_PORT}"
@@ -112,14 +114,15 @@ def main() -> int:
         keys = {}
         for name, source, more in (("main", "main", ["--declaration", str(declaration)]), ("second", "main", ["--new-key"]),
                                    ("other", "other", ["--declaration", str(declaration)]),
-                                   ("desk", "desk", ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")])):
+                                   ("desk", "desk", ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")]),
+                                   ("trial", trial.SOURCE, ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")])):
             out, err = script("gateway", "make_source.py", "--source", source, *more)
             w.sql("gateway", "loopboard-gateway", out)
             keys[name] = err.split("KEY=", 1)[1].strip()
         out, _ = script("worker", "make_token.py", "--name", "acceptance", "--scopes", "read,write")
         token = next(x for x in out.splitlines() if x.startswith("TOKEN=")).removeprefix("TOKEN=")
         w.sql("worker", "loopboard", next(x for x in out.splitlines() if x.startswith("INSERT")))
-        check("two databases, four keys, one token", True)
+        check("two databases, five keys, one token", True)
 
         w.start("worker")
         w.start("gateway")
@@ -201,7 +204,33 @@ def main() -> int:
         status, said = call("POST", BOARD + "/api/ingest/gateway/desk/held", token, {"code": "none", "action": "close"})
         check("a held listing that is not there is a 409", status == 409, (status, said))
 
+        status, said = call("POST", BOARD + "/api/ingest/gateway/desk/dismiss", token, {"id": "aside-1"})
+        check("Dismiss takes it off the page", status == 200 and said["state"] == "dismissed" and aside() == [], (status, said))
+        call("POST", GATE + "/messages", keys["desk"], {"messages": [{**ask, "id": "aside-2"}]})
+        call("POST", GATE + "/messages", keys["desk"], {"messages": [{**ask, "id": "aside-3", "record": {**ask["record"], "id": "q2"}}]})
+        check("the same version again stays off the page, another record is shown",
+              wait_for(lambda: [a["record"] for a in aside()] == ["q2"]) and "aside-2" not in json.dumps(aside()), aside())
+
+        # The trial of the release plan, as it will run on the live gateway.
+        (tmp / "key").write_text("KEY=" + keys["trial"])
+        gate_facts = lambda: w.sql("gateway", "loopboard-gateway", " ".join(trial.GATEWAY_SQL.split()))[0]  # noqa: E731
+        board_facts = lambda: w.sql("worker", "loopboard", " ".join(trial.BOARD_SQL.split()))[0]  # noqa: E731
+        ran = [trial.send(tmp, GATE) for _ in range(2)]
+        check("trial: two runs arrive", all(r["ok"] for r in ran) and wait_for(lambda: board_facts()["title"] == "Gateway trial 1, run 2"), ran)
+        check("trial: a bad record is set aside", trial.bad(tmp, GATE)["status"] == "set_aside")
+        word, why = trial.verdict(ran, {**gate_facts(), "aside": 0}, board_facts(), None, time.time() + 600)
+        check("trial: the check says GOOD", word == "GOOD", why)
+
+        def state(name: str) -> str:
+            _, got = call("GET", BOARD + "/api/sources", token)
+            return next(s["state"] for s in got["sources"] if s["name"] == name)
+        w.sql("worker", "loopboard", f"update source_runs set last_good_at = 1, first_heard_at = 1 where source = '{trial.SOURCE}'")
+        check("a source that stopped is quiet", state(trial.SOURCE) == "quiet", state(trial.SOURCE))
+        w.sql("gateway", "loopboard-gateway", script("gateway", "make_source.py", "--source", trial.SOURCE, "--off")[0])
+        check("switched off at the gateway it is not", state(trial.SOURCE) == "off", state(trial.SOURCE))
+
         w.stop("gateway")
+        check("gateway stopped: it still is not", state(trial.SOURCE) == "off", state(trial.SOURCE))
         status, said = call("GET", BOARD + "/api/ingest/gateway", token)
         check("gateway stopped: the board says so and goes on", status == 200 and said["answers"] is False and call("GET", BOARD + "/api/board", token)[0] == 200, (status, said))
     finally:

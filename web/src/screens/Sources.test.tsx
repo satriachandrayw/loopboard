@@ -38,7 +38,9 @@ it('test_before_any_report_the_board_is_as_it_was', async () => {
 })
 
 it('test_no_bar_and_no_mark_while_no_source_is_quiet', async () => {
-  for (const sources of [{ sources: [{ name: 'orca', state: 'unknown' }, run('kanban', 'partly_good'), run('wiki', 'off')] }]) {
+  for (const sources of [{ sources: [{ name: 'orca', state: 'unknown' }, run('kanban', 'partly_good'), run('wiki', 'off')] },
+    // Switched off long ago, with open tasks: the bar, the marks and the count in the menu all leave it alone.
+    { sources: [run('orca', 'off', { last_good_at: now - 90_000, last_heard_at: now - 90_000 })] }]) {
     stubApi({ ...routes, '/api/sources': sources })
     window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
     const r = render(<App />)
@@ -168,4 +170,22 @@ it('test_the_page_says_when_changes_wait_and_when_the_gateway_is_away', async ()
   cleanup()
   const away = await page({ connected: true, answers: false, sources: [] })
   expect(await away.main.findByText(/^The gateway does not answer right now/)).toBeTruthy()
+})
+
+it('test_dismiss_takes_a_record_off_the_page', async () => {
+  let left = [aside(1), aside(2)]
+  const { f, main } = await page(() => ({ connected: true, answers: true, sources: [gate('my-tracker', { set_aside_total: left.length, set_aside: left })] }), {
+    'POST /api/ingest/gateway/my-tracker/dismiss': () => { left = left.slice(1); return { state: 'dismissed' } } })
+  fireEvent.click(await main.findByRole('button', { name: 'Dismiss: Record 1' }))
+  expect(await main.findByText('1 record set aside')).toBeTruthy()
+  expect(main.queryByText('Record 1')).toBeNull()
+  expect(posts(f)).toEqual([{ url: '/api/ingest/gateway/my-tracker/dismiss', body: { id: 'm1' } }])
+})
+
+it('test_the_page_takes_quiet_and_switched_off_from_the_board_like_every_other_screen', async () => {
+  const { main } = await page({ connected: true, answers: true, sources: [gate('kanban', { switched_on: false }), gate('my-tracker')] },
+    { '/api/sources': { sources: [run('kanban', 'good'), run('my-tracker', 'off')] } })
+  await main.findByText('Switched off')
+  expect(main.getByRole('heading', { name: 'Kanban' }).closest('li')?.getAttribute('data-state')).toBe('good')
+  expect(main.getByRole('heading', { name: 'My tracker' }).closest('li')?.getAttribute('data-state')).toBe('off')
 })

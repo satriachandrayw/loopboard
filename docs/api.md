@@ -307,6 +307,11 @@ Scope `write`. Try a set-aside message once more: `{"id"}`. 200 `{"state": "used
 not answered yet, or set aside again. 404 for an unknown source or without a gateway, 409 when the message is not set aside (any more),
 503 when the gateway does not answer.
 
+### POST /api/ingest/gateway/{source}/dismiss
+
+Scope `write`. Take a set-aside message off the page: `{"id"}`. 200 `{"state": "dismissed"}`. Nothing changes on the board. A newer
+version of the record arrives as always; the same or an older one that still can't be used stays off the page. 404, 409 and 503 as above.
+
 ### POST /api/ingest/gateway/{source}/held
 
 Scope `write`. Decide on a held listing: `{"code", "action": "close|keep"}`. `code` stands for exactly the records that `held` showed.
@@ -339,7 +344,8 @@ List of `{id, key, name, created_at}`. 200.
 
 `{"sources": [Source, ...]}` by name: every source with a live ingest token, and every one that ever reported. A `Source` has
 `name` and `state` (`good`, `partly_good`, `quiet`, `off` or `unknown`; see [contract.md](contract.md#what-the-board-does-with-it)),
-worked out at this read. One that has reported also has `last_heard_at`, `last_good_at` (null when it never had a good run),
+worked out at this read. A source that reports through the [gateway](gateway.md) is `off` while it is switched off there; the board
+asks at this read, for at most 2 seconds, and without an answer goes on with what it last knew. One that has reported also has `last_heard_at`, `last_good_at` (null when it never had a good run),
 `last_run` (the last outcome), `reason` (of a failed last run, else null), `records`, `skipped_total`, `skipped`
 (`[{id, reason}]`, at most 50) and `every_minutes`. 200.
 

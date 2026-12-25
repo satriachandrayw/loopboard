@@ -17,6 +17,7 @@ begin
 end;
 
 -- `started_at`: when the run of the last report started, if it said so. `via_gateway`: that report came through the gateway,
--- where the source has its key.
+-- where the source has its key. `gateway_on`: whether the gateway last said it is switched on there.
 alter table source_runs add column started_at integer;
 alter table source_runs add column via_gateway integer not null default 0;
+alter table source_runs add column gateway_on integer not null default 1;

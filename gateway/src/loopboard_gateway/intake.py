@@ -26,6 +26,8 @@ SOLVE = ("update messages set state = 'used' where source = ? and subject = ? an
          "and (version is null or ? is null or version <= ?)")
 STORE = ("insert into messages(source, id, type, subject, version, seq, at, body, answer, state, due, reason, aside_by, aside_at) "
          "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+# A fault without a version is over once a message about the same thing can be used; the next one is told again.
+OVER = "delete from dismissals where source = ? and version is null and aside_by = 'gateway' and subject = ?"
 HOLD = ("insert into holds(source, code, listing_id, before, at, open_records, ids) values (?, ?, ?, ?, ?, ?, ?) on conflict(source) "
         "do update set code = excluded.code, listing_id = excluded.listing_id, before = excluded.before, at = excluded.at, "
         "open_records = excluded.open_records, ids = excluded.ids")
@@ -80,13 +82,14 @@ class Message:
 class Desk:
     """One source in memory while a request is worked out. `stmts` is what will be stored."""
 
-    def __init__(self, source: str, now: int, row: dict, records: list[dict], asides: list[dict], hold: dict | None):
+    def __init__(self, source: str, now: int, row: dict, records: list[dict], asides: list[dict], hold: dict | None, dismissed: list[dict]):
         self.source, self.now = source, now
         self.rev, self.seq = row["rev"], max(row["seq"], now - 1)
         self.listed_at, self.report_started = row["listed_at"], row["report_started"]
         self.records = {r["id"]: r for r in records}
         self.asides = {a["subject"] for a in asides}
         self.hold = hold
+        self.dismissed = {d["subject"]: d for d in dismissed}
         self.touched: set[str] = set()
         self.stmts: list = []
 
@@ -107,10 +110,15 @@ class Desk:
         if m.id:
             answer = {"id": m.id, **answer}
         aside = state == "aside"
-        if self.asides and m.subject in self.asides and answer["status"] != "older":
+        if aside and not again and self._dismissed(m, answer["reason"]):
+            state = "dismissed"  # and it leaves what else is shown about this alone
+        elif self.asides and m.subject in self.asides and answer["status"] != "older":
             self.stmts.append((SOLVE, (self.source, m.subject, m.version, m.version)))
-        if aside:
+        if state == "aside":
             self.asides.add(m.subject)
+        if answer["status"] == "accepted" and self.dismissed.get(m.subject, {"version": 0})["version"] is None:
+            self.stmts.append((OVER, (self.source, m.subject)))
+            del self.dismissed[m.subject]
         why = (answer["reason"], "gateway", self.now) if aside else (None, None, None)
         if again:
             self.stmts.append(("update messages set seq = ?, body = ?, answer = ?, state = ?, tries = 0, due = ?, reason = ?, "
@@ -122,6 +130,12 @@ class Desk:
             self.stmts.append((sql, (self.source, m.key, m.type, m.subject, m.version, self.seq, self.now, body,
                                      dumps(answer), state, self.now, *why)))
         return answer
+
+    def _dismissed(self, m: Message, reason: str) -> bool:
+        d = self.dismissed.get(m.subject)
+        if d is None:
+            return False
+        return d["reason"] == reason if d["version"] is None or m.version is None else m.version <= d["version"]
 
     def finish(self) -> list:
         """The statements, with each record written once however many messages were about it."""
@@ -223,14 +237,16 @@ async def desk(repo, source: str, messages: list[Message], now: int) -> tuple[De
     listings = [m for m in messages if m.type == "listing" and not m.wrong]
     for m in listings:
         ids.update(x["id"] for x in m.raw["listing"]["records"])
-    rows, known, records, all_open, asides, holds = await repo.read(
+    rows, known, records, all_open, asides, holds, dismissed = await repo.read(
         (SOURCE, (source,)),
         (f"select id, answer from messages where source = ? and id in {IN}", (source, dumps([m.id for m in messages if m.id]))),
         (RECORDS + f"and id in {IN}", (source, dumps(sorted(ids)))),
         (RECORDS + "and is_open = 1 and ?", (source, int(any(m.raw["listing"]["complete"] for m in listings)))),
         ("select distinct subject from messages where source = ? and state = 'aside'", (source,)),
-        ("select code, ids from holds where source = ?", (source,)))
-    return Desk(source, now, rows[0], records + all_open, asides, holds[0] if holds else None), \
+        ("select code, ids from holds where source = ?", (source,)),
+        (f"select subject, version, reason from dismissals where source = ? and subject in {IN}",
+         (source, dumps(sorted({m.subject for m in messages})))))
+    return Desk(source, now, rows[0], records + all_open, asides, holds[0] if holds else None, dismissed), \
         {r["id"]: json.loads(r["answer"]) for r in known}
 
 

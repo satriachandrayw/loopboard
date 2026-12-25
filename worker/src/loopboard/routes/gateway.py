@@ -11,9 +11,10 @@ from loopboard.auth import Principal, require
 
 router = APIRouter()
 READ_SECONDS, ACT_SECONDS = 8, 30
+SWITCH_SECONDS = 2  # asked with every read of the sources, which must not wait long for it
 
 
-class RetryIn(BaseModel):
+class MessageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=200)
@@ -50,6 +51,14 @@ async def _act(request: Request, name: str, *args):
     return body
 
 
+async def switches(request: Request) -> dict[str, bool] | None:
+    """Which sources are switched on at the gateway, or None without an answer."""
+    if _binding(request) is None:
+        return None
+    status, body = await _ask(request, "switches", seconds=SWITCH_SECONDS)
+    return body["sources"] if status == 200 else None
+
+
 @router.get("/api/ingest/gateway")
 async def overview(request: Request, p: Principal = require("read")):
     if _binding(request) is None:
@@ -59,8 +68,13 @@ async def overview(request: Request, p: Principal = require("read")):
 
 
 @router.post("/api/ingest/gateway/{source}/retry")
-async def retry(source: str, body: RetryIn, request: Request, p: Principal = require("write")):
+async def retry(source: str, body: MessageIn, request: Request, p: Principal = require("write")):
     return await _act(request, "try_again", source, body.id, p.name)
+
+
+@router.post("/api/ingest/gateway/{source}/dismiss")
+async def dismiss(source: str, body: MessageIn, request: Request, p: Principal = require("write")):
+    return await _act(request, "dismiss", source, body.id, p.name)
 
 
 @router.post("/api/ingest/gateway/{source}/held")

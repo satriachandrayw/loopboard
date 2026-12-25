@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loopboard import card_answers, contexts, reads, source_runs
 from loopboard.app import get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
+from loopboard.routes import gateway
 
 router = APIRouter()
 Group = Literal["agent", "human", "source"]
@@ -22,8 +23,8 @@ async def projects(p: Principal = require("read"), repo=Depends(get_repo)):
 
 
 @router.get("/api/sources")
-async def sources(p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
-    return {"sources": await source_runs.listing(repo, now=now)}
+async def sources(request: Request, p: Principal = require("read"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    return {"sources": await source_runs.listing(repo, now=now, ask=lambda: gateway.switches(request))}
 
 
 @router.get("/api/board")

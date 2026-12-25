@@ -33,7 +33,8 @@ create table keys (
   revoked_at integer
 ) without rowid;
 
--- Every message as it came, with the answer it got. state: `waiting` (to be passed to the board), `used`, or `aside`.
+-- Every message as it came, with the answer it got. state: `waiting` (to be passed to the board), `used`, `aside`, or
+-- `dismissed` (set aside, and somebody took the notice off the page; `aside_at` is when).
 -- `subject` is what it is about: `r:<record id>`, `listing`, `run`, or `#<hash>` when that cannot be told.
 create table messages (
   source text not null,
@@ -45,7 +46,7 @@ create table messages (
   at integer not null,
   body text not null,
   answer text not null,
-  state text not null check (state in ('waiting', 'used', 'aside')),
+  state text not null check (state in ('waiting', 'used', 'aside', 'dismissed')),
   tries integer not null default 0,
   due integer not null,
   reason text,
@@ -55,6 +56,17 @@ create table messages (
 ) without rowid;
 create index messages_waiting on messages(source, due, seq) where state = 'waiting';
 create index messages_aside on messages(source, subject) where state = 'aside';
+
+-- What was dismissed last about each subject. The same fault does not bring its notice back: the same or an older version of the
+-- record or, where no version can be read, the same reason. `aside_by` says who had set it aside.
+create table dismissals (
+  source text not null,
+  subject text not null,
+  version integer,
+  reason text not null,
+  aside_by text not null,
+  primary key (source, subject)
+) without rowid;
 
 -- What the gateway holds of each record, to answer listings and to tell old from new. `fingerprint` is null once the record
 -- is gone or was closed by a listing.

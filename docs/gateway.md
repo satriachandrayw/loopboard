@@ -41,7 +41,8 @@ requests a minute; above that it gets a 429.
 | | How long |
 | --- | --- |
 | A used message, whole | 30 days. Its id is known that long, so the same message is recognised that long |
-| A message set aside | until it is solved: a later message about the same record is accepted, or someone presses Try again and it works |
+| A message set aside | until it is solved: a later message about the same record is accepted, someone presses Try again and it works, or someone dismisses it |
+| A message that was dismissed | 30 days after that. What was dismissed about each record is remembered for good |
 | A message that waits | until the board has used it |
 | What the gateway holds of a record (id, version, fingerprint) | for good |
 | Commands, and who decided what on the Sources page | for good |
@@ -51,7 +52,10 @@ requests a minute; above that it gets a 429.
 The Sources page shows both, under their source. An agent does the same with a token of scope `write`
 ([api.md](api.md#get-apiingestgateway)):
 
-- **Set aside:** Try again sends the message once more. Never over something newer.
+- **Set aside:** *Try again* sends the message once more. Never over something newer.
+  *Dismiss* takes it off the page and changes nothing on the board. A newer version of the record still arrives. The same or an
+  older version that still can't be used does not bring the notice back. Without a readable version, the same reason counts as the
+  same fault, until a message about the same thing can be used again.
 - **Held:** a full list from the source would close more than two records and more than 20% of the open ones. *Close* lets it
   through for exactly the records that were shown, except any that changed since. *Keep them open* drops it. The next full list
   that is just as short is held again. If the records turn up again, the hold goes away by itself.
@@ -63,6 +67,37 @@ First look at the source: did somebody clear it out, or did the connector read o
 `gateway/scripts/make_source.py` prints the SQL for a new source from its declaration, for a second key, and for switching a
 source off or on. It prints the key once; the database holds only its fingerprint. To change a key: add the second, let the
 connector use it, then set `revoked_at` on the first.
+
+A source that is switched off here reads "Switched off" on the board too, and is never called quiet. The board asks each time it
+is read. When the gateway does not answer, it goes on with what it last knew.
+
+## Deploy
+
+`.github/workflows/deploy-gateway.yml` deploys the gateway, and nothing else does. It is started by hand, from `main`, and stops
+unless the tests and the acceptance check passed on that commit. A push never starts it, and it never touches the board.
+
+```bash
+gh workflow run deploy-gateway.yml --ref main -f mode=dry-run   # lists the migrations, builds, changes nothing
+gh workflow run deploy-gateway.yml --ref main -f mode=deploy
+```
+
+`scripts/deploy-gateway-ci.sh` checks the private config, logs a restore point and applies the pending migrations, deploys, and then
+asks the live address without a key: it must answer 401.
+
+- **Address:** `loopboard-gateway.<domain>`, one level under the main domain, as a custom domain. No login page may stand before it:
+  connectors have only a key.
+- **Private config:** the secret `LOOPBOARD_GATEWAY_WRANGLER_LOCAL` in the `production` environment, made with
+  `python3 gateway/scripts/private_config.py make --database-id <id> --address loopboard-gateway.<domain>`. It may differ from
+  `gateway/wrangler.jsonc` only in those two values; anything else is refused before the first call to Cloudflare.
+- **Token:** the environment's `CLOUDFLARE_API_TOKEN`, the one the board uses. It needs, on the account, *Workers Scripts: Write*
+  (in Cloudflare's newer roles *Workers: Admin* for the whole product, because the first deploy creates a Worker) and *D1: Write*,
+  and on the zone *Workers Routes: Write* and *Zone: Read*. That is what a board deploy with a custom domain and migrations needs
+  too, so nothing is added, unless the token was limited to one Worker. To check it without showing it: Cloudflare dashboard, *Manage
+  Account*, *Account API tokens*, open the token; it lists the rights, never the value.
+- **Undo:** `npx wrangler rollback --name loopboard-gateway` puts the version before back. The first deploy has none: take the
+  Worker away with `npx wrangler delete loopboard-gateway`. Messages stay in the database.
+
+`gateway/scripts/trial.py` sends from a made-up source for a day, and reads both databases to say GOOD, LOOK or GO BACK.
 
 ## Run it here
 
@@ -81,7 +116,7 @@ They call each other over service bindings, never over a public address:
 | From | Binding | Entrypoint | Methods |
 | --- | --- | --- | --- |
 | gateway | `BOARD` | `FromGateway` in `worker/src/main.py` | `take_in`, `probe` |
-| board | `GATEWAY` | `FromBoard` in `gateway/src/main.py` | `overview`, `try_again`, `held`, `give` |
+| board | `GATEWAY` | `FromBoard` in `gateway/src/main.py` | `overview`, `switches`, `try_again`, `dismiss`, `held`, `give` |
 
 The board runs without `GATEWAY`; the Sources page then shows no part of the gateway. A Worker can be bound only to one that is
 there already, so the board is released first, then the gateway, then the board once more with the binding.

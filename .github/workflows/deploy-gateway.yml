@@ -1,0 +1,74 @@
+# Deploys the gateway (docs/gateway.md) and nothing else: a Worker and a database of its own, never the board's.
+# Started by hand only, from main, and only on a commit whose tests and acceptance passed. No push starts it.
+#
+#   gh workflow run deploy-gateway.yml --ref main -f mode=dry-run
+#   gh workflow run deploy-gateway.yml --ref main -f mode=deploy
+
+name: deploy-gateway
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run lists the migrations and builds; deploy does it"
+        type: choice
+        options: [dry-run, deploy]
+        default: dry-run
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.7"
+  NODE_VERSION: "22"
+
+jobs:
+  ready:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests and acceptance passed on this commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 gateway/scripts/commit_passed.py "$GITHUB_SHA"
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [ready]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    # Its own line: in the board's, a waiting board deploy could be dropped for this one.
+    concurrency:
+      group: gateway-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: still main's head
+        run: |
+          head="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
+          [ "$head" = "$GITHUB_SHA" ] || { echo "main moved on to ${head:-unknown}; start this again"; exit 1; }
+      - name: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GATEWAY_WRANGLER_LOCAL: ${{ secrets.LOOPBOARD_GATEWAY_WRANGLER_LOCAL }}
+          LB_DEPLOY_DRY_RUN: ${{ inputs.mode == 'deploy' && '0' || '1' }}
+          CI_COMMIT_SHA: ${{ github.sha }}
+        run: bash scripts/deploy-gateway-ci.sh

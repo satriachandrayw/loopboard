@@ -19,6 +19,7 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - `connectors/src/loopboard_connectors/` (`kanban.py`, `github.py`, `asks.py`), `connectors/tests/`.
 - `gateway/` the gateway, a Worker of its own with its own D1 (`docs/gateway.md`): stores what connectors send and passes it to the
   board. It names no product, and the board's end of it is `worker/src/loopboard/gateway.py`. No source uses it yet.
+  `scripts/deploy-gateway-ci.sh` deploys it, only through `.github/workflows/deploy-gateway.yml` started by hand on `main`.
 - `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
 - `docs/contract.md` (the connector contract), `docs/contract.schema.json` (the source of its field tables) and
   `docs/contract-fields.md` (today's fields and their place in it). `contract-kit/` tests a connector or a gateway against it.

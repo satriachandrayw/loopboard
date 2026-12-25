@@ -80,6 +80,34 @@ async def try_again(repo, source: str, mid: str, *, who: str, now: int) -> str:
     return await change(repo, source, plan)
 
 
+async def dismiss(repo, source: str, mid: str, *, who: str, now: int) -> dict:
+    """Take a set-aside message off the page. The board is not told, and what the gateway holds of the record stays, so a newer
+    version arrives as always. The same fault again stays off the page too (`dismissals`)."""
+    await _source(repo, source)
+
+    async def plan():
+        [src], rows = await repo.read((intake.SOURCE, (source,)), (
+            "select subject, version from messages where source = ? and id = ? and state = 'aside'", (source, mid)))
+        if not rows:
+            raise Refused(409, "not_set_aside", "it is not set aside any more")
+        subject, version = rows[0]["subject"], rows[0]["version"]
+        return {"state": "dismissed"}, src["rev"], max(src["seq"], now), [
+            ("insert into dismissals(source, subject, version, reason, aside_by) select source, subject, version, reason, aside_by "
+             "from messages where source = ? and id = ? and state = 'aside' on conflict(source, subject) do update set "
+             "version = excluded.version, reason = excluded.reason, aside_by = excluded.aside_by", (source, mid)),
+            # An older version of the same record that is set aside too goes with it.
+            ("update messages set state = 'dismissed', aside_at = ? where source = ? and subject = ? and state = 'aside' "
+             "and (id = ? or version <= ?)", (now, source, subject, mid, version)),
+            _log(now, source, who, "dismiss", mid)]
+    return await change(repo, source, plan)
+
+
+async def switches(repo) -> dict:
+    """Which sources are switched on, for the board's own answer to what is quiet."""
+    [rows] = await repo.read(("select source, switched_on from sources", ()))
+    return {"sources": {r["source"]: bool(r["switched_on"]) for r in rows}}
+
+
 async def state_of(repo, source: str, mid: str) -> dict:
     [rows] = await repo.read(("select state, reason from messages where source = ? and id = ?", (source, mid)))
     return {"state": rows[0]["state"], "reason": rows[0]["reason"]} if rows else {"state": "used", "reason": None}
@@ -97,7 +125,7 @@ async def held(repo, source: str, code: str, action: str, *, who: str, now: int)
             (intake.RECORDS + "and is_open = 1", (source,)))
         if not holds or holds[0]["code"] != code:
             raise Refused(409, "changed", "the held records changed since they were shown; look again")
-        d = intake.Desk(source, now, src, all_open, [], None)
+        d = intake.Desk(source, now, src, all_open, [], None, [])
         # One that changed since is there, whatever the listing said.
         ids = [i for i in json.loads(holds[0]["ids"]) if i in d.records and d.records[i]["at"] <= holds[0]["before"]]
         stmts = [("delete from holds where source = ?", (source,)), _log(now, source, who, f"held_{action}", f"{len(ids)} records, {code}")]

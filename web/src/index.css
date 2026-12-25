@@ -870,7 +870,8 @@ table.t a { color: var(--text); }
 .src-gate > p { margin: 0; color: var(--mute); }
 .src-gate > p > b { display: block; font-weight: 600; color: var(--text); }
 .src-gate li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 11px 0 0; }
-.src-gate li .btn { flex: none; }
+.src-acts { display: flex; flex: none; gap: 8px; }
+@media (max-width: 640px) { .src-acts { flex-direction: column; } }
 .src-gate .btn.g { color: var(--text); }
 .src-gate .btn.src-close { color: var(--red); }
 .src-late { margin: 8px 0 0; font-size: 12.5px; }

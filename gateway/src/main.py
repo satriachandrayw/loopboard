@@ -74,6 +74,12 @@ class FromBoard(WorkerEntrypoint):
     async def overview(self) -> str:
         return await self._answer(admin.overview(Repo(self.env.DB)))
 
+    async def switches(self) -> str:
+        return await self._answer(admin.switches(Repo(self.env.DB)))
+
+    async def dismiss(self, source: str, mid: str, who: str) -> str:
+        return await self._answer(admin.dismiss(Repo(self.env.DB), source, mid, who=who, now=self.clock()))
+
     async def try_again(self, source: str, mid: str, who: str) -> str:
         repo = Repo(self.env.DB)
 

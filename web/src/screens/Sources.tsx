@@ -54,15 +54,13 @@ function SkippedList({ s }: { s: Source }) {
 
 const asks = (g?: GatewaySource) => !!g && (g.set_aside_total > 0 || !!g.held)
 
-// Each source once, with what the gateway says about it. One that only the gateway knows yet has a row too.
+// Each source once, with what the gateway says about it. Whether it is quiet or switched off is the board's word
+// (/api/sources), the same as on every other screen. One that only the gateway knows yet has a row too.
 function withGateway(sources: Source[], gateway: GatewaySource[]): { s: Source; g?: GatewaySource }[] {
   const by = new Map(gateway.map((g) => [g.name, g]))
   const known = new Set(sources.map((s) => s.name))
-  const all: Source[] = [...sources, ...gateway.filter((g) => !known.has(g.name)).map((g) => ({ name: g.name, state: 'unknown' as const }))]
-  return all.map((s) => {
-    const g = by.get(s.name)
-    return { s: g && !g.switched_on ? { ...s, state: 'off' as const } : s, g }
-  })
+  const all: Source[] = [...sources, ...gateway.filter((g) => !known.has(g.name)).map((g) => ({ name: g.name, state: g.switched_on ? 'unknown' as const : 'off' as const }))]
+  return all.map((s) => ({ s, g: by.get(s.name) }))
 }
 
 function Row({ s, g, now, reload }: { s: Source; g?: GatewaySource; now: number; reload: () => Promise<void> }) {

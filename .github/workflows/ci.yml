@@ -1,6 +1,6 @@
 # Loopboard CI/CD on GitHub Actions. Every push and pull request runs the test gate and the local
-# acceptance check; a push to main that passes both deploys to production (scripts/deploy-ci.sh),
-# applying any pending D1 migration first. Manual runs only check.
+# acceptance check; a push to main that passes both deploys the board to production (scripts/deploy-ci.sh),
+# applying any pending D1 migration first. Manual runs only check. The gateway has a workflow of its own.
 # The three deploy secrets live in the "production" environment and reach only the deploy job, which
 # runs only on a push to main: pull requests (forks included) never see them.
 

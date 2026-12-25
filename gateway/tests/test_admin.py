@@ -4,9 +4,9 @@ import json
 import pytest
 
 from loopboard_gateway import admin, commands
-from loopboard_gateway.pass_on import pass_on
+from loopboard_gateway.pass_on import clean, pass_on
 from loopboard_gateway.source import Refused
-from tests.world import MINUTE
+from tests.world import DAY, MINUTE
 
 
 async def shown(world, name="desk"):
@@ -121,3 +121,97 @@ async def test_a_command_ends_when_nobody_collects_it(world):
     await world.minute(ahead=25 * 60 * MINUTE)
     [row] = world.gdb.rows("select status, reason from commands where id = ?", c["id"])
     assert row == {"status": "not_sent", "reason": "too_old"}
+
+
+# --- dismiss ---
+
+async def dismiss(world, mid=None):
+    [a] = [a for a in (await shown(world))["set_aside"] if mid in (None, a["id"])]
+    assert await admin.dismiss(world.repo, "desk", a["id"], who="owner", now=world.clock()) == {"state": "dismissed"}
+
+
+async def test_dismiss_changes_nothing_on_the_board(world):
+    await world.send(world.record("T-1"))
+    before, events = world.items(), world.events("T-1")
+    await world.send(world.record("T-1", version=2, state="nowhere"))
+    await dismiss(world)
+    await world.minute()
+    s = await shown(world)
+    assert (s["set_aside_total"], s["set_aside"], s["waiting"]) == (0, [], 0)
+    assert world.items() == before and world.events("T-1") == events
+    assert [r["what"] for r in world.gdb.rows("select what from actions")] == ["dismiss"]
+    with pytest.raises(Refused, match="not set aside"):
+        await admin.dismiss(world.repo, "desk", "m2", who="owner", now=world.clock())
+    with pytest.raises(Refused, match="not set aside"):
+        await admin.try_again(world.repo, "desk", "m2", who="owner", now=world.clock())
+
+
+@pytest.mark.parametrize("bad", [{"state": "nowhere"}, {"kind": "question", "question": {"text": "Which?", "status": "open"}}],
+                         ids=["the_gateway_cannot_use_it", "the_board_cannot_use_it"])
+async def test_the_same_bad_version_stays_off_the_page_and_a_newer_one_arrives(world, bad):
+    await world.send(world.record(version=5, **bad))
+    await dismiss(world)
+    for v in (5, 5, 4):  # every run may send it again, under a new id
+        await world.send(world.record(version=v, **bad))
+        assert (await shown(world))["set_aside"] == []
+    await world.send(world.record(version=6, title="still bad", **bad))
+    assert [a["title"] for a in (await shown(world))["set_aside"]] == ["still bad"], "a newer bad one is told"
+    await world.send(world.record(version=5, **bad))
+    assert [a["title"] for a in (await shown(world))["set_aside"]] == ["still bad"], "and the old one does not hide it"
+    await world.send(world.record(version=7, title="good again"))
+    assert world.items()["T-1"]["title"] == "good again" and (await shown(world))["set_aside"] == []
+
+
+async def test_the_same_version_put_right_arrives_after_dismiss(world):
+    await world.send(world.record(version=5, state="nowhere"))
+    await dismiss(world)
+    await world.send(world.record(version=5, title="right now"))
+    assert world.items()["T-1"]["title"] == "right now"
+
+
+async def test_dismiss_a_listing_until_one_can_be_used(world):
+    """A listing has no version and another id and time each run, so the same reason is the same fault."""
+    def twice():
+        m = world.listing({"T-1": "a"})
+        m["listing"]["records"] *= 2
+        return m
+    await world.send(twice())
+    await dismiss(world)
+    await world.send(twice())
+    assert (await shown(world))["set_aside"] == []
+    await world.send(world.listing({}))
+    await world.send(twice())
+    assert len((await shown(world))["set_aside"]) == 1, "it was over in between, so it is new"
+
+
+async def test_dismiss_what_has_no_record_at_all(world):
+    await world.send({"contract": 1, "type": "record.changed", "record": 5})
+    await dismiss(world)
+    await world.send({"contract": 1, "type": "record.changed", "record": 5})
+    assert (await shown(world))["set_aside"] == []
+
+
+async def test_dismissed_messages_go_30_days_after_and_the_notice_stays_away(world):
+    await world.send(world.record(version=5, state="nowhere"))
+    world.skew += 40 * DAY  # it stood there for long
+    await dismiss(world)
+    world.skew += 29 * DAY
+    assert await clean(world.repo, world.clock()) == 0
+    world.skew += 2 * DAY
+    assert await clean(world.repo, world.clock()) == 1 and world.states() == {}
+    await world.send(world.record(version=5, state="nowhere"))
+    assert (await shown(world))["set_aside"] == []
+
+
+async def test_dismiss_while_a_newer_version_arrives(world):
+    import asyncio
+    await world.send(world.record(version=1, state="nowhere"))
+    [a] = (await shown(world))["set_aside"]
+    await asyncio.gather(admin.dismiss(world.repo, "desk", a["id"], who="owner", now=world.clock()),
+                         world.send(world.record(version=2)), return_exceptions=True)
+    assert world.items()["T-1"]["title"] == "T-1 at 2" and (await shown(world))["set_aside"] == []
+
+
+async def test_switches(world):
+    world.gdb._conn.execute("update sources set switched_on = 0 where source = 'shop'")
+    assert await admin.switches(world.repo) == {"sources": {"desk": True, "shop": False}}

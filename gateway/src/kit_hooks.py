@@ -20,7 +20,7 @@ async def hook(repo, name: str, body: dict, now: int) -> dict:
     if name == "reset":
         stmts = [(SKEW, ()), ("insert or replace into kit values (1, 0)", ()), ("delete from actions", ())]
         for source, said in body["connectors"].items():
-            stmts += [(f"delete from {t} where source = ?", (source,)) for t in ("messages", "records", "holds", "commands")]
+            stmts += [(f"delete from {t} where source = ?", (source,)) for t in ("messages", "dismissals", "records", "holds", "commands")]
             stmts.append(("insert into sources(source, label, every_minutes, commands, can_look_up, created_at) values (?, ?, ?, ?, ?, 0) "
                           "on conflict(source) do update set commands = excluded.commands, can_look_up = excluded.can_look_up, "
                           "switched_on = 1, seq = 0, listed_at = null, report_started = null",
