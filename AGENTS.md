@@ -18,12 +18,15 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
   `worker/public/` (git-ignored), which the Worker serves as assets.
 - `connectors/src/loopboard_connectors/` (`kanban.py`, `github.py`, `asks.py`), `connectors/tests/`.
 - `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
+- `docs/contract.md` (the connector contract), `docs/contract.schema.json` (the source of its field tables) and
+  `docs/contract-fields.md` (today's fields and their place in it). `contract-kit/` tests a connector or a gateway against it.
 - `scripts/test.sh` (full gate, what CI runs) and `scripts/acceptance-local.sh` (local stack check).
 
 ## Commands
-- `bash scripts/test.sh`: worker and connector pytest, web `npm ci` + vitest + build, built `_headers` check.
+- `bash scripts/test.sh`: worker, connector and contract kit pytest, web `npm ci` + vitest + build, built `_headers` check.
 - `bash scripts/acceptance-local.sh`: local D1 + `pywrangler dev` on port 8799; must print `ACCEPTANCE PASS`.
-- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`).
+- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/` and `contract-kit/`).
+- `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`.
 - `cd web && npm ci`, then `npx vitest run`, `npm run lint`, `npm run build`, `npm run dev` (Vite only;
   the API runs in the Worker, see `scripts/acceptance-local.sh` for the local `pywrangler dev` call).
 - Tokens: `cd worker && uv run python scripts/make_token.py --name <n> --scopes read`; see `docs/install.md`.
@@ -49,6 +52,8 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - Keep the repo-local git author email as configured.
 
 ## Gotchas
+- A field added to an ingest or runner model needs a row in `docs/contract-fields.md`, or
+  `worker/tests/test_contract_fields.py` fails.
 - A new `/api/*` route needs a `### METHOD /path` line in `docs/api.md`, or `worker/tests/test_api_doc.py` fails.
 - `worker/tests/test_ingest.py` caps a 100-item ingest at 10 D1 calls: a query added to a shared loader
   must be opt-in, or the ingest callers must opt out.
