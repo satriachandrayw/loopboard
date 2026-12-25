@@ -11,9 +11,12 @@ async def overview(repo) -> dict:
     sources, waiting, asides, holds = await repo.read(
         ("select source, label, every_minutes, switched_on from sources order by source", ()),
         ("select source, count(*) as n, min(at) as since from messages where state = 'waiting' group by source", ()),
-        ("select source, id, type, subject, reason, aside_by, aside_at, body, n from (select *, "
+        # The title alone: a body can be large. A body that was cut because nothing can use it is no JSON.
+        ("select m.source, m.id, m.type, m.subject, m.reason, m.aside_by, m.aside_at, w.n, "
+         "case when json_valid(m.body) then json_extract(m.body, '$.record.title') end as title from (select source, id, "
          "row_number() over (partition by source order by aside_at desc, seq desc) as i, count(*) over (partition by source) as n "
-         "from messages where state = 'aside') where i <= ? order by source, i", (SHOWN,)),
+         "from messages where state = 'aside') w join messages m on m.source = w.source and m.id = w.id where w.i <= ? "
+         "order by m.source, w.i", (SHOWN,)),
         ("select source, code, at, open_records, json_array_length(ids) as n, ids from holds", ()))
     wait, hold = {w["source"]: w for w in waiting}, {h["source"]: h for h in holds}
     out = []
@@ -33,11 +36,7 @@ async def overview(repo) -> dict:
 
 
 def _shown(a: dict) -> dict:
-    try:
-        record = json.loads(a["body"]).get("record")
-    except (ValueError, AttributeError):
-        record = None
-    title = record.get("title") if isinstance(record, dict) else None
+    title = a["title"]
     return {"id": a["id"], "record": a["subject"][2:] if a["subject"].startswith("r:") else None, "type": a["type"],
             "title": title[:300] if isinstance(title, str) and title.strip() else None,
             "reason": a["reason"], "by": a["aside_by"], "at": a["aside_at"] // 1000}

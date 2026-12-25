@@ -215,6 +215,15 @@ async def test_a_failing_source_does_not_delay_another(world):
     assert world.items("shop").keys() == {"S-1"} and len(world.items("desk")) == 19
 
 
+async def test_very_large_messages_go_in_smaller_calls(world):
+    big = [world.record(f"B-{n}", later="x" * 900_000) for n in range(5)]
+    for m in big:
+        await world.send(m, on=False)
+    await po.pass_on(world.repo, world.board, "desk", clock=world.clock, seconds=10)
+    assert [len(ids) for _, ids in world.board.calls] == [2, 2, 1] and len(world.items()) == 5
+    settled(world)
+
+
 async def test_used_messages_go_after_30_days_and_set_aside_ones_stay(world):
     await world.send(world.record("T-1"), world.record("T-2", state="nowhere"))
     world.skew += 29 * DAY

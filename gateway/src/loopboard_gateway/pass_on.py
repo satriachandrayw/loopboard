@@ -16,8 +16,11 @@ GRACE = 30_000  # ms the minute check leaves a new message to the request that b
 KEEP = 30 * 86_400_000  # ms a used message stays
 CLEAN_CHUNK = 2000
 
-DUE = ("select id, subject, type, seq, at, tries, body from messages where source = ? and state = 'waiting' and due <= ? "
-       "order by due, seq limit ?")
+BATCH_CHARS = 2_000_000
+# At most BATCH messages, and no more after the first than fit in one call.
+DUE = ("select * from (select *, sum(length(body)) over (order by due, seq) as so_far from (select id, subject, type, seq, at, tries, due, body "
+       "from messages where source = ? and state = 'waiting' and due <= ? order by due, seq limit ?)) "
+       f"where so_far <= {BATCH_CHARS} or so_far = length(body) order by due, seq")
 USED = "update messages set state = 'used' where source = ? and state = 'waiting' and id in (select value from json_each(?))"
 AGAIN = "update messages set tries = tries + 1, due = ?, reason = ? where source = ? and state = 'waiting' and id = ?"
 # Only one message about a thing is shown as set aside: the newest.

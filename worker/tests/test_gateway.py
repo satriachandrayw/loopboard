@@ -138,6 +138,23 @@ async def test_two_calls_on_one_record_at_the_same_moment(repo, monkeypatch, fir
     assert (await one(repo))["title"] == "T-1 at 3"
 
 
+async def test_a_write_the_old_way_at_the_same_moment_does_not_swallow_the_change(repo, monkeypatch):
+    from loopboard.ingest import ingest_items
+    from loopboard.model import ItemIn
+    await take(repo, changed(1))
+    whole, raced = repo.batch, []
+
+    async def batch(stmts):
+        if not raced and any("gateway_records" in s[0] for s in stmts):
+            raced.append(1)
+            old = ItemIn(external_id="T-1", title="the old way", status_category="todo", waiting_on="agent:x", last_activity_at="2026-02-02T02:39:30Z")
+            await ingest_items(repo, source="desk", items=[old], actor="t", via="t", now=NOW)
+        return await whole(stmts)
+    monkeypatch.setattr(repo, "batch", batch)
+    assert (await take(repo, changed(2)))[0] == ["applied"]
+    assert (await one(repo))["title"] == "T-1 at 2"
+
+
 async def test_gone_while_an_older_change_is_written(repo, monkeypatch):
     whole, raced = repo.batch, []
 

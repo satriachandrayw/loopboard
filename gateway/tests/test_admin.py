@@ -30,6 +30,15 @@ async def test_set_aside_is_shown_and_tried_again(world):
     assert [r["what"] for r in world.gdb.rows("select what from actions")] == ["try_again"]
 
 
+async def test_a_message_that_is_no_text_is_shown_and_stays(world):
+    m = world.record("T-3", title="bad \x00 title")
+    r, _ = await world.send(m, world.record("T-4"))
+    assert r["status"] == "set_aside" and "U+0000" in r["reason"]
+    [a] = (await shown(world))["set_aside"]
+    assert await admin.try_again(world.repo, "desk", a["id"], who="owner", now=world.clock()) == "aside"
+    assert world.items().keys() == {"T-4"}
+
+
 async def test_try_again_of_one_the_gateway_could_not_read(world):
     m = world.record("T-9", state="later")
     await world.send(m)

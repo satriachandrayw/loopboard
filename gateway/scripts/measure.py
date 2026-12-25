@@ -47,8 +47,9 @@ class Source:
         self.n += 1
         return {"contract": 1, "id": f"{self.name[:20]}-{self.n}", "type": kind, **part}
 
-    def changed(self, i: int, now: float) -> dict:
+    def changed(self, i: int) -> dict:
         self.version[i] += 1
+        now = time.time()  # the board has no test clock, and refuses a record dated in the future
         return self.message("record.changed", record={
             "id": f"r{i}", "version": self.version[i], "kind": "work", "title": f"Record {i}", "state": "todo", "waits_on": "agent:helper",
             "fingerprint": self.fingerprint(i), "text": "x" * min(self.p["bytes"], 10_000), "last_activity_at": iso(now),
@@ -70,7 +71,7 @@ def replay(sources: list[Source], what: tuple[str, ...]) -> dict:
             due = sum(s.p[w] for w in what) * (minute + s.p["every_minutes"]) / DAY
             count = round(due - sent[s.name])
             sent[s.name] += count
-            messages = [s.changed((s.n + k) % len(s.version), now) for k in range(count)]
+            messages = [s.changed((s.n + k) % len(s.version)) for k in range(count)]
             if "changes" in what and minute % 60 == 0:
                 # What this run sends itself comes after the listing, so the listing has it as it was.
                 messages.insert(0, s.message("listing", listing={"started_at": iso(now), "complete": False, "records": [
@@ -110,7 +111,7 @@ def main() -> None:
         sources = [Source(n, p, keys[n]) for n, p in profile.items()]
         for s in sources:  # the records are there before the day starts; not counted
             for at in range(0, len(s.version), 100):
-                ask("/messages", {"messages": [s.changed(i, time.time()) for i in list(s.version)[at:at + 100]]}, s.key)
+                ask("/messages", {"messages": [s.changed(i) for i in list(s.version)[at:at + 100]]}, s.key)
             ask("/kit/pass_on", {"source": s.name})
         for label, what in (("changes, listings and reports", ("changes",)), ("signs of life", ("signs_of_life",))):
             rows = replay(sources, what)
@@ -119,6 +120,8 @@ def main() -> None:
                 r["cleaning up"] = r["messages"]  # one row each; checked below
                 out.setdefault(s.name, {})[label] = r
         left = w.sql("gateway", "loopboard-gateway", "select count(*) as n, sum(state != 'used') as open from messages")[0]
+        if left["open"]:
+            print("NOT A NORMAL DAY: some messages were not used, so the numbers below are not right")
         ask("/kit/clock", {"advance_seconds": 32 * 86400})
         got, n = ask("/kit/clean")
         print(f"cleaning up: {left['n']} messages, {n} rows written, {got['removed']} removed; {left['open']} not used")

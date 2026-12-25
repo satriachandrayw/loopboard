@@ -123,7 +123,7 @@ it('test_set_aside_records_show_their_reason_and_try_again', async () => {
     'POST /api/ingest/gateway/my-tracker/retry': () => { left = left.slice(1); return { state: 'used', reason: null } } })
   expect(await main.findByText('4 records set aside')).toBeTruthy()
   expect(main.getAllByRole('heading', { level: 2 })[0].textContent).toBe('My tracker')
-  expect(main.getAllByText('record.state is missing')).toHaveLength(3)
+  expect(main.getAllByText('It has no “state”')).toHaveLength(3)
   fireEvent.click(main.getByRole('button', { name: 'Show all 4' }))
   fireEvent.click(main.getByRole('button', { name: 'Try again: Record 1' }))
   expect(await main.findByText('3 records set aside')).toBeTruthy()
@@ -142,9 +142,9 @@ it('test_a_held_listing_can_be_let_through_or_dropped', async () => {
     let held: unknown = { code: 'c1', at: now - 60, records: 12, open_records: 40, ids: Array.from({ length: 12 }, (_, n) => `R-${n}`) }
     const { f, main } = await page(() => ({ connected: true, answers: true, sources: [gate('kanban', held ? { held } : {})] }), {
       'POST /api/ingest/gateway/kanban/held': () => { held = undefined; return { closed: 12 } } })
-    expect(await main.findByText('12 of 40 open records missing at the source')).toBeTruthy()
+    expect(await main.findByText('12 of 40 open records missing from the source’s latest full list')).toBeTruthy()
     fireEvent.click(main.getByRole('button', { name: button }))
-    await waitFor(() => expect(main.queryByText(/missing at the source/)).toBeNull())
+    await waitFor(() => expect(main.queryByText(/missing from the source/)).toBeNull())
     expect(posts(f)).toEqual([{ url: '/api/ingest/gateway/kanban/held', body: { code: 'c1', action } }])
     cleanup()
   }

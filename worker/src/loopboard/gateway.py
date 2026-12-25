@@ -87,7 +87,7 @@ def _used(source: str, record: str, m: dict, was: int):
 async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     r = m["record"]
     if r["kind"] in NOT_YET:
-        raise Refused(f"the board cannot show a record of the kind `{r['kind']}` yet")
+        raise Refused(f"the board can't use a record of the kind {r['kind']} yet")
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
     it = item(r, at=min(m["at"], now), projects=known)
     await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now,

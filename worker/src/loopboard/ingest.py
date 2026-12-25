@@ -257,6 +257,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         stored = state.get(it.external_id)
         if newest_with is not None and stored is not None:
             ts = max(ts, stored["last_activity_at"])
+        upto = ts if newest_with is None else 2**53  # the row may have moved since: these items are the newest anyway
         if stored is None and it.closed_ask_without_project:
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
@@ -360,7 +361,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             if task["id"] is None:  # the standing task made in this request: its id is known only in the batch
                 del new["task_id"]
                 post = [("update items set task_id = (select id from tasks where key = ?) where source = ? "
-                         "and external_id = ? and last_activity_at <= ?", (task_key, source, it.external_id, ts))]
+                         "and external_id = ? and last_activity_at <= ?", (task_key, source, it.external_id, upto))]
             if not follow:
                 out["linked_task"] += 1
         elif epic is not None or ask_task or own:
@@ -385,7 +386,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new.update(project_id=pid, epic_id=epic_id, filing="epic" if epic_id else "standalone")
             post = [
                 ("update items set task_id = (select id from tasks where key = ?) where source = ? "
-                 "and external_id = ? and last_activity_at <= ?", (task_key, source, it.external_id, ts)),
+                 "and external_id = ? and last_activity_at <= ?", (task_key, source, it.external_id, upto)),
                 ("update tasks set origin_item_id = (select id from items where source = ? and external_id = ?) "
                  "where key = ? and origin_item_id is null", (source, it.external_id, task_key)),
             ]
@@ -443,7 +444,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         stmts.append(
             (f"update items set {sets}, updated_at = ? where source = ? and external_id = ? "
              "and last_activity_at <= ?",
-             [*changed.values(), now, source, it.external_id, ts]))
+             [*changed.values(), now, source, it.external_id, upto]))
         stmts += [
             (EVENT + f"select ?, ?, ?, 'item', id, '{kind}', ? from items "
              "where source = ? and external_id = ? and changes() > 0",
