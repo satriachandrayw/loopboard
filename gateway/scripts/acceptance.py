@@ -215,7 +215,9 @@ def main() -> int:
         (tmp / "key").write_text("KEY=" + keys["trial"])
         gate_facts = lambda: w.sql("gateway", "loopboard-gateway", " ".join(trial.GATEWAY_SQL.split()))[0]  # noqa: E731
         board_facts = lambda: w.sql("worker", "loopboard", " ".join(trial.BOARD_SQL.split()))[0]  # noqa: E731
-        ran = [trial.send(tmp, GATE) for _ in range(2)]
+        ran = [trial.send(tmp, GATE)]
+        time.sleep(2)  # a listing leaves alone what came in the second it started; the live runs are 15 minutes apart
+        ran.append(trial.send(tmp, GATE))
         check("trial: two runs arrive", all(r["ok"] for r in ran) and wait_for(lambda: board_facts()["title"] == "Gateway trial 1, run 2"), ran)
         check("trial: a bad record is set aside", trial.bad(tmp, GATE)["status"] == "set_aside")
         word, why = trial.verdict(ran, {**gate_facts(), "aside": 0}, board_facts(), None, time.time() + 600)
