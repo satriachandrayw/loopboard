@@ -111,6 +111,19 @@ def _norm(repo: str, aliases: dict) -> str:
     return aliases.get(repo, repo)
 
 
+def web_links(raw) -> list[str]:
+    """The web addresses an item links. `orca bot item link <n> --ref url:<address>` is stored as a file link whose
+    ref starts with `url:`; any other file link is a path, never an address."""
+    out = []
+    for link in raw.get("links") or []:
+        kind, ref = link.get("kind"), link.get("ref") or ""
+        if kind == "url":
+            out.append(ref)
+        elif kind == "file" and ref.startswith("url:"):
+            out.append(ref.removeprefix("url:"))
+    return list(dict.fromkeys(out))
+
+
 def pr_claims(raw, *, aliases: dict) -> list[str]:
     out = []
     for link in raw.get("links") or []:
@@ -122,7 +135,7 @@ def pr_claims(raw, *, aliases: dict) -> list[str]:
 
 def issue_refs(raw, *, aliases: dict) -> set[str]:
     """The GitHub issues an item links, as `<owner/repo>#<n>`."""
-    urls = [ISSUE_URL.match(link.get("ref") or "") for link in raw.get("links") or [] if link.get("kind") == "url"]
+    urls = [ISSUE_URL.match(ref) for ref in web_links(raw)]
     return {f"{_norm(m.group(1), aliases)}#{m.group(2)}" for m in urls if m}
 
 
@@ -144,8 +157,7 @@ def linked_task(raw, *, board: str | None, aliases: dict) -> str | None:
     if not board:
         return None
     base = board.rstrip("/")
-    refs = [link.get("ref") or "" for link in raw.get("links") or [] if link.get("kind") == "url"]
-    keys = {m.group(1) for r in refs if r.startswith(base) and (m := TASK_PAGE.fullmatch(r[len(base):]))}
+    keys = {m.group(1) for r in web_links(raw) if r.startswith(base) and (m := TASK_PAGE.fullmatch(r[len(base):]))}
     return keys.pop() if len(keys) == 1 and len(issue_refs(raw, aliases=aliases)) <= 1 else None
 
 
@@ -156,7 +168,7 @@ def project_for(raw, *, repos: dict, aliases: dict, worker_repo: Callable[[dict]
     mapped = [repos[r] for r in prs if r in repos]
     if mapped:
         return Counter(mapped).most_common(1)[0][0], "pr"
-    urls = [GH_URL.match(link.get("ref") or "") for link in raw.get("links") or [] if link.get("kind") == "url"]
+    urls = [GH_URL.match(ref) for ref in web_links(raw)]
     mapped = [repos[_norm(m.group(1), aliases)] for m in urls if m and _norm(m.group(1), aliases) in repos]
     if mapped:
         return Counter(mapped).most_common(1)[0][0], "url"

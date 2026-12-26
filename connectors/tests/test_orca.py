@@ -339,6 +339,33 @@ def test_any_other_link_names_no_task(link):
     assert one(url("acme/app"), link).task_key is None
 
 
+# `orca bot item link <n> --ref url:<address>` is stored as a file link whose ref starts with `url:`.
+
+def as_file(link):
+    return {"kind": "file", "ref": f"url:{link['ref']}"}
+
+
+def test_an_issue_link_stored_as_a_file_is_read_like_any_other():
+    it = one(as_file(url("acme/app/issues/3")))
+    assert (it.project_key, it.claims) == ("DEMO", ["github-issues:acme/app#3"])
+
+
+def test_a_task_page_link_stored_as_a_file_is_read_like_any_other():
+    it = one(as_file(page("/#/task/OTHER-7")), as_file(url("acme/app")))
+    assert (it.task_key, it.project_key) == ("OTHER-7", "DEMO")
+
+
+def test_the_same_address_in_both_forms_is_one_link():
+    issue, task = url("acme/app/issues/3"), page("/#/task/OTHER-7")
+    it = one(issue, as_file(issue), task, as_file(task))
+    assert (it.task_key, it.claims) == ("OTHER-7", ["github-issues:acme/app#3"])
+
+
+def test_two_issues_in_different_forms_are_still_two():
+    it = one(url("acme/app/issues/3"), as_file(url("acme/app/issues/4")), page("/#/task/OTHER-7"))
+    assert (it.task_key, it.claims) == (None, None)
+
+
 def test_a_key_in_the_title_wins_over_the_linked_page():
     it = one(url("acme/app"), page("/#/task/OTHER-7"), title="[DEMO-3] Fix it")
     assert (it.task_key, it.title) == ("DEMO-3", "Fix it")

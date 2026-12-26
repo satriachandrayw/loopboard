@@ -531,7 +531,8 @@ task (`own_task`), with the description and done-means as the task text, and cla
 (`<prefix>#<number>/<dispatch ref>`), posted before the Orca items.
 
 An item joins an existing task through one of two links, so its title needs no key (GitHub issue #70). A `[KEY-n]` at
-the start of the title still wins over both.
+the start of the title still wins over both. A web link counts in both forms Orca stores it in: kind `url`, and kind
+`file` with a ref that starts with `url:` (what `orca bot item link --ref url:<address>` makes).
 
 **Its task page.** An item that links the page of exactly one Loopboard task, under the configured `[loopboard] url`
 (`<url>/#/task/<KEY-n>` or `<url>/tasks/<KEY-n>`), sends that key as `task_key`. An item that links several task
