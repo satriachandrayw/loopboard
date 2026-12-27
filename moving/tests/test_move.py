@@ -52,7 +52,7 @@ def test_nothing_that_was_on_its_way_arrives_after_going_back(here, wiki):
     assert here.gateway("select count(*) as n from messages where state = 'waiting'")[0]["n"] > 0
     write(wiki, "Acme", "newer")
     assert here.move("back")
-    assert "It was dropped" in here.said[-2] and "newer" in here.records["ACME"]["summary"]
+    assert "They were dropped" in here.said[-2] and "newer" in here.records["ACME"]["summary"]
     here.connected = True
     here.settle()
     assert "newer" in here.records["ACME"]["summary"] and here.via["ACME"] is None
@@ -78,7 +78,7 @@ def test_a_note_that_cannot_be_read_stops_the_switch(here, wiki):
             write(wiki, "Acme")
     here.on_run = broken
     assert not here.move("switch")
-    assert here.said[0].startswith("NOT SWITCHED: the run of the connector was not good: partly_good") and "Going back." in here.said[0]
+    assert here.said[0].startswith("NOT SWITCHED: the run of the connector was not good: partly_good") and "Returning to the old script." in here.said[0]
     assert here.said[-1].startswith("BACK.") and here.records == was and not Path(here.s["flag"]).exists()
 
 
@@ -113,7 +113,7 @@ def test_a_wiki_that_is_away_closes_nothing(here, wiki):
 def test_a_project_without_a_page_keeps_its_empty_line(here, wiki):
     (wiki / "projects" / "East.md").unlink()
     assert here.move("switch")
-    assert "1 projects without a page keep their empty line" in here.said[-1] and here.via["EAST"] is None
+    assert "1 projects have no page in the wiki" in here.said[-1] and here.via["EAST"] is None
     assert here.move("back")
 
 
@@ -168,3 +168,29 @@ def test_a_database_that_does_not_answer_is_asked_again(tmp_path):
     assert w.board("select 1") == [{"n": 1}]
     with pytest.raises(move.Stop, match="older than this program: no such column: c.record$"):
         w.gateway("select 1")
+
+
+def test_a_connector_that_cannot_start_and_a_job_that_ignores_the_flag(here, monkeypatch):
+    def crash(h):
+        if Path(h.s["flag"]).exists():
+            raise PermissionError(13, "Permission denied")
+    here.on_run = crash
+    assert not here.move("switch")
+    assert "Permission denied" in here.said[0] and not Path(here.s["flag"]).exists() and here.gateway("select switched_on as n from sources") == [{"n": 0}]
+    here.on_run = None
+    monkeypatch.setattr(here, "new", here.old)  # the job was not changed yet: it runs the old script whatever the flag says
+    assert not here.move("switch")
+    assert "no report of the connector" in here.said[2] and here.said[-1].startswith("BACK.") and here.records.keys() == KEYS
+    assert move.World({"run": ["/nowhere"]}).run() == "it could not be started: No such file or directory"
+
+
+def test_a_page_that_went_while_the_board_was_away_is_gone_after_going_back(here, wiki):
+    assert here.move("switch")
+    here.gate.db.rows("update records set at = at - 900000")
+    here.connected = False
+    (wiki / "projects" / "Card.md").unlink()
+    assert here.run() is None
+    assert here.gateway("select count(*) as n from messages where state = 'waiting' and type = 'listing'") == [{"n": 1}]
+    assert here.records["CARD"]["summary"]
+    assert here.move("back")
+    assert not any(here.records["CARD"].values()) and here.records.keys() == KEYS

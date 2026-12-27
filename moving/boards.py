@@ -99,6 +99,7 @@ class Gateway:
                      self.source, declaration["name"], declaration["every_minutes"], json.dumps(declaration["commands"]), clock())
         self.key, _ = new_token()
         self.db.rows("delete from keys")
+        self.held: set[str] = set()
         self.db.rows("insert into keys(hash, source, name, created_at) values (?, ?, 'compare', ?)", key_hash(self.key), self.source, clock())
         self.server = Server(self._answer)
 
@@ -110,12 +111,13 @@ class Gateway:
         return status, said, more
 
     def settle(self) -> list[str]:
-        """Pass everything on. Returns what is wrong: messages that still wait, are set aside, or a listing that is held."""
+        """Pass everything on. Returns what is wrong: messages that still wait or are set aside. `held` then names the records
+        a listing would close, but which the gateway keeps because they are too many at once."""
         with self.lock:
             try:
                 asyncio.run(pass_on(GatewayRepo(self.db), self.board, self.source, clock=clock, seconds=60))
             except BoardDown as e:
                 return [f"the private board stopped: {e}"]
         left = self.db.rows("select coalesce(substr(subject, 3), '') as record, state, reason from messages where state in ('waiting', 'aside')")
-        held = self.db.rows("select json_array_length(ids) as n from holds")
-        return [f"{r['record']}: {r['state']}, {r['reason']}" for r in left] + [f"the gateway holds a listing that would close {h['n']} records" for h in held]
+        self.held = {i for h in self.db.rows("select ids from holds") for i in json.loads(h["ids"])}
+        return [f"{r['record']}: {r['state']}, {r['reason']}" for r in left]

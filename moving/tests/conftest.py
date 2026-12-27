@@ -56,11 +56,9 @@ class Here:
         if self.connected:
             self.gate.settle()
 
-    def now(self):
-        return time.time()
-
     def sleep(self, seconds):
         self.slept += seconds
+        time.sleep(seconds if seconds <= 1 else 0)
 
     def run(self):
         if self.on_run:

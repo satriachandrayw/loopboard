@@ -55,7 +55,7 @@ start to end. So the two never run at the same time.
 **Switch:** the old script runs a last time. The gateway forgets the fingerprints it had, so that it asks for every record. The flag is
 turned and the connector runs. Then the board is compared with itself before the switch. It starts only after all days of the comparison were good. To compare again from the
 start, delete the folder `state`. It stays only if the run was good, every
-record is the same, and every record now belongs to the connector. Else it goes back by itself and says why.
+record is the same, and every record now belongs to the connector. Else, or if anything breaks on the way, it goes back by itself and says why.
 
 **Back:** the source is closed at the gateway, so nothing new comes in. What is on its way gets 90 seconds to arrive. What is left, or was
 set aside, is dropped. Only then the flag is turned and the old script runs. Dropping loses nothing, because the old script sends all its

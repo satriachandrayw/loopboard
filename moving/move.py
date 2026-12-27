@@ -73,9 +73,11 @@ class World:
             r = subprocess.run([_home(a) for a in self.s["run"]], capture_output=True, text=True, timeout=RUN_TIMEOUT)
         except subprocess.TimeoutExpired:
             return "it did not end in time"
+        except OSError as e:
+            return f"it could not be started: {e.strerror}"
         return None if r.returncode == 0 else " ".join((r.stdout + r.stderr).split())[-300:] or f"exit code {r.returncode}"
 
-    now, sleep = staticmethod(time.time), staticmethod(time.sleep)
+    sleep = staticmethod(time.sleep)
 
 
 def _home(a: str) -> str:
@@ -115,12 +117,13 @@ class Move:
 
     def _run(self, who: str, via: bool) -> str | None:
         """One run, until the board has its report. Returns what is wrong."""
-        began = int(self.world.now()) - 5  # the clocks here and there
+        self.world.sleep(1)  # the board counts in seconds: a report from now on has a later time than the last one
+        last = self.shown()["run"].get("last_heard_at") or 0
         if wrong := self.world.run():
             return f"{who} failed: {wrong}"
         for _ in range(WAIT // EVERY):
             run = self.shown()["run"]
-            if run and run["last_heard_at"] >= began and bool(run["via_gateway"]) == via and not (via and self.at_gateway()["waiting"]):
+            if run and run["last_heard_at"] > last and bool(run["via_gateway"]) == via and not (via and self.at_gateway()["waiting"]):
                 return None if run["outcome"] == "good" else f"the run of {who} was not good: {run['outcome']} {run['reason'] or run['skipped']}"
             self.world.sleep(EVERY)
         return f"the board has no report of {who} after {WAIT // 60} minutes"
@@ -138,12 +141,12 @@ class Move:
         if wrong := self._run("the old script", via=False):
             raise Stop(f"{wrong}. Nothing was changed")
         before = self.shown()
-        # The gateway forgets what it had before, so that it asks for every record: the old script may have written since.
-        self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
-        self.world.gateway(f"update sources set switched_on = 1 where source = '{self.source}'")
-        self.flag.write_text(time.strftime("%Y-%m-%d %H:%M\n"))
         problems, empty = [], []
         try:
+            # The gateway forgets what it had before, so that it asks for every record: the old script may have written since.
+            self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
+            self.world.gateway(f"update sources set switched_on = 1 where source = '{self.source}'")
+            self.flag.write_text(time.strftime("%Y-%m-%d %H:%M\n"))
             wrong = self._run("the connector", via=True)
             after = self.shown()
             problems += [wrong] if wrong else []
@@ -153,14 +156,14 @@ class Move:
             problems += [d.words() for d in shown.diff(before, after)]
             empty = [n for n, via in after["via"].items() if via is None and shown.empty(after["records"][n])]
             problems += [f"{n}: not taken over by the connector" for n, via in after["via"].items() if via is None and n not in empty]
-        except Stop as e:
-            problems.append(f"it could not be checked: {e}")
+        except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - whatever it was, the source is not left between the two
+            problems.append(f"it could not be checked: {str(e) or type(e).__name__}")
         if problems:
-            self.say("NOT SWITCHED: " + "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "") + ". Going back.")
+            self.say("NOT SWITCHED: " + "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "") + ". Returning to the old script.")
             self._back(before)
             return False
         self.say(f"SWITCHED. The connector is in charge. {len(after['records'])} records, all the same as before."
-                 + (f" {len(empty)} projects without a page keep their empty line." if empty else ""))
+                 + (f" {len(empty)} projects have no page in the wiki; their Context panel stays empty." if empty else ""))
         return True
 
     def _compared(self) -> bool:
@@ -186,18 +189,18 @@ class Move:
             # The old script sends everything, so nothing of this is needed, and later it would be older than the board.
             self.world.gateway(f"update messages set state = 'dismissed', aside_at = unixepoch() * 1000 where source = '{self.source}' and state in ('waiting', 'aside')")
             self.world.gateway(f"delete from holds where source = '{self.source}'")
-            self.say(f"The gateway still had something that could not be used ({_left(gate)}). It was dropped: the old script sends everything anew.")
+            self.say(f"The gateway still had messages that did not reach the board ({_left(gate)}). They were dropped, because the old script sends everything again.")
             if gate["waiting"]:
                 self.world.sleep(IN_FLIGHT)
         self.flag.unlink(missing_ok=True)
         if wrong := self._run("the old script", via=False):
-            self.say(f"LOOK. The old script is in charge again, but {wrong}. It is tried again on its next run.")
+            self.say(f"LOOK. The old script is in charge again, but its first run went wrong: {wrong}. It runs again at its usual time; check the Sources page after that.")
             return False
         after = self.shown()
         other = [d.words() for d in shown.diff(before, after)]
         still = [n for n, via in after["via"].items() if via is not None]
         self.say(f"BACK. The old script is in charge. {len(after['records'])} records, "
-                 + ("all the same as before." if not other else f"{len(other)} changed: {'; '.join(other[:5])}. Right if the source changed since the last run; else look.")
+                 + ("all the same as before." if not other else f"{len(other)} changed: {'; '.join(other[:5])}. That is right if the source changed since the last run. If it did not, look at the board.")
                  + (f" LOOK: the old script does not send {', '.join(still[:5])}, so nothing keeps them up to date." if still else ""))
         return not still
 
@@ -209,7 +212,7 @@ class Move:
 
 
 def _left(gate: dict) -> str:
-    return f"{gate['waiting']} waiting, {gate['aside']} set aside, {gate['held']} held"
+    return f"{gate['waiting']} waiting, {gate['aside']} set aside, {gate['held']} not closed yet"
 
 
 def main(argv=None) -> int:
@@ -226,7 +229,7 @@ def main(argv=None) -> int:
         with Move(s, World(s)) as m:
             return not getattr(m, a.what)()
     except Stop as e:
-        print(f"STOPPED: {e}." + ("" if "Nothing was changed" in str(e) or a.what == "status" else " Start `back` again: until it ends well, do not count on either."), file=sys.stderr)
+        print(f"STOPPED: {e}." + ("" if "Nothing was changed" in str(e) or a.what == "status" else " Now run `back`. Until it ends well, the source may not be up to date."), file=sys.stderr)
         return 2
 
 

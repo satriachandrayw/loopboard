@@ -61,12 +61,12 @@ def live_rows(s: dict, name: str, sql: str) -> list[dict]:
     raise NoComparison(f"the live board could not be read: {(r.stdout + r.stderr).strip()[-200:]}")
 
 
-def explain(found: list[Difference], skipped: dict, held: list[str], known: list[dict]) -> list[Difference]:
+def explain(found: list[Difference], skipped: dict, held: set[str], known: list[dict]) -> list[Difference]:
     for d in found:
         why = next((k["why"] for k in known if k["record"] == d.record and k.get("field", d.field) == d.field), None)
         if d.cause is None:
             d.cause = why or (f"the connector left it out and the board keeps what it had: {skipped[d.record]}" if d.record in skipped else
-                              held[0] if held and d.sort == "record" and d.new else None)
+                              "too many records went at once, so the gateway keeps them until a person agrees" if d.record in held else None)
     return found
 
 
@@ -99,9 +99,8 @@ def compare(s: dict, state: Path, now: float) -> dict:
             for f in folder.rglob("*"):  # so that a copy nobody may read can be deleted
                 if not f.is_symlink() and not os.access(f, os.R_OK):
                     f.chmod(0o700)
-    held = [w for w in wrong if "holds a listing" in w]
-    found = explain(shown.diff(old, new), {x["id"]: x["reason"] for x in new["run"].get("skipped", [])}, held, s.get("explained", []))
-    problems = [w for w in wrong if w not in held]
+    found = explain(shown.diff(old, new), {x["id"]: x["reason"] for x in new["run"].get("skipped", [])}, gate.held, s.get("explained", []))
+    problems = list(wrong)
     for side, run in (("old script", old["run"]), ("new connector", new["run"])):
         if (run.get("last_heard_at") or 0) < int(frozen_at):
             problems.append(f"the {side} sent no report")

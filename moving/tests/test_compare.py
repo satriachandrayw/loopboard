@@ -1,6 +1,7 @@
 """The comparison: the same input to both, every difference named with its cause, and three days that end by themselves."""
 import json
 import shutil
+import sqlite3
 import sys
 
 import compare
@@ -118,3 +119,16 @@ def test_the_live_board_may_be_one_run_behind_but_not_two(s, here, wiki):
     compare.tick(s, 3)
     assert [d["cause"] for d in last(s)["live"]] == [None]
     assert "the live board differs: ACME: summary" in compare.unexplained(json.loads(json.dumps(last(s))), [])
+
+
+def test_pages_that_go_all_at_once_are_explained_only_for_themselves(s, here, wiki):
+    compare.tick(s, 1)
+    with sqlite3.connect(compare.Path(s["state"]) / "gateway.db") as db:
+        db.execute("update records set at = at - 900000")
+    for n in ("Acme", "Card", "Desk"):
+        (wiki / "projects" / f"{n}.md").unlink()
+    here.old()
+    compare.tick(s, 2)
+    d = last(s)["differences"]
+    assert {x["record"] for x in d} == {"ACME", "CARD", "DESK"} and all("too many records went at once" in x["cause"] for x in d)
+    assert compare.explain([compare.Difference("SHOP", "record", "record", None, "there")], {}, {"ACME"}, [])[0].cause is None
