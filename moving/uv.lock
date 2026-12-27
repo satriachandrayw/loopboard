@@ -162,6 +162,7 @@ source = { editable = "../gateway" }
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx" },
     { name = "loopboard", editable = "../worker" },
     { name = "loopboard-contract-kit", editable = "../contract-kit" },
     { name = "pytest" },

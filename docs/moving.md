@@ -61,6 +61,9 @@ record is the same, and every record now belongs to the connector. Else, or if a
 set aside, is dropped. Only then the flag is turned and the old script runs. Dropping loses nothing, because the old script sends all its
 records on every run. For a source whose old script does not, this step needs another answer first.
 
+`back` refuses while a command (an answer or a note) is still on its way to the source, or the board has not heard what became of one.
+Closed at that moment, the connector could not report it any more.
+
 If `move.py` is stopped halfway, start `back`. It can be started at any point. Until then, one of two things is true: the one in charge
 still runs, or the source is closed at the gateway and every run fails with an error.
 

@@ -194,3 +194,16 @@ def test_a_page_that_went_while_the_board_was_away_is_gone_after_going_back(here
     assert here.records["CARD"]["summary"]
     assert here.move("back")
     assert not any(here.records["CARD"].values()) and here.records.keys() == KEYS
+
+
+def test_no_way_back_while_an_answer_is_on_its_way(here):
+    """The wiki takes none, but a later source does: closed too early, nobody would hear whether it arrived."""
+    assert here.move("switch")
+    here.gate.db.rows("insert into commands(source, id, kind, body, status, seq, at, expires, changed_at) "
+                      "values ('wiki', 'c1', 'note', '{\"id\": \"c1\", \"kind\": \"note\", \"at\": \"2026-12-27T00:00:00Z\"}', 'waiting', 1, 1, 9999999999999, 1)")
+    with pytest.raises(move.Stop, match="1 answers or notes of yours are still on their way.*Nothing was changed"):
+        here.move("back")
+    assert Path(here.s["flag"]).exists() and here.gateway("select switched_on as n from sources") == [{"n": 1}]
+    here.gate.db.rows("update commands set status = 'delivered', rev = 1")  # reported, and the board hears it with the next passing on
+    assert here.move("back")
+    assert here.gateway("select told as n from commands") == [{"n": 1}]

@@ -12,12 +12,13 @@ from pathlib import Path
 
 from contract_kit.standin import Server
 from loopboard import gateway as board_end
+from loopboard import source_answers
 from loopboard.app import build_app
 from loopboard.auth import new_token
 from loopboard.db import Repo as BoardRepo
 from loopboard_gateway.db import Repo as GatewayRepo
 from loopboard_gateway.http import handle
-from loopboard_gateway.pass_on import BoardDown, pass_on
+from loopboard_gateway.pass_on import BoardDown, pass_on, tell
 from loopboard_gateway.source import key_hash
 
 import shown
@@ -65,6 +66,9 @@ class Board:
 
     async def take_in(self, text: str) -> str:
         return json.dumps(await board_end.take_in(BoardRepo(self.db), json.loads(text), now=clock() // 1000))
+
+    async def outcomes(self, text: str) -> str:
+        return json.dumps(await source_answers.take_outcomes(BoardRepo(self.db), json.loads(text), now=clock() // 1000))
 
     async def probe(self) -> str:
         return await board_end.probe(BoardRepo(self.db), now=clock() // 1000)
@@ -116,6 +120,7 @@ class Gateway:
         with self.lock:
             try:
                 asyncio.run(pass_on(GatewayRepo(self.db), self.board, self.source, clock=clock, seconds=60))
+                asyncio.run(tell(GatewayRepo(self.db), self.board, self.source))
             except BoardDown as e:
                 return [f"the private board stopped: {e}"]
         left = self.db.rows("select coalesce(substr(subject, 3), '') as record, state, reason from messages where state in ('waiting', 'aside')")

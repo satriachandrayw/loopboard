@@ -31,7 +31,8 @@ RUN_TIMEOUT = 900
 TRIES = 4
 LEFT = "select count(*) as n from messages where source = '{s}' and state = 'waiting'"
 STATE = "select switched_on, (" + LEFT + ") as waiting, (select count(*) from messages where source = '{s}' and state = 'aside') as aside, " \
-        "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held from sources where source = '{s}'"
+        "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held, " \
+        "(select count(*) from commands where source = '{s}' and (status in ('waiting', 'unsure') or told < rev)) as commands from sources where source = '{s}'"
 
 
 class Stop(Exception):
@@ -174,6 +175,9 @@ class Move:
         return len(said) >= self.s.get("days", 3) and all(x.startswith("ok") for x in said)
 
     def back(self) -> bool:
+        if n := self.at_gateway()["commands"]:
+            # Closed now, the connector could not tell what became of them, and the old script knows nothing of them.
+            raise Stop(f"{n} answers or notes of yours are still on their way to this source. Wait until they have arrived, then try again. Nothing was changed")
         if not self.flag.exists():
             self.say("The old script is in charge already. What the gateway still has is cleared all the same.")
         return self._back(self.shown())
