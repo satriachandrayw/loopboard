@@ -148,7 +148,7 @@ that do not use the gateway bring records too. A record of such a source is foun
   project and no such record waits in Unfiled, not in Needs you, until it has a place. So send its `project` if you know it.
 - Links across projects count. What a person has ignored stays ignored.
 
-**Answers** found at a source close the question they name, once. The first one counts. An answer that comes before its question
+**Answers** found at a source close the question they name, once. The first one to reach the board counts. An answer that comes before its question
 waits for it. An answer to a card of a source that settles its cards itself is kept and changes nothing.
 
 ### What the board refuses
@@ -157,13 +157,14 @@ The format allows these, but the board can't use them. Such a record is set asid
 
 | Limit | Reason |
 | --- | --- |
-| `project` of a `context` must be on the board | notes need a project. Every other record with an unknown project lands without one |
-| `epic` and `task` must be on the board, and belong to `project` | the board never guesses a place |
+| `project` of a `context` must be on the board | notes need a project |
 | the `code` of a question must not belong to another source's question | an answer would reach the wrong one |
+| a question keeps its first `code` | people may have it in a chat already. Ask under a new code as a new record |
 | a time must not be more than an hour ahead | the clock at the source is wrong |
 
 These are shortened or left out, and the record is used:
 
+- An unknown `project`, `epic` or `task` is left out. The record then waits in Unfiled for a person.
 - The first 6 choices are shown, each as one line, `label: note`, of at most 80 characters. The page of the question has them all.
 - An answer longer than 300 characters is cut. The source keeps the whole text.
 - A `form` is not used yet.

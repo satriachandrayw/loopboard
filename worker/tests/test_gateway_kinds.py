@@ -376,3 +376,75 @@ async def test_work_of_todays_sources_says_nothing_about_it(board):
     await ours(board, "OPS-1", "paperclip", own_task=True)
     for key in ("DEMO-1", "DEMO-2"):
         assert "declared" not in await get(board, f"/api/tasks/{key}/messages")
+
+
+async def test_a_question_keeps_its_code(board):
+    await send(board, question(1, project="DEMO"))
+    [result], [reason] = await take(board, question(2, project="DEMO", code="K-2"))
+    assert result == "refused" and "already has the code K-1" in reason
+    m = question(3, project="DEMO", details="more")
+    del m["record"]["question"]["code"]
+    await send(board, m)
+    assert [(d["reply_code"], d["context"]) for d in await board.query("select reply_code, context from decisions")] == [("K-1", "more")]
+
+
+# --- the order things come in, and a source that moves here ---
+
+def story():
+    return {
+        "work": work(0, "W", addresses=["desk:w"], epic="DEMO-E1", links=[link("requested_by", "desk:r")]),
+        "change": changed(0, "C", kind="change", links=[link("delivers", "desk:w")]),
+        "request": changed(0, "R", kind="request", addresses=["desk:r"]),
+        "run": changed(0, "S", kind="run", links=[link("worked_by", "desk:w")]),
+        "follow": changed(0, "F", kind="follow_up", links=[link("about", "desk:w")]),
+        "question": question(0, "Q", links=[link("about", "desk:w")], asked_at="2026-02-02T02:00:00Z"),
+        "answer": changed(0, "A", kind="run", answers=[{"id": "a", "to": "code:K-9", "text": "Yes", "at": "2026-02-02T02:10:00Z", "by": "human:sam"}]),
+        "asked": question(0, "Q9", code="K-9", project="DEMO", links=[link("about", "desk:w")], asked_at="2026-02-02T02:00:00Z"),
+    }
+
+
+async def test_every_order_ends_the_same(board):
+    await mk_epic(board)
+    names = list(story())
+    ends = set()
+    for shift in range(len(names)):
+        for turn in (1, -1):
+            # A fresh world each time: other ids, the same story.
+            src = f"desk{shift}{'a' if turn > 0 else 'b'}"
+            text = json.dumps(story()).replace("K-", f"{src}-").replace("desk:", f"{src}:")
+            msgs = json.loads(text)
+            order = (names[shift:] + names[:shift])[::turn]
+            for n, name in enumerate(order, 1):
+                await send(board, msgs[name] | {"id": f"{src}{n}", "seq": n}, source=src)
+            assert await record_links.settle(board, actor="cron", via="cron", now=NOW) == 0, order
+            home = (await board.query("select t.id from items i join tasks t on t.id = i.task_id where i.source = ? and i.external_id = 'W'", (src,)))[0]["id"]
+            items = await board.query("select external_id, task_id, filing, epic_id from items where source = ? order by 1", (src,))
+            asked = await board.query("select d.external_id, d.task_id, d.status, d.answer, t.status as mirror, t.epic_id from decisions d "
+                                      "left join tasks t on t.reply_code = d.reply_code where d.source = ? order by 1", (src,))
+            # Q9 is answered: its own task is closed. One closed before its work came stays outside the epic, which nothing shows.
+            ends.add(json.dumps([[(i["external_id"], i["task_id"] == home, *((i["filing"], i["epic_id"]) if i["external_id"] != "Q9" else ())) for i in items],
+                                 [(d["external_id"], d["task_id"] == home, d["status"], d["answer"], d["epic_id"] if d["status"] == "open" else None) for d in asked]]))
+    assert len(ends) == 1, "\n".join(sorted(ends))
+    [end] = ends
+    assert [i[1] for i in json.loads(end)[0]] == [False, True, True, False, False, True, True, True], end  # A alone; the questions have tasks of their own
+
+
+@pytest.mark.parametrize("name", ["orca", "github-issues", "paperclip", "kanban"])
+async def test_a_source_that_moves_to_the_gateway_keeps_its_records(board, name):
+    await ours(board, "bot#7", name, own_task=True, status_category="in_progress", body="## Goal\n\nOld words.")
+    before = await one(board, "bot#7")
+    kind = "request" if name == "github-issues" else "work"
+    await take(board, changed(1, "bot#7", kind=kind, title="New title", project="DEMO", own_task=True, state="in_progress"), source=name)
+    after = await one(board, "bot#7")
+    assert (after["id"], after["task_id"], after["title"], after["record_kind"]) == (before["id"], before["task_id"], "New title", kind)
+    assert len(await board.query("select * from tasks")) == (1 if before["task_id"] else 0) or name == "github-issues"
+    page = await get(board, "/api/tasks/DEMO-1/messages")
+    assert page["runner"] is None, "no command may go by the old connector's name"
+
+
+@pytest.mark.parametrize(("more", "why"), [
+    ({"project": "DEMO", "epic": "DEMO-E9"}, None), ({"project": "DEMO", "task": "DEMO-99"}, None), ({"last_activity_at": "2030-01-01T00:00:00Z"}, "future"),
+    ({"project": "NOPE"}, None)])
+async def test_the_limits_the_document_names(board, more, why):
+    [result], [reason] = await take(board, changed(1, **more))
+    assert (result == "refused" and why in reason) if why else result == "applied"

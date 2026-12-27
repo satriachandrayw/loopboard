@@ -119,6 +119,14 @@ async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     unread = frozenset(r.get("not_read") or ())
     place = await record_links.home(repo, source, r, unread)
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
+    if r["kind"] == "question":
+        # The code is the question's name on the board, so it can't change under the owner's hands.
+        had = await repo.query("select reply_code from decisions where source = ? and external_id = ? order by id limit 1", (source, r["id"]))
+        code = r["question"].get("code")
+        if had and code and code != had[0]["reply_code"]:
+            raise Refused(f"this question already has the code {had[0]['reply_code']}: ask under {code} as a new record")
+        if had:
+            r = {**r, "question": {**r["question"], "code": had[0]["reply_code"]}}
     if r["kind"] == "question" and not known and place:  # it belongs where the thing it is about is
         r, known = {**r, "project": place["project_key"]}, {place["project_key"]}
     it = item(r, source=source, at=min(m["at"], now), projects=known)
