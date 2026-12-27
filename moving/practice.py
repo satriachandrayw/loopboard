@@ -105,7 +105,7 @@ def main() -> int:
 
         def source() -> str:
             _, got = call("GET", BOARD + "/api/sources", tokens["read"])
-            return next(x["state"] for x in got["sources"] if x["name"] == "wiki")
+            return next(f"{x['state']}, {x['route']}" for x in got["sources"] if x["name"] == "wiki")
 
         def until(want, seconds=40) -> bool:
             for _ in range(seconds // 2):
@@ -121,6 +121,7 @@ def main() -> int:
             page.write_text("\n".join([*lines[:at + 1], "", words, "", *lines[at + 1:]]))
 
         check("the old script fills the board", world.run() is None and now()["records"], now())
+        check("Sources page: good, direct", source() == "good, direct", source())
         was = now()
         names = {k: n for n, k in projects.items() if k in was["records"] and was["records"][k]["topics"]}
         first, second = sorted(names)[:2]
@@ -129,7 +130,7 @@ def main() -> int:
         check("switch", move("switch"), said)
         got = now()
         check(f"all {n} records are the same, and the connector's now", got["records"] == was["records"] and all(got["via"].values()), got)
-        check("the source reads good", source() == "good", source())
+        check("Sources page: good, via gateway", source() == "good, gateway", source())
         edit(names[first], "Changed after the switch.")
         check("a change goes through the gateway", world.run() is None and until(lambda: now()["records"][first]["summary"] == "Changed after the switch."))
 
@@ -164,7 +165,7 @@ def main() -> int:
             time.sleep(2)
         check("and keeps it: nothing older arrives", now()["records"] == got["records"])
         check("nobody can send through the gateway now", call("POST", GATE + "/messages", key, {"messages": []})[0] == 403)
-        check("the source reads good", source() == "good", source())
+        check("Sources page: good, direct", source() == "good, direct", source())
 
         edit(names[second], "Changed while the old script was in charge.")
         world.run()
@@ -172,8 +173,8 @@ def main() -> int:
         check("switch again", move("switch"), said)
         got = now()
         check("all records are the same, and the connector's", got["records"] == was and all(got["via"].values()) and len(was) == n, got["via"])
-        check("still one source, heard of since the start", [r["n"] for r in world.board("select count(*) as n from source_runs")] == [1] and source() == "good")
-        check("and back once more", move("back") and now()["records"] == was, said)
+        check("still one source, heard of since the start", [r["n"] for r in world.board("select count(*) as n from source_runs")] == [1] and source() == "good, gateway", source())
+        check("and back once more", move("back") and now()["records"] == was and source() == "good, direct", said)
     finally:
         w.close()
         if not FAILED:

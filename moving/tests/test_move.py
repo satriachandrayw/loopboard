@@ -1,4 +1,5 @@
 """The switch and the way back: nothing lost, doubled or closed by mistake, and nothing older arrives after going back."""
+import asyncio
 import fcntl
 import time
 from pathlib import Path
@@ -6,15 +7,17 @@ from pathlib import Path
 import move
 import pytest
 from loopboard import source_runs
+from loopboard.db import Repo as BoardRepo
 
 from .conftest import NAMES, write
 
 KEYS = set(NAMES.values())
 
 
-def state(here) -> str:
-    [row] = here.live.db.rows("select * from source_runs")
-    return source_runs.state(row, now=int(time.time()))
+def state(here) -> tuple[str, str]:
+    """What the Sources page says: how the source is, and by which way it reports."""
+    [s] = asyncio.run(source_runs.listing(BoardRepo(here.live.db), now=int(time.time())))
+    return s["state"], s["route"]
 
 
 def test_there_and_back_and_there_again(here, wiki):
@@ -22,7 +25,7 @@ def test_there_and_back_and_there_again(here, wiki):
     [first] = here.live.db.rows("select first_heard_at from source_runs")
     was = here.records
     assert here.move("switch") and here.said[-1].startswith("SWITCHED. The connector is in charge. 5 records")
-    assert here.records == was and here.via == {k: k for k in KEYS} and state(here) == "good"
+    assert here.records == was and here.via == {k: k for k in KEYS} and state(here) == ("good", "gateway")
 
     write(wiki, "Acme", "second")
     assert here.run() is None
@@ -30,7 +33,7 @@ def test_there_and_back_and_there_again(here, wiki):
 
     was = here.records
     assert here.move("back") and "all the same as before" in here.said[-1]
-    assert here.records == was and here.via == {k: None for k in KEYS} and state(here) == "good"
+    assert here.records == was and here.via == {k: None for k in KEYS} and state(here) == ("good", "direct")
 
     # The old script brings a change the gateway never saw; then the switch again.
     write(wiki, "Desk", "third")
