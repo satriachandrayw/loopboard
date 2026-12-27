@@ -4,7 +4,7 @@
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
 import { canReply, codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
-import { answerNotSent, answerNotSentShort, isCardAnswerRow } from './cardAnswer'
+import { isCardAnswerRow, placeWords } from './cardAnswer'
 import { isNudge } from './nudge'
 import { notSent, notSentShort } from './paperNote'
 import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
@@ -97,18 +97,22 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
 function cardAnswerLine(row: Extract<ActivityRow, { type: 'event' }>): RowLine {
   const p = (row.payload ?? {}) as Record<string, unknown>
   const detail = [`Your answer: ${row.message!.text?.trim() ?? ''}`]
+  const words = placeWords(row.message!.source)
   const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   if (row.kind === 'task.message_not_sent') {
-    return { line: join(['Answer not sent', answerNotSentShort(p.reason)]), detail: [answerNotSent(p.reason), ...detail], tag: null, wrap: false }
+    return { line: join(['Answer not sent', words.short(p.reason)]), detail: [words.notSent(p.reason, said(p.evidence)), ...detail], tag: null, wrap: false }
+  }
+  if (row.kind === 'task.message_waits') {
+    return { line: 'Answer still waits', detail: [words.held(p.reason as string) ?? '', ...detail].filter(Boolean), tag: null, wrap: false }
   }
   if (row.kind === 'task.message_delivered') {
-    return { line: 'Answer sent to Paperclip', detail, tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the question' }
+    return { line: words.sent, detail, tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the question' }
   }
   if (row.kind === 'task.message_acted') {
     const reply = said(p.reply)
     return { line: join(['Replied', reply]), detail: [...(reply ? [reply] : []), ...detail], tag: said(p.reply_by), wrap: false }
   }
-  return { line: 'Answer queued for Paperclip', detail, tag: 'You', wrap: false }
+  return { line: words.queued, detail, tag: 'You', wrap: false }
 }
 
 // `said`: the open questions the page already shows (the epic page, loopboard#57): a row's line leaves such a question

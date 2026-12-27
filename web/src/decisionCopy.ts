@@ -55,7 +55,8 @@ export const ANSWER_AT = {
   lead: 'Answer this at its source:',
   label: (source: string, ref: string) => `${sourceAt(source)} ${ref}`,
   card: (source: string, ref: string) => `Answer ${ref} in ${sourceName(source)} ↗`,
-  choices: (options: string[]) => `Choices there: ${options.join(' · ')}`,
+  // A question that can't be answered here: one line, then the choices as a list.
+  there: (source: string) => `You answer this one in ${sourceName(source)}.`,
 }
 // Whether a person can reply with this code. One the board or a connector made up for a question that has none (`pc:`,
 // `q:`) names nothing to anybody.
@@ -111,6 +112,9 @@ export const ANSWER = {
   justNow: 'just now',
   hint: () => 'Pick one, then Send answer. Or reply in Telegram with',
   hintText: () => 'Type your answer, then Send answer. Or reply in Telegram with',
+  // A source on the gateway: a reply reaches it where it asked, and only when it gave the question a code.
+  hintHere: (reply: boolean) => `Pick one, then Send answer.${reply ? ' Or reply where it was asked with' : ''}`,
+  hintTextHere: (reply: boolean) => `Type your answer, then Send answer.${reply ? ' Or reply where it was asked with' : ''}`,
   already: (by: string | null, via: string | null, answer: string) =>
     `${joinWords('Already answered', byCopy(by), viaCopy(via))}: ${answer}`,
   answered: (answer: string, by: string | null, via: string | null, when: string) =>

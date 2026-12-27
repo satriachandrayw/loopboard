@@ -1,7 +1,8 @@
 import { CircleAlert, Clock } from 'lucide-react'
 import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
-import { ANSWER_HELD, answerNotSent, CARD, isOver } from '../cardAnswer'
+import { CARD, isOver, placeWords } from '../cardAnswer'
+import { sourceName } from '../sourceWords'
 import { HELD, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
 import type { Decision, RunnerMessage } from '../types'
 import Panel from './Panel'
@@ -16,32 +17,34 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
 }) {
   const answer = m.kind === 'answer'
   const over = answer && isOver(m.not_sent_reason)
-  const there = answer && m.not_sent_reason === 'card_answered' && asked?.answer
-  const ref = issueRef(m.target)
+  const there = answer && (m.not_sent_reason === 'card_answered' || m.not_sent_reason === 'already_answered') && asked?.answer
+  const words = placeWords(m.source)
+  const open = m.source ? words.see : PAPER.open
+  const ref = m.source ? sourceName(m.source) : issueRef(m.target)
   const at = (s: number) => <time dateTime={new Date(s * 1000).toISOString()} title={fmtWib(s)}>{shortTime(s, now)}</time>
-  const href = m.link ?? (helpsAtIssue(m.not_sent_reason) || there ? issueUrl : null)
+  const href = m.link ?? (helpsAtIssue(m.not_sent_reason) || there || (m.source && m.held_reason === 'unsure') ? issueUrl : null)
   return (
-    <Panel title={answer ? CARD.title : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
+    <Panel title={answer ? words.title : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
       <div className="panel-body">
         {asked && <p className="pn-asked">{asked.question}</p>}
         <p className="pn-text"><span className="pn-at">{at(m.created_at)}</span>{m.text}</p>
         {m.state === 'queued' && (
           <p className={`pn-line${m.held_reason ? ' pn-warn' : ''}`}>
             {m.held_reason ? <CircleAlert aria-hidden="true" /> : <Clock aria-hidden="true" />}
-            <span>{(answer ? ANSWER_HELD : HELD)[m.held_reason ?? ''] ?? (answer ? CARD.goes : PAPER.queued)(ref)}</span>
+            <span>{(answer ? words.held(m.held_reason) : HELD[m.held_reason ?? '']) ?? (answer ? words.goes : PAPER.queued)(ref)}{m.state === 'queued' && href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
           </p>
         )}
         {m.state === 'not_sent' && (
           <p className={`pn-line ${over ? 'pn-over' : 'pn-bad'}`}>
             <CircleAlert aria-hidden="true" />
-            <span>{(answer ? answerNotSent : notSent)(m.not_sent_reason)}{there && ` ${CARD.there(asked.answer!)}`}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{PAPER.open}</a></>}</span>
+            <span>{answer ? words.notSent(m.not_sent_reason, m.evidence) : notSent(m.not_sent_reason)}{there && ` ${CARD.there(asked.answer!)}`}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
           </p>
         )}
         {m.delivered_at !== null && (
           <p className="pn-line">
             <span>
               {PAPER.sent(ref, shortTime(m.delivered_at, now))}
-              {href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{PAPER.open}</a></>}
+              {href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}
             </span>
           </p>
         )}

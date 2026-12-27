@@ -10,7 +10,7 @@ import AskedIn from '../components/AskedIn'
 import MiniPrBar from '../components/MiniPrBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { useAnswerOn } from '../answerFlag'
-import { CARD } from '../cardAnswer'
+import { CARD, placeWords, plainQuestion } from '../cardAnswer'
 import { codeName, moreQuestions, OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
@@ -140,6 +140,10 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   // Code, who asked and when; the Release row, how long its oldest work has waited.
   const by = release ? ['Release', when && `oldest merged ${when}`]
     : [isDecision(r) && r.decision ? codeName(r.reply_code, r.decision.answer_at) : KIND_LABEL[r.ask_kind], r.decision?.asked_in?.name, when, r.more_questions ? moreQuestions(r.more_questions) : null]
+  // A source on the gateway: its one-answer question reads like any question answered here.
+  const plain = plainQuestion(r.decision)
+  const source = r.decision?.answer_at?.gateway ? r.decision.answer_at.source : undefined
+  const back = r.decision?.card_form?.not_sent ?? r.decision?.not_sent
   const rest = { ...ask, question: null, missing_question: false }
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
@@ -148,7 +152,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <div className="nr-main">
           <p className="nr-by">{by.filter(Boolean).join(' · ')}</p>
           <Question ask={{ ...ask, question: release ? `${n} merged, waiting for the release` : ask.question }} how={confirmRow} />
-          {r.decision?.card_form?.not_sent && !open && <p className="nr-back">{CARD.rowBack(r.decision.card_form.not_sent.reason)}</p>}
+          {back && !open && <p className="nr-back">{source ? CARD.rowBackAt(placeWords(source).short(back.reason)) : CARD.rowBack(back.reason)}</p>}
         </div>
         {confirmRow
           ? <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
@@ -173,7 +177,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
               <ControlsHere.Provider value={live}>
                 <Question ask={rest}>
                   {/* A card answered in the row is read in the row: all the agent wrote, not the task's own line. */}
-                  {r.decision?.card_form ? r.decision.context && <p className="ctx whole">{r.decision.context}</p>
+                  {r.decision?.card_form && !plain ? r.decision.context && <p className="ctx whole">{r.decision.context}</p>
                     : r.context && !release && <p className="ctx">{r.context}</p>}
                   {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
                   {isDecision(r) && (
@@ -184,7 +188,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
               </ControlsHere.Provider>
               {release && <ReleaseItems row={r} />}
               {/* The controls link a source-owned question themselves; with answering off there are none. */}
-              {r.url && !release && !(answerOn && r.decision?.answer_at) && (
+              {r.url && !release && !(answerOn && r.decision?.answer_at && !plain) && (
                 <a className="src-link" href={r.url} target="_blank" rel="noopener noreferrer">{OPEN_AT_SOURCE}</a>
               )}
               {!wide && href && <a className="more" href={href}>Context and details ›</a>}

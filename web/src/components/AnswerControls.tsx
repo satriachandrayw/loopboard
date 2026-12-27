@@ -3,11 +3,12 @@ import { answerEnabled } from '../answerFlag'
 import { errorBody, SEND_TIMEOUT_MS, withTimeout } from '../answerSend'
 import { ApiError, AuthError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
-import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
+import { canReply, ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
+import { CARD, giveFailed, optionLine, plainQuestion } from '../cardAnswer'
 import type { Decision } from '../types'
-import CardAnswer from './CardAnswer'
+import CardAnswer, { AnswerCameBack } from './CardAnswer'
 import CopyCode from './CopyCode'
 import { RecommendedTag } from './DecisionTags'
 
@@ -45,6 +46,24 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'form' })
   const inFlight = useRef(false)
+  // A source on the gateway: its one question with one answer is asked with this same form, and goes over by its ids.
+  const plain = plainQuestion(view)
+  const source = view?.answer_at?.gateway ? view.answer_at.source : undefined
+  // What he chose is for the words he read: other words, or the same question open again after an answer, empty the form.
+  const asked = plain && view ? JSON.stringify([view.question, plain]) : null
+  const [read, setRead] = useState(asked)
+  const [sentAt, setSentAt] = useState<number | undefined>(undefined)
+  if (asked && asked !== read) {
+    setRead(asked)
+    if (read && outcome.kind === 'form' && (pick !== null || text)) setMessage(CARD.changed)
+    if (read) { setPick(null); setText('') }
+  }
+  if (plain && view?.status === 'open' && outcome.kind !== 'form' && sentAt !== undefined && view.seq !== sentAt) {
+    setSentAt(undefined)
+    setOutcome({ kind: 'form' })
+    setPick(null)
+    setText('')
+  }
   // Unique per form: the task page renders one decision twice (answer box and Decisions row).
   const textId = `answer-text-${useId()}`
 
@@ -84,19 +103,21 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
 
   if (!enabled || !view) return null
   // A question card that may be answered here (loopboard#73). A Decisions row keeps the link: the card above it answers.
-  if (view.card_form && choices && view.status === 'open') {
+  if (view.card_form && !plain && choices && view.status === 'open') {
     return <CardAnswer decision={view} form={view.card_form} onAnswered={onAnswered} onChanged={setView} />
   }
-  if (view.answer_at && outcome.kind === 'form') {
+  if (view.answer_at && !plain && outcome.kind === 'form') {
     const at = view.answer_at
     const label = ANSWER_AT.label(at.source, at.ref)
-    if (at.page && at.url && view.status === 'open') {
+    if (view.status === 'open' && (source || (at.page && at.url))) {
       return (
         <>
-          {/* A question card (loopboard#5): its choices as plain text, since they are pressed there, and the way there as
-              the one button. Not under a Decisions row, which lists the options itself. */}
-          {choices && !!view.options?.length && <p className="at-choices">{ANSWER_AT.choices(view.options)}</p>}
-          <a className="btn at-btn" href={at.url} target="_blank" rel="noopener noreferrer">{ANSWER_AT.card(at.source, at.ref)}</a>
+          {/* A question that can't be answered here (loopboard#5): where, its choices as a list, and the way there as the one
+              button. Not under a Decisions row, which lists the options itself. */}
+          {choices && view.not_sent && <AnswerCameBack back={view.not_sent} source={source} />}
+          {choices && <p className="at-there">{ANSWER_AT.there(at.source)}</p>}
+          {choices && !!view.options?.length && <ul className="at-list">{view.options.map((o) => <li key={o}>{o}</li>)}</ul>}
+          {at.url && <a className="btn at-btn" href={at.url} target="_blank" rel="noopener noreferrer">{ANSWER_AT.card(at.source, at.ref)}</a>}
         </>
       )
     }
@@ -107,11 +128,11 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       </p>
     )
   }
-  const options = view.options ?? []
+  const options = plain ? plain.options.map(optionLine) : view.options ?? []
   const hasOptions = options.length > 0
   const postedTo = view.answer_posted_to
   // The agent's pick gets a tag on its own choice; nothing is preselected, he still taps to choose.
-  const rec = optionIndex(options, view.pick)
+  const rec = plain ? plain.options.findIndex((o) => o.id === view.card_form?.pick) : optionIndex(options, view.pick)
 
   if (outcome.kind === 'answered') {
     return <p className="s answer-done" role="status">{outcome.line}</p>
@@ -145,14 +166,17 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
     const body = typing
       ? { option: null, text: trimmed, expected_seq: view.seq }
       : { option: pick, text: null, expected_seq: view.seq }
+    const given = plain && { action: 'respond', expected_seq: view.seq, answers: [typing
+      ? { question: plain.id, options: [], text: trimmed } : { question: plain.id, options: [plain.options[pick!.charCodeAt(0) - 97].id] }] }
     try {
-      const out = await withTimeout(apiPost<Decision>(`/api/decisions/${enc}/answer`, body), SEND_TIMEOUT_MS)
+      const out = await withTimeout(apiPost<Decision>(`/api/decisions/${enc}/${plain ? 'card-answer' : 'answer'}`, given ?? body), SEND_TIMEOUT_MS)
       // Only a decision the server says is no longer open reads as saved; any other body is a failed send.
       if (!out || typeof out !== 'object' || !out.status || out.status === 'open') throw new Error('not saved')
       const age = nowSeconds() - (out.answered_at ?? nowSeconds())
       const when = age < 60 ? ANSWER.justNow : `${formatAge(age)} ago`
       const { answered_by: by, answered_via: via } = out
       const answer = out.answer ?? ''
+      setSentAt(view.seq)
       setOutcome({ kind: 'answered', line: ANSWER.answered(answer, by, via, when) })
       // One shared source: every open list and task page reloads on this event, so an answer from any pane
       // removes the row from Needs you at once. The line here stays until the view changes.
@@ -164,7 +188,16 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       if (status === 409 && b.error === 'already_answered' && b.decision) {
         const { answered_by: by, answered_via: via } = b.decision
         const answer = b.decision.answer ?? ''
+        setSentAt(view.seq)
         setOutcome({ kind: 'already', line: ANSWER.already(by, via, answer) })
+        if (source) announceChange()
+      } else if (giveFailed(status, b.error, source)) {
+        setMessage(giveFailed(status, b.error, source))
+      } else if (plain && status === 409 && b.error === 'stale_seq' && b.decision) {
+        setView(b.decision)
+        setPick(null)
+        setText('')
+        setMessage(CARD.changed)
       } else if (status === 409 && b.error === 'answer_at_source' && b.decision) {
         setView(b.decision) // its answer_at replaces the form with the link to the source
       } else if (status === 409 && b.error === 'stale_seq') {
@@ -188,9 +221,11 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
 
   return (
     <form className="answer-form" aria-label={ANSWER.formLabel} onSubmit={(e) => { e.preventDefault(); void send() }}>
+      {view.card_form?.not_sent && <AnswerCameBack back={view.card_form.not_sent} source={source} />}
       {hint && (
         <p className="s answer-hint">
-          {hasOptions ? ANSWER.hint() : ANSWER.hintText()}{' '}<span className="answer-code"><CopyCode code={code} /></span>
+          {source ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(canReply(code)) : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
+          {(!source || canReply(code)) && <>{' '}<span className="answer-code"><CopyCode code={code} /></span></>}
         </p>
       )}
       {hasOptions && (
@@ -204,11 +239,13 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
               <span>{o}{i === rec && <>{' '}<RecommendedTag /></>}</span>
             </label>
           ))}
-          <label className="answer-option">
-            <input type="radio" name={`answer-${code}`} value={OTHER} checked={pick === OTHER}
-              onChange={() => setPick(OTHER)} />
-            <span>{ANSWER.other}</span>
-          </label>
+          {(!plain || plain.other) && (
+            <label className="answer-option">
+              <input type="radio" name={`answer-${code}`} value={OTHER} checked={pick === OTHER}
+                onChange={() => setPick(OTHER)} />
+              <span>{ANSWER.other}</span>
+            </label>
+          )}
         </fieldset>
       )}
       {typing && (

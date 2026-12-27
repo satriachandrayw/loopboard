@@ -1,8 +1,9 @@
 // His answer to a question card, given on the board (loopboard#73): what the form, the "Your answer" panel and the
 // activity say. The reasons are the Worker's (worker/src/loopboard/runner_queue.py HELD, HELD_ANSWER, NOT_SENT,
 // NOT_SENT_ANSWER); a Worker test keeps the lists equal.
-import { CARRIED } from './sourceWords'
-import type { ActivityRow, CardForm, Decision, RunnerMessage, TaskMessagesResponse } from './types'
+import { ANSWER } from './decisionCopy'
+import { CARRIED, sourceName } from './sourceWords'
+import type { ActivityRow, CardForm, CardOption, CardQuestion, Decision, RunnerMessage, TaskMessagesResponse } from './types'
 
 // Why an answer still waits, and what happens next.
 export const ANSWER_HELD: Record<string, string> = {
@@ -36,7 +37,8 @@ const SHORT: Record<string, string> = {
 }
 
 // Not sent because the question is over: nothing went wrong and nothing is left to do.
-export const isOver = (reason: string | null | undefined): boolean => ['card_answered', 'card_gone', 'issue_done', 'issue_canceled'].includes(reason ?? '')
+const OVER = ['card_answered', 'card_gone', 'issue_done', 'issue_canceled', 'already_answered', 'question_gone', 'record_done', 'record_canceled', 'record_not_found']
+export const isOver = (reason: string | null | undefined): boolean => OVER.includes(reason ?? '')
 export const answerNotSent = (reason: unknown): string => ANSWER_NOT_SENT[String(reason)] ?? 'It could not be sent.'
 export const answerNotSentShort = (reason: unknown): string | null => SHORT[String(reason)] ?? null
 
@@ -63,11 +65,84 @@ export const CARD = {
   changed: 'The question changed while you were here. Read it again, then answer.',
   back: (answer: string, at: string) => `Your answer \u201c${answer}\u201d (${at}) was not sent.`,
   rowBack: (reason: string) => `Your answer was not sent${SHORT[reason] ? `: ${SHORT[reason]}` : ''}.`,
+  rowBackAt: (why: string | null) => `Your answer was not sent${why ? `: ${why}` : ''}.`,
   goes: (ref: string) => `Goes to ${ref} in Paperclip next, usually within a minute or two.`,
   notUsed: 'Not used',
   range: (min: number, max: number, n: number) => min === max ? `Pick ${min}` : max < n ? `Pick ${min || 'up'} to ${max}` : min ? `Pick at least ${min}` : 'Pick any',
   there: (answer: string) => `The answer there: \u201c${answer}\u201d.`,
 }
+
+// The same for a source on the gateway, by its name. The reasons are the contract's (docs/contract.md, Reporting); a Worker
+// test keeps the lists equal. For a word that is not in it, the connector's own line says why.
+const HELD_AT: Record<string, (place: string) => string> = {
+  source_down: (p) => `${p} is not answering. Your answer waits and goes out once it does. After 24 hours it is marked Not sent and the question opens again.`,
+  login_refused: (p) => `${p} refused the login that sends answers. Your answer waits until that is fixed. After 24 hours it is marked Not sent and the question opens again.`,
+  agent_busy: (p) => `The agent is busy, and ${p} takes no answer until it is done. It goes out after that.`,
+  unsure: (p) => `${p} has not confirmed your answer, so it may be there already. Look there before you answer it another way.`,
+}
+const NOT_SENT_AT: Record<string, [short: string, long: (place: string) => string]> = {
+  agent_paused: ['the agent is paused', (p) => `The agent is paused in ${p}. Resume the agent there, then answer again.`],
+  agent_off: ['no working agent', (p) => `The agent can\u2019t work any more. Assign another one in ${p}, then answer again.`],
+  record_paused: ['the work is paused', (p) => `The work is paused in ${p}. Resume it there, then answer again.`],
+  record_done: ['the work is done', () => 'The work was already done, so the question is closed.'],
+  record_canceled: ['the work is canceled', () => 'The work was already canceled, so the question is closed.'],
+  record_not_found: ['the question is not there any more', (p) => `The question is not in ${p} any more, so it is closed.`],
+  already_answered: ['already answered there', (p) => `${p} already had an answer to this question, so yours was not used.`],
+  question_gone: ['the question was taken back', () => 'The agent took the question back or replaced it. You don\u2019t need to do anything.'],
+  question_changed: ['the question changed', () => 'The question changed after you read it. Read the new one, then answer again.'],
+  text_not_allowed: ['the text is not allowed', (p) => `${p} does not allow this text. Say it in other words, then answer again.`],
+  too_old: ['waited over 24 hours', () => 'It waited more than 24 hours, so it may be out of date. If it still fits, answer again.'],
+  unknown_command: ['it takes no answers from here', (p) => `${p} can\u2019t take answers from here. Answer it in ${p} instead.`],
+  refused: ['it was not accepted', (p) => `${p} did not accept it. Answer it in ${p} instead.`],
+}
+
+export interface PlaceWords {
+  title: string; see: string; cut: string; queued: string; sent: string; own: string
+  goes: (ref: string) => string
+  held: (reason: string | null | undefined) => string | undefined
+  notSent: (reason: unknown, evidence?: string | null) => string
+  short: (reason: unknown) => string | null
+}
+const CARRIED_WORDS: PlaceWords = {
+  title: CARD.title, see: CARD.see, cut: CARD.cut, queued: 'Answer queued for Paperclip', sent: 'Answer sent to Paperclip', own: CARD.own,
+  goes: CARD.goes, held: (r) => ANSWER_HELD[r ?? ''], notSent: (r) => answerNotSent(r), short: answerNotSentShort,
+}
+// The words of an answer to a source on the gateway; without one, today's.
+export function placeWords(source?: string | null): PlaceWords {
+  if (!source) return CARRIED_WORDS
+  const p = sourceName(source)
+  const known = (r: unknown) => (Object.hasOwn(NOT_SENT_AT, String(r)) ? NOT_SENT_AT[String(r)] : undefined)
+  return {
+    title: `Your answer to ${p}`, see: `Open it in ${p} \u2197`, cut: `The text here is shortened. Read all of it in ${p} before you answer.`,
+    queued: `Answer queued for ${p}`, sent: `Answer sent to ${p}`, own: ANSWER.other,
+    goes: () => `Goes to ${p} the next time its connector runs.`,
+    held: (r) => (r ? HELD_AT[r]?.(p) ?? `It still waits to go to ${p}.` : undefined),
+    notSent: (r, evidence) => known(r)?.[1](p) ?? (evidence ? `${p} says: ${evidence}` : 'It could not be sent.'),
+    short: (r) => known(r)?.[0] ?? null,
+  }
+}
+// Why nothing was sent although he pressed Send; his choice stays in the form.
+export const GIVE = {
+  noAnswer: 'Loopboard can\u2019t reach the service that sends answers, so it may not be saved. Your choice is kept here: send it again in a minute.',
+  switchedOff: (source: string) => `${sourceName(source)} is switched off in Loopboard, so nothing was sent. Your choice is kept here.`,
+  notTaken: (source: string) => `${sourceName(source)} takes no answers from here now, so nothing was sent. Answer it there.`,
+}
+export function giveFailed(status: number, error: unknown, source: string | undefined): string | null {
+  if (!source) return null
+  if (status === 503) return GIVE.noAnswer
+  if (status !== 409) return null
+  return error === 'switched_off' ? GIVE.switchedOff(source) : error === 'not_accepted' || error === 'unknown_source' ? GIVE.notTaken(source) : null
+}
+
+// One question with one answer, whose words the card's own line already says: it is asked with the plain form, as a question
+// with choices always was. Only for a source on the gateway; every other form has its own fields (components/CardAnswer.tsx).
+export function plainQuestion(d: Decision | null | undefined): CardQuestion | null {
+  const f = d?.card_form
+  if (!d?.answer_at?.gateway || !f || f.type !== 'questions' || f.cut || f.questions?.length !== 1) return null
+  const [q] = f.questions
+  return q.mode !== 'multi' && !q.note && q.prompt.trim() === d.question.trim() ? q : null
+}
+export const optionLine = (o: CardOption): string => (o.note ? `${o.label}: ${o.note}` : o.label)
 
 // One question's state in the form.
 export interface Given { options: string[]; own: boolean; text: string }
@@ -109,14 +184,14 @@ export function answerBody(form: CardForm, side: 'accept' | 'reject' | null, tic
   return answers.length ? { action: 'respond', answers } : null
 }
 
-const isCardAnswer = (m: Pick<RunnerMessage, 'runner' | 'kind'>) => m.runner === CARRIED && m.kind === 'answer'
+const isCardAnswer = (m: Pick<RunnerMessage, 'runner' | 'kind' | 'source'>) => (m.runner === CARRIED || !!m.source) && m.kind === 'answer'
 export const isCardAnswerRow = (row: ActivityRow): boolean =>
-  row.type === 'event' && row.message?.kind === 'answer' && row.message.runner === CARRIED
+  row.type === 'event' && row.message?.kind === 'answer' && (row.message.runner === CARRIED || !!row.message.source)
 
 // The answers the task page shows a panel for, oldest first: every one still on its way, and the newest. One that was
 // not sent while its question is open again is left out: the question's own card says so, above the buttons.
 export function shownAnswers(q: Pick<TaskMessagesResponse, 'messages'> | null, open: Set<string | null>): RunnerMessage[] {
-  const all = (q?.messages ?? []).filter(isCardAnswer).sort((a, b) => a.id - b.id)
+  const all = (q?.messages ?? []).filter(isCardAnswer).sort((a, b) => a.created_at - b.created_at || a.id - b.id)
   return all.filter((m, i) => (m.state === 'queued' || i === all.length - 1) && !(m.state === 'not_sent' && open.has(m.decision_code)))
 }
 

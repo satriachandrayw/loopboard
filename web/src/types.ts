@@ -92,6 +92,8 @@ export interface AnswerAt {
   url: string | null
   // `url` opens the question itself, so one button leads there.
   page?: boolean
+  // A question of a source on the gateway: with a `card_form` it is answered here as well.
+  gateway?: boolean
 }
 
 // The task a Needs you row's strip names: the card its decision is about, else the row's own task.
@@ -504,8 +506,13 @@ export interface CardForm {
   selected?: string[]
   questions?: CardQuestion[]
   cut?: boolean
-  not_sent?: { reason: string; at: number; text: string }
+  not_sent?: AnswerBack
+  // The id of the choice the asker recommends (a source on the gateway).
+  pick?: string
 }
+
+// An answer that was not sent, and why; `evidence` is the connector's own line about it.
+export interface AnswerBack { reason: string; at: number; text: string; evidence?: string }
 
 export interface Decision {
   id: number
@@ -535,6 +542,8 @@ export interface Decision {
   answer_at?: AnswerAt | null
   // Present only on an open question card that may be answered here (loopboard#73).
   card_form?: CardForm
+  // A gateway source's open question whose last answer did not go, also when it can't be answered here now.
+  not_sent?: AnswerBack
   // Where the answer of a decision answered in Loopboard is also posted afterwards (a Hermes ask's on_answer
   // target); null when none. Absent from older servers.
   answer_posted_to?: AnswerAt | null
@@ -605,7 +614,7 @@ export type ActivityRow =
       item?: ActivityItem
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
-        reply?: string | null; link?: string | null; not_sent_reason?: string | null }
+        reply?: string | null; link?: string | null; not_sent_reason?: string | null; source?: string }
       // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
       // The epic read: the task the row is about (null for the epic's own rows).
@@ -687,7 +696,10 @@ export interface DecisionAsk {
 
 export interface RunnerMessage {
   id: number
-  runner: 'hermes' | 'orca' | 'paperclip'
+  runner: string // a queue of the board, or the source on the gateway
+  source?: string // only a command handed to the gateway: the source it goes to
+  command?: string
+  evidence?: string | null
   kind: RunnerMessageKind
   target: string
   pr: string | null

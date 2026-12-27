@@ -239,7 +239,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             {decisionAsks?.map((a, i) => (
               // Beside the Needs you list the row answers the first; a second question answered at its source has no row of its own, so it
               // brings its choices and link here.
-              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.page)}
+              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.page && !a.decision.answer_at.gateway)}
                 compact={!wide && !embedded} title={askTitle(a, i, decisionAsks.length)}
                 onAnswered={() => {
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
@@ -253,7 +253,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
                 busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
             {cardAnswers.map((m) => (
-              <PaperNote key={m.id} note={m} issueUrl={q?.source_url ?? null} asked={askedBy(t.decisions, m.decision_code)} />
+              <PaperNote key={m.command ?? m.id} note={m} issueUrl={(m.source ? askedBy(t.decisions, m.decision_code)?.answer_at?.url : q?.source_url) ?? null}
+                asked={askedBy(t.decisions, m.decision_code)} />
             ))}
             {paperNote && <PaperNote note={paperNote} issueUrl={q?.note?.url ?? q?.source_url ?? null} />}
             <PrList links={t.links} sent={sentPrs} />

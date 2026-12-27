@@ -181,6 +181,7 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     }
     case 'task.message_delivered': return str(p.link) ? 'Sent to Paperclip' : 'Delivered to the agent'
     case 'task.message_not_sent': return 'Not sent'
+    case 'task.message_waits': return 'Still waits'
     case 'task.message_acted': return str(p.reply) ? 'Agent replied' : 'Agent acted on it'
     default: {
       const w = kind.replace('.', ' ').replaceAll('_', ' ')

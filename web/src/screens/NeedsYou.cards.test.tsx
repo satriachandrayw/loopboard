@@ -27,7 +27,8 @@ it('test_a_card_shows_its_choices_and_one_link_and_no_form', async () => {
   const li = await show(card(['Merge it', 'Not yet']))
   const link = await within(li).findByRole('link', { name: 'Answer OPS-1 in Paperclip ↗' })
   expect(link.getAttribute('href')).toBe(URL)
-  expect(li.querySelector('.at-choices')!.textContent).toBe('Choices there: Merge it · Not yet')
+  expect(li.querySelector('.at-there')!.textContent).toBe('You answer this one in Paperclip.')
+  expect([...li.querySelectorAll('.at-list li')].map((x) => x.textContent)).toEqual(['Merge it', 'Not yet'])
   expect(li.querySelectorAll(`a[href="${URL}"]`)).toHaveLength(1)
   expect(li.querySelector('form')).toBeNull()
   expect(within(li).queryByRole('button', { name: 'Merge it' })).toBeNull()
@@ -38,7 +39,7 @@ it('test_a_card_shows_its_choices_and_one_link_and_no_form', async () => {
 it('test_a_link_only_card_has_no_choices', async () => {
   const li = await show(card([]))
   await within(li).findByRole('link', { name: 'Answer OPS-1 in Paperclip ↗' })
-  expect(li.querySelector('.at-choices')).toBeNull()
+  expect(li.querySelector('.at-list')).toBeNull()
 })
 
 it('test_the_row_counts_the_other_cards_of_its_issue', async () => {
