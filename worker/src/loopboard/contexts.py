@@ -50,12 +50,25 @@ def stmts(*, source: str, contexts, projects: dict[str, int], now: int, record: 
     return out
 
 
+def _synced_at(r: dict) -> int:
+    """When the notes were last known to be up to date. The old way sends every record on every run, so that is when they
+    arrived. A gateway source sends only what changed: its last good run stands for the rest, except for a record that run
+    skipped (or may have skipped, when it skipped more than it could name)."""
+    if r["record"] is None or r["last_good_at"] is None:
+        return r["synced_at"]
+    skipped = {s["id"] for s in json.loads(r["skipped"] or "[]")}
+    if r["record"] in skipped or (r["skipped_total"] or 0) > len(skipped):
+        return r["synced_at"]
+    return max(r["synced_at"], r["last_good_at"])
+
+
 async def project_context(repo, *, project_key: str) -> dict | None:
     """`{project: {key, name}, context}` (context null until a sync sent the project); None for an unknown
     project. One D1 query. Text goes through the same secret redaction as a task's activity."""
     r = await repo.first(
-        "select p.key, p.name, c.source, c.hub_path, c.summary, c.topics, c.synced_at from projects p "
-        "left join project_contexts c on c.project_id = p.id where p.key = ?", (project_key,))
+        "select p.key, p.name, c.source, c.hub_path, c.summary, c.topics, c.synced_at, c.record, r.last_good_at, r.skipped, "
+        "r.skipped_total from projects p left join project_contexts c on c.project_id = p.id "
+        "left join source_runs r on r.source = c.source where p.key = ?", (project_key,))
     if r is None:
         return None
     ctx = None
@@ -67,5 +80,5 @@ async def project_context(repo, *, project_key: str) -> dict | None:
         ctx = {"hub": r["hub_path"], "summary": redact(r["summary"]),
                "topics": [{"name": t.get("name"), "path": t.get("path"), "line": redact(t.get("line"))}
                           for t in topics if isinstance(t, dict)],
-               "source": r["source"], "synced_at": r["synced_at"]}
+               "source": r["source"], "synced_at": _synced_at(r)}
     return {"project": {"key": r["key"], "name": r["name"]}, "context": ctx}

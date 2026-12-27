@@ -725,6 +725,8 @@ The project's read-only context, as the last wiki sync sent it ([Project context
 [{"name", "path", "line"}], "source", "synced_at"}}`: `context` is null until a sync sent the project. The
 project page shows it as its Context panel, each note opening in Obsidian like a note doc link; no topics reads
 as "no context yet". Text goes through the same secret redaction as a task's activity. One D1 query.
+`synced_at` is when the context arrived. A source on the [gateway](gateway.md) sends only what changed, so for its
+contexts it is the source's last good run, unless that run skipped this one.
 
 ### GET /api/tasks/{key}
 

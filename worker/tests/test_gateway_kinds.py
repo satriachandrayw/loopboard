@@ -316,6 +316,32 @@ async def test_project_notes(board):
     assert (await get(board, "/api/projects/SHOP/context"))["context"] is None
 
 
+async def test_the_date_of_unchanged_notes_is_the_last_good_run_of_their_source(board):
+    async def date():
+        return (await get(board, "/api/projects/DEMO/context"))["context"]["synced_at"]
+
+    async def report(seq, at, **run):
+        await send(board, {"id": f"r{seq}", "seq": seq, "at": at, "type": "run.report", "run": run}, now=at)
+    m = changed(1, "N", kind="context", project="DEMO", context={"summary": "A demo."})
+    del m["record"]["state"], m["record"]["waits_on"]
+    await send(board, m, now=NOW)
+    assert await date() == NOW
+    await report(2, NOW + 900, outcome="good", records=1)
+    assert await date() == NOW + 900
+    await report(3, NOW + 1800, outcome="failed", reason="no")
+    assert await date() == NOW + 900
+    await report(4, NOW + 2700, outcome="partly_good", skipped=[{"id": "other", "reason": "no"}])
+    assert await date() == NOW + 2700
+    await report(5, NOW + 3600, outcome="partly_good", skipped=[{"id": "N", "reason": "no"}])
+    assert await date() == NOW
+    await report(6, NOW + 4500, outcome="partly_good", skipped=[{"id": "other", "reason": "no"}], skipped_total=60)
+    assert await date() == NOW
+    # The same source the old way: every sync sends everything, so the date is when it arrived.
+    await board.execute("update project_contexts set record = null")
+    await report(7, NOW + 5400, outcome="good")
+    assert await date() == NOW
+
+
 # --- what is left out, and what could not be read ---
 
 async def test_a_text_that_is_removed_goes_from_the_record_and_from_a_task_that_follows_it(board):
