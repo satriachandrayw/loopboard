@@ -1,4 +1,5 @@
 import { toTaskItself } from './runnerQueueCopy'
+import { CARRIED, linkWords } from './sourceWords'
 import type { LinkSummary } from './types'
 
 const OPEN = new Set(['backlog', 'todo', 'in_progress', 'blocked', 'review'])
@@ -102,14 +103,6 @@ export const TASK_COLUMNS: [string, string][] = [
   ['todo', 'Todo'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done'],
 ]
 
-const LINK_WORDS: Record<string, [string, string, string]> = {
-  kanban: ['🗂', 'card', 'cards'],
-  github: ['⑂', 'PR', 'PRs'],
-  orca: ['◎', 'Orca link', 'Orca links'],
-  'github-issues': ['◉', 'issue', 'issues'],
-  paperclip: ['📎', 'Paperclip item', 'Paperclip items'],
-}
-
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
 // (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
 // A source with an open link comes before a source whose links are all finished; each group keeps its order.
@@ -124,9 +117,8 @@ export function linksText(summary: Record<string, LinkSummary>): string {
   return Object.entries(summary)
     .map((e, n) => [e, n] as const)
     .sort(([[, a], i], [[, b], j]) => rank(a) - rank(b) || i - j)
-    .map(([[src, { count, state, states }]]) => {
-      const w = LINK_WORDS[src]
-      const what = w ? `${w[0]} ${count} ${count === 1 ? w[1] : w[2]}` : `${count} ${src}`
+    .map(([[key, { count, state, states, source, kind }]]) => {
+      const what = linkWords(source ?? key, kind, count)
       if (states && states.length > 1) return `${what}: ${states.map((s) => `${s.count} ${word(s.state)}`).join(' · ')}`
       return `${what} ${word(states?.length === 1 ? states[0].state : state)}`
     })
@@ -182,8 +174,8 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'task.message_queued': {
       const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
       const runner = str(p.runner)
-      if (runner === 'paperclip' && p.kind === 'comment') return 'Note to Paperclip'
-      if (runner === 'paperclip' && p.kind === 'answer') return 'Answer queued for Paperclip'
+      if (runner === CARRIED && p.kind === 'comment') return 'Note to Paperclip'
+      if (runner === CARRIED && p.kind === 'answer') return 'Answer queued for Paperclip'
       if (toTaskItself(p.target)) return sent // no runner holds the task: none is named (issue #77)
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }

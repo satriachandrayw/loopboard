@@ -233,8 +233,8 @@ async def _attach_docs(repo, rows, *, epic_ids=()) -> dict[int, list[dict]]:
     with_repo = set()
     if rows:
         with_repo = {r["project_id"] for r in await repo.query(
-            "select distinct coalesce(i.project_id, t.project_id) as project_id from items i "
-            f"left join tasks t on t.id = i.task_id where {kinds.sql_is('i', 'change', 'request')}")}
+            kinds.sql_halves("select distinct coalesce(i.project_id, t.project_id) as project_id from items i "
+                             "left join tasks t on t.id = i.task_id", "i", "change", "request"))}
     for r in rows:
         t = r["task"]
         r["docs"] = by_task.get(t["id"], [])
@@ -458,13 +458,15 @@ def links_summary(items) -> dict:
     out: dict[str, dict] = {}
     seen: dict[str, dict[str, int]] = {}
     for i in live_links(items):
-        s = out.setdefault(i["source"], {"count": 0, "state": "todo"})
+        key = kinds.summary_key(i)
+        s = out.setdefault(key, {"count": 0, "state": "todo", **({"source": i["source"]} if key != i["source"] else {}), **kinds.for_screen(i),
+                                 **({"queue": q} if (q := kinds.queue(i)) else {})})
         s["count"] += 1
         st = link_state(i)
         if LINK_STATES.index(st) > LINK_STATES.index(s["state"]):
             s["state"] = st
         word = "needs_you" if st == "blocked" and _human(i.get("waiting_on")) else st
-        by = seen.setdefault(i["source"], {})
+        by = seen.setdefault(key, {})
         by[word] = by.get(word, 0) + 1
     for src, by in seen.items():
         if len(by) > 1 or "needs_you" in by:
@@ -771,7 +773,7 @@ def at_its_source(r) -> dict | None:
     """A gateway source's question is answered there: the board can't bring it an answer yet (docs/gateway.md)."""
     if r.get("answer_url") is None:
         return None
-    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None}
+    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None, "page": True}
 
 
 def card_url(r) -> str | None:
@@ -813,7 +815,11 @@ def owned_by_target(target, source) -> bool:
 def answer_at(target, url, source) -> dict | None:
     """Where a decision owned by its target is answered (a Loopboard answer reaches none of them): the target item,
     or None when the decision is answered in Loopboard (a thread target, or one its source does not own)."""
-    return target_item(target, url) if owned_by_target(target, source) else None
+    if not owned_by_target(target, source):
+        return None
+    at = target_item(target, url)
+    # `page`: its link opens the question itself, so the screens show one button to it.
+    return {**at, "page": True} if at and kinds.source(source).cards_on_record else at
 
 
 def answer_posted_to(target, url, source) -> dict | None:
@@ -959,6 +965,10 @@ PROGRESS_LIMIT = 200
 ITEM_CONTEXT = ("source", "title", "url", "external_id")
 
 
+def _item_context(i: dict) -> dict:
+    return {**{k: i.get(k) for k in ITEM_CONTEXT}, "kind": kinds.kind(i)}
+
+
 async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[dict]:
     """What a task's activity rows need to say what happened: an item's event gets the item (source, title, url,
     external id), a runner message's event gets the message (kind, text). A nudge (`comment`) also carries its runner,
@@ -974,10 +984,11 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
     out = []
     for r in rows:
         if r["type"] == "progress":
-            r = {**r, "item": {k: by_id[r["item_id"]].get(k) for k in ITEM_CONTEXT} if r["item_id"] in by_id
-                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+            r = {**r, "item": _item_context(by_id[r["item_id"]]) if r["item_id"] in by_id
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"], "kind": kinds.kind(r)}}
+            r.pop("record_kind", None)
         elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
-            r = {**r, "item": {k: by_id[r["subject_id"]].get(k) for k in ITEM_CONTEXT}}
+            r = {**r, "item": _item_context(by_id[r["subject_id"]])}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
@@ -1415,7 +1426,7 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
     if cat == "backlog":
         cat = "todo"
     entry = {
-        "id": i["id"], "ref": item_ref(i), "source": i["source"], "external_id": i["external_id"],
+        "id": i["id"], "ref": item_ref(i), "source": i["source"], "external_id": i["external_id"], **kinds.for_screen(i),
         "title": i["title"], "url": i["url"], "status_category": i["status_category"],
         "category": cat, "owner": i["owner"], "waiting_on": None if untriaged(i) else i["waiting_on"],
         "next_step": i["next_step"], "last_activity_at": i["last_activity_at"],
@@ -1481,7 +1492,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
         (e["id"], e["id"]), order="d.status_at desc, d.id desc")
     # The runner's progress lines on the epic's tasks (#40): one select for the whole epic, never one per task.
     lines = await repo.query(
-        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id, i.record_kind from progress p "
         f"join items i on i.id = p.item_id where i.task_id in ({tsub}) order by p.at desc, p.id desc limit ?",
         (e["id"], EPIC_LINES))
     events = _events(events)
@@ -1522,11 +1533,12 @@ def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
         item = None
         if r["type"] == "progress":
             item = items.get(r["item_id"])
-            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT} if item
-                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"]}}
+            r = {**r, "item": _item_context(item) if item
+                 else {"source": r["source"], "title": None, "url": None, "external_id": r["external_id"], "kind": kinds.kind(r)}}
+            r.pop("record_kind", None)
         elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in items:
             item = items[r["subject_id"]]
-            r = {**r, "item": {k: item.get(k) for k in ITEM_CONTEXT}}
+            r = {**r, "item": _item_context(item)}
         if r["type"] == "decision":
             key = r.get("task_key")
         elif r["type"] == "event" and r["subject_type"] == "task":
@@ -1560,7 +1572,7 @@ def stopped_following_source(t: dict, items: list[dict], events: list[dict]) -> 
     if flip is None or not flip["payload"]["text_from_source"]["from"] or flip["payload"]["text_from_source"]["to"]:
         return None
     by = "rewrite" if str(flip["payload"].get("via_script") or "").startswith("rewrite_text") else "edit"
-    return {"by": by, "at": flip["at"], "item": {k: origin.get(k) for k in ITEM_CONTEXT}}
+    return {"by": by, "at": flip["at"], "item": _item_context(origin)}
 
 
 def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
@@ -1635,7 +1647,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         out["open_asks"] = asks
     # The runner's progress lines (Part A): one query, on the task page only.
     lines = await repo.query(
-        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id from progress p "
+        "select p.id, p.item_id, p.ref, p.at, p.by, p.kind, p.text, i.source, i.external_id, i.record_kind from progress p "
         "join items i on i.id = p.item_id where i.task_id = ? order by p.at desc, p.id desc limit ?",
         (t["id"], PROGRESS_LIMIT))
     activity = _activity(events, out["decisions"], lines)

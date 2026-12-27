@@ -4,6 +4,7 @@ from loopboard import reads
 from tests.test_mcp import call, reader
 from tests.test_auth import access_app
 from tests.test_reads import NOW, ask, mk_epic, mk_item, mk_task, pick
+from tests.screen import as_before
 
 
 async def mk_decision(repo, code, *, task_id=None, epic_id=None, project_id=None, status="open", at=10, **kw):
@@ -195,7 +196,7 @@ async def test_view_says_where_a_source_owned_decision_is_answered(make_app, cli
     assert views["D-2"]["answer_at"] == {"source": "kanban", "ref": "t_abc12345", "url": None}
     assert views["D-3"]["answer_at"] == {"source": "github", "ref": "acme/web#7",
                                          "url": "https://github.com/acme/web/pull/7"}
-    assert views["D-4"]["answer_at"] == {"source": "paperclip", "ref": "ACME-12", "url": "https://pc.example/ACME-12"}
+    assert as_before(views["D-4"]["answer_at"]) == {"source": "paperclip", "ref": "ACME-12", "url": "https://pc.example/ACME-12"}
     assert views["D-5"]["answer_at"] == {"source": "github", "ref": "acme/api#9",
                                          "url": "https://github.com/acme/api/issues/9"}
     assert all(v["answer_posted_to"] is None for v in views.values())

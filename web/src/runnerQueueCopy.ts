@@ -1,9 +1,6 @@
 // Words and limits of the runner queue panel (components/RunnerQueue.tsx).
 import type { RunnerMessage, RunnerMessageKind, TaskReview } from './types'
 
-// The sources whose tasks have a runner (or, Paperclip, are tracked only): only those tasks load the queue.
-// A GitHub PR counts too: an open PR waiting on the owner gets review actions.
-export const QUEUE_SOURCES = new Set(['kanban', 'orca', 'hermes-asks', 'paperclip', 'github'])
 export const TEXT_MAX = 500
 
 export type SendKind = Exclude<RunnerMessageKind, 'answer'>
@@ -21,7 +18,7 @@ export const QUEUE = {
     comment: 'Send' } as Record<SendKind, string>,
   validateHint: 'The agent checks each done-when outcome and the one check at the end (met, not met or can\u2019t tell, with evidence) and replies here.',
   replyHeading: 'Agent\u2019s reply',
-  prName: (pr: string) => pr.replace(/^github:/, ''),
+  prName: (pr: string) => pr.replace(/^[\w-]+:/, ''),
   reviewLink: (pr: string) => `Review PR ${QUEUE.prName(pr)} ↗`,
   // Where the PR actions go, in plain words: no record ids (loopboard#55).
   goesTo: (runner: string) => `Goes to ${QUEUE.runner[runner] ?? runner}. The agent reopens its own record when it acts.`,
@@ -60,10 +57,9 @@ export const NUDGE = {
   continueNote: 'Carry on with this task. If something blocks you, tell me what you need.',
   continue: 'Continue',
   queuedFor: (runner: string) => `Queued, waiting for ${runner}`,
-  paperclip: (agent: string) => `${agent} works in Paperclip, which Loopboard only tracks.`,
+  tracked: (agent: string, place: string) => `${agent} works in ${place}, which Loopboard only tracks.`,
   atSource: 'Nudge it at its source ↗',
   unknown: (agent: string) => `Loopboard can\u2019t reach ${agent} yet: no runner takes its notes.`,
-  source: { paperclip: 'Paperclip issue', github: 'GitHub PR', 'github-issues': 'GitHub issue' } as Record<string, string>,
   sourceStatus: (where: string, status: string, ago: string | null) =>
     `${where}: ${status}.${ago ? ` Last change synced ${ago}.` : ''}`,
   noSource: 'No Paperclip issue, GitHub issue or PR is linked.',
@@ -72,7 +68,7 @@ export const NUDGE = {
   placeholderMissing: (agent: string) => `Tell ${agent} what is missing\u2026`,
   confirmHere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in the box below.`,
   confirmAt: (agent: string, where: string) => `Press Confirm done, or tell ${agent} what is missing on its ${where}.`,
-  confirmInPaperclip: (agent: string) => `Press Confirm done, or tell ${agent} what is missing in Paperclip.`,
+  confirmIn: (agent: string, place: string) => `Press Confirm done, or tell ${agent} what is missing in ${place}.`,
   confirmElsewhere: (agent: string) => `Press Confirm done, or tell ${agent} what is missing where it runs: Loopboard can\u2019t send it a note.`,
   // One that names no agent (R2 a): the box shows disabled with why, and the line promises no note.
   noAgent: 'No agent is named on this task, so there is no one to send a note to.',
@@ -98,6 +94,10 @@ export const ACTIONS = {
   label: { nudge: 'Nudge', validate: 'Ask to validate', send_back: 'Send back', revise: 'Ask for revision', merge: 'Merge',
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
   noAgent: 'No agent is named on this task, so there is no one to send it to.',
+  // Work of a source on the gateway, which takes this command but gets none from Loopboard yet.
+  notYet: (place: string) => `Not available yet: Loopboard can\u2019t send this to ${place}.`,
+  openAt: (place: string) => `Open in ${place} ↗`,
+  own: 'Actions on this task',
   closed: 'This task is closed, so there is nothing to send its agent.',
   unlinked: 'Ask to validate works once an agent\u2019s work is linked to this task. Until then, send a nudge.',
   validateQueued: (agent: string) => `Asked to validate. Waiting for ${agent} to pick it up.`,

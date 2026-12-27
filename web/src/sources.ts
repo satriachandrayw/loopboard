@@ -2,6 +2,7 @@
 // the bar on the board, the mark on a task and the Sources page.
 import { createContext, useContext } from 'react'
 import { fmtWib } from './format'
+import { sourceName } from './sourceWords'
 import type { GatewaySource, LinkSummary, Source } from './types'
 
 // Re-read while a page stays open: a source turns quiet by the clock, with no change to announce it.
@@ -10,13 +11,7 @@ export const SOURCES_REFRESH_MS = 60_000
 export const SourcesContext = createContext<Source[]>([])
 export const useSources = () => useContext(SourcesContext)
 
-const NAMES: Record<string, string> = {
-  orca: 'Orca', kanban: 'Kanban', github: 'GitHub pull requests', 'github-issues': 'GitHub issues', paperclip: 'Paperclip',
-  'hermes-asks': 'Hermes asks', 'hermes-threads': 'Hermes threads', wiki: 'Wiki',
-}
-// A source with no name of its own here reads as it calls itself: `my-tracker` -> `My tracker`.
-export const sourceName = (name: string): string =>
-  NAMES[name] ?? name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, ' ')
+export { sourceName }
 
 const WIB_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', year: 'numeric', month: 'numeric', day: 'numeric' })
 const WIB_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -43,7 +38,7 @@ const noGood = (s: Source, now: number) =>
 
 // `Orca: no good update since 04:00. Its tasks may be out of date.`
 export function quietText(s: Source, now: number): string {
-  return `${sourceName(s.name)}: ${noGood(s, now)}. ${s.name === 'wiki' ? 'Project notes' : 'Its tasks'} may be out of date.`
+  return `${sourceName(s.name)}: ${noGood(s, now)}. ${s.notes_only ? 'Project notes' : 'Its tasks'} may be out of date.`
 }
 
 // `Orca`, `Orca and Kanban`, `Orca, Kanban and Wiki`.
@@ -65,7 +60,7 @@ const OPEN_TASK = new Set(['todo', 'in_progress', 'review', 'blocked'])
 export function quietFor(task: { status: string; links_summary?: Record<string, LinkSummary> }, sources: Source[]): Source[] {
   if (!OPEN_TASK.has(task.status)) return []
   return quietSources(sources).filter((s) => {
-    const l = task.links_summary?.[s.name]
-    return !!l && (l.states ? l.states.some((x) => !FINISHED.has(x.state)) : !FINISHED.has(l.state))
+    return Object.entries(task.links_summary ?? {}).some(([key, l]) => (l.source ?? key) === s.name
+      && (l.states ? l.states.some((x) => !FINISHED.has(x.state)) : !FINISHED.has(l.state)))
   })
 }

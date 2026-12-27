@@ -7,7 +7,7 @@ import type { Decision } from '../types'
 // (LOOPBOARD-181); an Orca chat, worker or job has no web address, so its line stays text.
 export default function AskedIn({ decision: d, className = 'dctx-src' }: { decision: Decision; className?: string }) {
   const place = d.asked_in
-  const topic = place?.kind === 'telegram' ? place.topic ?? null : null
+  const topic = place?.topic ?? null
   const base = useTopicUrlBase(!!topic)
   const text = place ? askedInText(place) : null
   if (!text) return null

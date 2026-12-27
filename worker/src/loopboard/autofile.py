@@ -24,7 +24,7 @@ TASKS_SQL = ("select id, project_id, epic_id, key, summary, refs, status, questi
              "where status != 'canceled'")
 ITEMS_SQL = ("select id, source, external_id, record_kind, project_id, task_id, filing, title, status_category, merged_at, "
              "live_at, last_activity_at, branch, closes, issue_ref, created_at from items "
-             f"where filing != 'ignored' and {kinds.sql_not('items', 'question', 'context')}")
+             f"where filing != 'ignored' and {kinds.sql_filed_by_text('items')}")
 EPICS_SQL = "select id, project_id, key, title, goal, manual_column, board_column from epics"
 RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state "
                "from filing_suggestions")

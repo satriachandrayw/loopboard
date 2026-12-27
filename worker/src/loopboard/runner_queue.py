@@ -60,14 +60,20 @@ def scope(runner: str) -> str:
     return f"runner:{runner}"
 
 
+def _declared(i: dict) -> dict:
+    """The commands a gateway source said it accepts. The board can't send them yet (docs/gateway.md, Not yet), so the
+    page shows those as not available yet and no others. Absent for the sources that do not use the gateway."""
+    return {"declared": json.loads(i.get("declared") or "[]")} if i.get("record_kind") else {}
+
+
 def owner_of(items: list[dict], origin_item_id) -> dict:
-    """{runner, target, tracked_only, source_url} for a task's links (rows with id, source, external_id, url,
+    """{runner, target, tracked_only, source_url} (and `source`, whose work it is, when tracked only) for a task's links (rows with id, source, external_id, url,
     status_category, last_activity_at). The origin item decides first; else the newest open runner link, else the
     newest runner link; an origin the board only follows, or only such links, make the task tracked only."""
     none = {"runner": None, "target": None, "tracked_only": False, "source_url": None}
     origin = next((i for i in items if i["id"] == origin_item_id), None)
     if origin is not None and kinds.tracked(origin):
-        return {**none, "tracked_only": True, "source_url": origin.get("url")}
+        return {**none, "tracked_only": True, "source_url": origin.get("url"), "source": origin["source"], **_declared(origin)}
     if origin is not None and kinds.queue(origin):
         return {**none, "runner": kinds.queue(origin), "target": kinds.queue_target(origin)}
     ranked = sorted((i for i in items if kinds.queue(i)),
@@ -78,7 +84,7 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
         return {**none, "runner": kinds.queue(i), "target": kinds.queue_target(i)}
     paper = [i for i in items if kinds.tracked(i)]
     if paper:
-        return {**none, "tracked_only": True, "source_url": paper[0].get("url")}
+        return {**none, "tracked_only": True, "source_url": paper[0].get("url"), "source": paper[0]["source"], **_declared(paper[0])}
     return none
 
 
@@ -206,7 +212,8 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 async def task_links(repo, task: dict) -> list[dict]:
     return await repo.query("select id, source, external_id, record_kind, url, status_category, last_activity_at, merged_at, "
-                            "waiting_on, raw_status, updated_at, filing, live_at, owner "
+                            "waiting_on, raw_status, updated_at, filing, live_at, owner, case when record_kind is not null then "
+                            "(select commands from source_commands c where c.source = items.source) end as declared "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 

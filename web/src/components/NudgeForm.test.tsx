@@ -63,7 +63,7 @@ it('test_missing_note_asks_what_is_missing', () => {
 // No hint names a record id (loopboard#55): where a nudge goes is the runner, in words.
 it('test_hint_copy_follows_the_agent_state', () => {
   const qq = q()
-  const orca = (category: string) => [{ source: 'orca', category }] as Parameters<typeof nudgeHint>[3]
+  const orca = (category: string) => [{ agent: true, category }] as Parameters<typeof nudgeHint>[3]
   expect(nudgeHint({ state: 'running', agent: 'bot', at: 1 }, qq, 'Bot', orca('in_progress')))
     .toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
   // Stopped to wait for the owner (its record still open): where the nudge goes, as in the mockup's state a.
@@ -79,7 +79,7 @@ it('test_hint_copy_follows_the_agent_state', () => {
 
 it('test_hint_follows_the_heartbeat', () => {
   const qq = q()
-  const orca = (category: string) => [{ source: 'orca', category }] as Parameters<typeof nudgeHint>[3]
+  const orca = (category: string) => [{ agent: true, category }] as Parameters<typeof nudgeHint>[3]
   expect(nudgeHint({ state: 'working', agent: 'bot', at: 1, note: null }, qq, 'Bot', orca('in_progress')))
     .toBe('Bot is working: it reads this on its next step. Shows Delivered, then Acted.')
   // Quiet: the run is open but silent, so the hint says where it goes rather than claiming the agent works.

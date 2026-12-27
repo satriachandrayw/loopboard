@@ -121,8 +121,56 @@ They call each other over service bindings, never over a public address:
 The board runs without `GATEWAY`; the Sources page then shows no part of the gateway. A Worker can be bound only to one that is
 there already, so the board is released first, then the gateway, then the board once more with the binding.
 
+## On the board
+
+The board asks what kind a record is, never which source it came from. [rules-by-kind.md](rules-by-kind.md) lists every rule.
+
+| Kind | On the board |
+| --- | --- |
+| `work`, `run` | a linked item. Its sign of life and wait show on the task. The task page says where the work stands, with its link |
+| `change` | a pull request on the task: open, merged, live |
+| `request` | an issue. It counts as work once somebody has started it |
+| `question` | a question of its own, in Needs you while it is open. It is answered at the source, through its `url` |
+| `follow_up` | goes on the task of what it is about, else on the task of the source's `catch_all` record |
+| `context` | the project's notes. A project has one page of notes, from whichever source sent them last |
+
+**What is left out is gone.** A record says everything it knows. A part it leaves out is emptied on the board (`text`, `done_when`,
+`change`, `sign_of_life`, `wait`), unless the record names it in `not_read`: then the old value stays. A task whose text a person
+changed keeps that text.
+
+**Links** work whichever record comes first. They are worked out when a record arrives, and again every 15 minutes, because sources
+that do not use the gateway bring records too. A record of such a source is found by its page, if only one record has it.
+
+- `delivered_by`, `delivers`, `worked_by`, `requested_by`: a record without a task goes on the task of the others. If they are on
+  different tasks, it waits in Unfiled for a person. A record that has a task is never moved.
+- A follow-up goes to the first record it is `about` that has a task.
+- A question goes on the task of what it is `about`, else of the place it was asked in, else of a record that `asks` it. One with no
+  project and no such record waits in Unfiled, not in Needs you, until it has a place. So send its `project` if you know it.
+- Links across projects count. What a person has ignored stays ignored.
+
+**Answers** found at a source close the question they name, once. The first one counts. An answer that comes before its question
+waits for it. An answer to a card of a source that settles its cards itself is kept and changes nothing.
+
+### What the board refuses
+
+The format allows these, but the board can't use them. Such a record is set aside with the reason, and the source's other records go on.
+
+| Limit | Reason |
+| --- | --- |
+| `project` of a `context` must be on the board | notes need a project. Every other record with an unknown project lands without one |
+| `epic` and `task` must be on the board, and belong to `project` | the board never guesses a place |
+| the `code` of a question must not belong to another source's question | an answer would reach the wrong one |
+| a time must not be more than an hour ahead | the clock at the source is wrong |
+
+These are shortened or left out, and the record is used:
+
+- The first 6 choices are shown, each as one line, `label: note`, of at most 80 characters. The page of the question has them all.
+- An answer longer than 300 characters is cut. The source keeps the whole text.
+- A `form` is not used yet.
+
 ## Not yet
 
-- The board makes a plain linked item of every record. A record of the kind `question` or `context` is set aside with that reason.
-- `links` and `answers` are stored at the gateway but not used by the board. A `text` that is left out stays on the board.
-- The board gives the gateway no commands yet; its own queue does that work.
+- The board gives the gateway no commands yet: its own queue serves only today's sources. An action that a source declared
+  shows as "Not available yet", with the link to the record if it has one. An action it did not declare is not shown. The board
+  learns what a source declared with each delivery.
+- A question of a gateway source is not answered on the board. It shows its choices and the link.

@@ -17,7 +17,7 @@ const PATH = '/api/decisions/pc%3A0a1b2c3d/card-answer'
 const YES_NO = { type: 'confirm', accept: 'Yes, merged', reject: 'Not yet', reason: 'optional' }
 const decision = (card_form: unknown = YES_NO, extra: Record<string, unknown> = {}) => ({ id: 1, reply_code: 'pc:0a1b2c3d', question: 'Did you merge PR #7?',
   status: 'open', task_key: 'DEMO-1', options: ['Yes, merged', 'Not yet'], pick: null, target: 'paperclip:OPS-1', answer: null, answered_by: null,
-  answered_via: null, answered_at: null, outcome_evidence: null, seq: 3, answer_at: { source: 'paperclip', ref: 'OPS-1', url: URL_ }, card_form, ...extra }) as unknown as Decision
+  answered_via: null, answered_at: null, outcome_evidence: null, seq: 3, answer_at: { source: 'paperclip', ref: 'OPS-1', url: URL_, page: true }, card_form, ...extra }) as unknown as Decision
 const saved = { ...decision(null), status: 'answered', answer: 'Yes, merged', answered_via: 'loopboard' }
 function show(d = decision(), reply: unknown = saved, onAnswered = vi.fn()) {
   const f = stubApi({ '/api/health': { ok: true, answer_enabled: true }, [`POST ${PATH}`]: () => reply })

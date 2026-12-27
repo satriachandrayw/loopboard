@@ -11,6 +11,7 @@ from tests.test_reads_decisions import mk_decision
 from tests.test_task_writes import mk_task as api_task
 from tests.test_task_writes import world
 from tests.test_writes import req
+from tests.screen import as_before
 
 
 async def last_payload(repo, kind="task.updated", stype="task"):
@@ -117,7 +118,7 @@ async def test_item_rows_carry_the_items_title_source_and_url(repo):
                        "values (?, 'hermes', 'api', 'item', ?, 'item.linked', '{\"task_key\": \"DEMO-1\"}')", (NOW, i))
     out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
     (row,) = [r for r in out["activity"] if r["type"] == "event"]
-    assert row["item"] == {"source": "github", "title": "fix: retry uploads", "url": "https://github.com/o/r/pull/5",
+    assert as_before(row["item"]) == {"source": "github", "title": "fix: retry uploads", "url": "https://github.com/o/r/pull/5",
                            "external_id": "o/r#5"}
 
 
@@ -259,7 +260,7 @@ async def test_activity_includes_progress_rows_in_time_order(repo):
     assert [(r["at"], r["kind"], r["by"], r["text"], r["ref"]) for r in lines] == [
         (NOW - 20, "result", "coder", "Post drafted and ready for review.", "event:7"),
         (NOW - 50, "comment", "bot", "Reel scheduled for Thursday.", "e10")]
-    assert lines[0]["item"] == {"source": "kanban", "title": "Write the post", "url": None, "external_id": "t_1"}
+    assert as_before(lines[0]["item"]) == {"source": "kanban", "title": "Write the post", "url": None, "external_id": "t_1"}
     assert lines[1]["item"]["source"] == "orca"
 
 

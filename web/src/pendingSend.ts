@@ -1,6 +1,7 @@
 // A review action in flight (loopboard#57): once he presses Merge, Close or Send back, the request is with the agent
 // until it acts. The task page reads it from the queue it already loads, the epic page's rows from the task view's
 // `pending` (the Worker's PENDING_SQL); both say it in the same words, and the same action is not offered again.
+import { canReply } from './decisionCopy'
 import { QUEUE } from './runnerQueueCopy'
 import type { NeedsInputAsk, RunnerMessage, TaskPending } from './types'
 
@@ -64,7 +65,7 @@ export function followUpOf(p: TaskPending, asked: FollowUp | null | undefined): 
   const f = p.follow_ups?.[0]
   if (f) return { reply_code: f.code, question: f.question, asked_at: f.asked_at }
   // A question card (`pc:`) is asked by its Paperclip issue's agent, not by the one the send went to.
-  return asked && asked.asked_at > p.at && !asked.reply_code.startsWith('pc:') ? asked : null
+  return asked && asked.asked_at > p.at && canReply(asked.reply_code) ? asked : null
 }
 
 // The one line (the disabled action's reason, the epic row's sign): `Merge sent to Hermes at 18:51 · waiting for its

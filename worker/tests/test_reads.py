@@ -3,6 +3,7 @@ import json
 from loopboard import reads
 from loopboard.model import DAY
 from tests.test_auth import add_token, bearer
+from tests.screen import as_before
 
 NOW = 1_800_000_000
 H = 3600
@@ -786,7 +787,7 @@ async def test_tasks_board_lanes_in_epic_order_then_no_epic(repo):
     assert b["lanes"][1]["epic"] == {"key": "DEMO-E1", "title": "first", "progress": {"done": 0, "total": 1}}
     running = b["lanes"][1]["tasks"]["in_progress"][0]
     assert running["key"] == "DEMO-1" and running["epic_key"] == "DEMO-E1"
-    assert running["links_summary"] == {"kanban": {"count": 1, "state": "running"},
+    assert as_before(running["links_summary"]) == {"kanban": {"count": 1, "state": "running"},
                                         "github": {"count": 1, "state": "live"}}
     assert running["reason"] == "In progress: a linked item is running"
     assert set(running) >= {"id", "key", "type", "summary", "description", "done_when", "project_key",

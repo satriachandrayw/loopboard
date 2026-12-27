@@ -9,6 +9,7 @@ from loopboard import reads
 from tests.test_activity import TASK_PAGE_CALLS, ev, ev_by, gt, mk_line, text_world
 from tests.test_reads import NOW
 from tests.test_reads_decisions import mk_decision
+from tests.screen import as_before
 
 AGENT_LINE = "Post drafted and ready for review."  # text_world's agent line, 20 s old
 
@@ -143,7 +144,7 @@ async def test_last_carries_its_item_like_an_activity_row(repo):
     t, i = await text_world(repo)
     await ev(repo, NOW - 5, "item", i["pr"], "item.created", {"source": "github", "external_id": "o/r#5"})
     out = await detail(repo)
-    assert out["last"]["item"] == {"source": "github", "title": "feat: post", "url": None, "external_id": "o/r#5"}
+    assert as_before(out["last"]["item"]) == {"source": "github", "title": "feat: post", "url": None, "external_id": "o/r#5"}
 
 
 async def test_a_task_with_no_row_that_counts_has_no_last(repo):

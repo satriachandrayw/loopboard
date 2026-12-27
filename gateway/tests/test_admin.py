@@ -20,10 +20,10 @@ async def test_nothing_to_show(world):
 
 
 async def test_set_aside_is_shown_and_tried_again(world):
-    await world.send(world.record("T-2", kind="question", title="Which colour?", question={"text": "Which?", "status": "open"}))
+    await world.send(world.record("T-2", kind="context", title="Which colour?", project="NOPE", context={"summary": "x"}))
     s = await shown(world)
     [a] = s["set_aside"]
-    assert (s["set_aside_total"], a["record"], a["title"], a["by"]) == (1, "T-2", "Which colour?", "board") and "question" in a["reason"]
+    assert (s["set_aside_total"], a["record"], a["title"], a["by"]) == (1, "T-2", "Which colour?", "board") and "NOPE" in a["reason"]
     assert await admin.try_again(world.repo, "desk", a["id"], who="owner", now=world.clock()) == "waiting"
     await pass_on(world.repo, world.board, "desk", clock=world.clock, seconds=5)
     assert (await admin.state_of(world.repo, "desk", a["id"]))["state"] == "aside", "still not possible, so it is back"
@@ -146,7 +146,7 @@ async def test_dismiss_changes_nothing_on_the_board(world):
         await admin.try_again(world.repo, "desk", "m2", who="owner", now=world.clock())
 
 
-@pytest.mark.parametrize("bad", [{"state": "nowhere"}, {"kind": "question", "question": {"text": "Which?", "status": "open"}}],
+@pytest.mark.parametrize("bad", [{"state": "nowhere"}, {"kind": "context", "project": "NOPE", "context": {"summary": "x"}}],
                          ids=["the_gateway_cannot_use_it", "the_board_cannot_use_it"])
 async def test_the_same_bad_version_stays_off_the_page_and_a_newer_one_arrives(world, bad):
     await world.send(world.record(version=5, **bad))

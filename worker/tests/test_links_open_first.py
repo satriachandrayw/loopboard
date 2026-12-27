@@ -4,6 +4,7 @@ than one state lists each state with its count, open ones first (`states`), so a
 from loopboard.reads import READ_ORDER, links_summary
 from tests.test_reads import NOW
 from tests.test_waits import H, link
+from tests.screen import as_before
 
 
 def finished(n, start=10):
@@ -13,7 +14,7 @@ def finished(n, start=10):
 
 def test_an_open_item_beside_finished_workers_leads_with_the_open_one():
     waiting = link(until=NOW + H, id_=1)
-    assert links_summary([waiting, *finished(10)]) == {"orca": {
+    assert as_before(links_summary([waiting, *finished(10)])) == {"orca": {
         "count": 11, "state": "done", "states": [{"state": "waiting", "count": 1}, {"state": "done", "count": 10}]}}
 
 
@@ -27,15 +28,15 @@ def test_running_leads_then_waiting_then_done():
 
 
 def test_a_source_in_one_state_keeps_todays_shape():
-    assert links_summary(finished(4)) == {"orca": {"count": 4, "state": "done"}}
-    assert links_summary([link(until=NOW + H)]) == {"orca": {"count": 1, "state": "waiting"}}
+    assert as_before(links_summary(finished(4))) == {"orca": {"count": 4, "state": "done"}}
+    assert as_before(links_summary([link(until=NOW + H)])) == {"orca": {"count": 1, "state": "waiting"}}
 
 
 def test_each_source_is_read_on_its_own():
     pr_open = {**link(source="github", cat="review", waiting_on="human:owner", known=False, id_=3)}
     pr_merged = {**pr_open, "id": 4, "merged_at": NOW - H, "status_category": "done"}
     out = links_summary([link(until=NOW + H, id_=1), pr_open, pr_merged])
-    assert out["orca"] == {"count": 1, "state": "waiting"}
+    assert as_before(out["orca"]) == {"count": 1, "state": "waiting"}
     assert out["github"]["states"] == [{"state": "open", "count": 1}, {"state": "merged", "count": 1}]
 
 
@@ -54,13 +55,13 @@ def test_a_blocked_link_that_waits_on_the_owner_reads_needs_you_and_leads_the_li
 
 
 def test_a_single_link_that_needs_you_says_so_and_keeps_state_blocked():
-    assert links_summary([needs_you()]) == {"orca": {"count": 1, "state": "blocked",
+    assert as_before(links_summary([needs_you()])) == {"orca": {"count": 1, "state": "blocked",
                                                      "states": [{"state": "needs_you", "count": 1}]}}
 
 
 def test_a_blocked_link_that_waits_on_anything_else_still_reads_blocked():
     for who in ("agent:bot", "source:orca", None):
-        assert links_summary([needs_you(who=who)]) == {"orca": {"count": 1, "state": "blocked"}}
+        assert as_before(links_summary([needs_you(who=who)])) == {"orca": {"count": 1, "state": "blocked"}}
     s = links_summary([needs_you(who="agent:bot"), needs_you(id_=2)])["orca"]
     assert s["states"] == [{"state": "needs_you", "count": 1}, {"state": "blocked", "count": 1}]
 

@@ -47,7 +47,7 @@ it('test_each_row_is_one_line_and_opens_in_full', async () => {
 it('test_link_row_points_at_the_item_when_opened', async () => {
   show([ev(1, 'item.linked', { task_key: 'DEMO-1' }, {
     subject_type: 'item', actor: 'github-sync-1',
-    item: { source: 'github', title: 'fix: retry uploads', url: 'https://github.com/o/r/pull/5', external_id: 'o/r#5' },
+    item: { kind: 'change', source: 'github', title: 'fix: retry uploads', url: 'https://github.com/o/r/pull/5', external_id: 'o/r#5' },
   })])
   const btn = screen.getByRole('button', { name: 'PR #5 linked · fix: retry uploads' })
   await userEvent.click(btn)
@@ -56,7 +56,7 @@ it('test_link_row_points_at_the_item_when_opened', async () => {
 })
 
 it('test_repo_shows_when_prs_span_repos', () => {
-  show([ev(1, 'item.created', {}, { item: { source: 'github', title: 'T', url: null, external_id: 'o/r#5' } })], 2)
+  show([ev(1, 'item.created', {}, { item: { kind: 'change', source: 'github', title: 'T', url: null, external_id: 'o/r#5' } })], 2)
   expect(screen.getByRole('button', { name: 'PR o/r#5 opened · T' })).toBeTruthy()
 })
 

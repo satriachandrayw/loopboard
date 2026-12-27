@@ -9,6 +9,7 @@ import { asksAbout, followUpOf, pendingLine, pendingSends } from './pendingSend'
 import { PAPER } from './paperNote'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
+import { CARRIED, sourceName } from './sourceWords'
 import type { Decision, TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
 
 export type FollowUpDecision = Decision & { ask_task: string | null }
@@ -44,6 +45,23 @@ export interface ActionPlan {
 }
 
 const CLOSED = new Set(['done', 'canceled'])
+// The command behind each action (docs/contract.md, Commands); the others only change this task.
+const COMMAND: Partial<Record<ActionId, string>> = {
+  nudge: 'note', validate: 'validate', send_back: 'send_back', revise: 'revise', merge: 'merge', close: 'close',
+}
+
+// Work of a gateway source: an action it declared is there, disabled, as not available yet; one it did not declare is not
+// there at all. What another source on the task can take (`kinds`, a pull request's review) stays as it is.
+function declaredOnly(list: Action[], q: TaskMessagesResponse, kinds: string[], change: boolean): Action[] {
+  const place = sourceName(q.source ?? '')
+  const link = q.source_url ? { href: q.source_url, label: ACTIONS.openAt(place) } : undefined
+  const later = (id: ActionId): Action => ({ id, label: ACTIONS.label[id], why: ACTIONS.notYet(place), link })
+  const works = (id: ActionId) => kinds.includes(id === 'nudge' ? 'comment' : id)
+  const extra = change ? (['merge', 'send_back', 'close'] as const).filter((id) => !list.some((a) => a.id === id)) : []
+  return [...extra.map(later), ...list]
+    .filter((a) => !COMMAND[a.id] || works(a.id) || q.declared!.includes(COMMAND[a.id]!))
+    .map((a) => (!COMMAND[a.id] || works(a.id) ? a : later(a.id)))
+}
 
 // Why the nudge cannot go, for a box the old page showed disabled (a task tracked only, an agent no runner reaches,
 // one that names no agent): the same words, and the same link to its source.
@@ -58,7 +76,7 @@ function closedNudge(q: TaskMessagesResponse, agent: string): Pick<Action, 'why'
     return { why: QUEUE.refused.tracked_only, link: q.source_url ? { href: q.source_url, label: QUEUE.answerAt } : undefined }
   }
   const why = noAgent ? NUDGE.noAgent : q.no_runner === 'unknown' ? NUDGE.unknown(agent)
-    : q.no_runner === 'paperclip' || q.agent ? NUDGE.paperclip(agent) : QUEUE.refused.tracked_only
+    : q.no_runner === CARRIED || q.agent ? NUDGE.tracked(agent, sourceName(q.source ?? CARRIED)) : QUEUE.refused.tracked_only
   const label = q.no_runner === 'unknown' || noAgent ? null : q.no_runner || q.agent ? NUDGE.atSource : QUEUE.answerAt
   return { why, link: label && q.source_url ? { href: q.source_url, label } : undefined, source }
 }
@@ -141,6 +159,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   } else {
     list = [...status, nudge, validate]
   }
+  if (q?.declared) list = declaredOnly(list, q, kinds, !closed && t.links.some((l) => l.kind === 'change' && l.category === 'review'))
   // A review action in flight puts the review with the agent: the panel stops asking it (no amber, no question).
   // A question its agent asked after it (the Worker's link rule) is his again: the panel asks that instead.
   const sent0 = review ? sent[0] ?? null : null
@@ -152,7 +171,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const asked = follow[0]?.asked_at ?? ups[0]?.asked_at
   return {
     heading: follow.length ? ACTIONS.followUp(asksAbout(pending!), follow.map((d) => d.reply_code), asked ? shortTime(asked, now) : '')
-      : asks ? ACTIONS.waiting : ACTIONS.heading(agent),
+      : asks ? ACTIONS.waiting : q?.declared && !kinds.length ? ACTIONS.own : ACTIONS.heading(agent),
     you: asks,
     pending,
     follow,

@@ -21,6 +21,8 @@ BATCH_CHARS = 2_000_000
 DUE = ("select * from (select *, sum(length(body)) over (order by due, seq) as so_far from (select id, subject, version, type, seq, at, tries, due, body "
        "from messages where source = ? and state = 'waiting' and due <= ? order by due, seq limit ?)) "
        f"where so_far <= {BATCH_CHARS} or so_far = length(body) order by due, seq")
+# The board shows an action only when the source declared that command.
+DECLARED = "select commands from sources where source = ?"
 USED = "update messages set state = 'used' where source = ? and state = 'waiting' and id in (select value from json_each(?))"
 AGAIN = "update messages set tries = tries + 1, due = ?, reason = ? where source = ? and state = 'waiting' and id = ?"
 # Only one message about a thing is shown as set aside: the newest.
@@ -50,8 +52,8 @@ def _for_board(row: dict) -> dict:
     return {"id": row["id"], "seq": row["seq"], "at": row["at"] // 1000, "type": row["type"], **part}
 
 
-async def _call(board, source: str, rows: list[dict]) -> dict[str, dict]:
-    text = await asyncio.wait_for(board.take_in(dumps({"source": source, "messages": [_for_board(r) for r in rows]})), CALL_SECONDS)
+async def _call(board, source: str, rows: list[dict], declared: list[str]) -> dict[str, dict]:
+    text = await asyncio.wait_for(board.take_in(dumps({"source": source, "commands": declared, "messages": [_for_board(r) for r in rows]})), CALL_SECONDS)
     got = {r["id"]: r for r in json.loads(text)["results"]}
     if got.keys() != {r["id"] for r in rows}:
         raise ValueError("the board did not answer for every message")
@@ -66,11 +68,11 @@ async def _stands(board) -> bool:
         return False
 
 
-async def _ask(board, source: str, rows: list[dict]) -> dict[str, dict]:
+async def _ask(board, source: str, rows: list[dict], declared: list[str]) -> dict[str, dict]:
     """What the board says about each message. A call that breaks while the board stands is made again one message at a
     time, so that the one that breaks it is found and the others go through."""
     try:
-        got = await _call(board, source, rows)
+        got = await _call(board, source, rows, declared)
     except Exception as e:  # noqa: BLE001 - the binding raises its own types
         if not await _stands(board):
             raise BoardDown(str(e)[:200]) from None
@@ -78,7 +80,7 @@ async def _ask(board, source: str, rows: list[dict]) -> dict[str, dict]:
             return {rows[0]["id"]: {"result": "failed", "reason": f"the board stopped on it: {type(e).__name__} {e}"[:300]}}
         got = {}
         for r in rows:
-            got |= await _ask(board, source, [r])
+            got |= await _ask(board, source, [r], declared)
         return got
     if any(r["result"] == "failed" for r in got.values()) and not await _stands(board):
         raise BoardDown("the board cannot write")
@@ -109,10 +111,10 @@ async def pass_on(repo, board, source: str, *, clock, seconds: float, grace: int
     board answered for. Raises BoardDown."""
     end, n = time.monotonic() + seconds, 0
     while time.monotonic() < end:
-        [rows] = await repo.read((DUE, (source, clock() - grace, BATCH)))
+        rows, said = await repo.read((DUE, (source, clock() - grace, BATCH)), (DECLARED, (source,)))
         if not rows:
             break
-        got = await _ask(board, source, rows)
+        got = await _ask(board, source, rows, json.loads(said[0]["commands"]))
         await repo.write(_settle(source, rows, got, clock()))
         n += len(rows)
     return n

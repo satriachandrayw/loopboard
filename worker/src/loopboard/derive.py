@@ -93,16 +93,22 @@ def live_links(items: list[dict]) -> list[dict]:
 def untriaged(i: dict) -> bool:
     """An open request nobody sorted or took yet: only those are sent as `backlog`. Its
     `waiting_on` is the connector's triage default (who would sort it), never someone who took it (loopboard#64)."""
-    return kinds.is_(i, "request") and i.get("status_category") == "backlog"
+    return i.get("status_category") == "backlog" and kinds.is_(i, "request")
 
 
 def untouched(items: list[dict]) -> bool:
     """Only requests stand behind the task: no run, card or pull request, finished or not (a closed question is no
     work), none that names the request either (`named_at`), and nobody is assigned. Triaged or not, nobody has started
     on it."""
-    links = [i for i in live_links(items) if not (kinds.is_(i, "question") and effective_category(i) == "done")]
-    return bool(links) and all(kinds.is_(i, "request") and effective_category(i) != "done" and not i.get("owner")
-                               and not i.get("named_at") for i in links)
+    found = False
+    for i in live_links(items):
+        kind = kinds.kind(i)
+        if kind == "question" and effective_category(i) == "done":
+            continue
+        if kind != "request" or i.get("owner") or i.get("named_at") or effective_category(i) == "done":
+            return False
+        found = True
+    return found
 
 
 def not_taken(task: dict, items: list[dict]) -> bool:
@@ -111,8 +117,10 @@ def not_taken(task: dict, items: list[dict]) -> bool:
     question of its own, an owner it names itself, or a waiter other than the issue's triage default."""
     if task.get("status") == "canceled" or task.get("done_over_links_at") or task.get("question"):
         return False
+    if not untouched(items):
+        return False
     links = [i for i in live_links(items) if kinds.is_(i, "request")]
-    if not untouched(items) or not all(untriaged(i) for i in links):
+    if not all(untriaged(i) for i in links):
         return False
     return (task.get("owner") in {None, "", *(i["source"] for i in links)}  # a task made from a request is owned by its source
             and task.get("waiting_on") in {None, *(i.get("waiting_on") for i in links)})

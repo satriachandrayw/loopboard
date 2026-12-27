@@ -7,6 +7,7 @@ from loopboard import reads
 from loopboard.card_facts import PR_TONES, card_facts, last_change, next_hint, pr_counts
 from tests.test_reads import NOW, H, mk_epic, mk_item, mk_task
 from tests.test_reads_decisions import mk_decision
+from tests.screen import as_before
 
 _ID = iter(range(1, 10_000))
 
@@ -89,7 +90,7 @@ async def test_needs_you_task_row_carries_its_card(repo):
     (row,) = await reads.needs_you(repo, now=NOW)
     assert (row["card"]["key"], row["card"]["title"]) == ("DEMO-1", "Card form")
     assert row["card"]["pr_counts"]["you"] == 1
-    assert row["card"]["links_summary"] == {"github": {"count": 1, "state": "open"}}
+    assert as_before(row["card"]["links_summary"]) == {"github": {"count": 1, "state": "open"}}
 
 
 async def test_needs_you_row_names_the_card_its_decision_is_about(repo):

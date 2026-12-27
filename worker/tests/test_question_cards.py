@@ -7,6 +7,7 @@ from tests.test_auth import add_token
 from tests.test_ingest import NOW, T1, T2, item, post, setup
 from tests.test_ingest_decisions import decision, devents
 from tests.test_reads_decisions import mk_decision
+from tests.screen import as_before
 
 CARD = "0a1b2c3d-0000-4000-8000-000000000001"
 CARD2 = "9f8e7d6c-0000-4000-8000-000000000002"
@@ -56,7 +57,7 @@ async def test_a_pending_card_is_one_row_on_the_issues_own_task(make_app, client
     assert d["options"] == ["Merge it", "Not yet"] and d["context"] == "CI is green."
     assert d["asked_at"] == NOW - 3600 and d["task_key"] == "DEMO-1"
     # answered in Paperclip, at the card itself
-    assert d["answer_at"] == {"source": "paperclip", "ref": "OPS-1", "url": f"{URL}#interaction-{CARD}"}
+    assert as_before(d["answer_at"]) == {"source": "paperclip", "ref": "OPS-1", "url": f"{URL}#interaction-{CARD}"}
     assert (await repo.first("select count(*) as n from tasks"))["n"] == 1
     # what sending an answer back needs (loopboard#73)
     kept = json.loads((await decision(repo, "pc:0a1b2c3d"))["card"])

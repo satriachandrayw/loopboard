@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest'
 import { prRepos, rowLine } from './activityRow'
+import { asServed } from './test/asServed'
 import type { ActivityRow, TaskLink } from './types'
 
 const ev = (kind: string, payload: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
-  ({ type: 'event', id: 1, at: 100, actor: 'github-sync-1794502819', via: 'ingest', kind, payload, ...extra }) as ActivityRow
+  asServed({ type: 'event', id: 1, at: 100, actor: 'github-sync-1794502819', via: 'ingest', kind, payload, ...extra }) as ActivityRow
 const pr = (n: number, title = 'Store parties as rows', repo = 'acme/app') =>
-  ({ source: 'github', title, url: `https://github.com/${repo}/pull/${n}`, external_id: `${repo}#${n}` })
+  asServed({ source: 'github', title, url: `https://github.com/${repo}/pull/${n}`, external_id: `${repo}#${n}` })
 
 it('test_connector_rows_are_short_and_untagged', () => {
   expect(rowLine(ev('item.created', {}, { item: pr(443) }))).toMatchObject({
@@ -52,11 +53,11 @@ it('test_orca_rows_name_the_item_in_plain_words', () => {
 it('test_repo_named_only_when_prs_span_repos', () => {
   expect(rowLine(ev('item.created', {}, { item: pr(443) }), { repos: 2 }).line).toBe('PR acme/app#443 opened · Store parties as rows')
   const links = [
-    { source: 'github', external_id: 'acme/app#1' }, { source: 'github', external_id: 'acme/app#2' },
+    { kind: 'change', external_id: 'acme/app#1' }, { kind: 'change', external_id: 'acme/app#2' },
     { source: 'orca', external_id: 'bot#4' },
-  ] as TaskLink[]
+  ] as unknown as TaskLink[]
   expect(prRepos(links)).toBe(1)
-  expect(prRepos([...links, { source: 'github', external_id: 'acme/api#3' } as TaskLink])).toBe(2)
+  expect(prRepos([...links, { kind: 'change', external_id: 'acme/api#3' } as TaskLink])).toBe(2)
 })
 
 it('test_tag_only_for_a_person_or_an_agent', () => {

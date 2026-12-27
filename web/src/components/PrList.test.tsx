@@ -2,21 +2,22 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it } from 'vitest'
 import PrList from './PrList'
+import { asServed } from '../test/asServed'
 import type { TaskLink } from '../types'
 
 afterEach(cleanup)
 
-const pr = (n: number, extra: Partial<TaskLink> = {}): TaskLink => ({
+const pr = (n: number, extra: Partial<TaskLink> = {}): TaskLink => asServed({
   id: n, ref: `github:acme/app#${n}`, source: 'github', external_id: `acme/app#${n}`, title: `PR ${n} title`,
   url: `https://github.com/acme/app/pull/${n}`, status_category: 'review', category: 'review', owner: null, waiting_on: null,
   last_activity_at: n, merged_at: null, live_at: null, stalled: false, next_step: null, ...extra,
-})
+} as TaskLink)
 
 const live = (n: number) => pr(n, { merged_at: 1, live_at: 2, category: 'done' })
 
 it('test_pr_list_folds_live_prs_and_expands', async () => {
   const links = [pr(453, { waiting_on: 'human:owner' }), pr(454, { waiting_on: 'source:CI' }), live(440), live(441), live(442),
-    pr(430, { category: 'canceled' }), { ...pr(9), source: 'kanban' }]
+    pr(430, { category: 'canceled' }), { ...pr(9), source: 'kanban', kind: 'work' as const }]
   render(<PrList links={links} />)
   const panel = screen.getByRole('region', { name: 'Pull requests' })
   expect(panel.querySelector('.panel-aside')!.textContent).toBe('3 of 5 PRs live')
@@ -36,7 +37,7 @@ it('test_pr_list_folds_live_prs_and_expands', async () => {
 })
 
 it('test_pr_list_absent_without_prs', () => {
-  const { container } = render(<PrList links={[{ ...pr(1), source: 'orca' }, pr(2, { category: 'canceled' })]} />)
+  const { container } = render(<PrList links={[{ ...pr(1), source: 'orca', kind: 'work' }, pr(2, { category: 'canceled' })]} />)
   expect(container.innerHTML).toBe('')
 })
 

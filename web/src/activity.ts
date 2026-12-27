@@ -3,6 +3,7 @@
 import { codeName } from './decisionCopy'
 import { activityText, fmtWib } from './format'
 import { notSentShort } from './paperNote'
+import { itemKind, originName } from './sourceWords'
 import type { ActivityRow, Decision } from './types'
 
 export interface ActivityText {
@@ -58,11 +59,6 @@ export function actorName(actor: string | null | undefined): string | null {
   if (/^(human|agent|source):/.test(actor)) return personName(actor)
   const name = actor.replace(/-\d{6,}$/, '')
   return SYSTEM[name] ?? words(name)
-}
-
-const ITEM_KIND: Record<string, string> = {
-  github: 'GitHub PR', 'github-issues': 'GitHub issue', kanban: 'Kanban card', orca: 'Orca item',
-  paperclip: 'Paperclip issue', 'hermes-asks': 'Hermes ask', asks: 'Ask', 'hermes-threads': 'Hermes thread',
 }
 
 const LABELS: Record<string, string> = {
@@ -178,19 +174,10 @@ export function rewriteOf(payload: Record<string, unknown> | null | undefined): 
   return { line: undo ? 'Rewrite undone · original text back' : 'Text rewritten · original kept', detail, undo }
 }
 
-// What a source's item is called: `kanban` -> Kanban card.
-export const itemKind = (source: string): string => ITEM_KIND[source] ?? `${words(source)} item`
-
-// A task's origin (`<source>:<external id>`): an Orca item reads in plain words (#9), anything else as stored.
-function originName(origin: string): string {
-  const m = /^orca:(?:[^#/]+#)?(\d+)(\/.+)?$/.exec(origin)
-  return m ? `Orca item ${m[1]}${m[2] ? ', worker' : ''}` : origin
-}
-
 function itemName(row: Extract<ActivityRow, { type: 'event' }>): string | null {
   const it = row.item
   if (!it) return null
-  const kind = itemKind(it.source)
+  const kind = itemKind(it.source, it.kind)
   const ref = it.external_id ? ` ${it.external_id}` : ''
   return `${kind}${ref}${it.title ? `: ${it.title}` : ''}`
 }

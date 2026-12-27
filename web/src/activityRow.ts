@@ -2,13 +2,14 @@
 // `line` is what the row shows, cut by CSS with an ellipsis; `detail` is what opens on a tap (and the pointer's title);
 // `tag` names a person or an agent who wrote the row, null for system and connector rows (they get an icon).
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
-import { codeName } from './decisionCopy'
+import { canReply, codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { answerNotSent, answerNotSentShort, isCardAnswerRow } from './cardAnswer'
 import { isNudge } from './nudge'
-import { notSent, notSentShort, PAPERCLIP } from './paperNote'
+import { notSent, notSentShort } from './paperNote'
 import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
-import type { ActivityRow, TaskLink } from './types'
+import { CARRIED, plainItem, shortKind, sourceName } from './sourceWords'
+import type { ActivityRow, RecordKind, TaskLink } from './types'
 
 export interface RowLine {
   line: string
@@ -20,28 +21,19 @@ export interface RowLine {
   name?: string
 }
 
-const SHORT: Record<string, string> = {
-  github: 'PR', 'github-issues': 'Issue', kanban: 'Card', orca: 'Orca', paperclip: 'Paperclip', 'hermes-asks': 'Ask',
-  asks: 'Ask', 'hermes-threads': 'Thread',
-}
-const NUMBERED = new Set(['github', 'github-issues'])
+// A change or a request is named by its number when its id has one (`owner/repo#7`).
+const numbered = (kind: RecordKind | undefined) => kind === 'change' || kind === 'request'
 const REPO_NUM = /^(.+)#(\d+)$/
 
 // How many repositories the task's pull requests come from: the row names the repository only when it is more than one.
 export function prRepos(links: TaskLink[]): number {
-  return new Set(links.filter((l) => l.source === 'github').map((l) => REPO_NUM.exec(l.external_id)?.[1] ?? l.external_id)).size
+  return new Set(links.filter((l) => l.kind === 'change').map((l) => REPO_NUM.exec(l.external_id)?.[1] ?? l.external_id)).size
 }
 
-// An Orca item's id is `<bot>#<n>`, a worker's `<bot>#<n>/<dispatch>`: named in plain words by the item's number.
-const ORCA_ID = /^(?:[^#/]+#)?(\d+)(\/.+)?$/
-
-function shortName(source: string, externalId: string | null | undefined, repos: number): string {
-  const kind = SHORT[source] ?? source
-  if (!externalId) return kind
-  const o = source === 'orca' ? ORCA_ID.exec(externalId) : null
-  if (o) return `Orca item ${o[1]}${o[2] ? ', worker' : ''}`
-  const m = NUMBERED.has(source) ? REPO_NUM.exec(externalId) : null
-  return `${kind} ${m && repos <= 1 ? `#${m[2]}` : externalId}`
+function shortName(source: string, kind: RecordKind | undefined, externalId: string | null | undefined, repos: number): string {
+  if (!externalId) return shortKind(source, kind)
+  const m = numbered(kind) ? REPO_NUM.exec(externalId) : null
+  return plainItem(source, externalId) ?? `${shortKind(source, kind)} ${m && repos <= 1 ? `#${m[2]}` : externalId}`
 }
 
 const toValue = (v: unknown) => (v && typeof v === 'object' && 'to' in v ? (v as { to: unknown }).to : v)
@@ -71,13 +63,13 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   const who = agent || runner
   const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   // A note to Paperclip (loopboard#72): sent with a link to its comment, not sent and why, or the agent's reply.
-  if (m.runner === PAPERCLIP && row.kind === 'task.message_not_sent') {
+  if (m.runner === CARRIED && row.kind === 'task.message_not_sent') {
     return { line: join(['Not sent', notSentShort(p.reason)]), detail: [notSent(said(p.reason)), `Note: ${text}`], tag: null, wrap: false }
   }
-  if (m.runner === PAPERCLIP && row.kind === 'task.message_delivered') {
+  if (m.runner === CARRIED && row.kind === 'task.message_delivered') {
     return { line: 'Sent to Paperclip', detail: [`Note: ${text}`], tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the comment' }
   }
-  if (m.runner === PAPERCLIP && row.kind === 'task.message_acted') {
+  if (m.runner === CARRIED && row.kind === 'task.message_acted') {
     const reply = said(p.reply)
     return { line: join(['Replied', reply]), detail: [reply, `Note: ${text}`].filter((d): d is string => !!d), tag: said(p.reply_by) ?? who, wrap: false }
   }
@@ -96,7 +88,7 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   const target = said(p.target)
   const goes = toTaskItself(target) ? UNLINKED_GOES : target ? `Goes to ${runner}` : null
   const waits = m.acted_at ? null : m.not_sent_reason ? `Not sent: ${notSent(m.not_sent_reason)}`
-    : m.runner === PAPERCLIP && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
+    : m.runner === CARRIED && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
@@ -132,7 +124,7 @@ export function rowLine(row: ActivityRow, opts: { repos?: number; agent?: string
 function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?: string } = {}): RowLine {
   if (row.type === 'progress') {
     // The runner's sentence as written, tagged with the runner's name; opened, it says where it was written.
-    const name = shortName(row.source, row.external_id, repos)
+    const name = shortName(row.source, row.item?.kind, row.external_id, repos)
     const where = `${PROGRESS_KIND[row.kind] ?? 'Line'} on ${join([name, row.item?.title])}`
     return { line: row.text, detail: [where], tag: runnerName(row.by), wrap: false, href: row.item?.url ?? undefined, name }
   }
@@ -143,8 +135,8 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
     const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
       row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
     // A question card he answered, here or there: `Paperclip OPS-1 done` beside `You` would read as Paperclip's own act.
-    const card = yours && answer && row.status !== 'open' && row.reply_code.startsWith('pc:') && row.answer_at
-      ? `Answered ${row.answer_at.ref}${row.answered_via === 'loopboard' ? '' : ' in Paperclip'}` : null
+    const card = yours && answer && row.status !== 'open' && !canReply(row.reply_code) && row.answer_at
+      ? `Answered ${row.answer_at.ref}${row.answered_via === 'loopboard' ? '' : ` in ${sourceName(row.answer_at.source)}`}` : null
     return {
       line: join([card ?? `${codeName(row.reply_code, row.answer_at)} ${verb}`, answer || (row.status === 'open' ? row.question : null)]),
       detail, tag: yours ? 'You' : null, wrap: !!answer,
@@ -161,8 +153,8 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
   const tag = tagOf(row.actor)
   const it = row.item
   if (it && row.kind.startsWith('item.')) {
-    const name = shortName(it.source, it.external_id, repos)
-    const opened = NUMBERED.has(it.source) ? 'opened' : 'added'
+    const name = shortName(it.source, it.kind, it.external_id, repos)
+    const opened = numbered(it.kind) ? 'opened' : 'added'
     let head: string
     switch (row.kind) {
       case 'item.created': head = `${name} ${opened}`; break

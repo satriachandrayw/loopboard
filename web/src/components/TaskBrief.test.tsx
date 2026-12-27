@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it } from 'vitest'
 import Panel from './Panel'
 import TaskBrief from './TaskBrief'
+import { asServed } from '../test/asServed'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from '../types'
 
 afterEach(cleanup)
 
-const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
+const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => asServed({
   id, ref: `${source}:acme/app#${id}`, source, external_id: `acme/app#${id}`, title: `Link ${id}`, url: null,
   status_category: 'review', category: 'review', owner: null, waiting_on: null, last_activity_at: 100, merged_at: null,
   live_at: null, stalled: false, next_step: null, ...extra,
-})
+} as TaskLink)
 
 const task = (extra: Partial<TaskDetailResponse> = {}) => ({
   key: 'DEMO-41', status: 'in_progress', goal: 'Read each ruling into structured data.', description: 'Long.',

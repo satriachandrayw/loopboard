@@ -9,6 +9,7 @@ from loopboard import runner_queue as rq
 from tests.test_auth import NOW, access_app, add_token, bearer, claims, sign
 from tests.test_reads import mk_epic, mk_item, mk_task
 from tests.test_reads_decisions import mk_decision
+from tests.screen import as_before
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "make_token.py"
 
@@ -67,7 +68,7 @@ def test_without_a_runner_origin_the_newest_open_runner_link_wins():
 
 def test_paperclip_is_tracked_only():
     p = link(1, "paperclip", "ACME-12", url="https://paperclip.example/ACME-12")
-    assert rq.owner_of([p, link(2, "kanban", "t_1")], 1) == {
+    assert as_before(rq.owner_of([p, link(2, "kanban", "t_1")], 1)) == {
         "runner": None, "target": None, "tracked_only": True, "source_url": "https://paperclip.example/ACME-12"}
     assert rq.owner_of([p], None)["tracked_only"] is True
     assert rq.owner_of([link(2, "github", "o/r#1")], 2) == {"runner": None, "target": None, "tracked_only": False,
@@ -134,7 +135,7 @@ async def test_a_paperclip_task_has_no_queue(make_app, client_for):
     async with client_for(app) as c:
         page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
         r = await queue(c, key, {"kind": "send_back", "text": "redo"})
-    assert page == {"runner": None, "target": None, "tracked_only": True,
+    assert as_before(page) == {"runner": None, "target": None, "tracked_only": True,
                     "source_url": "https://paperclip.example/ACME-12", "review": None, "can_send": True, "messages": []}
     assert r.status_code == 409 and r.json()["detail"] == "tracked_only"
     assert (await repo.first("select count(*) as n from runner_messages"))["n"] == 0

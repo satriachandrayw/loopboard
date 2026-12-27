@@ -1,7 +1,8 @@
+import { asServed } from './asServed'
 import { fireEvent, within } from '@testing-library/react'
 import { vi } from 'vitest'
 
-export const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
+export const json = (b: unknown, status = 200) => new Response(JSON.stringify(asServed(b)), { status })
 
 // The paged /api/needs-you body for a bare list of rows: `limit`/`offset` slice it like the server does, and
 // `decision` is attached from the fixture's `decision` field or null (the list carries decisions inline).
@@ -74,7 +75,7 @@ export function board(cards: Record<string, unknown[]> = {}, reviewCount?: numbe
   }
 }
 
-export const taskView = (n: number, status: string, extra: Record<string, unknown> = {}) => ({
+export const taskView = (n: number, status: string, extra: Record<string, unknown> = {}) => asServed({
   id: n, key: `DEMO-${n}`, type: 'task', summary: `Task ${n}`, description: 'What it is.', goal: null, labels: [],
   acceptance_criteria: [], done_when: 'It is live.',
   project_key: 'DEMO', epic_key: 'DEMO-E1', status, flags: [], reason: 'Moved by hand', priority: 'medium',

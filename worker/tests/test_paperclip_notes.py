@@ -10,6 +10,7 @@ from loopboard.app import parse_paperclip_notes
 from tests.test_auth import NOW, access_app, add_token, bearer
 from tests.test_reads import mk_epic, mk_item, mk_task
 from tests.test_runner_queue import key_of, orca_task, owner, queue
+from tests.screen import as_before
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTE = "Use the short copy on the phone."
@@ -73,7 +74,7 @@ async def test_switched_off_the_task_reads_and_refuses_as_before(make_app, clien
         assert (r.status_code, r.json()["detail"]) == (409, why)
         page = (await c.get(f"/api/tasks/{key}/messages", headers=owner())).json()
     if kw.get("nudge", True):
-        assert set(page) == {"runner", "target", "tracked_only", "source_url", "review", "can_send", "messages"}
+        assert set(as_before(page)) == {"runner", "target", "tracked_only", "source_url", "review", "can_send", "messages"}
     assert (await repo.first("select count(*) as n from runner_messages"))["n"] == 0
 
 

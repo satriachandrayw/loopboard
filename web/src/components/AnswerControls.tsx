@@ -90,13 +90,13 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   if (view.answer_at && outcome.kind === 'form') {
     const at = view.answer_at
     const label = ANSWER_AT.label(at.source, at.ref)
-    if (at.source === 'paperclip' && at.url && view.status === 'open') {
+    if (at.page && at.url && view.status === 'open') {
       return (
         <>
           {/* A question card (loopboard#5): its choices as plain text, since they are pressed there, and the way there as
               the one button. Not under a Decisions row, which lists the options itself. */}
           {choices && !!view.options?.length && <p className="at-choices">{ANSWER_AT.choices(view.options)}</p>}
-          <a className="btn at-btn" href={at.url} target="_blank" rel="noopener noreferrer">{ANSWER_AT.card(at.ref)}</a>
+          <a className="btn at-btn" href={at.url} target="_blank" rel="noopener noreferrer">{ANSWER_AT.card(at.source, at.ref)}</a>
         </>
       )
     }

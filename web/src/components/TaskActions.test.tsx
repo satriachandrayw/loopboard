@@ -269,3 +269,42 @@ it('test_a_tracked_only_task_says_where_to_answer_it', async () => {
   expect(labels(row(p))).toEqual(['Confirm done', 'Nudge (off)', 'Less'])
 })
 
+
+// Work of a source on the gateway: an action it declared is there, as not available yet; one it did not is not there.
+const DESK = task('in_progress', { links_summary: { 'desk work': { count: 1, state: 'in_progress', source: 'desk', kind: 'work', agent: true, acts: true } },
+  links: [link(1, 'desk', 'Item', 'in_progress', { kind: 'work', agent: true, acts: true, owner: 'agent:coder' })] })
+const desk = (declared: string[], extra = {}) => queue({ runner: null, target: null, tracked_only: true, source: 'desk',
+  source_url: 'https://desk.example/1', declared, ...extra })
+
+it('test_gateway_work_shows_only_the_actions_its_source_declared', async () => {
+  stubApi(routes(DESK, desk(['note'])))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await ready('Nudge')
+  expect(labels(row(p))).toEqual(['Nudge (off)', 'Confirm done', 'More'])
+  expect(reasons(p)[0]).toContain('Not available yet: Loopboard can\u2019t send this to Desk.')
+  expect(within(p).getByRole('link', { name: 'Open in Desk ↗' }).getAttribute('href')).toBe('https://desk.example/1')
+  expect(within(p).queryByRole('button', { name: 'Ask to validate' })).toBeNull()
+})
+
+it('test_gateway_work_with_nothing_declared_shows_no_action_and_no_link_without_a_page', async () => {
+  stubApi(routes(DESK, desk([])))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await ready('Confirm done')
+  expect(labels(row(p))).toEqual(['Confirm done', 'More'])
+  expect([reasons(p), within(p).queryByRole('link')]).toEqual([[], null])
+  expect(p.textContent).toContain(ACTIONS.own)
+  cleanup()
+  stubApi(routes(DESK, desk(['note'], { source_url: null })))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const q = await ready('Nudge')
+  expect(reasons(q)).toHaveLength(1)
+  expect(within(q).queryByRole('link')).toBeNull()
+})
+
+it('test_a_change_of_gateway_work_offers_merge_only_when_declared', async () => {
+  const t = { ...DESK, links: [...DESK.links, link(2, 'desk', 'Change', 'review', { kind: 'change' })] }
+  stubApi(routes(t, desk(['merge'])))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await ready('Merge')
+  expect(labels(row(p))).toEqual(['Merge (off)', 'Confirm done', 'More'])
+})

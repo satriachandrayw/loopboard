@@ -15,6 +15,7 @@ from tests.test_auth import access_app, add_token, bearer
 from tests.test_bump_off import NOTE, seed
 from tests.test_reads import mk_epic, mk_item, mk_task
 from tests.test_runner_queue import key_of, owner, queue
+from tests.screen import as_before
 
 WRANGLER = Path(__file__).resolve().parents[1] / "wrangler.jsonc"
 AGENTS = {"builder": "hermes", "helper": "orca", "planner": "paperclip"}
@@ -101,7 +102,7 @@ async def test_a_paperclip_task_carries_its_issue_status(make_app, client_for):
     await repo.execute("update items set updated_at = 900 where external_id = 'ACME-3'")
     async with client_for(app) as c:
         got = await read(c, keys["paper"])
-    assert got == {"runner": None, "target": None, "tracked_only": True, "source_url": "https://paper.example/ACME-3",
+    assert as_before(got) == {"runner": None, "target": None, "tracked_only": True, "source_url": "https://paper.example/ACME-3",
                    "review": None, "can_send": True, "messages": [], "agent": "planner",
                    "source_status": {"source": "paperclip", "ref": "ACME-3", "url": "https://paper.example/ACME-3",
                                      "status": "in_progress", "category": "in_progress", "synced_at": 900}}

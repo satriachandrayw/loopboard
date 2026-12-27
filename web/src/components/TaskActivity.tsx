@@ -43,7 +43,7 @@ const rowKey = (row: ActivityRow) => `${row.type === 'event' ? 'e' : row.type ==
 
 function Icon({ row }: { row: ActivityRow }) {
   const I = row.type === 'decision' ? CircleHelp
-    : row.kind.startsWith('item.') ? (row.item?.source === 'github' ? GitPullRequest : Link2) : ArrowRight
+    : row.kind.startsWith('item.') ? (row.item?.kind === 'change' ? GitPullRequest : Link2) : ArrowRight
   return <I className="act-icon" aria-hidden="true" />
 }
 

@@ -12,13 +12,9 @@ import SourceNote from './SourceNote'
 import { LabelPills } from './TaskChips'
 import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, waitKind, who } from '../format'
 import { nothingToRelease } from '../brief'
+import { linkRow } from '../sourceWords'
 import type { NoteConfig } from '../noteLinks'
 import type { TaskDetailResponse, TaskLink } from '../types'
-
-const SOURCE: Record<string, [string, string]> = {
-  kanban: ['🗂', 'Kanban card'], github: ['⑂', 'PR'], orca: ['◎', 'Orca'], 'github-issues': ['◉', 'Issue'],
-  paperclip: ['📎', 'Paperclip'],
-}
 
 // The link's own state as the mockup words it: merged PRs say whether they are live yet.
 function linkState(l: TaskLink): [string, string] {
@@ -43,7 +39,7 @@ function LinkRows({ links }: { links: TaskLink[] }) {
     <table className="t">
       <tbody>
         {links.map((l) => {
-          const [icon, word] = SOURCE[l.source] ?? ['', l.source]
+          const [icon, word] = linkRow(l.source, l.kind)
           const [state, cat] = linkState(l)
           const label = `${icon ? `${icon} ` : ''}${word} "${l.title}"`
           return (

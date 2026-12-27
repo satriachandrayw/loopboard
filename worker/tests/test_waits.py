@@ -6,6 +6,7 @@ from loopboard.derive import derive_epic, derive_task
 from loopboard.stall import epic_stalled, item_stalled, task_stalled
 from loopboard.waits import WAKE_GRACE_SECONDS, task_wait, wake_stalled
 from tests.test_reads import NOW, mk_item, mk_task
+from tests.screen import as_before
 
 H = 3600
 D = 86400
@@ -91,19 +92,19 @@ def test_a_link_with_a_known_wait_reads_waiting_not_running():
     from loopboard.reads import links_summary
     from loopboard.status import link_words
     waiting = link(until=NOW + H, id_=1)
-    assert links_summary([waiting]) == {"orca": {"count": 1, "state": "waiting"}}
+    assert as_before(links_summary([waiting])) == {"orca": {"count": 1, "state": "waiting"}}
     assert link_words({**waiting, "external_id": "bot#7"}) == "Orca item waiting"
     # nothing booked is still a known wait: waiting, not running
     assert links_summary([link(until=None)])["orca"]["state"] == "waiting"
     card = link(source="kanban", waiting_on="source:kanban", until=NOW + H)
-    assert links_summary([card]) == {"kanban": {"count": 1, "state": "waiting"}}
+    assert as_before(links_summary([card])) == {"kanban": {"count": 1, "state": "waiting"}}
     # no wait reported (send_wait off), or the item waits on its agent: running, as today
     assert links_summary([link(until=NOW + H, known=False)])["orca"]["state"] == "running"
     assert link_words({**link(known=False), "external_id": "bot#7"}) == "Orca item running"
     assert links_summary([link(until=NOW + H, waiting_on="agent:bot")])["orca"]["state"] == "running"
     # a running worker beside the waiting item: the more advanced state, running, wins, and leads the line
     worker = link(known=False, waiting_on="agent:bot", id_=2)
-    assert links_summary([waiting, worker]) == {"orca": {"count": 2, "state": "running", "states": [
+    assert as_before(links_summary([waiting, worker])) == {"orca": {"count": 2, "state": "running", "states": [
         {"state": "running", "count": 1}, {"state": "waiting", "count": 1}]}}
     # a closed link never reads waiting
     assert links_summary([link(until=NOW + H, cat="done", waiting_on=None)])["orca"]["state"] == "done"

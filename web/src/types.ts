@@ -90,6 +90,8 @@ export interface AnswerAt {
   source: string
   ref: string
   url: string | null
+  // `url` opens the question itself, so one button leads there.
+  page?: boolean
 }
 
 // The task a Needs you row's strip names: the card its decision is about, else the row's own task.
@@ -262,7 +264,17 @@ export interface EpicDetailResponse {
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
 
+// What a record is (docs/contract.md, Kinds). The Worker says it; no screen works it out from the source.
+export type RecordKind = 'work' | 'run' | 'change' | 'request' | 'question' | 'follow_up' | 'context'
+
+// `agent`: its source shows whether an agent works. `acts`: the task page asks what may be sent about it. `queue`: where
+// messages to its agent wait.
 export interface LinkSummary {
+  source?: string // only when the key is not the source's name
+  kind: RecordKind
+  agent?: boolean
+  acts?: boolean
+  queue?: string
   count: number
   state: string  // the most advanced state of the source's links
   // Set when the links are in more than one state: each state with its count, open ones first (#7).
@@ -459,7 +471,8 @@ export interface DecisionTrailEntry {
 
 // A decision as the API shows it (read-only here).
 export interface AskedInPlace {
-  kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job'
+  // The last four are the contract's, for a source on the gateway.
+  kind: 'orca_chat' | 'orca_worker' | 'telegram' | 'job' | 'chat' | 'run' | 'topic'
   name: string | null
   // A Telegram topic's thread id (LOOPBOARD-181), linked with the Worker's telegram_topic_url.
   topic?: string | null
@@ -510,7 +523,7 @@ export interface Decision {
   target: string | null
   answer: string | null
   answered_by: string | null
-  answered_via: 'loopboard' | 'telegram' | null
+  answered_via: 'loopboard' | 'telegram' | 'chat' | null
   answered_at: number | null
   // When the answer reached the agent that asked (the first decision.delivered event), null while it waits.
   // Absent from older servers.
@@ -554,6 +567,9 @@ export interface TaskLink {
   id: number
   ref: string
   source: string
+  kind: RecordKind
+  agent?: boolean
+  acts?: boolean
   external_id: string
   title: string
   url: string | null
@@ -575,6 +591,7 @@ export interface TaskLink {
 // One row of a task's paged activity: an event (own fields) or a decision (its view), at `at`.
 // What a task's activity row of a linked item or a runner message needs to say what happened.
 export interface ActivityItem {
+  kind?: RecordKind
   source: string
   title: string | null
   url: string | null
@@ -617,7 +634,7 @@ export interface ProgressRow {
 export interface SourceStop {
   by: 'edit' | 'rewrite'
   at: number
-  item: { source: string; external_id: string | null; title: string | null; url: string | null }
+  item: { source: string; kind?: RecordKind; external_id: string | null; title: string | null; url: string | null }
 }
 
 export interface TaskDetailResponse extends TaskView {
@@ -715,6 +732,10 @@ export interface TaskMessagesResponse {
   target: string | null
   tracked_only: boolean
   source_url: string | null
+  // Whose work it is, when tracked only.
+  source?: string
+  // Work of a gateway source: the commands it said it accepts. None can be sent yet.
+  declared?: string[]
   // An open PR on a task waiting on the owner: Merge, Send back and Close go to `runner`.
   review: TaskReview | null
   can_send: boolean
@@ -851,6 +872,8 @@ export interface GatewayOverview {
 export type SourceState = 'good' | 'partly_good' | 'quiet' | 'off' | 'unknown'
 export interface Source {
   name: string
+  // It sends a project's notes and no work.
+  notes_only?: boolean
   state: SourceState
   last_heard_at?: number
   last_good_at?: number | null

@@ -5,6 +5,7 @@ import { personName } from './activity'
 import type { Marker } from './brief'
 import { newestNote, paperHint } from './paperNote'
 import { NUDGE, QUEUE } from './runnerQueueCopy'
+import { CARRIED, sourceName, statusAt } from './sourceWords'
 import type { ActivityRow, TaskLink, TaskMessagesResponse } from './types'
 
 // The agent the task's links name (`agent:bot` -> Bot), else undefined.
@@ -18,7 +19,6 @@ export function nudgeAgent(marker: Marker | null, q: Pick<TaskMessagesResponse, 
     ?? ((q?.runner && (QUEUE.runner[q.runner] ?? q.runner)) || 'the agent')
 }
 
-const AGENT_SOURCES = new Set(['orca', 'kanban'])
 const CLOSED = new Set(['done', 'canceled'])
 const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
@@ -26,12 +26,12 @@ const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 // no record at all, so an agent finds or starts the work (the bump box); else where it goes (an agent stopped to wait for the owner
 // keeps its record open: state a).
 export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'target' | 'unlinked' | 'note' | 'messages'>,
-  agent: string, links: Pick<TaskLink, 'source' | 'category'>[]): string {
+  agent: string, links: Pick<TaskLink, 'agent' | 'category'>[]): string {
   if (q.note) return paperHint(q.note, newestNote(q))
   if (q.unlinked && q.runner) return NUDGE.unlinked
   // A quiet run (heartbeat: open but silent for over an hour) is not claimed as working: the hint says where it goes.
   if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
-  const open = links.some((l) => AGENT_SOURCES.has(l.source) && !CLOSED.has(l.category))
+  const open = links.some((l) => !!l.agent && !CLOSED.has(l.category))
   if ((marker?.state === 'not_running' || marker?.state === 'not_working') && !open) return NUDGE.notWorking(agent)
   return NUDGE.goesTo(q.runner ? runnerName(q.runner) : agent)
 }
@@ -57,8 +57,8 @@ export function confirmHow(q: TaskMessagesResponse | null, agent: string): strin
   if (q.no_runner === 'no_agent') return NUDGE.confirmNoAgent
   if (!nudgeClosed(q)) return NUDGE.confirmHere(agent)
   const s = q.source_status
-  if (s) return NUDGE.confirmAt(agent, NUDGE.source[s.source] ?? s.source)
-  return q.no_runner === 'paperclip' || q.tracked_only ? NUDGE.confirmInPaperclip(agent) : NUDGE.confirmElsewhere(agent)
+  if (s) return NUDGE.confirmAt(agent, statusAt(s.source))
+  return q.no_runner === CARRIED || q.tracked_only ? NUDGE.confirmIn(agent, sourceName(q.source ?? CARRIED)) : NUDGE.confirmElsewhere(agent)
 }
 
 // A row of a nudge: its queued, delivered or acted event.

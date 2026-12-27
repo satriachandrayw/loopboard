@@ -2,6 +2,7 @@
 // row), worked out from the task view only: the PR bar, who holds the next step, and the newest change. Every rule is
 // pure, and the next step follows the task page's own order (brief.ts nextOf), so the two never disagree.
 import { personName } from './activity'
+import { canReply } from './decisionCopy'
 import { beatWords, nextOf, PR_TONES, type Marker, type PrBar } from './brief'
 import { ageSince, onYou, parkedText } from './format'
 import { pastSentReview, sentToAgent } from './pendingSend'
@@ -20,7 +21,7 @@ export function prBarFromCounts(counts: PrCounts | null | undefined, sent = fals
 }
 
 // What the PRs row says with no bar.
-export const noPrs = (links: Record<string, LinkSummary> | undefined) => (links?.['github-issues'] ? 'issue only' : 'no PRs')
+export const noPrs = (links: Record<string, LinkSummary> | undefined) => (Object.values(links ?? {}).some((l) => l.kind === 'request') ? 'issue only' : 'no PRs')
 
 // `you`: his turn (amber). `quiet`: nobody has to do anything now, or nothing he can answer (muted).
 export interface CardNext { who: string | null; text: string; tone: 'you' | 'agent' | 'quiet'; title?: string }
@@ -33,6 +34,7 @@ function askNext(t: CardTask): CardNext {
   if (d) {
     const more = d.open > 1 ? ` (+${d.open - 1} more)` : ''
     if (d.reply_code.startsWith('pc:')) return you(`answer in Paperclip${more}: ${d.question}`, d.question)
+    if (!canReply(d.reply_code)) return you(`answer where it was asked${more}: ${d.question}`, d.question)
     return you(`answer ${d.reply_code}${more}: ${d.question}`, `${d.reply_code}: ${d.question}`)
   }
   if (t.flags.includes('awaiting_confirmation')) return you('confirm it is done')
@@ -52,7 +54,7 @@ export function cardNext(t: CardTask, now: number): CardNext {
   const marker = rowMarker(t, now)
   // nextOf reads the running link's own words from the links; a board view carries them as `next_hint`.
   const running = marker?.state === 'working' || marker?.state === 'quiet' || marker?.state === 'running'
-  const run = { source: 'orca', category: 'in_progress', next_step: t.next_hint ?? null, last_activity_at: 0 } as TaskLink
+  const run = { agent: true, category: 'in_progress', next_step: t.next_hint ?? null, last_activity_at: 0 } as TaskLink
   const next = nextOf({ ask: null, flags: t.flags, waiting_on: t.waiting_on, not_started: t.not_started }, running || t.next_hint ? [run] : [])
   if (next.who === 'agent') return { who: personName(t.waiting_on), text: beatWords(marker, next, now)?.next ?? next.text, tone: 'agent' }
   if (next.who === 'source') return quiet(next.text)

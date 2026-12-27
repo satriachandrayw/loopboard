@@ -1,3 +1,4 @@
+import { answerAt as sourceAt, CARRIED, sourceName } from './sourceWords'
 import type { AskedInPlace } from './types'
 
 // Every string the decision UI shows (read-only phase).
@@ -26,6 +27,9 @@ const ASKED_IN: Record<AskedInPlace['kind'], { named: string; unnamed: string }>
   orca_chat: { named: 'Asked in the Orca chat', unnamed: 'Asked in an Orca chat' },
   orca_worker: { named: 'Asked by the Orca worker', unnamed: 'Asked by an Orca worker' },
   telegram: { named: 'Asked in the Telegram topic', unnamed: 'Asked in Telegram' },
+  chat: { named: 'Asked in the chat', unnamed: 'Asked in a chat' },
+  run: { named: 'Asked by the agent run', unnamed: 'Asked by an agent run' },
+  topic: { named: 'Asked in the topic', unnamed: 'Asked in a topic' },
   job: { named: 'Asked by the job', unnamed: 'Asked by a scheduled job' },
 }
 export function askedInText(place: AskedInPlace): string | null {
@@ -49,18 +53,20 @@ export const ANSWER_DELIVERY = {
 // A decision owned by its source is answered there, not here.
 export const ANSWER_AT = {
   lead: 'Answer this at its source:',
-  label: (source: string, ref: string) => `${SOURCE_NAME[source] ?? source} ${ref}`,
-  card: (ref: string) => `Answer ${ref} in Paperclip ↗`,
+  label: (source: string, ref: string) => `${sourceAt(source)} ${ref}`,
+  card: (source: string, ref: string) => `Answer ${ref} in ${sourceName(source)} ↗`,
   choices: (options: string[]) => `Choices there: ${options.join(' · ')}`,
 }
+// Whether a person can reply with this code. One the board or a connector made up for a question that has none (`pc:`,
+// `q:`) names nothing to anybody.
+export const canReply = (code: string | null | undefined): boolean => !/^(pc|q):/.test(code ?? '')
 // What a decision is called on screen: its reply code, or for a question card on a Paperclip issue (a code nobody can
 // reply to) the issue it is on.
 export const codeName = (code: string | null | undefined, at?: { source: string; ref: string } | null): string | null =>
-  !code?.startsWith('pc:') ? code ?? null : at ? ANSWER_AT.label(at.source, at.ref) : 'Paperclip'
+  canReply(code) ? code ?? null : at ? ANSWER_AT.label(at.source, at.ref) : code?.startsWith('pc:') ? sourceName(CARRIED) : 'Question'
 export const moreQuestions = (n: number) => `${n} more question${n === 1 ? '' : 's'} on this task`
 // A Hermes ask that names a card, PR or issue: answered here, and Hermes posts the answer there afterwards.
 export const ANSWER_POSTED_TO = { lead: 'Answer is also posted to' }
-const SOURCE_NAME: Record<string, string> = { kanban: 'Kanban card', github: 'GitHub', paperclip: 'Paperclip' }
 // A Needs-you row whose question lives on a card, PR or approval links there.
 export const OPEN_AT_SOURCE = 'Open at the source ↗'
 
@@ -71,6 +77,7 @@ export function viaCopy(via: string | null): string {
   if (!via) return ''
   if (via === 'telegram') return 'via Telegram'
   if (via === 'loopboard') return 'in Loopboard'
+  if (via === 'chat') return 'in a chat'
   return `via ${via}`
 }
 

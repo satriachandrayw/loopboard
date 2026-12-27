@@ -5,6 +5,7 @@ from pathlib import Path
 
 from tests.test_auth import add_token, bearer
 from tests.test_writes import NOW, add_item, mk_epic, mk_project, req, setup
+from tests.screen import as_before
 
 TASK = {"summary": "Ship it", "description": "What it is.", "done_when": "It is live.", "owner": "coder",
         "waiting_on": "agent:coder"}
@@ -84,7 +85,7 @@ async def test_create_task_with_item_links_it(make_app, client_for):
     r = await mk_task(client_for, app, h, epic_key="DEMO-E1", item_id=i, summary="From card")
     assert r.status_code == 201
     v = r.json()
-    assert v["status"] == "in_progress" and v["links_summary"] == {"kanban": {"count": 1, "state": "running"}}
+    assert v["status"] == "in_progress" and as_before(v["links_summary"]) == {"kanban": {"count": 1, "state": "running"}}
     item = await repo.first("select * from items where id=?", (i,))
     assert (item["task_id"], item["filing"]) == (v["id"], "epic")
     assert "item.linked" in await kinds(repo, "item")
@@ -149,7 +150,7 @@ async def test_merge_moves_links_and_aliases_key(make_app, client_for):
     v = r.json()
     assert v["key"] == "DEMO-2" and v["refs"] == ["DEMO-1", "OPS-1"]
     # the review card is still open, so the line leads with it (issue #7); `state` stays the most advanced
-    assert v["links_summary"] == {"kanban": {"count": 2, "state": "done", "states": [
+    assert as_before(v["links_summary"]) == {"kanban": {"count": 2, "state": "done", "states": [
         {"state": "review", "count": 1}, {"state": "done", "count": 1}]}}
     gone = await task_row(repo, "DEMO-1")
     assert (gone["status"], gone["merged_into"]) == ("canceled", v["id"])

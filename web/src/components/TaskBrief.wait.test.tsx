@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import TaskBrief from './TaskBrief'
+import { asServed } from '../test/asServed'
 import type { TaskDetailResponse, TaskLink, TaskWait } from '../types'
 
 // A scheduled wait (#7): Next says when the next check is, and the marker gives way to Waiting instead of
@@ -11,12 +12,12 @@ afterEach(cleanup)
 const NOW = Date.UTC(2026, 11, 16, 15, 35) / 1000
 const H = 3600
 
-const orca = (extra: Partial<TaskLink> = {}): TaskLink => ({
+const orca = (extra: Partial<TaskLink> = {}): TaskLink => asServed({
   id: 1, ref: 'orca:bot#96', source: 'orca', external_id: 'bot#96', title: 'Pilot', url: null,
   status_category: 'in_progress', category: 'in_progress', owner: 'agent:bot', waiting_on: 'source:orca',
   last_activity_at: NOW - 10 * H, merged_at: null, live_at: null, stalled: false,
   next_step: 'VPS unreachable since 09:30 14 Dec', ...extra,
-})
+} as TaskLink)
 
 const task = (wait?: TaskWait, extra: Partial<TaskDetailResponse> = {}) => ({
   key: 'DEMO-150', status: 'in_progress', goal: 'Pilot phase 0.', description: 'Long.', reason: 'In progress',

@@ -198,14 +198,13 @@ def main() -> int:
         check("no record was made twice", created_once())
 
         ask = {"contract": 1, "id": "aside-1", "type": "record.changed", "record": {
-            "id": "q1", "version": 1, "kind": "question", "title": "Which edition?", "state": "todo", "waits_on": "human:owner", "fingerprint": "f",
-            "question": {"text": "Which edition?", "status": "open"}}}
+            "id": "q1", "version": 1, "kind": "context", "title": "Notes", "project": "NOPE", "fingerprint": "f", "context": {"summary": "Not on the board."}}}
         call("POST", GATE + "/messages", keys["desk"], {"messages": [ask]})
 
         def aside():
             _, got = call("GET", BOARD + "/api/ingest/gateway", token)
             return [a for s in got["sources"] if s["name"] == "desk" for a in s["set_aside"]]
-        check("a record the board cannot use is shown with its reason", wait_for(lambda: len(aside()) == 1) and "question" in aside()[0]["reason"], aside())
+        check("a record the board cannot use is shown with its reason", wait_for(lambda: len(aside()) == 1) and "NOPE" in aside()[0]["reason"], aside())
         status, said = call("POST", BOARD + "/api/ingest/gateway/desk/retry", token, {"id": "aside-1"})
         check("Try again goes through both Workers and back", status == 200 and said["state"] == "aside", (status, said))
         status, said = call("POST", BOARD + "/api/ingest/gateway/desk/held", token, {"code": "none", "action": "close"})
@@ -217,6 +216,30 @@ def main() -> int:
         call("POST", GATE + "/messages", keys["desk"], {"messages": [{**ask, "id": "aside-3", "record": {**ask["record"], "id": "q2"}}]})
         check("the same version again stays off the page, another record is shown",
               wait_for(lambda: [a["record"] for a in aside()] == ["q2"]) and "aside-2" not in json.dumps(aside()), aside())
+
+        # Every kind, through both Workers, in an order in which most links come before what they point to.
+        call("POST", BOARD + "/api/projects", token, {"key": "DEMO", "name": "Demo"})
+        kinds = [
+            {"id": "k-question", "kind": "question", "title": "Which cover?", "waits_on": "human:owner", "links": [{"type": "about", "to": "desk:k"}],
+             "question": {"text": "Which cover?", "code": "desk-1", "status": "open", "options": [{"id": "a", "label": "Blue"}, {"id": "b", "label": "Red"}]}},
+            {"id": "k-follow", "kind": "follow_up", "title": "Ask about the index", "waits_on": "agent:desk", "links": [{"type": "about", "to": "desk:k"}]},
+            {"id": "k-change", "kind": "change", "title": "New cover", "state": "review", "waits_on": "human:owner", "addresses": ["desk:k-change"]},
+            {"id": "k-run", "kind": "run", "title": "Draw the cover", "state": "in_progress", "waits_on": "source:desk", "links": [{"type": "worked_by", "to": "desk:k"}]},
+            {"id": "k-request", "kind": "request", "title": "A cover, please", "waits_on": "agent:desk", "addresses": ["desk:k-request"]},
+            {"id": "k-work", "kind": "work", "title": "Make the cover", "project": "DEMO", "own_task": True, "state": "in_progress", "waits_on": "agent:desk",
+             "addresses": ["desk:k"], "links": [{"type": "delivered_by", "to": "desk:k-change"}, {"type": "requested_by", "to": "desk:k-request"}]},
+            {"id": "k-context", "kind": "context", "title": "Notes", "project": "DEMO", "context": {"summary": "A demo."}}]
+        for n, r in enumerate(kinds):
+            more = {} if r["kind"] == "context" else {"state": r.get("state", "todo")}
+            call("POST", GATE + "/messages", keys["desk"], {"messages": [
+                {"contract": 1, "id": f"kind-{n}", "type": "record.changed", "record": {"version": 1, "fingerprint": "f", **r, **more}}]})
+        linked = lambda: [r["external_id"] for r in w.sql("worker", "loopboard", "select i.external_id from items i join tasks t on t.id = i.task_id "  # noqa: E731
+                                                         "where t.key = 'DEMO-1' order by i.external_id")]
+        check("seven kinds: five records on one task", wait_for(lambda: len(linked()) == 5), linked())  # a question has a task of its own
+        _, asked = call("GET", BOARD + "/api/decisions/desk-1", token)
+        check("the question is on that task and is answered at its source", isinstance(asked, dict) and asked["task_key"] == "DEMO-1" and asked["answer_at"], asked)
+        _, notes = call("GET", BOARD + "/api/projects/DEMO/context", token)
+        check("the project has its notes", isinstance(notes, dict) and (notes["context"] or {}).get("summary") == "A demo.", notes)
 
         # The trial of the release plan, as it will run on the live gateway.
         (tmp / "key").write_text("KEY=" + keys["trial"])

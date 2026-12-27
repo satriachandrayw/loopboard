@@ -11,6 +11,7 @@ from pathlib import Path
 from tests.test_auth import access_app, add_token, bearer
 from tests.test_reads import mk_epic, mk_item, mk_task
 from tests.test_runner_queue import key_of, owner
+from tests.screen import as_before
 
 GOLDEN = Path(__file__).resolve().parent / "data" / "bump_off_golden.json"
 NOTE = "Carry on with this task."
@@ -80,4 +81,4 @@ async def test_switched_off_responses_match_main(make_app, client_for):
     if os.environ.get("LOOPBOARD_WRITE_GOLDEN") == "1":
         GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=False) + "\n")
     # byte for byte, key order included
-    assert json.dumps(got, indent=1) + "\n" == GOLDEN.read_text()
+    assert json.dumps(as_before(got), indent=1) + "\n" == GOLDEN.read_text()

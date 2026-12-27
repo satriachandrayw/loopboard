@@ -9,10 +9,11 @@ since, what a person filed, and a delivery that stopped halfway.
 A record of a source that sends no addresses is found by its page (`items.url`), when just one has it.
 """
 import json
+from datetime import UTC, datetime
 
 from . import ask_tasks, kinds
-from .ingest import EVENT, answer_stmts, link_stmts
-from .model import parse_ts
+from .ingest import EVENT, Sent, answer_stmts, ingest_items, link_stmts
+from .model import ItemIn, parse_ts
 from .recompute import recompute_epics
 
 TOGETHER = ("delivered_by", "delivers", "worked_by", "requested_by")  # both on one task
@@ -237,8 +238,31 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
         stmts.append(("update record_answers set used = 1 where id = ?", (a["id"],)))
     for at in range(0, len(stmts), 200):
         await repo.batch(stmts[at:at + 200])
+    n += await _ask(repo, actor=actor, via=via, now=now)
     await recompute_epics(repo, epics - {None}, actor=actor, via=via, now=now)
     return n
+
+
+# A gateway question that came before its place has no item and no task of its own yet, and those are what Needs you lists.
+UNASKED_SQL = ("select d.source, d.external_id, d.reply_code, d.question, d.answer_how, d.answer_url, d.created_at, p.key as project_key "
+               "from decisions d join projects p on p.id = d.project_id where d.answer_url is not null and d.status = 'open' "
+               "and not exists (select 1 from items i where i.source = d.source and i.external_id = d.external_id) order by d.id limit 100")
+
+
+async def _ask(repo, *, actor, via, now) -> int:
+    """Once a link or a person has given such a question its project, it is stored as if it had come after its place."""
+    rows = await repo.query(UNASKED_SQL)
+    for q in rows:
+        at = datetime.fromtimestamp(min(q["created_at"], now), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        it = ItemIn(external_id=q["external_id"], title=q["question"], url=q["answer_url"] or None, status_category="todo", waiting_on="human:owner",
+                    last_activity_at=at, project_key=q["project_key"], question=q["question"], answer_how=q["answer_how"], reply_code=q["reply_code"])
+        await ingest_items(repo, source=q["source"], items=[it], actor=actor, via=via, now=now, sent=Sent(kind="question", stmts=[]))
+        await repo.batch(_follow(q["reply_code"], actor=actor, via=via, now=now))  # into the epic of the task it is about
+    if rows:
+        epics = await repo.query("select distinct epic_id from tasks where epic_id is not null and reply_code in (select value from json_each(?))",
+                                 (json.dumps([q["reply_code"] for q in rows]),))
+        await recompute_epics(repo, {e["epic_id"] for e in epics}, actor=actor, via=via, now=now)
+    return len(rows)
 
 
 def _follow(code, *, actor, via, now) -> list:

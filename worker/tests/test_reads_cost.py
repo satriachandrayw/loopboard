@@ -12,6 +12,7 @@ from tests.fakes.d1 import FakeD1
 from tests.test_auth import add_token, bearer
 from tests.test_reads import NOW, mk_epic, mk_item, mk_task
 from tests.test_reads_decisions import mk_decision, mk_event
+from tests.screen import as_before
 
 GOLDEN = Path(__file__).parent / "data" / "reads_golden.json"
 H = 3600
@@ -202,7 +203,7 @@ async def test_reads_match_the_output_before_the_cost_cut(make_app, client_for):
                 assert ("card" in r) == (r["kind"] == "task")
                 r.pop("card", None)
         # key order too: json.dumps without sort_keys
-        assert json.dumps(out[url]) == json.dumps(golden[url]), url
+        assert json.dumps(as_before(out[url])) == json.dumps(golden[url]), url
 
 
 async def test_golden_seed_exercises_every_rule():

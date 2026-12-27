@@ -1,7 +1,7 @@
 // His answer to a question card, given on the board (loopboard#73): what the form, the "Your answer" panel and the
 // activity say. The reasons are the Worker's (worker/src/loopboard/runner_queue.py HELD, HELD_ANSWER, NOT_SENT,
 // NOT_SENT_ANSWER); a Worker test keeps the lists equal.
-import { PAPERCLIP } from './paperNote'
+import { CARRIED } from './sourceWords'
 import type { ActivityRow, CardForm, Decision, RunnerMessage, TaskMessagesResponse } from './types'
 
 // Why an answer still waits, and what happens next.
@@ -109,9 +109,9 @@ export function answerBody(form: CardForm, side: 'accept' | 'reject' | null, tic
   return answers.length ? { action: 'respond', answers } : null
 }
 
-const isCardAnswer = (m: Pick<RunnerMessage, 'runner' | 'kind'>) => m.runner === PAPERCLIP && m.kind === 'answer'
+const isCardAnswer = (m: Pick<RunnerMessage, 'runner' | 'kind'>) => m.runner === CARRIED && m.kind === 'answer'
 export const isCardAnswerRow = (row: ActivityRow): boolean =>
-  row.type === 'event' && row.message?.kind === 'answer' && row.message.runner === PAPERCLIP
+  row.type === 'event' && row.message?.kind === 'answer' && row.message.runner === CARRIED
 
 // The answers the task page shows a panel for, oldest first: every one still on its way, and the newest. One that was
 // not sent while its question is open again is left out: the question's own card says so, above the buttons.

@@ -5,8 +5,9 @@ import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
 import { ageSince, FLAG_TEXT, NOBODY_TOOK, NOT_STARTED, nowSeconds, onYou } from './format'
 import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
-import { NOTE_MAX_AGE, PAPERCLIP } from './paperNote'
+import { NOTE_MAX_AGE } from './paperNote'
 import { QUEUE } from './runnerQueueCopy'
+import { CARRIED, FALLBACK } from './sourceWords'
 import type { TaskView } from './types'
 
 // Most urgent first. `confirm` is last: only a done task has it, and nothing else applies to one.
@@ -27,17 +28,16 @@ export interface RowSign {
 type SignTask = TaskView & { parked?: boolean }
 
 const OPEN = new Set(['todo', 'in_progress', 'review', 'blocked'])
-const AGENT_SOURCES = ['orca', 'kanban']
 
 // The agent marker the row can know without the task's links (a board view carries `links_summary` only): the
-// heartbeat state, else Running / Not running from its Orca and Kanban links, then a booked scheduled wait.
+// heartbeat state, else Running / Not running from its agent links, then a booked scheduled wait.
 export function rowMarker(t: Pick<SignTask, 'agent_state' | 'links_summary' | 'last_activity_at' | 'wait'>, now: number): Marker | null {
   let m = agentMarker([], t.agent_state, now)
   if (!m) {
-    const agents = AGENT_SOURCES.map((s) => t.links_summary?.[s]).filter(Boolean)
+    const agents = Object.values(t.links_summary ?? {}).filter((l) => l.agent)
     if (agents.length) {
       // links_summary's word for an agent link in progress (worker reads.link_state) is `running`
-      const running = agents.some((l) => l!.state === 'running' || l!.states?.some((s) => s.state === 'running'))
+      const running = agents.some((l) => l.state === 'running' || l.states?.some((s) => s.state === 'running'))
       m = { state: running ? 'running' : 'not_running', agent: null, at: t.last_activity_at }
     }
   }
@@ -96,16 +96,16 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
   if (n) {
     const runner = QUEUE.runner[n.runner] ?? n.runner
     if (n.state === 'not_sent') return { kind: 'note', text: 'Note not sent', look: 'flag-red', title: 'Open the task to see why' }
-    if (n.state === 'queued' && n.runner === PAPERCLIP && now - n.at > NOTE_MAX_AGE) {
+    if (n.state === 'queued' && n.runner === CARRIED && now - n.at > NOTE_MAX_AGE) {
       return { kind: 'note', text: 'Note waited over a day', look: 'marker', tone: 'note-queued', title: 'Open the task to see what became of it' }
     }
     if (n.state === 'queued') {
-      // Hermes holds no card or ask of this task, so the note went to the task itself (issue #77): no runner is named.
-      const unlinked = n.runner === 'hermes' && !t.links_summary?.kanban && !t.links_summary?.['hermes-asks']
+      // Its queue holds no record of this task, so the note went to the task itself (issue #77): no runner is named.
+      const unlinked = n.runner === FALLBACK && !Object.values(t.links_summary ?? {}).some((l) => l.queue === FALLBACK)
       return { kind: 'note', text: unlinked ? 'Note queued' : `Queued for ${runner}`, look: 'marker', tone: 'note-queued', title: 'Nudge: waiting to be delivered' }
     }
     const age = ageSince(n.at, now)
-    if (n.runner === PAPERCLIP) {
+    if (n.runner === CARRIED) {
       return { kind: 'note', text: `Sent to ${agent ?? runner}${age ? ` · ${age}` : ''}`, look: 'marker', tone: 'note-delivered',
         title: 'Note: posted in Paperclip, waiting for a reply' }
     }

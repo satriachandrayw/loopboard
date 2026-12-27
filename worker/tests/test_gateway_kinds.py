@@ -4,12 +4,13 @@ import json
 import httpx
 import pytest
 
-from loopboard import record_links
+from loopboard import gateway, record_links
 from loopboard.app import build_app
 from loopboard.auth import hash_token
 from loopboard.ingest import ingest_items
 from loopboard.model import ItemIn
 from tests.test_gateway import NOW, changed, one, take
+from tests.test_reads import mk_epic
 
 WEB = "https://desk.example"
 
@@ -19,6 +20,13 @@ async def board(repo):
     for key in ("DEMO", "SHOP"):
         await repo.execute("insert into projects(key, name, created_at) values (?, ?, 1)", (key, key))
     return repo
+
+
+@pytest.fixture(autouse=True)
+def links_never_fail(capsys):
+    """A fault in the links is only written to the log, so a test would not see it."""
+    yield
+    assert '"level": "error"' not in capsys.readouterr().out
 
 
 async def send(repo, *messages, **kw):
@@ -172,7 +180,7 @@ async def test_a_question_becomes_a_decision_on_the_task_it_is_about(board):
         ("DEMO-1", "open", ["Yes", "No: wait a week"], "No: wait a week", "Because.", 1, "Press a button")
     page = await get(board, "/api/decisions/K-1")
     assert page["asked_in"] == {"kind": "chat", "name": "Front desk"}
-    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1"} and page["answer_posted_to"] is None
+    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1", "page": True} and page["answer_posted_to"] is None
     rows = (await get(board, "/api/needs-you"))
     assert [r["reply_code"] for r in rows] == ["K-1"]
 
@@ -184,6 +192,30 @@ async def test_a_question_before_the_thing_it_is_about(board):
     assert [x["reply_code"] for x in (await get(board, "/api/decisions?unsorted=1"))["decisions"]] == ["K-1"]
     await send(board, work(2, addresses=["desk:W"]))
     assert (await decision(board))["task_key"] == "DEMO-1"
+
+
+@pytest.mark.parametrize("first", ["question", "work"])
+async def test_needs_you_asks_the_same_whichever_comes_first(board, first):
+    await mk_epic(board)
+    q, t = question(1, links=[link("about", "desk:W")], options=[{"id": "a", "label": "Yes"}]), work(2, addresses=["desk:W"], epic="DEMO-E1")
+    if first == "question":
+        await send(board, q, t)
+    else:
+        q["seq"], t["seq"] = 2, 1
+        await send(board, t, q)
+    [row] = await get(board, "/api/needs-you")
+    assert (row["reply_code"], row["project_key"], row["ask_kind"], row["card"]["key"]) == ("K-1", "DEMO", "decide", await task_of(board, "W-1"))
+    assert (await decision(board))["task_key"] == await task_of(board, "W-1") and \
+        await board.query("select e.key from tasks t left join epics e on e.id = t.epic_id") == [{"key": "DEMO-E1"}] * 2
+
+
+async def test_a_question_that_a_person_files_is_asked_in_needs_you(board):
+    await send(board, question(1), work(2))
+    assert await get(board, "/api/needs-you") == []
+    await board.execute("update decisions set project_id = 1, link_how = 'project'")
+    assert await record_links.settle(board, actor="cron", via="cron", now=NOW) == 1
+    assert [r["reply_code"] for r in await get(board, "/api/needs-you")] == ["K-1"]
+    assert await record_links.settle(board, actor="cron", via="cron", now=NOW) == 0
 
 
 async def test_a_question_finds_its_task_by_where_it_was_asked(board):
@@ -320,3 +352,27 @@ async def test_the_change_and_the_sign_of_life_follow_the_same_rule(board):
     await send(board, work(3))
     r = await one(board, "W-1")
     assert not any(r[k] for k in ("beat_at", "beat_note", "beat_idle", "merged_at", "branch", "change_scope"))
+
+
+# --- the commands a source declared ---
+
+async def test_the_task_page_hears_what_the_source_declared(board):
+    async def page():
+        return await get(board, "/api/tasks/DEMO-1/messages")
+
+    await send(board, work(1))
+    assert (await page())["declared"] == [], "a gateway that does not say it yet"
+    body = {"source": "desk", "commands": ["validate", "note"], "messages": [work(2)]}
+    assert (await gateway.take_in(board, body, now=NOW))["results"][0]["result"] == "applied"
+    q = await page()
+    assert (q["tracked_only"], q["runner"], q["declared"], q["source"], q["source_url"]) == (True, None, ["note", "validate"], "desk", f"{WEB}/W-1")
+    await gateway.take_in(board, {**body, "commands": [], "messages": [work(3)]}, now=NOW)
+    assert (await page())["declared"] == []
+
+
+async def test_work_of_todays_sources_says_nothing_about_it(board):
+    await board.execute("insert into source_commands values ('orca', '[]'), ('paperclip', '[]')")
+    await ours(board, "bot#7", "orca", own_task=True)
+    await ours(board, "OPS-1", "paperclip", own_task=True)
+    for key in ("DEMO-1", "DEMO-2"):
+        assert "declared" not in await get(board, f"/api/tasks/{key}/messages")

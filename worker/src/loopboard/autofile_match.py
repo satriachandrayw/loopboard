@@ -181,7 +181,7 @@ def linked_items(items) -> dict[int, list]:
     """task id -> its linked items that count as its text (not ignored, not asks)."""
     by_task: dict[int, list] = defaultdict(list)
     for i in items:
-        if i.get("task_id") and i.get("filing") != "ignored" and not kinds.is_(i, "question"):
+        if i.get("task_id") and i.get("filing") != "ignored" and kinds.filed_by_text(i):
             by_task[i["task_id"]].append(i)
     return by_task
 
@@ -200,7 +200,7 @@ def corpus(tasks, items) -> dict[int, Idf]:
 def item_candidate(i) -> bool:
     """An item the matcher looks at: unfiled, with a project, not canceled, not an ask."""
     return (i["filing"] == "unfiled" and i.get("project_id") is not None and i["status_category"] != "canceled"
-            and not kinds.is_(i, "question"))
+            and kinds.filed_by_text(i))
 
 
 def task_candidate(t, links) -> bool:

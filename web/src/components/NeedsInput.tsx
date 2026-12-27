@@ -1,19 +1,11 @@
 import { taskHref } from '../format'
+import { answerPlace, changePage } from '../sourceWords'
 import type { NeedsInputAsk } from '../types'
-
-const SOURCE_NAME: Record<string, string> = { orca: 'Orca', kanban: 'Kanban card', paperclip: 'Paperclip', 'github-issues': 'issue', github: 'PR' }
 
 // `owner/app#238` -> `app#238`.
 const shortRef = (ref: string) => {
-  const [repo, n] = [ref.slice(0, ref.lastIndexOf('#')), ref.slice(ref.lastIndexOf('#') + 1)]
-  return `${repo.split('/').pop()}#${n}`
-}
-
-function prUrl(a: NeedsInputAsk): string | null {
-  if (a.url) return a.url
-  const ref = a.ref ?? ''
   const at = ref.lastIndexOf('#')
-  return at > 0 && ref.slice(0, at).includes('/') ? `https://github.com/${ref.slice(0, at)}/pull/${ref.slice(at + 1)}` : null
+  return at > 0 ? `${ref.slice(0, at).split('/').pop()}#${ref.slice(at + 1)}` : ref
 }
 
 const external = (href: string, text: string) => <a className="ni-where" href={href} target="_blank" rel="noreferrer">{text}</a>
@@ -27,11 +19,11 @@ function Where({ ask, here }: { ask: NeedsInputAsk; here: boolean }) {
     return <button type="button" className="ni-where" onClick={jump}>Answer in the box above</button>
   }
   if (ask.kind === 'pr') {
-    const href = prUrl(ask)
+    const href = ask.url ?? changePage(ask.source, ask.ref ?? '')
     const text = `Review ${ask.ref ? shortRef(ask.ref) : 'the PR'}`
     return href ? external(href, text) : <span className="ni-where">{text}</span>
   }
-  const text = `Answer in ${SOURCE_NAME[ask.source ?? ''] ?? ask.source ?? 'its source'}${ask.ref ? ` · ${ask.ref}` : ''}`
+  const text = `Answer in ${answerPlace(ask.source)}${ask.ref ? ` · ${ask.ref}` : ''}`
   return ask.url ? external(ask.url, text) : <span className="ni-where">{text}</span>
 }
 

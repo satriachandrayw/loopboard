@@ -13,6 +13,13 @@ create index decisions_at_source on decisions(source, external_id) where answer_
 -- The record a project's notes came from.
 alter table project_contexts add column record text;
 
+-- The commands each gateway source declared (docs/contract.md, Address, key and requests), a JSON list. The task page shows
+-- an action about its work only when it is in here.
+create table source_commands (
+  source text primary key,
+  commands text not null
+);
+
 -- The addresses a record answers to. The oldest row of an address owns it; when that goes, the next one does.
 create table record_addresses (
   id integer primary key autoincrement,

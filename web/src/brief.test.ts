@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest'
 import { BEAT_FRESH_SECONDS, agentMarker, beatAge, beatWords, lastOf, nextOf, nowOf, prBar, prTag, shortTime, stageWord, whatOf } from './brief'
+import { asServed } from './test/asServed'
 import type { ActivityRow, TaskDetailResponse, TaskLink } from './types'
 
-const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => ({
+const link = (id: number, source: string, extra: Partial<TaskLink> = {}): TaskLink => asServed({
   id, ref: `${source}:${id}`, source, external_id: `acme/app#${id}`, title: `Link ${id}`, url: null, status_category: 'review',
   category: 'review', owner: null, waiting_on: null, last_activity_at: 100, merged_at: null, live_at: null, stalled: false,
   next_step: null, ...extra,
-})
+} as TaskLink)
 
 const task = (extra: Partial<TaskDetailResponse> = {}) => ({
   goal: null, description: 'What it is.', reason: 'In progress: a linked item is running', waiting_on: null, flags: [],
@@ -140,7 +141,7 @@ it('test_last_uses_activity_wording', () => {
     payload: { from: 'todo', to: 'review' } } as ActivityRow
   expect(lastOf(status, 1, 1)).toEqual({ at: 300, text: 'Status: todo → review', plain: false })
   const item = { type: 'event', id: 4, at: 400, actor: 'github-sync-1', via: 'ingest', kind: 'item.updated',
-    payload: { merged_at: { from: null, to: 400 } }, item: { source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } } as ActivityRow
+    payload: { merged_at: { from: null, to: 400 } }, item: { kind: 'change', source: 'github', title: 'Reader v2', url: null, external_id: 'acme/app#5' } } as ActivityRow
   // The same one-line wording as the activity rows.
   expect(lastOf(item, 1)!.text).toBe('PR #5 merged · Reader v2')
   expect(lastOf(item, 1, 2)!.text).toBe('PR acme/app#5 merged · Reader v2')
@@ -153,7 +154,7 @@ it('test_last_says_plainly_when_nothing_moved', () => {
   const now = Date.UTC(2026, 11, 15, 10, 0) / 1000  // 15 Dec, 17:00 WIB
   const day = 86400
   const opened = (at: number) => ({ type: 'event', id: 5, at, actor: 'github-issues-sync-1', via: 'ingest', kind: 'item.created',
-    payload: {}, item: { source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } }) as ActivityRow
+    payload: {}, item: { kind: 'request', source: 'github-issues', title: 'Cards get text', url: null, external_id: 'o/r#8' } }) as ActivityRow
   expect(lastOf(opened(now - 3 * day - 600), 1, 1, undefined, now)).toEqual(
     { at: now - 3 * day - 600, text: 'No progress since it opened, 3 days ago', plain: true })
   expect(lastOf(opened(now - day), 1, 1, undefined, now)!.text).toBe('No progress since it opened, 1 day ago')

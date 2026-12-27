@@ -132,6 +132,8 @@ async def listing(repo, *, now: int, ask=None) -> list[dict]:
         "and instr(',' || replace(scopes, ' ', '') || ',', ',ingest,') > 0 group by source")}
     rows = {r["source"]: r for r in await repo.query(f"select {', '.join(_COLUMNS)}, gateway_on from source_runs")}
     await _switches(repo, rows, ask)
+    notes = {r["source"] for r in await repo.query("select distinct source from project_contexts c "
+                                                    "where not exists (select 1 from items i where i.source = c.source)")}
     out = []
     for name in sorted({*rows, *(n for n, live in keys.items() if live)}):
         r = rows.get(name)
@@ -142,5 +144,5 @@ async def listing(repo, *, now: int, ask=None) -> list[dict]:
                     "last_heard_at": r["last_heard_at"], "last_good_at": r["last_good_at"],
                     "last_run": r["outcome"], "reason": r["reason"], "records": r["records"],
                     "skipped_total": r["skipped_total"], "skipped": json.loads(r["skipped"]) if r["skipped"] else [],
-                    "every_minutes": r["every_minutes"]})
+                    "every_minutes": r["every_minutes"], **({"notes_only": True} if name in notes else {})})
     return out

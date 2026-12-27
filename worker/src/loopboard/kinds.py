@@ -37,6 +37,8 @@ class Source:
     posted_to: bool = False
     # The ids of its records are the keys people name them by, such as `OPS-1`.
     ids_are_keys: bool = False
+    # The filing rule may look for the task of a question of it by its text (autofile_match.py).
+    filed_by_text: bool = False
     # How a decision found through a record of it says so (`decisions.link_how`).
     link_how: str = "tracker_key"
     # Words for the screen: its name, one record of it, the source as a place, and a wait nobody described.
@@ -55,7 +57,7 @@ TODAY = {
                    place="Orca"),
     "paperclip": Source("work", shows_life=False, takes=MESSAGES, queue="paperclip", cards_on_record=True, ids_are_keys=True, name="Paperclip"),
     "hermes-asks": Source("question", takes=ALL_COMMANDS, queue="hermes"),
-    "asks": Source("question"),
+    "asks": Source("question", filed_by_text=True),
     "hermes-threads": Source("follow_up"),
 }
 GATEWAY = Source()
@@ -77,6 +79,9 @@ ON_BOARD, IN_CHAT = "loopboard", "telegram"  # `decisions.answered_via`
 _SITES = {"github": ("github", "github-issues")}
 
 
+ONE_KIND = {n: s.kind for n, s in TODAY.items() if not s.one_request}
+
+
 def source(name: str) -> Source:
     return TODAY.get(name, GATEWAY)
 
@@ -89,8 +94,11 @@ def kind(i: dict) -> str:
     """The kind of a stored item, or of any row with its `source`, `external_id` and `record_kind`."""
     if own := i.get("record_kind"):
         return own
-    s = of(i)
+    name = i.get("source")
+    if name in ONE_KIND:  # asked tens of thousands of times for one board
+        return ONE_KIND[name]
     # One agent's session of an item (`<item>/<session>`).
+    s = source(name)
     return "run" if s.one_request and "/" in str(i.get("external_id")) else s.kind
 
 
@@ -133,6 +141,28 @@ def reviewed_here(i: dict) -> bool:
     return kind(i) == "change" and "merge" in of(i).takes
 
 
+def filed_by_text(i: dict) -> bool:
+    """Whether the filing rule may read it: not a question, unless its source leaves that to the rule."""
+    return kind(i) not in ("question", "context") or not i.get("record_kind") and of(i).filed_by_text
+
+
+def for_screen(i: dict) -> dict:
+    """What the screens ask about a record: its `kind`; `agent`, when it shows whether an agent works; `acts`, when the
+    task page asks what may be sent about it."""
+    k, s = kind(i), of(i)
+    out = {"kind": k}
+    if k in WORKING and s.shows_life:
+        out["agent"] = True
+    if k in WORKING or s.takes:
+        out["acts"] = True
+    return out
+
+
+def summary_key(i: dict) -> str:
+    """The records counted together on a card: a source of today by its name, one on the gateway by its kind as well."""
+    return f"{i['source']} {i['record_kind']}" if i.get("record_kind") else i["source"]
+
+
 def queue_target(i: dict) -> str | None:
     """The queue's own name for the record it acts on; None when no queue owns it."""
     if queue(i) is None:
@@ -149,8 +179,13 @@ def number(i: dict) -> str:
 
 
 def noun(i: dict) -> str:
-    """What one record of the source is called."""
-    return of(i).item or f"{i['source']} item"
+    """What one record of the source is called: `Desk item`, `Desk request`."""
+    if known := of(i).item:
+        return known
+    if not i.get("record_kind"):
+        return f"{i['source']} item"
+    s = i["source"].replace("-", " ").replace("_", " ")
+    return f"{s[:1].upper()}{s[1:]} {'item' if i['record_kind'] == 'work' else i['record_kind'].replace('_', '-')}"
 
 
 def place(name: str) -> str:
@@ -218,6 +253,17 @@ def sql_own(a: str, *kinds: str) -> str:
 def sql_is(a: str, *kinds: str) -> str:
     """Whether the item `a` is of one of these kinds (`run` is asked together with `work`)."""
     return f"({sql_own(a, *kinds)} or {a}.record_kind is null and {sql_today(a, *kinds)})"
+
+
+def sql_halves(select: str, a: str, *kinds: str) -> str:
+    """`select ... from items <a> ...` over all records of these kinds: each half uses its own index, `sql_is` uses none."""
+    return (f"{select} where {sql_today(a, *kinds)} and {a}.record_kind is null "
+            f"union {select} where {a}.record_kind in ({_list(kinds)})")
+
+
+def sql_filed_by_text(a: str) -> str:
+    asked = [n for n in _names("question", "context") if not TODAY[n].filed_by_text]
+    return f"(coalesce({a}.record_kind, '') not in ('question', 'context') and ({a}.record_kind is not null or {a}.source not in ({_list(asked)})))"
 
 
 def sql_not(a: str, *kinds: str) -> str:

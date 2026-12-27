@@ -319,6 +319,13 @@ Scope `write`. Decide on a held listing: `{"code", "action": "close|keep"}`. `co
 
 ## Reads (scope `read`)
 
+### Kinds
+
+The board's rules ask what kind of record something is, never which source it came from ([rules-by-kind.md](rules-by-kind.md)).
+A link, the item of an activity row and each part of `links_summary` say it: `kind` (`work`, `run`, `change`, `request`,
+`question`, `follow_up`, `context`; [contract.md](contract.md)), `agent: true` when its source shows whether an agent works, and
+`acts: true` when the task page asks what may be sent about it. `queue` in `links_summary` is the queue its agent reads.
+
 ### GET /api/health
 
 `{"ok": true, "principal": "<name>", "answer_enabled": <bool>, "obsidian_vault": "<name>", "obsidian_prefix": "<folder>"}`.
@@ -347,7 +354,7 @@ List of `{id, key, name, created_at}`. 200.
 worked out at this read. A source that reports through the [gateway](gateway.md) is `off` while it is switched off there; the board
 asks at this read, for at most 2 seconds, and without an answer goes on with what it last knew. One that has reported also has `last_heard_at`, `last_good_at` (null when it never had a good run),
 `last_run` (the last outcome), `reason` (of a failed last run, else null), `records`, `skipped_total`, `skipped`
-(`[{id, reason}]`, at most 50) and `every_minutes`. 200.
+(`[{id, reason}]`, at most 50) and `every_minutes`. `notes_only` is true for a source that sends project notes and no work. 200.
 
 ### GET /api/board
 
@@ -580,7 +587,8 @@ nothing to answer, or merged-not-live work that waits for its project's Release 
 an epic or without a goal; the default views (Tasks board, epic page) keep such tasks behind one
 "Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
 task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
-(epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links to `{count, state}` with the
+(epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links (one on the gateway: `<source> <kind>`)
+to `{count, state, kind}`, plus `agent`, `acts`, `queue` and (one on the gateway) `source` (see [kinds](#kinds)), with the
 most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). A source whose links are in more than one state also
 carries `states`: `[{state, count}]`, each state once, open ones first (`needs_you, running, waiting, review, open,
 blocked, todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1
@@ -1042,7 +1050,8 @@ that the answer reached the agent that asked (see
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`
 is `{source, ref, url}` for a decision owned by its target, where it is answered: a `kanban:`, `paperclip:` or
 `github:` target of a decision that system's own connector sent (source `kanban`, `paperclip`, or `github` /
-`github-issues`); `url` is the linked item's URL, for GitHub the public issue URL when no item is linked, else null.
+`github-issues`), or a question of a source on the gateway; `page` is true when `url` opens the question itself;
+`url` is the linked item's URL, for GitHub the public issue URL when no item is linked, else null.
 It is null for a `thread` target and for any target its source does not own, such as a Hermes ask (source
 `hermes-asks`) registered with `on_answer`: that target only says where Hermes posts the answer after delivery,
 and the asking agent still gets the answer from Loopboard. `answer_posted_to` names such a target in the same
@@ -1582,7 +1591,8 @@ Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_ur
 "messages"}`. `review` is `{"pr", "url", "runner", "target", "relay"}` when the task offers review actions (see
 [Runner queue](#runner-queue)), else null.
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
-link) for a Paperclip task. `can_send` says whether this caller may queue (a human: an Access session or a
+link, `source` its name) for a task whose source the board only follows. Work of a source on the gateway adds `declared`, the commands that source said it
+accepts; none can be sent yet. `can_send` says whether this caller may queue (a human: an Access session or a
 `human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
 While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
 - an open task with no runner record that waits on a mapped agent: `runner` `hermes`, `target` `task:<KEY>`, plus

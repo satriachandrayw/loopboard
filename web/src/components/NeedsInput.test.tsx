@@ -75,3 +75,8 @@ it('test_nothing_renders_without_asks', () => {
   const { container } = render(<NeedsInput asks={[]} />)
   expect(container.innerHTML).toBe('')
 })
+
+it('test_a_change_whose_id_has_no_number_sign_keeps_its_id', () => {
+  render(<NeedsInput asks={[{ ...PR, source: 'desk', ref: 'C-7', url: 'https://desk.example/c/7' }]} />)
+  expect(screen.getByRole('link', { name: 'Review C-7' }).getAttribute('href')).toBe('https://desk.example/c/7')
+})

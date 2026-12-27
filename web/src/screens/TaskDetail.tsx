@@ -28,7 +28,7 @@ import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
 import { newestNote } from '../paperNote'
 import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
-import { QUEUE, QUEUE_SOURCES } from '../runnerQueueCopy'
+import { QUEUE } from '../runnerQueueCopy'
 import { taskActions } from '../taskActions'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
@@ -83,7 +83,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // then shows disabled with why.
   const confirmWait = !!data && data.status !== 'canceled' && data.flags.includes('awaiting_confirmation')
   const bumpOn = useBumpOn(agentTask || confirmWait)
-  const queue = useQueue(taskKey, !!data && (data.links.some((l) => QUEUE_SOURCES.has(l.source)) || bumpOn))
+  const queue = useQueue(taskKey, !!data && (data.links.some((l) => l.acts) || bumpOn))
   // The nudge (slice 3) shows only while the Worker switch is on; it is read only for a session that may send.
   const nudgeOn = useNudgeOn(!!queue.q?.can_send)
   // The actions show once what they depend on has answered: the switches and the queue.
@@ -237,9 +237,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               } />
             )}
             {decisionAsks?.map((a, i) => (
-              // Beside the Needs you list the row answers the first; a second Paperclip card has no row of its own, so it
+              // Beside the Needs you list the row answers the first; a second question answered at its source has no row of its own, so it
               // brings its choices and link here.
-              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.source === 'paperclip')}
+              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.page)}
                 compact={!wide && !embedded} title={askTitle(a, i, decisionAsks.length)}
                 onAnswered={() => {
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))

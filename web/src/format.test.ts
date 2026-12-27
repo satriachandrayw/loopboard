@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { linksText } from './format'
+import { linksText as text } from './format'
+import { asServed } from './test/asServed'
+import type { LinkSummary } from './types'
+
+const linksText = (links_summary: Record<string, Pick<LinkSummary, 'count' | 'state' | 'states'>>) =>
+  text(asServed({ links_summary }).links_summary as Record<string, LinkSummary>)
 
 describe('linksText', () => {
   it('names Orca links', () => {
@@ -58,6 +63,6 @@ describe('linksText', () => {
 
   it('keeps other sources', () => {
     expect(linksText({ github: { count: 1, state: 'merged' }, other: { count: 3, state: 'open' } }))
-      .toBe('3 other open · ⑂ 1 PR merged')
+      .toBe('◎ 3 Other items open · ⑂ 1 PR merged')
   })
 })

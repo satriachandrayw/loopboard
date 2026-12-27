@@ -93,11 +93,11 @@ def own_code(source: str, record: str) -> str:
 
 
 def decision(r: dict, q: dict) -> DecisionIn:
-    words = {o["id"]: f"{o['label']}: {o['note']}" if o.get("note") else o["label"] for o in q.get("options") or ()}
+    words = {o["id"]: (f"{o['label']}: {o['note']}" if o.get("note") else o["label"]).strip()[:OPTION_MAX].strip() for o in q.get("options") or ()}
     at = {k: parse_ts(q[k]) if q.get(k) else None for k in ("asked_at", "answered_at", "closed_at")}
     place = q.get("asked_in")
     return DecisionIn(
-        task=r.get("task") or r.get("epic"), options=list(words.values()), pick=(words.get(q.get("pick")) or "").strip()[:OPTION_MAX] or None,
+        task=r.get("task") or r.get("epic"), options=list(words.values()), pick=words.get(q.get("pick")),
         status=q["status"], answer=q.get("answer"), answered_by=q.get("answered_by"), answered_via=kinds.stored_via(q.get("answered_via")),
         answered_at=at["answered_at"], created_at=at["asked_at"], closed_at=at["closed_at"], outcome_evidence=q.get("outcome"),
         context=q.get("details"), context_source=q.get("details_from"), context_drafted=bool(q.get("details_drafted")),
@@ -187,10 +187,18 @@ async def _use(repo, source: str, m: dict, was: int, now: int) -> None:
         raise Refused(f"the board does not know the message `{m['type']}`")
 
 
+async def _declared(repo, source: str, commands: list | None) -> None:
+    """Keep what the source declared it accepts. A gateway that does not say it yet changes nothing."""
+    if commands is not None:
+        await repo.execute("insert into source_commands(source, commands) values (?, ?) on conflict(source) do update set "
+                           "commands = excluded.commands where commands != excluded.commands", (source, json.dumps(sorted(commands))))
+
+
 async def take_in(repo, body: dict, *, now: int) -> dict:
     """Use each message by itself, in order. `applied`: the board has it. `already`: it had it, or something newer.
     `refused`: it can never use it as it is. `failed`: something went wrong, so it is worth another try."""
     source, results = body["source"], []
+    await _declared(repo, source, body.get("commands"))
     single = {m["id"]: m["record"]["id"] if "record" in m else "" for m in body["messages"] if m["type"] != "listing"}
     seqs = await _seq(repo, source, sorted(set(single.values())))
     for m in body["messages"]:

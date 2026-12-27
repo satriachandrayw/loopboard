@@ -1,4 +1,5 @@
 """Every row of the failure table in docs/gateway.md, forced. After each: nothing lost, nothing applied twice."""
+import json
 import sqlite3
 
 import pytest
@@ -70,11 +71,11 @@ async def test_board_down_for_a_while(world):
 
 
 async def test_one_record_the_board_cannot_use(world):
-    got = await world.send(world.record("T-1"), world.record("T-2", kind="question", question={"text": "Which?", "status": "open"}), world.record("T-3"))
+    got = await world.send(world.record("T-1"), world.record("T-2", kind="context", project="NOPE", context={"summary": "x"}), world.record("T-3"))
     assert [r["status"] for r in got] == ["accepted"] * 3
     assert world.items().keys() == {"T-1", "T-3"}, "the others go through"
     [aside] = world.gdb.rows("select reason, aside_by, tries from messages where state = 'aside'")
-    assert "question" in aside["reason"] and aside["aside_by"] == "board" and aside["tries"] == 1, "no use in trying again"
+    assert "NOPE" in aside["reason"] and aside["aside_by"] == "board" and aside["tries"] == 1, "no use in trying again"
 
 
 async def test_a_record_the_gateway_cannot_use(world):
@@ -250,3 +251,9 @@ async def test_the_minute_check_cleans_at_night(world):
     world.skew += (18 * 60 * MINUTE - world.clock()) % DAY
     await world.minute(ahead=0)
     assert world.states() == {}
+
+
+async def test_the_board_hears_what_the_source_declared(world):
+    await world.send(world.record())
+    [r] = world.bdb.rows("select commands from source_commands where source = 'desk'")
+    assert json.loads(r["commands"]) == sorted(json.loads(world.gdb.rows("select commands from sources where source = 'desk'")[0]["commands"]))

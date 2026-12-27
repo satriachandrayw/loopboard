@@ -33,7 +33,7 @@ export const nothingToRelease = (l: { change_scope?: string | null }) =>
 // Merge, Close or Send back still with the agent (loopboard#57); an open PR one is about reads `Merge sent` (neutral)
 // in place of "Your review", whatever was asked since: the question shows on the Merge panel, not on the PR.
 export function prTag(l: TaskLink, sent: TaskPending[] = []): PrTag | null {
-  if (l.source !== 'github' || l.category === 'canceled') return null
+  if (l.kind !== 'change' || l.category === 'canceled') return null
   if (l.merged_at && l.live_at) return { word: nothingToRelease(l) ? 'Merged, nothing to release' : 'Live', tone: 'live' }
   if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
   const p = sent.find((s) => s.pr === l.ref)
@@ -70,13 +70,12 @@ export function whatOf(t: Pick<TaskDetailResponse, 'goal' | 'description'>): str
   return d && !STUB.test(d) ? d : null
 }
 
-const AGENT_SOURCES = new Set(['orca', 'kanban'])
 const CLOSED = new Set(['done', 'canceled'])
 const newestFirst = (a: TaskLink, b: TaskLink) => b.last_activity_at - a.last_activity_at
-const isAgentLink = (l: TaskLink) => AGENT_SOURCES.has(l.source)
+const isAgentLink = (l: TaskLink) => !!l.agent
 const isOpen = (l: TaskLink) => !CLOSED.has(l.category) && !l.live_at
 
-// The agent's own words for now: the newest open Orca or Kanban link's next step, else the derived reason.
+// The agent's own words for now: the newest open agent link's next step, else the derived reason.
 export function nowOf(t: Pick<TaskDetailResponse, 'reason'>, links: TaskLink[]): string {
   const own = links.filter((l) => isAgentLink(l) && isOpen(l) && l.next_step?.trim()).sort(newestFirst)[0]
   return own ? own.next_step!.trim() : t.reason
@@ -196,7 +195,7 @@ const agentOf = (l: TaskLink): string | null => {
 }
 
 // The Worker's heartbeat state when the task's agent links carry a beat (a working beat that ages past the threshold
-// on a page left open reads quiet); without it, the links-only rule: Running when an Orca or Kanban link is in
+// on a page left open reads quiet); without it, the links-only rule: Running when an agent link is in
 // progress, Not running when such links exist but none runs, null when the task has none.
 export function agentMarker(links: TaskLink[], state?: AgentState | null, now = nowSeconds()): Marker | null {
   if (state) {

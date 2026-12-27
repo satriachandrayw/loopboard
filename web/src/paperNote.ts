@@ -1,9 +1,9 @@
 // A note to a Paperclip issue (loopboard#72): what the box, the "Your note" panel and the activity say about it. The
 // reasons are the Worker's (worker/src/loopboard/runner_queue.py HELD, NOT_SENT); a Worker test keeps the lists equal.
 import { personName } from './activity'
+import { CARRIED } from './sourceWords'
 import type { NoteRoute, RunnerMessage, TaskMessagesResponse } from './types'
 
-export const PAPERCLIP = 'paperclip'
 // A note that waited longer is never sent.
 export const NOTE_MAX_AGE = 24 * 3600
 
@@ -59,10 +59,10 @@ export const paperHint = (n: NoteRoute, last: RunnerMessage | null = null): stri
 
 // The task's newest note to Paperclip.
 export const newestNote = (q: Pick<TaskMessagesResponse, 'messages'> | null): RunnerMessage | null =>
-  (q?.messages ?? []).filter((m) => m.runner === PAPERCLIP && m.kind === 'comment').reduce<RunnerMessage | null>(
+  (q?.messages ?? []).filter((m) => m.runner === CARRIED && m.kind === 'comment').reduce<RunnerMessage | null>(
     (a, m) => (!a || m.id > a.id ? m : a), null)
 
 export const notSent = (reason: string | null | undefined): string => NOT_SENT[reason ?? ''] ?? 'It could not be sent.'
 export const notSentShort = (reason: unknown): string | null => (typeof reason === 'string' ? SHORT[reason] ?? null : null)
 export const helpsAtIssue = (reason: string | null | undefined): boolean => AT_ISSUE.has(reason ?? '')
-export const issueRef = (target: string): string => target.replace(/^paperclip:/, '')
+export const issueRef = (target: string): string => target.replace(`${CARRIED}:`, '')
