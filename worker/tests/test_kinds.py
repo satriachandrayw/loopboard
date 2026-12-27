@@ -57,3 +57,8 @@ async def test_the_sql_says_the_same_as_the_code(repo):
         assert is_ == {i["id"] for i in items if kinds.is_(i, *asked)}
         not_ = {r["id"] for r in await repo.query(f"select i.id from items i where {kinds.sql_not('i', *asked)}")}
         assert not_ == {i["id"] for i in items} - is_
+
+
+async def test_a_new_column_of_items_is_read_with_a_task_or_left_out_on_purpose(repo):
+    from loopboard.reads import LINK_COLUMNS, UNREAD
+    assert sorted(r["name"] for r in await repo.query("select name from pragma_table_info('items')")) == sorted(LINK_COLUMNS + UNREAD)

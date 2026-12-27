@@ -135,7 +135,14 @@ NAMED_AT_SQL = (
     f"and {kinds.sql_not('w', 'request', 'question', 'follow_up')} and w.filing != 'ignored' and w.status_category != 'canceled' "
     f"and case when {kinds.sql_is('w', 'change')} then {_repo_of('w')} = {_repo_of('i')} "
     f"else not ({_twin(kinds.sql_today('o', 'request'))} or {_twin(kinds.sql_own('o', 'request'))}) end) end as named_at")
-LINKS_SQL = f"select i.*, {NAMED_AT_SQL} from items i join tasks t on t.id = i.task_id"
+# Every column of an item but UNREAD, which no read of a task uses: its source's whole text above all, sent with every board.
+# Whether there is a text is all that is asked (`has_text`, text_source_item).
+UNREAD = ("body", "done_means", "issue_ref", "catch_all")
+LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing", "title", "url", "status_category", "raw_status", "owner", "waiting_on",
+                "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
+                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "record_kind")
+HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
+LINKS_SQL = f"select {', '.join('i.' + c for c in LINK_COLUMNS)}, {HAS_TEXT_SQL}, {NAMED_AT_SQL} from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
 _LIVE_LINK = "l.task_id = t.id and l.filing != 'ignored' and l.status_category != 'canceled'"
@@ -1555,7 +1562,7 @@ def text_source_item(t: dict, items: list[dict]) -> dict | None:
     origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
     if origin is None or not kinds.is_(origin, "change"):
         return origin
-    issues = sorted((i for i in items if kinds.is_(i, "request") and (i.get("body") or "").strip()),
+    issues = sorted((i for i in items if kinds.is_(i, "request") and i["has_text"]),
                     key=lambda i: i["id"])
     return issues[0] if issues else origin
 
