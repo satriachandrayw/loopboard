@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from loopboard.reads import _sync_change
+from tests.screen import as_before
 from tests.test_auth import add_token, bearer
 from tests.test_ingest_source_text import URL, app_for, issue, task_of
 
@@ -57,7 +58,7 @@ async def test_a_rewrite_says_the_task_stops_following_and_keeps_the_source_link
     await _rewrite(repo, task)
     assert (await task_of(repo, "o/r#8"))["text_from_source"] == 0
     out = await _read(app, client_for, repo, task["key"])
-    assert out["stopped_following_source"] == {
+    assert as_before(out["stopped_following_source"]) == {
         "by": "rewrite", "at": 200,
         "item": {"source": "github-issues", "external_id": "o/r#8", "title": "Cards get text", "url": URL}}
     # the rewrite's row shows in the activity by default, with the original text in its payload

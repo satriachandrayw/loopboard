@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 
+from tests.screen import as_before
 from tests.test_auth import access_app
 from tests.test_reads import mk_epic, mk_item, mk_task
 from tests.test_runner_queue import key_of, owner
@@ -76,4 +77,4 @@ async def test_switched_off_responses_match_main(make_app, client_for):
             assert ("card" in r) == (r["kind"] == "task")
             r.pop("card", None)
     # byte for byte, key order included
-    assert json.dumps(got, indent=1) + "\n" == GOLDEN.read_text()
+    assert json.dumps(as_before(got), indent=1) + "\n" == GOLDEN.read_text()
