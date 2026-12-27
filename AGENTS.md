@@ -28,6 +28,7 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 ## Commands
 - `bash scripts/test.sh`: worker, connector and contract kit pytest, web `npm ci` + vitest + build, built `_headers` check.
 - `bash scripts/acceptance-local.sh`: local D1 + `pywrangler dev` on port 8799; must print `ACCEPTANCE PASS`.
+- Look at the board on this machine (made-up data, owner sign-in, pictures), and which test for which part: `.claude/skills/verify/SKILL.md`.
 - `bash scripts/acceptance-gateway.sh`: the gateway and the board as local Workers (ports 8797, 8798); must print `GATEWAY ACCEPTANCE PASS`.
 - `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/` and `gateway/`).
 - `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`; it also writes the gateway's copy.
