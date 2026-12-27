@@ -1,11 +1,12 @@
 import { CircleAlert, Clock } from 'lucide-react'
 import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
-import { CARD, isOver, placeWords } from '../cardAnswer'
-import { sourceName } from '../sourceWords'
+import { CARD, goesTo, isOver, placeWords, todayReason } from '../cardAnswer'
+import { CARRIED } from '../sourceWords'
 import { HELD, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
 import type { Decision, RunnerMessage } from '../types'
 import Panel from './Panel'
+import Via from './Via'
 
 const TONE: Record<RunnerMessage['state'], string> = { queued: 'st-todo', delivered: 'st-in_progress', acted: 'st-done', not_sent: 'st-blocked' }
 
@@ -20,9 +21,9 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
   const there = answer && (m.not_sent_reason === 'card_answered' || m.not_sent_reason === 'already_answered') && asked?.answer
   const words = placeWords(m.source)
   const open = m.source ? words.see : PAPER.open
-  const ref = m.source ? sourceName(m.source) : issueRef(m.target)
+  const ref = m.source ? goesTo(m.source, asked?.answer_at?.ref) : issueRef(m.target)
   const at = (s: number) => <time dateTime={new Date(s * 1000).toISOString()} title={fmtWib(s)}>{shortTime(s, now)}</time>
-  const href = m.link ?? (helpsAtIssue(m.not_sent_reason) || there || (m.source && m.held_reason === 'unsure') ? issueUrl : null)
+  const href = m.link ?? (helpsAtIssue(todayReason(m.not_sent_reason)) || there ? issueUrl : null)
   return (
     <Panel title={answer ? words.title : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
       <div className="panel-body">
@@ -48,13 +49,14 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
             </span>
           </p>
         )}
-        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{m.source ? PAPER.replyShows : PAPER.waits}</span></p>}
+        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{m.source && m.source !== CARRIED ? PAPER.replyShows : PAPER.waits}</span></p>}
         {m.reply && (
           <section className="pn-reply" aria-label="Reply">
             <h3>{PAPER.replied(m.reply_by ?? 'The agent', shortTime(m.acted_at!, now))}</h3>
             <p>{m.reply}</p>
           </section>
         )}
+        {m.source && <p className="pn-via"><Via at={{ source: m.source, ref: asked?.answer_at?.ref, url: issueUrl }} /></p>}
       </div>
     </Panel>
   )

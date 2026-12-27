@@ -50,11 +50,16 @@ it('names the place to reply only when the question says where it was asked', as
   expect((await form()).textContent).toContain('Or reply where it was asked with K-1')
 })
 
-it('offers no reply by a code the board made up', async () => {
+it('asks one without a code with the form of a question card, which leads to the question', async () => {
   show(decision(FORM, { reply_code: 'q:0a1b' }))
-  const box = await form()
-  expect(box.textContent).toContain(ANSWER.hintHere(''))
+  const box = await form(CARD.formLabel)
   expect(box.textContent).not.toContain('q:0a1b')
+  expect(within(box).getByRole('link').getAttribute('href')).toBe(AT.url)
+})
+
+it('keeps the reply in Telegram for a source that had it before it moved', async () => {
+  show(decision(FORM, { answer_at: { ...AT, source: 'hermes-asks' } }))
+  expect((await form()).textContent).toContain('Or reply in Telegram with K-1')
 })
 
 it('takes his own words where the form allows them', async () => {

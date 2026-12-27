@@ -149,6 +149,10 @@ def _place(d: dict) -> str:
     return kinds.called(d["source"])
 
 
+def _arrived(d: dict) -> str:
+    return kinds.words(d).answered or f"Answered in {_place(d)}"
+
+
 def _closed_there(d: dict, said: dict) -> dict:
     """The question as its source closed it, instead of his answer from here."""
     at = {k: parse_ts(said[k]) if said.get(k) else None for k in ("answered_at",)}
@@ -175,7 +179,7 @@ def outcome(d: dict, c: dict) -> tuple[dict, dict | None] | None:
         if not arrived:
             return None
         if d["status"] == "open":  # it was thought lost, and he gave no other: it counts after all
-            return ({"status": "done", **_his(c), "outcome_evidence": f"Answered in {place}"}, {"command": c["id"]})
+            return ({"status": "done", **_his(c), "outcome_evidence": _arrived(d)}, {"command": c["id"]})
         if in_flight(d):  # the newer one will find the question answered; this is the answer that stands there
             return ({"said": json.dumps({**said, "status": "answered", "answer": c.get("text"), "answered_by": c.get("from"), "answered_at": c["at"]})}, None)
         return None
@@ -189,7 +193,7 @@ def outcome(d: dict, c: dict) -> tuple[dict, dict | None] | None:
     if not held and d["status"] != "open":
         return keep, None  # settled at its source meanwhile
     if arrived:
-        return ({**keep, "status": "done", **_his(c), "outcome_evidence": f"Answered in {place}"}, {"command": c["id"], "evidence": c.get("evidence")})
+        return ({**keep, "status": "done", **_his(c), "outcome_evidence": _arrived(d)}, {"command": c["id"], "evidence": c.get("evidence")})
     closed = said.get("status") not in (None, "open")
     if c["status"] in LIVE:
         if c["status"] == "unsure" and closed:

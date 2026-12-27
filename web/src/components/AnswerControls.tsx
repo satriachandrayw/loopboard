@@ -3,9 +3,10 @@ import { answerEnabled } from '../answerFlag'
 import { errorBody, SEND_TIMEOUT_MS, withTimeout } from '../answerSend'
 import { ApiError, AuthError, apiGet, apiPost } from '../api'
 import { announceChange } from '../format'
-import { canReply, ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
+import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
+import { repliesInTelegram } from '../sourceWords'
 import { CARD, giveFailed, optionLine, plainQuestion } from '../cardAnswer'
 import type { Decision } from '../types'
 import CardAnswer, { AnswerCameBack } from './CardAnswer'
@@ -49,6 +50,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   // A source on the gateway: its one question with one answer is asked with this same form, and goes over by its ids.
   const plain = plainQuestion(view)
   const source = view?.answer_at?.gateway ? view.answer_at.source : undefined
+  const here = !!source && !repliesInTelegram(source)
   // What he chose is for the words he read: other words, or the same question open again after an answer, empty the form.
   const asked = plain && view ? JSON.stringify([view.question, plain]) : null
   const [read, setRead] = useState(asked)
@@ -224,8 +226,8 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       {view.card_form?.not_sent && <AnswerCameBack back={view.card_form.not_sent} source={source} />}
       {hint && (
         <p className="s answer-hint">
-          {source ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(canReply(code) ? ANSWER.replyThere(!!view.asked_in) : '') : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
-          {(!source || canReply(code)) && <>{' '}<span className="answer-code"><CopyCode code={code} /></span></>}
+          {here ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(ANSWER.replyThere(!!view.asked_in)) : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
+          {' '}<span className="answer-code"><CopyCode code={code} /></span>
         </p>
       )}
       {hasOptions && (

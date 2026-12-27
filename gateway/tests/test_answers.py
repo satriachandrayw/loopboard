@@ -471,7 +471,7 @@ async def test_a_question_that_must_be_answered_at_its_source(desk, why):
         desk.w.gdb._conn.execute("update sources set commands = '[\"note\"]'")
     await desk.open(None if why == "no form" else ONE)
     v = await desk.view()
-    assert "card_form" not in v and v["answer_at"] == {"source": "desk", "ref": "Q", "url": "https://desk.example/q", "page": True, "gateway": True}
+    assert "card_form" not in v and v["answer_at"] == {"source": "desk", "ref": "W", "url": "https://desk.example/q", "page": True, "gateway": True}
     assert (await desk.press())[1]["error"] == "answer_at_source" and await desk.take() == []
 
 

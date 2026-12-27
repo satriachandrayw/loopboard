@@ -125,9 +125,20 @@ async def _switches(repo, rows: dict[str, dict], ask) -> None:
             print(json.dumps({"level": "warn", "at": "sources", "error": f"{type(e).__name__}: {e}"[:300]}))
 
 
+async def pages_of(repo, records: dict[str, list[str]]) -> dict[tuple[str, str], str]:
+    """{(source, record): its page} of the records the board has with a page. No read without records."""
+    refs = [[s, i] for s, ids in records.items() for i in ids]
+    if not refs:
+        return {}
+    return {(r["source"], r["external_id"]): r["url"] for r in await repo.query(
+        "select i.source, i.external_id, i.url from json_each(?) j join items i on i.source = json_extract(j.value, '$[0]') "
+        "and i.external_id = json_extract(j.value, '$[1]') where i.url is not null", (json.dumps(refs),))}
+
+
 async def listing(repo, *, now: int, ask=None) -> list[dict]:
     """Every source with a key that may send records, and every one that ever reported, by name. One that never
-    reported is `unknown`, never quiet. One that reports through the gateway is `off` while it is switched off there."""
+    reported is `unknown`, never quiet. `route`: how it reports, `gateway` or `direct`. One that reports through the
+    gateway is `off` while it is switched off there, and a record it skipped has its page (`url`) when the board knows it."""
     keys = {r["source"]: bool(r["live"]) for r in await repo.query(
         "select source, max(revoked_at is null) as live from api_tokens where source is not null "
         "and instr(',' || replace(scopes, ' ', '') || ',', ',ingest,') > 0 group by source")}
@@ -135,16 +146,20 @@ async def listing(repo, *, now: int, ask=None) -> list[dict]:
     await _switches(repo, rows, ask)
     notes = {r["source"] for r in await repo.query("select distinct source from project_contexts c "
                                                     "where not exists (select 1 from items i where i.source = c.source)")}
+    skipped = {n: json.loads(r["skipped"]) for n, r in rows.items() if r["skipped"]}
+    pages = await pages_of(repo, {n: [s["id"] for s in ss] for n, ss in skipped.items() if rows[n]["via_gateway"]})
     out = []
     for name in sorted({*rows, *(n for n, live in keys.items() if live)}):
         r = rows.get(name)
         if r is None:
-            out.append({"name": name, "state": "unknown"})
+            out.append({"name": name, "state": "unknown", "route": "direct"})
             continue
-        out.append({"name": name, "state": state(r, now=now, connected=bool(r["gateway_on"]) if r["via_gateway"] else keys.get(name, False)),
+        out.append({"name": name, "route": "gateway" if r["via_gateway"] else "direct",
+                    "state": state(r, now=now, connected=bool(r["gateway_on"]) if r["via_gateway"] else keys.get(name, False)),
                     "last_heard_at": r["last_heard_at"], "last_good_at": r["last_good_at"],
                     "last_run": r["outcome"], "reason": r["reason"], "records": r["records"],
-                    "skipped_total": r["skipped_total"], "skipped": json.loads(r["skipped"]) if r["skipped"] else [],
+                    "skipped_total": r["skipped_total"],
+                    "skipped": [{**s, **({"url": pages[name, s["id"]]} if (name, s["id"]) in pages else {})} for s in skipped.get(name, [])],
                     "every_minutes": r["every_minutes"],
                     **({"notes_only": True} if name in notes or (not r["via_gateway"] and kinds.source(name).kind == "context") else {})})
     return out

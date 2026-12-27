@@ -4,7 +4,7 @@ import { ArrowRight, ChevronUp, CircleHelp, GitPullRequest, Link2 } from 'lucide
 import { rowLine } from '../activityRow'
 import { shortTime } from '../brief'
 import { shortKey } from '../epicPage'
-import { sourceName } from '../sourceWords'
+import { siteName } from '../sourceWords'
 import { fmtWib, nowSeconds, taskHref } from '../format'
 import type { ActivityRow } from '../types'
 import Panel from './Panel'
@@ -112,7 +112,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
               <CircleHelp className="act-icon" aria-hidden="true" />
-              <span className="act-line act-static">{`Asked ${codeName(ask.code) === ask.code ? ask.code : `in ${ask.in ? sourceName(ask.in) : 'Paperclip'}`} (Waiting on you, above)`}</span>
+              <span className="act-line act-static">{`Asked ${codeName(ask.code) === ask.code ? ask.code : `in ${ask.in ? siteName(ask.in) : 'Paperclip'}`} (Waiting on you, above)`}</span>
             </li>
           )}
         </ol>

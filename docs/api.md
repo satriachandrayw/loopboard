@@ -298,7 +298,7 @@ accepted and changes nothing.
 Scope `read`. What waits at the [gateway](gateway.md): `{"connected", "answers"?, "sources": [...]}`. `connected` is false while
 this board has no gateway, and `answers` is false when it does not answer; `sources` is then empty. Each source has `name`, `label`,
 `every_minutes`, `switched_on`, `waiting` (messages not on the board yet), `waiting_since`, `set_aside_total`, `set_aside`
-(the newest 50: `{id, record, type, title, reason, by, at}`, `by` is `gateway` or `board`) and, only while a listing is held, `held`:
+(the newest 50: `{id, record, type, title, reason, by, at, url?}`, `by` is `gateway` or `board`, `url` the record's page when the board has one) and, only while a listing is held, `held`:
 `{code, at, records, open_records, ids}` (at most 500 ids). 200.
 
 ### POST /api/ingest/gateway/{source}/retry
@@ -354,7 +354,8 @@ List of `{id, key, name, created_at}`. 200.
 worked out at this read. A source that reports through the [gateway](gateway.md) is `off` while it is switched off there; the board
 asks at this read, for at most 2 seconds, and without an answer goes on with what it last knew. One that has reported also has `last_heard_at`, `last_good_at` (null when it never had a good run),
 `last_run` (the last outcome), `reason` (of a failed last run, else null), `records`, `skipped_total`, `skipped`
-(`[{id, reason}]`, at most 50) and `every_minutes`. `notes_only` is true for a source that sends project notes and no work. 200.
+(`[{id, reason}]`, at most 50) and `every_minutes`. `route` says how it reports: `gateway` or `direct`; for one on the gateway a
+skipped record also has `url`, its page, when the board knows it. `notes_only` is true for a source that sends project notes and no work. 200.
 
 ### GET /api/board
 
@@ -588,7 +589,7 @@ an epic or without a goal; the default views (Tasks board, epic page) keep such 
 "Backlog (n)" control. In progress, review, done and asking tasks are never in it. Both are read live, so a
 task leaves the Backlog by itself once it moves, gets a question, or has an epic and a goal. Every task view
 (epic page, task page, tasks board) carries both. `links_summary` maps each source of the live links (one on the gateway: `<source> <kind>`)
-to `{count, state, kind}`, plus `agent`, `acts`, `queue` and (one on the gateway) `source` (see [kinds](#kinds)), with the
+to `{count, state, kind}`, plus `agent`, `acts`, `queue` and (one on the gateway) `source` and `gateway` (see [kinds](#kinds)), with the
 most advanced state (`todo, blocked, open, waiting, running, review, merged, done, live`; `waiting` is an Orca or Kanban link with a reported scheduled wait, see Scheduled wait). A source whose links are in more than one state also
 carries `states`: `[{state, count}]`, each state once, open ones first (`needs_you, running, waiting, review, open,
 blocked, todo`, then `merged, live, done`), so the links line leads with what is still open (`◎ 11 Orca links: 1
@@ -1043,14 +1044,15 @@ epic_key, context, context_source, context_drafted, asked_at, asked_in, delivere
 answer_posted_to, events` (`context`
 and `context_source` null when none, `context_drafted` a boolean; `asked_at` is the decision's `created_at`, the ask's
 real created time; `asked_in` is `{kind, name}` (where it was asked, `name` possibly null; a Telegram topic adds
-`topic`, its thread id, which the web links with `telegram_topic_url` from [GET /api/health](#get-apihealth)) or
+`topic`, its thread id, which the web links with `telegram_topic_url` from [GET /api/health](#get-apihealth); a question that came through the gateway
+adds `url` when its source gave the place's web address) or
 null when not known; `delivered_at` is the time of the decision's first `decision.delivered` event, the router's report
 that the answer reached the agent that asked (see
 [POST /api/decisions/{reply_code}/events](#post-apidecisionsreply_codeevents)), null until then; `too_late_at` likewise
 the first `decision.too_late`, the router's report that the agent's ask had closed before the answer came; `answer_at`
 is `{source, ref, url}` for a decision owned by its target, where it is answered: a `kanban:`, `paperclip:` or
 `github:` target of a decision that system's own connector sent (source `kanban`, `paperclip`, or `github` /
-`github-issues`), or a question of a source on the gateway; `page` is true when `url` opens the question itself;
+`github-issues`), or a question of a source on the gateway, whose `ref` is the record of that source it is about, else its own id; `page` is true when `url` opens the question itself;
 `url` is the linked item's URL, for GitHub the public issue URL when no item is linked, else null.
 It is null for a `thread` target and for any target its source does not own, such as a Hermes ask (source
 `hermes-asks`) registered with `on_answer`: that target only says where Hermes posts the answer after delivery,
@@ -1601,7 +1603,7 @@ Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_ur
 "messages"}`. `review` is `{"pr", "url", "runner", "target", "relay"}` when the task offers review actions (see
 [Runner queue](#runner-queue)), else null.
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
-link, `source` its name) for a task whose source the board only follows. Work of a source on the gateway adds `declared`, the commands that source said it
+link, `source` its name) for a task whose source the board only follows. Work of a source on the gateway, or a question or change of one with no work behind the task, adds `source` and `declared`, the commands that source said it
 accepts; none can be sent yet. `can_send` says whether this caller may queue (a human: an Access session or a
 `human` token). `messages` holds the task's newest 50 message views, newest first, then the commands given to sources on the gateway, newest first:
 the same keys, with `source` (also as `runner`), `command` (its id there), `reply_by`, `link`, `source_ref`, `evidence`, `held_reason`,

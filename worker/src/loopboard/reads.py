@@ -13,7 +13,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
+from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
                      moved_at, not_taken, open_items, untouched, untriaged)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
@@ -21,6 +21,7 @@ from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .next_step import epic_next
 from .recompute import _qs, chunks
+from . import record_links
 from .redact import redact
 from .redirects import current_key
 from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
@@ -67,8 +68,11 @@ OPEN_DECISIONS = ("open", "answered", "picked_up")
 DECISION_EVENTS_SHOWN = 20
 # `answer_at_url`: the URL of the item a target names (`kanban:<id>`, `paperclip:<id>`, `github:<owner/repo#n>`),
 # by the items' (source, external_id) key; null for a thread decision.
+# For a question of a source on the gateway: the record it is about, as `<source> <record>`.
+ABOUT_SQL = (f"case when d.answer_url is not null then (select {record_links.OWNER.format(x='l.address')} from record_links l "
+             "where l.source = d.source and l.record = d.external_id and l.type = 'about' order by l.id limit 1) end")
 DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
-                 "si.url as answer_at_url "
+                 "si.url as answer_at_url, " + ABOUT_SQL + " as about "
                  "from decisions d left join projects p on p.id = d.project_id "
                  "left join items si on d.target != 'thread' "
                  "and si.source = substr(d.target, 1, instr(d.target, ':') - 1) "
@@ -143,7 +147,9 @@ LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing"
                 "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
                 "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "record_kind")
 HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
-LINKS_SQL = f"select {', '.join('i.' + c for c in LINK_COLUMNS)}, {HAS_TEXT_SQL}, {NAMED_AT_SQL} from items i join tasks t on t.id = i.task_id"
+# Whether the source of a gateway record ever sent a sign of life (kinds.for_screen).
+LIFE_SQL = "case when i.record_kind is not null then i.source in (select source from items where beat_at is not null) end as life"
+LINKS_SQL = f"select {', '.join('i.' + c for c in LINK_COLUMNS)}, {HAS_TEXT_SQL}, {NAMED_AT_SQL}, {LIFE_SQL} from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
 _LIVE_LINK = "l.task_id = t.id and l.filing != 'ignored' and l.status_category != 'canceled'"
@@ -468,7 +474,7 @@ def links_summary(items) -> dict:
     for i in live_links(items):
         key = kinds.summary_key(i)
         s = out.setdefault(key, {"count": 0, "state": "todo", **({"source": i["source"]} if key != i["source"] else {}), **kinds.for_screen(i),
-                                 **({"queue": q} if (q := kinds.queue(i)) else {})})
+                                 **({"kind": "work"} if i.get("record_kind") == "run" else {}), **({"queue": q} if (q := kinds.queue(i)) else {})})
         s["count"] += 1
         st = link_state(i)
         if LINK_STATES.index(st) > LINK_STATES.index(s["state"]):
@@ -685,7 +691,7 @@ async def decision_counts(repo) -> dict:
     asks: dict[int, dict] = {}
     for r in await repo.query(
             "select 'n' as k, d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n, "
-            "null as id, null as reply_code, null as question, null as answer_how, null as created_at "
+            "null as id, null as reply_code, null as question, null as answer_how, null as created_at, null as source "
             "from decisions d left join tasks t on t.id = d.task_id "
             f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status "
             f"union all {DECISION_ASKS_SQL}",
@@ -707,7 +713,8 @@ async def decision_counts(repo) -> dict:
 # answered), and not the task's own ask (the ask's mirror task carries the reply code and asks it itself). The
 # second half of decision_counts' select; its columns line up with the counts' half.
 DECISION_ASKS_SQL = (
-    "select 'ask' as k, d.task_id, null, null, null, null, d.id, d.reply_code, d.question, d.answer_how, d.created_at "
+    "select 'ask' as k, d.task_id, null, null, null, null, d.id, d.reply_code, d.question, d.answer_how, d.created_at, "
+    "case when d.answer_url is not null then d.source end "
     "from decisions d join tasks t on t.id = d.task_id "
     "where d.status = 'open' and coalesce(t.reply_code, '') != d.reply_code")
 
@@ -718,17 +725,17 @@ def _newest_ask(asks: dict[int, dict], r) -> None:
     n = (cur["open"] if cur else 0) + 1
     if cur is None or (r["created_at"], r["id"]) > (cur["asked_at"], cur["_id"]):
         cur = {"reply_code": r["reply_code"], "question": r["question"], "asked_at": r["created_at"], "_id": r["id"],
-               "_answer_how": r["answer_how"]}
+               "_answer_how": r["answer_how"], **({"source": r["source"]} if r["source"] else {})}
     asks[r["task_id"]] = {**cur, "open": n}
 
 
 def decision_ask(dc, task_id, derived) -> dict | None:
     """The decision an open task waits on the owner for (the newest open one, GitHub issue #35): `reply_code`,
-    `question`, `asked_at` and `open` (how many are open), or None."""
+    `question`, `asked_at` and `open` (how many are open), and its `source` when that is on the gateway, or None."""
     a = (dc or {}).get("asks", {}).get(task_id)
     if a is None or derived.status not in OPEN_TASK:
         return None
-    return {k: a[k] for k in ("reply_code", "question", "asked_at", "open")}
+    return {k: a[k] for k in ("reply_code", "question", "asked_at", "open", "source") if k in a}
 
 
 async def decision_views(
@@ -778,10 +785,14 @@ async def decision_views(
 
 
 def at_its_source(r) -> dict | None:
-    """A gateway source's question is answered there, or here when it came with a form (source_answers.attach)."""
+    """A gateway source's question is answered there, or here when it came with a form (source_answers.attach). `ref`: the
+    record of that source it is about, else its own id."""
     if r.get("answer_url") is None:
         return None
-    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None, "page": True, "gateway": True}
+    # People know the work by its id there, not the question in it.
+    source, _, about = (r.get("about") or "").partition(" ")
+    return {"source": r["source"], "ref": about if source == r["source"] else r["external_id"], "url": r["answer_url"] or None,
+            "page": True, "gateway": True}
 
 
 def answer_arrived(r) -> int | None:
@@ -807,6 +818,8 @@ def asked_in(r) -> dict | None:
     ref = r.get("asked_ref")
     if kind == kinds.TOPIC and r.get("answer_url") is None and isinstance(ref, str) and ref.isdigit():
         out["topic"] = ref
+    if r.get("answer_url") is not None and isinstance(ref, str) and ref.startswith(("http://", "https://")):
+        out["url"] = ref  # a source on the gateway gives the address itself
     return out
 
 
@@ -1069,10 +1082,7 @@ def _computed(task, items, flags):
         card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "blocked"
                      and i.get("blocked_reason") == "needs_input"), None)
         if card:
-            cid = card["external_id"]
-            return _ask("decide", f"What should card {cid} do next?",
-                        "Read the block reason on the card, then reply to your agent:", f"{cid}: <answer>",
-                        url=card.get("url"))
+            return _ask("decide", *card_words(card), url=card.get("url"))
     human = _human(task.get("waiting_on"))
     if human:
         prs = [i for i in links if kinds.is_(i, "change") and link_state(i) == "open"]
@@ -1082,10 +1092,9 @@ def _computed(task, items, flags):
             return _ask("review", f"Merge PR {name}?", REPLY, f"merge {name}", url=prs[0].get("url"))
         card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "review"), None)
         if card:
-            cid = card["external_id"]
-            return _ask("review", f"Approve card {cid}?", REPLY, f"push {cid}", url=card.get("url"))
+            return _ask("review", *card_words(card), url=card.get("url"))
     if (mine := assigned_issue(task, items)) is not None:
-        return _ask("decide", assigned_question(mine), assigned_how(mine), None, url=mine.get("url"))
+        return _ask("decide", *(card_words(mine) or (assigned_question(mine), assigned_how(mine), None)), url=mine.get("url"))
     if human or "blocked_needs_input" in flags:
         return _missing(task["key"])
     return None

@@ -47,9 +47,10 @@ export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'revi
   return part === 'menu' ? task.filter((x) => !NUDGE_REPLACES.includes(x)) : task
 }
 
-// Whether a queue has anything to show at all (the bump box: an agent no runner reaches says why).
+// Whether a queue has anything to show at all (the bump box: an agent no runner reaches says why; a source on the
+// gateway, what can't be sent to it yet).
 export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
-  !!q && !!(q.runner || q.tracked_only || q.review || q.no_runner || q.messages.length > 0)
+  !!q && !!(q.runner || q.tracked_only || q.review || q.no_runner || q.declared?.length || q.messages.length > 0)
 
 
 // The task page's actions panel shows only when it holds something: an action this session may send, what was

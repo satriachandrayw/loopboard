@@ -3,10 +3,9 @@ import { CircleAlert } from 'lucide-react'
 import { errorBody, SEND_TIMEOUT_MS, withTimeout } from '../answerSend'
 import { ApiError, AuthError, apiPost } from '../api'
 import { shortTime } from '../brief'
-import { answerBody, CARD, EMPTY, giveFailed, placeWords, TYPED_MAX, type Given } from '../cardAnswer'
+import { answerBody, CARD, EMPTY, giveFailed, goesTo, placeWords, TYPED_MAX, type Given } from '../cardAnswer'
 import { ANSWER } from '../decisionCopy'
 import { announceChange } from '../format'
-import { sourceName } from '../sourceWords'
 import type { AnswerBack, CardForm, CardOption, CardQuestion, Decision } from '../types'
 import { RecommendedTag } from './DecisionTags'
 
@@ -98,7 +97,7 @@ export default function CardAnswer({ decision: d, form, onAnswered, onChanged }:
   }
   const source = d.answer_at?.gateway ? d.answer_at.source : undefined
   const place = placeWords(source)
-  const ref = source ? sourceName(source) : d.answer_at?.ref ?? 'Paperclip'
+  const ref = goesTo(source, d.answer_at?.ref)
   if (done) return <p className="s answer-done" role="status">{done}</p>
 
   const options = form.options ?? []

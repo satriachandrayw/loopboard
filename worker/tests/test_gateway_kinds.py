@@ -180,7 +180,7 @@ async def test_a_question_becomes_a_decision_on_the_task_it_is_about(board):
         ("DEMO-1", "open", ["Yes", "No: wait a week"], "No: wait a week", "Because.", 1, "Press a button")
     page = await get(board, "/api/decisions/K-1")
     assert page["asked_in"] == {"kind": "chat", "name": "Front desk"}
-    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1", "page": True, "gateway": True} and page["answer_posted_to"] is None
+    assert page["answer_at"] == {"source": "desk", "ref": "W-1", "url": f"{WEB}/q1", "page": True, "gateway": True} and page["answer_posted_to"] is None
     rows = (await get(board, "/api/needs-you"))
     assert [r["reply_code"] for r in rows] == ["K-1"]
 

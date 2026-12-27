@@ -200,6 +200,28 @@ sent, "already answered there". So the board shows what the source has.
 `commands.py` holds the part that is not about answers: giving a command, its lines of history (`task.message_queued`, `_waits`,
 `_delivered`, `_acted`, `_not_sent`, each once per command) and the task page's list, which is read from those lines. Every kind of command can use it.
 
+## What a source looks like after it moved
+
+It keeps its own name, icon and words everywhere: "Orca item 7", "PR #7", "Reply in Telegram with". Those go by its name, in
+`web/src/sourceWords.ts` and the words in `worker/src/loopboard/kinds.py`; no rule does. What came through the gateway is marked
+`via gateway`, only where someone looks for a fault: a task's Links rows, the line that says where a question was asked, what became of
+an answer, and the Sources page. Each of those names the record by its source's own id and links to its page. Once every source has moved the
+mark says nothing new: delete `web/src/components/Via.tsx` and its uses.
+
+`worker/tests/test_moved_words.py` and `web/src/moved.test.tsx` send the same work of each of today's sources both ways and compare every
+word on the screens. The few that differ are listed in the second file, with the reason.
+
+What the words expect of a connector that moves:
+
+- `asked_in.kind` says `chat` and `topic`, not whose. For `orca`, `asks` and `hermes-asks` the board reads them as an Orca chat and a
+  Telegram topic, which is all they send today. A second chat tool there needs a word of its own in the contract first.
+- A question links `about` its record. Without that the marks name the question's own id.
+- `asked_in.address` holds the web address of a Telegram topic, so its line stays a link. An Orca item or chat has no web address: its line
+  names the number and is no link, as today.
+- An answer to Paperclip "usually" goes "within a minute or two" and a reply of its agent shows on the task: its connector must keep both true.
+- Before Paperclip moves, the question cards today's connector left open must close. They have other ids than questions of the contract, so a
+  question open on that day would stand there twice.
+
 ## Not yet
 
 - The other commands (notes, Send back, Merge and so on) are not given yet: the board's own queue serves only today's sources. An

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import SourceGateway from '../components/SourceGateway'
+import { VIA } from '../components/Via'
 import TokenPrompt from '../components/TokenPrompt'
 import { formatAge, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
@@ -42,7 +43,7 @@ function SkippedList({ s }: { s: Source }) {
     <div className="src-skipped">
       <p>{`${total} ${total === 1 ? 'record' : 'records'} skipped`}</p>
       <ul>
-        {(all ? rows : rows.slice(0, SHOWN)).map((r) => <li key={r.id}><b>{r.id}</b><span>{r.reason}</span></li>)}
+        {(all ? rows : rows.slice(0, SHOWN)).map((r) => <li key={r.id}><b>{r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">{`${r.id} ↗`}</a> : r.id}</b><span>{r.reason}</span></li>)}
         {all && more > 0 && <li><span>{`and ${more} more, not listed`}</span></li>}
       </ul>
       {!all && total > SHOWN && rows.length > 0 && (
@@ -59,7 +60,7 @@ const asks = (g?: GatewaySource) => !!g && (g.set_aside_total > 0 || !!g.held)
 function withGateway(sources: Source[], gateway: GatewaySource[]): { s: Source; g?: GatewaySource }[] {
   const by = new Map(gateway.map((g) => [g.name, g]))
   const known = new Set(sources.map((s) => s.name))
-  const all: Source[] = [...sources, ...gateway.filter((g) => !known.has(g.name)).map((g) => ({ name: g.name, state: g.switched_on ? 'unknown' as const : 'off' as const }))]
+  const all: Source[] = [...sources, ...gateway.filter((g) => !known.has(g.name)).map((g) => ({ name: g.name, route: 'gateway' as const, state: g.switched_on ? 'unknown' as const : 'off' as const }))]
   return all.map((s) => ({ s, g: by.get(s.name) }))
 }
 
@@ -70,7 +71,10 @@ function Row({ s, g, now, reload }: { s: Source; g?: GatewaySource; now: number;
   return (
     <li className="card src-row" data-state={s.state}>
       <div className="h">
-        <h2 className="ti">{sourceName(s.name)}</h2>
+        <div className="src-name">
+          <h2 className="ti">{sourceName(s.name)}</h2>
+          {s.route && <span className="src-route">{s.route === 'gateway' ? VIA : s.route}</span>}
+        </div>
         {pill}
       </div>
       {s.state === 'quiet' && (

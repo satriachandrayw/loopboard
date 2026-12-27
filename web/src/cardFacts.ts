@@ -7,7 +7,8 @@ import { beatWords, nextOf, PR_TONES, type Marker, type PrBar } from './brief'
 import { ageSince, onYou, parkedText } from './format'
 import { pastSentReview, sentToAgent } from './pendingSend'
 import { rowMarker } from './rowSign'
-import type { LinkSummary, PrCounts, TaskLink, TaskView } from './types'
+import { answerIn, CARRIED } from './sourceWords'
+import type { DecisionAsk, LinkSummary, PrCounts, TaskLink, TaskView } from './types'
 
 type CardTask = TaskView & { parked?: boolean }
 
@@ -30,11 +31,11 @@ export interface CardNext { who: string | null; text: string; tone: 'you' | 'age
 function askNext(t: CardTask): CardNext {
   const you = (text: string, title?: string): CardNext => ({ who: 'You', text, tone: 'you', title })
   const follow = t.pending?.follow_ups ?? []
-  const d = follow.length ? { reply_code: follow[0].code, question: follow[0].question, open: follow.length } : t.decision_ask
+  const d: DecisionAsk | undefined = follow.length ? { asked_at: 0, reply_code: follow[0].code, question: follow[0].question, open: follow.length } : t.decision_ask
   if (d) {
     const more = d.open > 1 ? ` (+${d.open - 1} more)` : ''
-    if (d.reply_code.startsWith('pc:')) return you(`answer in Paperclip${more}: ${d.question}`, d.question)
-    if (!canReply(d.reply_code)) return you(`answer its question${more}: ${d.question}`, d.question)
+    const source = d.reply_code.startsWith('pc:') ? CARRIED : d.source
+    if (!canReply(d.reply_code)) return you(`${answerIn(source)}${more}: ${d.question}`, d.question)
     return you(`answer ${d.reply_code}${more}: ${d.question}`, `${d.reply_code}: ${d.question}`)
   }
   if (t.flags.includes('awaiting_confirmation')) return you('confirm it is done')

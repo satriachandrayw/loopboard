@@ -9,6 +9,7 @@ import NextUpLine from './NextUpLine'
 import Panel from './Panel'
 import Prop from './Prop'
 import SourceNote from './SourceNote'
+import Via from './Via'
 import { LabelPills } from './TaskChips'
 import { FLAG_TEXT, fmtWib, linksText, RED_FLAGS, STATUS_TEXT, waitKind, who } from '../format'
 import { nothingToRelease } from '../brief'
@@ -47,6 +48,7 @@ function LinkRows({ links }: { links: TaskLink[] }) {
               <td>
                 {l.url ? <a href={l.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}
                 {' '}<FormatChip missing={l.format_missing} />
+                {l.gateway && <div className="via-row"><Via at={{ source: l.source }} name={l.external_id} /></div>}
               </td>
               <td className="st"><span className={`status st-${cat}`}>{state}</span></td>
             </tr>

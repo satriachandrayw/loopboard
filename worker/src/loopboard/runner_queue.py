@@ -67,7 +67,7 @@ def _declared(i: dict) -> dict:
 
 
 def owner_of(items: list[dict], origin_item_id) -> dict:
-    """{runner, target, tracked_only, source_url} (and `source`, whose work it is, when tracked only) for a task's links (rows with id, source, external_id, url,
+    """{runner, target, tracked_only, source_url} (and `source`, whose work it is, when tracked only or on the gateway) for a task's links (rows with id, source, external_id, url,
     status_category, last_activity_at). The origin item decides first; else the newest open runner link, else the
     newest runner link; an origin the board only follows, or only such links, make the task tracked only."""
     none = {"runner": None, "target": None, "tracked_only": False, "source_url": None}
@@ -85,6 +85,11 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     paper = [i for i in items if kinds.tracked(i)]
     if paper:
         return {**none, "tracked_only": True, "source_url": paper[0].get("url"), "source": paper[0]["source"], **_declared(paper[0])}
+    # No work behind the task: a question or a change of a gateway source says what may be sent about it.
+    said = [i for i in items if kinds.is_(i, "question", "change") and _declared(i).get("declared")]
+    if said:
+        i = max(said, key=lambda i: (i["id"] == origin_item_id, i["last_activity_at"], i["id"]))
+        return {**none, "source_url": i.get("url"), "source": i["source"], **_declared(i)}
     return none
 
 

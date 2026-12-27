@@ -54,8 +54,8 @@ export default function DecisionContext({ decision: d }: { decision: Decision })
       </div>
       {text ? <div className="dctx-body"><LightText text={text} /></div> : <p className="dctx-none">{CONTEXT_NONE}</p>}
       {/* Where it was asked, when known, replaces the source line the context carried (a chat's title, often stale). */}
-      {d.asked_in ? <AskedIn decision={d} />
-        : text && d.context_source && <p className="dctx-src">{`${CONTEXT_SOURCE_LABEL}: ${d.context_source}`}</p>}
+      {!d.asked_in && text && d.context_source && <p className="dctx-src">{`${CONTEXT_SOURCE_LABEL}: ${d.context_source}`}</p>}
+      <AskedIn decision={d} />
     </section>
   )
 }

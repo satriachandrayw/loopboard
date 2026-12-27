@@ -12,6 +12,7 @@ Line numbers are those of the code before the change, commit `87a212f`.
   the only place in the Worker that knows a source by name.
 - The Worker tells the screens (`kind`, `agent`, `acts`, `queue`; [api.md](api.md#kinds)). A screen never works it out.
   `web/src/sourceWords.ts` is the one file there with names, and only for words such as "PR".
+- A source that moves to the gateway keeps its words (`kinds.words`), and nothing else of its old connector (`kinds.of`).
 
 | Source today | Kind | What else a rule may ask |
 | --- | --- | --- |
@@ -25,7 +26,7 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `hermes-threads` | `follow_up` | |
 | `wiki` | `context` | sends a project's notes and no records |
 | any other name on `/api/ingest` | `work` | nothing: there is none today |
-| any source on the gateway, whatever its name | what the record says | shows its agent working. What it accepts is what it declared, but the board can't send it anything yet |
+| any source on the gateway, whatever its name | what the record says | shows its agent working, once it has sent a sign of life. What it accepts is what it declared, but the board can't send it anything yet |
 
 `worker/tests/test_no_source_names.py` and `web/src/sourceWords.test.ts` fail when a new rule names a product.
 

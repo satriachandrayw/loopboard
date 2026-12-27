@@ -32,7 +32,7 @@ def _waits(items: list[dict]) -> list[dict]:
 
 
 def _what(i: dict) -> str:
-    return (i.get("next_step") or "").strip() or kinds.of(i).wait
+    return (i.get("next_step") or "").strip() or kinds.words(i).wait
 
 
 def task_wait(items: list[dict], now: int) -> dict | None:

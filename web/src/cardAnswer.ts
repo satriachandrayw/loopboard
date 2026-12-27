@@ -1,8 +1,8 @@
 // His answer to a question card, given on the board (loopboard#73): what the form, the "Your answer" panel and the
 // activity say. The reasons are the Worker's (worker/src/loopboard/runner_queue.py HELD, HELD_ANSWER, NOT_SENT,
 // NOT_SENT_ANSWER); a Worker test keeps the lists equal.
-import { ANSWER } from './decisionCopy'
-import { CARRIED, sourceName } from './sourceWords'
+import { ANSWER, canReply } from './decisionCopy'
+import { CARRIED, siteName } from './sourceWords'
 import type { ActivityRow, CardForm, CardOption, CardQuestion, Decision, RunnerMessage, TaskMessagesResponse } from './types'
 
 // Why an answer still waits, and what happens next.
@@ -107,10 +107,27 @@ const CARRIED_WORDS: PlaceWords = {
   title: CARD.title, see: CARD.see, cut: CARD.cut, queued: 'Answer queued for Paperclip', sent: 'Answer sent to Paperclip', own: CARD.own,
   goes: CARD.goes, held: (r) => ANSWER_HELD[r ?? ''], notSent: (r) => answerNotSent(r), short: answerNotSentShort,
 }
-// The words of an answer to a source on the gateway; without one, today's.
+// The contract's reasons in the words of today's script, which knew them first.
+const TODAY: Record<string, string> = {
+  source_down: 'paperclip_down', record_paused: 'issue_paused', record_done: 'issue_done', record_canceled: 'issue_canceled',
+  already_answered: 'card_answered', question_gone: 'card_gone', question_changed: 'card_changed',
+}
+export const todayReason = (r: unknown): string => TODAY[String(r)] ?? String(r)
+// What an answer goes to, by name: the issue the question is on, else its source.
+export const goesTo = (source: string | null | undefined, ref: string | null | undefined): string =>
+  !source || (source === CARRIED && ref) ? ref ?? siteName(CARRIED) : siteName(source)
+
+// The words of an answer to a source on the gateway; without one, today's. A source that had its own words keeps them.
 export function placeWords(source?: string | null): PlaceWords {
   if (!source) return CARRIED_WORDS
-  const p = sourceName(source)
+  const w = byName(source)
+  return source !== CARRIED ? w : { ...CARRIED_WORDS,
+    held: (r) => ANSWER_HELD[todayReason(r)] ?? w.held(r),
+    notSent: (r, evidence) => ANSWER_NOT_SENT[todayReason(r)] ?? w.notSent(r, evidence),
+    short: (r) => SHORT[todayReason(r)] ?? w.short(r) }
+}
+function byName(source: string): PlaceWords {
+  const p = siteName(source)
   const known = (r: unknown) => (Object.hasOwn(NOT_SENT_AT, String(r)) ? NOT_SENT_AT[String(r)] : undefined)
   return {
     title: `Your answer to ${p}`, see: `Open it in ${p} \u2197`, cut: `The text here is shortened. Read all of it in ${p} before you answer.`,
@@ -124,8 +141,8 @@ export function placeWords(source?: string | null): PlaceWords {
 // Why nothing was sent although he pressed Send; his choice stays in the form.
 export const GIVE = {
   noAnswer: 'Loopboard can\u2019t reach the service that sends answers, so it may not be saved. Your choice is kept here: send it again in a minute.',
-  switchedOff: (source: string) => `${sourceName(source)} is switched off in Loopboard, so nothing was sent. Your choice is kept here.`,
-  notTaken: (source: string) => `${sourceName(source)} takes no answers from here now, so nothing was sent. Answer it there.`,
+  switchedOff: (source: string) => `${siteName(source)} is switched off in Loopboard, so nothing was sent. Your choice is kept here.`,
+  notTaken: (source: string) => `${siteName(source)} takes no answers from here now, so nothing was sent. Answer it there.`,
 }
 export function giveFailed(status: number, error: unknown, source: string | undefined): string | null {
   if (!source) return null
@@ -135,10 +152,11 @@ export function giveFailed(status: number, error: unknown, source: string | unde
 }
 
 // One question with one answer, whose words the card's own line already says: it is asked with the plain form, as a question
-// with choices always was. Only for a source on the gateway; every other form has its own fields (components/CardAnswer.tsx).
+// with choices always was. Only for a source on the gateway, and a question he can also answer by its code; every other form
+// has its own fields (components/CardAnswer.tsx).
 export function plainQuestion(d: Decision | null | undefined): CardQuestion | null {
   const f = d?.card_form
-  if (!d?.answer_at?.gateway || !f || f.type !== 'questions' || f.cut || f.questions?.length !== 1) return null
+  if (!d?.answer_at?.gateway || !canReply(d.reply_code) || !f || f.type !== 'questions' || f.cut || f.questions?.length !== 1) return null
   const [q] = f.questions
   return q.mode !== 'multi' && !q.note && q.prompt.trim() === d.question.trim() ? q : null
 }

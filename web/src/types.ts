@@ -478,6 +478,7 @@ export interface AskedInPlace {
   name: string | null
   // A Telegram topic's thread id (LOOPBOARD-181), linked with the Worker's telegram_topic_url.
   topic?: string | null
+  url?: string // the place itself, when a source on the gateway gave its address
 }
 
 export interface CardOption { id: string; label: string; note?: string }
@@ -579,6 +580,7 @@ export interface TaskLink {
   kind: RecordKind
   agent?: boolean
   acts?: boolean
+  gateway?: true // it came through the gateway
   external_id: string
   title: string
   url: string | null
@@ -689,6 +691,7 @@ export type RunnerMessageKind = 'answer' | 'send_back' | 'revise' | 'cancel' | '
 
 export interface DecisionAsk {
   reply_code: string
+  source?: string // only a question of a source on the gateway
   question: string
   asked_at: number
   open: number
@@ -860,6 +863,7 @@ export interface SetAside {
   record: string | null
   type: string | null
   title: string | null
+  url?: string // its page, when the board has the record
   reason: string
   by: 'gateway' | 'board'
   at: number
@@ -884,6 +888,7 @@ export interface GatewayOverview {
 export type SourceState = 'good' | 'partly_good' | 'quiet' | 'off' | 'unknown'
 export interface Source {
   name: string
+  route?: 'gateway' | 'direct' // how it reports; absent from older servers
   // It sends a project's notes and no work.
   notes_only?: boolean
   state: SourceState
@@ -893,6 +898,6 @@ export interface Source {
   reason?: string | null
   records?: number | null
   skipped_total?: number
-  skipped?: { id: string; reason: string }[]
+  skipped?: { id: string; reason: string; url?: string }[]
   every_minutes?: number | null
 }

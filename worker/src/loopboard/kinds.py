@@ -43,24 +43,28 @@ class Source:
     filed_by_text: bool = False
     # How a decision found through a record of it says so (`decisions.link_how`).
     link_how: str = "tracker_key"
-    # Words for the screen: its name, one record of it, the source as a place, and a wait nobody described.
+    # Words, which a source keeps when it moves to the gateway (`words`): its name, one record of it, the source as a place, a
+    # wait nobody described, the name people know its site by, and an answer that arrived there.
     name: str | None = None
     item: str | None = None
     place: str | None = None
     wait: str = "a scheduled check"
+    site: str | None = None
+    answered: str | None = None
 
 
 TODAY = {
-    "github": Source("change", takes=ALL_COMMANDS, posted_to=True, link_how="pr"),
-    "github-issues": Source("request", link_how="pr"),
+    "github": Source("change", takes=ALL_COMMANDS, posted_to=True, link_how="pr", site="GitHub"),
+    "github-issues": Source("request", link_how="pr", site="GitHub"),
     "kanban": Source("work", takes=ALL_COMMANDS, queue="hermes", asks_when_his=False, decided_as_card=True, posted_to=True,
                      link_how="card_id", item="Kanban card", place="Kanban", wait="scheduled"),
     "orca": Source("work", takes=ALL_COMMANDS, queue="orca", asks_when_his=False, one_request=True, item="Orca item",
                    place="Orca"),
-    "paperclip": Source("work", shows_life=False, takes=MESSAGES, queue="paperclip", cards_on_record=True, ids_are_keys=True, name="Paperclip"),
-    "hermes-asks": Source("question", takes=ALL_COMMANDS, queue="hermes"),
+    "paperclip": Source("work", shows_life=False, takes=MESSAGES, queue="paperclip", cards_on_record=True, ids_are_keys=True, name="Paperclip",
+                        answered="Answered on its card in Paperclip"),
+    "hermes-asks": Source("question", takes=ALL_COMMANDS, queue="hermes", site="Hermes"),
     "asks": Source("question", filed_by_text=True),
-    "hermes-threads": Source("follow_up"),
+    "hermes-threads": Source("follow_up", site="Hermes"),
     "wiki": Source("context"),  # sends notes only, no records
 }
 GATEWAY = Source()
@@ -98,6 +102,12 @@ def of(i: dict) -> Source:
     return GATEWAY if i.get("record_kind") else source(i.get("source"))
 
 
+def words(i: dict) -> Source:
+    """The words for the source of a record. They go by its name, so a source reads the same before and after it moved to
+    the gateway. For texts only: what a rule asks is in `of`."""
+    return source(i.get("source"))
+
+
 def kind(i: dict) -> str:
     """The kind of a stored item, or of any row with its `source`, `external_id` and `record_kind`."""
     if own := i.get("record_kind"):
@@ -126,7 +136,7 @@ def agent_work(i: dict) -> bool:
 
 def seen_working(i: dict) -> bool:
     """Work whose source shows whether its agent works."""
-    return kind(i) in WORKING and of(i).shows_life
+    return kind(i) in WORKING and _shows_life(i)
 
 
 def queue(i: dict) -> str | None:
@@ -154,21 +164,30 @@ def filed_by_text(i: dict) -> bool:
     return kind(i) not in ("question", "context") or not i.get("record_kind") and of(i).filed_by_text
 
 
+def _shows_life(i: dict) -> bool:
+    """Whether the source of a record shows if its agent works. A source on the gateway does once it has sent a sign of life
+    (`life`, read with the records): until then the board can't say `Running` or `Not running` of its work."""
+    return of(i).shows_life and i.get("life") != 0
+
+
 def for_screen(i: dict) -> dict:
     """What the screens ask about a record: its `kind`; `agent`, when it shows whether an agent works; `acts`, when the
-    task page asks what may be sent about it."""
+    task page asks what may be sent about it; `gateway`, when it came that way."""
     k, s = kind(i), of(i)
     out = {"kind": k}
-    if k in WORKING and s.shows_life:
+    if k in WORKING and _shows_life(i):
         out["agent"] = True
-    if k in WORKING and s.agents or s.takes:
+    if k in WORKING and s.agents or s.takes or i.get("record_kind") and k in ("question", "change"):
         out["acts"] = True
+    if i.get("record_kind"):
+        out["gateway"] = True
     return out
 
 
 def summary_key(i: dict) -> str:
-    """The records counted together on a card: a source of today by its name, one on the gateway by its kind as well."""
-    return f"{i['source']} {i['record_kind']}" if i.get("record_kind") else i["source"]
+    """The records counted together on a card: a source of today by its name, one on the gateway by its kind as well.
+    An agent's run counts with the work, as today's do."""
+    return f"{i['source']} {'work' if i['record_kind'] == 'run' else i['record_kind']}" if i.get("record_kind") else i["source"]
 
 
 def queue_target(i: dict) -> str | None:
@@ -188,9 +207,9 @@ def number(i: dict) -> str:
 
 def noun(i: dict) -> str:
     """What one record of the source is called: `Desk item`, `Desk request`."""
-    if known := of(i).item:
+    if known := words(i).item:
         return known
-    if not i.get("record_kind"):
+    if not i.get("record_kind") or i["source"] in TODAY:
         return f"{i['source']} item"
     return f"{called(i['source'])} {'item' if i['record_kind'] == 'work' else i['record_kind'].replace('_', '-')}"
 
@@ -204,7 +223,9 @@ def named(name: str) -> str:
 
 
 def called(name: str) -> str:
-    """The name of a source on the gateway, in a sentence: `Desk`."""
+    """The name of a source on the gateway, in a sentence: `Desk`, `Paperclip`, `GitHub`."""
+    if mine := source(name).name or source(name).place or source(name).site:
+        return mine
     s = name.replace("-", " ").replace("_", " ")
     return f"{s[:1].upper()}{s[1:]}"
 

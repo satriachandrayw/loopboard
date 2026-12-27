@@ -9,7 +9,7 @@ import { asksAbout, followUpOf, pendingLine, pendingSends } from './pendingSend'
 import { PAPER } from './paperNote'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
-import { CARRIED, sourceName } from './sourceWords'
+import { CARRIED, siteName, sourceName } from './sourceWords'
 import type { Decision, TaskDetailResponse, TaskMessagesResponse, TaskPending, TaskReview } from './types'
 
 export type FollowUpDecision = Decision & { ask_task: string | null }
@@ -53,7 +53,7 @@ const COMMAND: Partial<Record<ActionId, string>> = {
 // Work of a gateway source: an action it declared is there, disabled, as not available yet; one it did not declare is not
 // there at all. What another source on the task can take (`kinds`, a pull request's review) stays as it is.
 function declaredOnly(list: Action[], q: TaskMessagesResponse, kinds: string[], change: boolean): Action[] {
-  const place = sourceName(q.source ?? '')
+  const place = siteName(q.source ?? '')
   const link = q.source_url ? { href: q.source_url, label: ACTIONS.openAt(place) } : undefined
   const later = (id: ActionId): Action => ({ id, label: ACTIONS.label[id], why: ACTIONS.notYet(place), link })
   const works = (id: ActionId) => kinds.includes(id === 'nudge' ? 'comment' : id)

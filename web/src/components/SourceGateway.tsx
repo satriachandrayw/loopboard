@@ -38,7 +38,7 @@ function AsideRow({ source, a, now, reload }: { source: string; a: SetAside; now
       <div className="src-what">
         <b>{nameOf(a)}</b>
         <span className="src-meta">
-          {a.title && a.record ? `${a.record} · ` : ''}since <time dateTime={new Date(a.at * 1000).toISOString()} title={exactTime(a.at)}>{sinceTime(a.at, now)}</time>
+          {a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer">{`${a.record} ↗`}</a> : a.title && a.record}{(a.url || (a.title && a.record)) && ' · '}since <time dateTime={new Date(a.at * 1000).toISOString()} title={exactTime(a.at)}>{sinceTime(a.at, now)}</time>
         </span>
         <span title={a.reason}>{plain(a.reason)}</span>
         {said && <span role="status">{said}</span>}

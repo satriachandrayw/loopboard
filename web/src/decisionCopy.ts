@@ -1,4 +1,4 @@
-import { answerAt as sourceAt, CARRIED, sourceName } from './sourceWords'
+import { answerAt as sourceAt, CARRIED, placeKind, plainItem, siteName, sourceName } from './sourceWords'
 import type { AskedInPlace } from './types'
 
 // Every string the decision UI shows (read-only phase).
@@ -32,8 +32,9 @@ const ASKED_IN: Record<AskedInPlace['kind'], { named: string; unnamed: string }>
   topic: { named: 'Asked in the topic', unnamed: 'Asked in a topic' },
   job: { named: 'Asked by the job', unnamed: 'Asked by a scheduled job' },
 }
-export function askedInText(place: AskedInPlace): string | null {
-  const copy = ASKED_IN[place.kind]
+// `source`: the source of a question that came through the gateway.
+export function askedInText(place: AskedInPlace, source?: string): string | null {
+  const copy = ASKED_IN[placeKind(place.kind, source)]
   if (!copy) return null
   return place.name ? `${copy.named} “${place.name}”` : copy.unnamed
 }
@@ -53,10 +54,10 @@ export const ANSWER_DELIVERY = {
 // A decision owned by its source is answered there, not here.
 export const ANSWER_AT = {
   lead: 'Answer this at its source:',
-  label: (source: string, ref: string) => `${sourceAt(source)} ${ref}`,
-  card: (source: string, ref: string) => `Answer ${ref} in ${sourceName(source)} ↗`,
+  label: (source: string, ref: string) => plainItem(source, ref) ?? `${sourceAt(source)} ${ref}`,
+  card: (source: string, ref: string) => `Answer ${ref} in ${siteName(source)} ↗`,
   // A question that can't be answered here: one line, then the choices as a list.
-  there: (source: string) => `You answer this one in ${sourceName(source)}.`,
+  there: (source: string) => `You answer this one in ${siteName(source)}.`,
 }
 // Whether a person can reply with this code. One the board or a connector made up for a question that has none (`pc:`,
 // `q:`) names nothing to anybody.

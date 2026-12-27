@@ -174,7 +174,7 @@ def _open_pr(i: dict) -> bool:
 def _input_text(i: dict) -> str:
     if i.get("next_step"):
         return i["next_step"]
-    if kinds.of(i).decided_as_card:
+    if kinds.words(i).decided_as_card:
         return f"What should card {i.get('external_id')} do next?"
     return f"{i.get('source')} {i.get('external_id')} needs your input"
 
@@ -184,11 +184,12 @@ def _on_his_input(i: dict) -> bool:
     return i.get("blocked_reason") == "needs_input" and _human(i.get("waiting_on"))
 
 
-ASSIGNED = "Open the issue in "
+ASSIGNED = "Open the "
 
 
 def assigned_how(item: dict) -> str:
-    return f"{ASSIGNED}{kinds.named(item['source'])}, then finish it or give it back to an agent."
+    what = kinds.words(item).item or f"issue in {kinds.named(item['source'])}"
+    return f"{ASSIGNED}{what}, then finish it or give it back to an agent."
 
 
 def card_ask(task: dict) -> dict | None:
@@ -217,7 +218,21 @@ def assigned_issue(task: dict, items: list[dict]) -> dict | None:
                  and not card_answer_out(task, i)), None)
 
 
+def card_words(item: dict) -> tuple[str, str, str] | None:
+    """What a source whose records are cards asks him about one: the question, how to answer it, and the code."""
+    cid, state = item["external_id"], effective_category(item)
+    if kinds.words(item).decided_as_card and state == "blocked":
+        return f"What should card {cid} do next?", "Read the block reason on the card, then reply to your agent:", f"{cid}: <answer>"
+    if kinds.words(item).decided_as_card and state == "review":
+        return f"Approve card {cid}?", "Reply to your agent:", f"push {cid}"
+    return None
+
+
 def assigned_question(item: dict) -> str:
+    if card := card_words(item):
+        return card[0]
+    if effective_category(item) == "blocked" and (said := (item.get("next_step") or "").strip()):
+        return said  # what it asks, in its own words
     return f"{item['external_id']} is assigned to you. What happens next?"
 
 

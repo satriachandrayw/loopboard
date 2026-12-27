@@ -4,9 +4,11 @@ import asyncio
 import json
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from loopboard import source_runs
+from loopboard.app import get_repo
 from loopboard.auth import Principal, require
 
 router = APIRouter()
@@ -60,11 +62,18 @@ async def switches(request: Request) -> dict[str, bool] | None:
 
 
 @router.get("/api/ingest/gateway")
-async def overview(request: Request, p: Principal = require("read")):
+async def overview(request: Request, p: Principal = require("read"), repo=Depends(get_repo)):
     if binding(request) is None:
         return {"connected": False, "sources": []}
     status, body = await _ask(request, "overview", seconds=READ_SECONDS)
-    return {"connected": True, "answers": status == 200, "sources": body["sources"] if status == 200 else []}
+    sources = body["sources"] if status == 200 else []
+    aside = {s["name"]: [a["record"] for a in s.get("set_aside", ()) if a.get("record")] for s in sources}
+    pages = await source_runs.pages_of(repo, aside)
+    for s in sources:
+        for a in s.get("set_aside", ()):
+            if url := pages.get((s["name"], a.get("record"))):
+                a["url"] = url
+    return {"connected": True, "answers": status == 200, "sources": sources}
 
 
 @router.post("/api/ingest/gateway/{source}/retry")

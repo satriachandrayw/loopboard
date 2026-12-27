@@ -1,7 +1,7 @@
 // No screen decides by a source's name (docs/rules-by-kind.md): sourceWords.ts holds the words, the Worker says the kind.
 /// <reference types="vite/client" />
 import { expect, it } from 'vitest'
-import { answerPlace, answerWhere, itemKind, linkRow, linkWords, originName, shortKind } from './sourceWords'
+import { answerIn, answerPlace, answerWhere, itemKind, itemName, linkRow, linkWords, originName, placeKind, shortKind } from './sourceWords'
 
 const FILES = import.meta.glob(['./**/*.ts', './**/*.tsx', '!./**/*.test.*', '!./test/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 // A whole string, an object key or a property that is a source's name, or a pattern that starts with one.
@@ -35,4 +35,12 @@ it('test_a_source_without_words_reads_by_its_kind', () => {
   expect([itemKind('my-desk', 'run'), shortKind('my-desk', 'follow_up')]).toEqual(['My desk run', 'My desk follow-up'])
   expect([answerPlace('my-desk'), answerWhere('my-desk'), answerPlace(null)]).toEqual(['My desk', 'in My desk', 'its source'])
   expect([originName('orca:bot#7/x'), originName('my-desk:W-1')]).toEqual(['Orca item 7, worker', 'my-desk:W-1'])
+})
+
+it('test_a_record_is_named_by_the_id_its_source_knows', () => {
+  expect([itemName('paperclip', 'OPS-12'), itemName('orca', 'pinot#7'), itemName('github', 'acme/app#7'), itemName('hermes-asks', 'D-5'), itemName('my-desk', 'W-1')])
+    .toEqual(['Paperclip issue OPS-12', 'Orca item 7', 'GitHub PR acme/app#7', 'Hermes ask D-5', 'My desk W-1'])
+  expect([placeKind('chat', 'hermes-asks'), placeKind('topic', 'orca'), placeKind('job', 'orca'), placeKind('chat', 'my-desk'), placeKind('chat', undefined)])
+    .toEqual(['orca_chat', 'telegram', 'job', 'chat', 'chat'])
+  expect([answerIn('paperclip'), answerIn('my-desk'), answerIn(undefined)]).toEqual(['answer in Paperclip', 'answer its question', 'answer its question'])
 })
