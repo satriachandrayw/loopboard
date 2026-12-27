@@ -264,6 +264,18 @@ async def test_not_sent_the_question_is_open_again_and_says_why(desk, reason):
     assert (await desk.view())["answer"] == "Red" and await desk.history() == ["queued", "not_sent", "queued", "delivered"]
 
 
+async def test_a_question_whose_choices_are_only_in_its_form_opens_again(desk):
+    await desk.w.send(desk.w.record("W", 1, title="Make the cover", project="DEMO", own_task=True, state="in_progress", addresses=["desk:W"]))
+    m = desk.w.record("Q", 2, kind="question", title="Which cover?", state="todo", project="DEMO", waits_on="human:owner", links=[{"type": "about", "to": "desk:W"}],
+                      question={"text": "Cover and sizes?", "code": "K-Q", "status": "open", "form": MANY})
+    await desk.w.send(m)
+    assert (await desk.press({"action": "respond", "answers": [{"question": "cover", "options": ["b"]}, {"question": "sizes", "options": ["s"]}]}))[1]["answer"] == "Red, Small"
+    [c] = await desk.take()
+    await desk.report(c, "not_sent", reason="agent_off")
+    v = await desk.view()
+    assert (v["status"], v["options"], v["card_form"]["not_sent"]["text"]) == ("open", [], "Red, Small") and await desk.needs() == ["K-Q"]
+
+
 async def test_it_waits_and_says_why(desk):
     await desk.open()
     await desk.press()

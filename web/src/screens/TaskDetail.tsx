@@ -264,7 +264,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
               // Not the review his Merge, Close or Send back already answered (loopboard#57): nothing waits on him above.
-              ask={ask?.reply_code && !pendingHoldsNext(t, plan?.pending ?? null) ? { code: ask.reply_code, at: askedAt } : null} />
+              ask={ask?.reply_code && !pendingHoldsNext(t, plan?.pending ?? null) ? { code: ask.reply_code, at: askedAt, in: ask.decision?.answer_at?.source } : null} />
           </div>
           {wide && <aside className="tp-side" aria-label="Details, decisions, epic and notes">{details}{sidebar}</aside>}
         </div>

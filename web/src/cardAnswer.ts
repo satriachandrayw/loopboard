@@ -131,7 +131,7 @@ export function giveFailed(status: number, error: unknown, source: string | unde
   if (!source) return null
   if (status === 503) return GIVE.noAnswer
   if (status !== 409) return null
-  return error === 'switched_off' ? GIVE.switchedOff(source) : error === 'not_accepted' || error === 'unknown_source' ? GIVE.notTaken(source) : null
+  return error === 'switched_off' ? GIVE.switchedOff(source) : error === 'not_accepted' || error === 'unknown_source' || error === 'wrong_format' ? GIVE.notTaken(source) : null
 }
 
 // One question with one answer, whose words the card's own line already says: it is asked with the plain form, as a question

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useAnswerOn } from '../answerFlag'
+import { plainQuestion } from '../cardAnswer'
 import { codeName, OPEN_AT_SOURCE } from '../decisionCopy'
 import AnswerControls from './AnswerControls'
 import AskedIn from './AskedIn'
@@ -27,7 +28,7 @@ export function Question({ ask, children, how = true }: { ask: Ask; children?: R
   const inBox = useContext(ControlsHere)
   // A question card answered here: its stored line points to Paperclip, and its form (in the row beside this one, in the
   // Needs you split) says what an answer does (loopboard#73).
-  const controlsOn = flagOn && (inBox || !!ask.decision?.card_form)
+  const controlsOn = flagOn && (inBox || (!!ask.decision?.card_form && !plainQuestion(ask.decision)))
   return (
     <>
       {ask.missing_question && <span className="flag nq">No question recorded</span>}

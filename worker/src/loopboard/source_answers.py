@@ -163,7 +163,7 @@ def _asked_now(d: dict, said: dict) -> dict:
     if said.get("status") != "open":
         return {}
     words = option_words(said)
-    return {"question": said["text"], "answer_how": said.get("how_to_answer") or d["answer_how"], "options": json.dumps(list(words.values())[:OPTIONS_MAX]) if words else None,
+    return {"question": said["text"], "answer_how": said.get("how_to_answer") or d["answer_how"], "options": json.dumps(list(words.values())[:OPTIONS_MAX]),
             "pick": words.get(said.get("pick")), "context": cut(said.get("details"), CONTEXT_MAX) or d["context"]}
 
 

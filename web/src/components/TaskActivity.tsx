@@ -4,6 +4,7 @@ import { ArrowRight, ChevronUp, CircleHelp, GitPullRequest, Link2 } from 'lucide
 import { rowLine } from '../activityRow'
 import { shortTime } from '../brief'
 import { shortKey } from '../epicPage'
+import { sourceName } from '../sourceWords'
 import { fmtWib, nowSeconds, taskHref } from '../format'
 import type { ActivityRow } from '../types'
 import Panel from './Panel'
@@ -19,7 +20,7 @@ interface Props {
   // The phone and the Needs you split: the newest 4 rows, and the whole log one tap away.
   narrow?: boolean
   // An open question: one system row after the newest, pointing at the answer box above.
-  ask?: { code: string; at: number | null } | null
+  ask?: { code: string; at: number | null; in?: string } | null // `in`: the source of a question without a code to reply with
   // How many repositories the task's PRs come from (a row names the repository only when it is more than one).
   repos?: number
   // The agent the task's links name: a nudge's rows name it (`Delivered to Bot`, the `Bot` tag on its reply).
@@ -111,7 +112,7 @@ export default function TaskActivity({ rows, total, onEarlier, loading = false, 
             <li className="act-row act-ask">
               <span className="act-time">{ask.at ? shortTime(ask.at, now) : ''}</span>
               <CircleHelp className="act-icon" aria-hidden="true" />
-              <span className="act-line act-static">{`Asked ${codeName(ask.code) === ask.code ? ask.code : 'in Paperclip'} (Waiting on you, above)`}</span>
+              <span className="act-line act-static">{`Asked ${codeName(ask.code) === ask.code ? ask.code : `in ${ask.in ? sourceName(ask.in) : 'Paperclip'}`} (Waiting on you, above)`}</span>
             </li>
           )}
         </ol>

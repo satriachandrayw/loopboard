@@ -1121,8 +1121,8 @@ While it is on, `GET /api/needs-you`, `GET /api/tasks/{key}` (`ask`, `open_asks`
 **A question of a source on the gateway** ([gateway.md](gateway.md#answers)) that came with a `form`, from a source that declared
 `answer`. Needs only `DECISIONS_ANSWER_ENABLED`. The same body; it must fit the form. The gateway gets the answer first, and only then
 is the decision `answered`. Nothing changed after any other status than 200, but after 503 the gateway may have the answer: the same
-call again is the same answer. 503 `{"error": "no_answer"}`: the gateway does not answer. 409 also with `switched_off`, `not_accepted` or
-`unknown_source`, without a `decision`. 409 `already_answered` also when an earlier call had already given another choice; `decision` shows it.
+call again is the same answer. 503 `{"error": "no_answer"}`: the gateway does not answer. 409 also with `switched_off`, `not_accepted`,
+`unknown_source` or `wrong_format`, without a `decision`. 409 `already_answered` also when an earlier call had already given another choice; `decision` shows it.
 Its `card_form` adds `pick` (the id of the recommended choice), and `not_sent` the connector's `evidence`. `not_sent` stands on the
 decision itself too, also while it has no form to show. Its `answer_at` has `gateway: true`.
 

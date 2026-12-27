@@ -110,7 +110,8 @@ async def _to_source(d: dict, body: CardAnswerIn, request: Request, p: Principal
     status, got = await commands.give(binding(request), d["source"], given)
     if status != 200:
         # `no_answer`: it may be there or not. The same press again is the same answer, so nothing goes twice.
-        return JSONResponse({"error": got["error"] if status in (404, 409) else "no_answer"}, status_code=409 if status in (404, 409) else 503)
+        refused = status in (404, 409, 422)
+        return JSONResponse({"error": got["error"] if refused else "no_answer"}, status_code=409 if refused else 503)
     await source_answers.handed_over(repo, d, got, actor=p.name, now=now)
     out = await view()
     if got["answer"] != given["answer"]:  # an earlier press, whose reply was lost, had already gone with another choice
