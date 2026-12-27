@@ -95,7 +95,7 @@ export const ACTIONS = {
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
   noAgent: 'No agent is named on this task, so there is no one to send it to.',
   // Work of a source on the gateway, which takes this command but gets none from Loopboard yet.
-  notYet: (place: string) => `Not available yet: Loopboard can\u2019t send this to ${place}.`,
+  notYet: (place: string, what: string[]) => `Not available yet for ${place}: ${what.join(', ')}.`,
   openAt: (place: string) => `Open in ${place} ↗`,
   own: 'Actions on this task',
   closed: 'This task is closed, so there is nothing to send its agent.',

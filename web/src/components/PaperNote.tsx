@@ -5,6 +5,7 @@ import { CARD, goesTo, isOver, placeWords, todayReason } from '../cardAnswer'
 import { CARRIED } from '../sourceWords'
 import { HELD, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
 import type { Decision, RunnerMessage } from '../types'
+import AskedIn from './AskedIn'
 import Panel from './Panel'
 import Via from './Via'
 
@@ -56,7 +57,7 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
             <p>{m.reply}</p>
           </section>
         )}
-        {m.source && <p className="pn-via"><Via at={{ source: m.source, ref: asked?.answer_at?.ref, url: issueUrl }} /></p>}
+        {m.source && asked?.answer_at?.gateway ? <AskedIn decision={asked} className="pn-via" /> : m.source && <p className="pn-via"><Via at={{ source: m.source, url: issueUrl }} /></p>}
       </div>
     </Panel>
   )

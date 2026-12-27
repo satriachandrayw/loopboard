@@ -55,12 +55,14 @@ const COMMAND: Partial<Record<ActionId, string>> = {
 function declaredOnly(list: Action[], q: TaskMessagesResponse, kinds: string[], change: boolean): Action[] {
   const place = siteName(q.source ?? '')
   const link = q.source_url ? { href: q.source_url, label: ACTIONS.openAt(place) } : undefined
-  const later = (id: ActionId): Action => ({ id, label: ACTIONS.label[id], why: ACTIONS.notYet(place), link })
   const works = (id: ActionId) => kinds.includes(id === 'nudge' ? 'comment' : id)
   const extra = change ? (['merge', 'send_back', 'close'] as const).filter((id) => !list.some((a) => a.id === id)) : []
-  return [...extra.map(later), ...list]
+  const here = [...extra.map((id): Action => ({ id, label: ACTIONS.label[id] })), ...list]
     .filter((a) => !COMMAND[a.id] || works(a.id) || q.declared!.includes(COMMAND[a.id]!))
-    .map((a) => (!COMMAND[a.id] || works(a.id) ? a : later(a.id)))
+  const later = (a: Action) => !!COMMAND[a.id] && !works(a.id)
+  // Named, because other buttons beside them do work.
+  const why = ACTIONS.notYet(place, here.filter(later).map((a) => ACTIONS.label[a.id]))
+  return here.map((a) => (later(a) ? { id: a.id, label: ACTIONS.label[a.id], why, link } : a))
 }
 
 // Why the nudge cannot go, for a box the old page showed disabled (a task tracked only, an agent no runner reaches,

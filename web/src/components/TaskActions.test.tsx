@@ -281,7 +281,7 @@ it('test_gateway_work_shows_only_the_actions_its_source_declared', async () => {
   render(<TaskDetail taskKey="DEMO-41" />)
   const p = await ready('Nudge')
   expect(labels(row(p))).toEqual(['Nudge (off)', 'Confirm done', 'More'])
-  expect(reasons(p)[0]).toContain('Not available yet: Loopboard can\u2019t send this to Desk.')
+  expect(reasons(p)[0]).toContain('Not available yet for Desk: Nudge.')
   expect(within(p).getByRole('link', { name: 'Open in Desk ↗' }).getAttribute('href')).toBe('https://desk.example/1')
   expect(within(p).queryByRole('button', { name: 'Ask to validate' })).toBeNull()
 })

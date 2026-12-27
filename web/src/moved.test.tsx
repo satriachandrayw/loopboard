@@ -70,21 +70,22 @@ async function screens(reads: Reads, keys: string[]): Promise<Record<string, { w
 type Except = [screen: string, before: string[], after: string[]]
 // Until commands go through the gateway (docs/gateway.md, Not yet) nothing can be sent to a moved source, and the page says so by
 // its name, where it said to whom a note goes.
-const cant = (name: string) => ['Actions on this task', `Not available yet: Loopboard can\u2019t send this to ${name}.`]
+const cant = (name: string, what = 'Nudge') => ['Actions on this task', `Not available yet for ${name}: ${what}.`]
+const ASK = 'Nudge, Ask to validate'
 const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
   // The question keeps its place and its answer; the buttons wait. The heading is an ask's, as the panel can't answer it.
   github: [['DEMO-1', ['Waiting on you · Merge PR app#7?', 'Merge, Send back and Close go to Hermes. Loopboard never merges.'],
-    ['Waiting on you · merge app#7', 'Merge PR app#7?', ...cant('GitHub'), 'Open in GitHub ↗']]],
+    ['Waiting on you · merge app#7', 'Merge PR app#7?', ...cant('GitHub', 'Merge, Send back, Close, Nudge, Ask to validate'), 'Open in GitHub ↗']]],
   'hermes-asks': [['DEMO-1', ['Send to Hermes', 'Ask to validate', 'Goes to Hermes. Shows Delivered, then Acted.'],
-    ['Actions on this task', 'Confirm done', cant('Hermes')[1]]]],
-  kanban: [['DEMO-1', ['Send to Maker', 'Goes to Hermes. Shows Delivered, then Acted.'], cant('Kanban')]],
+    ['Actions on this task', 'Confirm done', cant('Hermes', ASK)[1]]]],
+  kanban: [['DEMO-1', ['Send to Maker', 'Goes to Hermes. Shows Delivered, then Acted.'], cant('Kanban', ASK)]],
   orca: [
     // Work that waits on him is on the Needs you list, also when no question with a code was sent with it.
     ['needs you', ['0 items waiting on you · oldest first', 'Nothing needs you right now.'],
       ['1 to answer now · 0 later · oldest first in each group', 'Decide', '1', 'Pick a color', 'Not running', 'Decide · 14:00', 'Blue or red?', 'Close',
         'task', 'DEMO-2', 'Created from orca:pinot#8', 'Open the Orca item, then finish it or give it back to an agent.', 'Context and details ›']],
-    ['DEMO-1', ['Send to Pinot', 'Pinot is working: it reads this on its next step. Shows Delivered, then Acted.'], cant('Orca')],
-    ['DEMO-2', ['Send to Pinot', 'Goes to Orca. Shows Delivered, then Acted.'], cant('Orca')],
+    ['DEMO-1', ['Send to Pinot', 'Pinot is working: it reads this on its next step. Shows Delivered, then Acted.'], cant('Orca', ASK)],
+    ['DEMO-2', ['Send to Pinot', 'Goes to Orca. Shows Delivered, then Acted.'], cant('Orca', ASK)],
   ],
   paperclip: [
     // A question is a record of its own, so it has a task of its own, as a question with a D-code has.

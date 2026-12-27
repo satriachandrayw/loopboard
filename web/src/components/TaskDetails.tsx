@@ -48,7 +48,7 @@ function LinkRows({ links }: { links: TaskLink[] }) {
               <td>
                 {l.url ? <a href={l.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}
                 {' '}<FormatChip missing={l.format_missing} />
-                {l.gateway && <div className="via-row"><Via at={{ source: l.source }} name={l.external_id} /></div>}
+                {l.gateway && <div className="via-row"><Via at={l} name={l.external_id} /></div>}
               </td>
               <td className="st"><span className={`status st-${cat}`}>{state}</span></td>
             </tr>

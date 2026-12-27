@@ -466,6 +466,9 @@ table.t tr:last-child td { border-bottom: 0; }
 table.t td.st { width: 110px; }
 table.t a { color: var(--text); }
 .via-row, .pn-via { margin: 2px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+.via a, table.t .via a { color: var(--td-blue, #2563eb); font-weight: 600; }
+.dark .via a, .dark table.t .via a { color: var(--td-blue, #60a5fa); }
+@media (pointer: coarse), (max-width: 767px) { .via a { display: inline-block; padding: 8px 0; } }
 .epic-tasks td.k { width: 96px; }
 .epic-tasks td.wh { width: 70px; font-weight: 600; }
 .chips-line { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 4px; }

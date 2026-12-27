@@ -218,6 +218,9 @@ What the words expect of a connector that moves:
 - A question links `about` its record. Without that the marks name the question's own id.
 - `asked_in.address` holds the web address of a Telegram topic, so its line stays a link. An Orca item or chat has no web address: its line
   names the number and is no link, as today.
+- A reply in Telegram with a question's code reaches the asking agent as before, but the report of it to
+  `/api/decisions/{code}/answer` is refused for a question on the gateway (`answer_at_source`). The board then hears of the answer with
+  the source's next record, so the asks connector must send an answered question at once.
 - An answer to Paperclip "usually" goes "within a minute or two" and a reply of its agent shows on the task: its connector must keep both true.
 - Before Paperclip moves, the question cards today's connector left open must close. They have other ids than questions of the contract, so a
   question open on that day would stand there twice.
@@ -225,5 +228,5 @@ What the words expect of a connector that moves:
 ## Not yet
 
 - The other commands (notes, Send back, Merge and so on) are not given yet: the board's own queue serves only today's sources. An
-  action that a source declared shows as "Not available yet", with the link to the record if it has one. An action it did not
+  action that a source declared shows as "Not available yet", with the link to the record if it has one. It names each action that can't be used. An action it did not
   declare is not shown. The board learns what a source declared with each delivery.
