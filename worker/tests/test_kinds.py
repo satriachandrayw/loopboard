@@ -8,7 +8,7 @@ from loopboard import kinds
 
 WEB = Path(__file__).parents[2] / "web/src/test/asServed.ts"
 IDS = {"github": "acme/app#7", "github-issues": "acme/app#8", "kanban": "t_1", "orca": "bot#7", "paperclip": "OPS-1", "hermes-asks": "D-1",
-       "asks": "D-2", "hermes-threads": "12"}
+       "asks": "D-2", "hermes-threads": "12", "wiki": "x"}
 
 
 def rec(source, **more):
@@ -35,8 +35,15 @@ def test_a_record_of_the_gateway_is_what_it_says(kind):
     r = rec("desk", record_kind=kind)
     assert kinds.kind(r) == kind and kinds.queue(r) is None and not kinds.takes_notes(r)
     assert kinds.tracked(r) == kinds.seen_working(r) == (kind in kinds.WORKING)
-    # A name that one of today's sources has does not make it that source's kind.
-    assert kinds.kind(rec("github", record_kind=kind)) == kind
+    for name in kinds.TODAY:  # a source that moved to the gateway: nothing comes from its name
+        moved = rec(name, record_kind=kind)
+        assert kinds.kind(moved) == kind and kinds.queue(moved) is None and kinds.for_screen(moved) == kinds.for_screen(r)
+        assert not kinds.takes_notes(moved) and not kinds.reviewed_here(moved) and kinds.of(moved) == kinds.of(r)
+
+
+def test_an_unknown_name_that_posts_as_today_is_plain_work():
+    r = rec("elsewhere")
+    assert kinds.for_screen(r) == {"kind": "work"} and not kinds.tracked(r) and not kinds.agent_work(r)
 
 
 async def test_the_sql_says_the_same_as_the_code(repo):

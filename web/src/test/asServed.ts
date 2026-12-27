@@ -12,6 +12,7 @@ const SAYS: Record<string, Said> = {
   'hermes-asks': { kind: 'question', acts: true, queue: 'hermes' },
   asks: { kind: 'question' },
   'hermes-threads': { kind: 'follow_up' },
+  wiki: { kind: 'context' },
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

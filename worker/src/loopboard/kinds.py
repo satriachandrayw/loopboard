@@ -20,6 +20,8 @@ class Source:
     kind: str = "work"
     # Its records show whether an agent works (a sign of life). False: never sent, so they say nothing about it.
     shows_life: bool = True
+    # Its records of work are done by agents.
+    agents: bool = True
     # The commands it accepts, and the queue (`runner_messages.runner`) they wait in. The board has no queue for a source
     # on the gateway yet, so such a source accepts none.
     takes: frozenset = frozenset()
@@ -59,10 +61,13 @@ TODAY = {
     "hermes-asks": Source("question", takes=ALL_COMMANDS, queue="hermes"),
     "asks": Source("question", filed_by_text=True),
     "hermes-threads": Source("follow_up"),
+    "wiki": Source("context"),  # sends notes only, no records
 }
 GATEWAY = Source()
+# A name nobody knows that posts to /api/ingest: plain work, about which the rules know nothing more.
+OTHER = Source(shows_life=False, agents=False, asks_when_his=False)
 # Words a task's owner may hold that name a connector or a script, not who does the work.
-NOT_A_PERSON = frozenset(TODAY) - {"hermes-threads"} | {"planned", "migration"}
+NOT_A_PERSON = frozenset(TODAY) - {"hermes-threads", "wiki"} | {"planned", "migration"}
 
 # The queues of commands. An agent host pulls RUNNERS itself; CARRIED has a delivery script of ours, which says why a
 # message waits or was not sent. FALLBACK takes a command about work that no queue owns, such as a pull request alone.
@@ -83,11 +88,14 @@ ONE_KIND = {n: s.kind for n, s in TODAY.items() if not s.one_request}
 
 
 def source(name: str) -> Source:
-    return TODAY.get(name, GATEWAY)
+    """One of the sources that post to /api/ingest."""
+    return TODAY.get(name, OTHER)
 
 
 def of(i: dict) -> Source:
-    return source(i.get("source"))
+    """What the source of a record can do. One that came through the gateway gets nothing from its name, so a source
+    that moves there keeps no rule of its old connector."""
+    return GATEWAY if i.get("record_kind") else source(i.get("source"))
 
 
 def kind(i: dict) -> str:
@@ -113,7 +121,7 @@ def approval(i: dict) -> bool:
 
 def agent_work(i: dict) -> bool:
     """Work an agent does, whether or not the board can see it working."""
-    return kind(i) in WORKING and not approval(i)
+    return kind(i) in WORKING and of(i).agents and not approval(i)
 
 
 def seen_working(i: dict) -> bool:
@@ -129,7 +137,7 @@ def queue(i: dict) -> str | None:
 
 def tracked(i: dict) -> bool:
     """Work the board only follows: its source takes no command, or nothing but messages."""
-    return kind(i) in WORKING and queue(i) is None
+    return kind(i) in WORKING and of(i).agents and queue(i) is None
 
 
 def takes_notes(i: dict) -> bool:
@@ -153,7 +161,7 @@ def for_screen(i: dict) -> dict:
     out = {"kind": k}
     if k in WORKING and s.shows_life:
         out["agent"] = True
-    if k in WORKING or s.takes:
+    if k in WORKING and s.agents or s.takes:
         out["acts"] = True
     return out
 

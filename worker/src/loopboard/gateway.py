@@ -136,6 +136,8 @@ async def _context(repo, source: str, m: dict, was: int, now: int) -> None:
     c = r["context"]
     note = ProjectContextIn(project_key=r["project"], hub=c.get("page"), summary=c.get("summary"),
                             topics=[{"name": t["name"], "path": t.get("page"), "line": t.get("line")} for t in c.get("topics") or ()])
+    if not await repo.query("select 1 from projects where key = ?", (r["project"],)):
+        raise Refused(f"the board has no project {r['project']}")
     ids = await contexts.resolve(repo, [note])
     await repo.batch([
         ("delete from project_contexts where source = ? and record = ? and project_id != ?", (source, r["id"], ids[r["project"]])),

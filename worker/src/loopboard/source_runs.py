@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from . import kinds
 from .model import parse_ts
 from .redact import redact
 
@@ -144,5 +145,6 @@ async def listing(repo, *, now: int, ask=None) -> list[dict]:
                     "last_heard_at": r["last_heard_at"], "last_good_at": r["last_good_at"],
                     "last_run": r["outcome"], "reason": r["reason"], "records": r["records"],
                     "skipped_total": r["skipped_total"], "skipped": json.loads(r["skipped"]) if r["skipped"] else [],
-                    "every_minutes": r["every_minutes"], **({"notes_only": True} if name in notes else {})})
+                    "every_minutes": r["every_minutes"],
+                    **({"notes_only": True} if name in notes or (not r["via_gateway"] and kinds.source(name).kind == "context") else {})})
     return out

@@ -23,7 +23,9 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `hermes-asks` | `question` | is answered on the board |
 | `asks` | `question` | the filing rule may read it |
 | `hermes-threads` | `follow_up` | |
-| any other | what the record says | shows its agent working. What it accepts is what it declared, but the board can't send it anything yet |
+| `wiki` | `context` | sends a project's notes and no records |
+| any other name on `/api/ingest` | `work` | nothing: there is none today |
+| any source on the gateway, whatever its name | what the record says | shows its agent working. What it accepts is what it declared, but the board can't send it anything yet |
 
 `worker/tests/test_no_source_names.py` and `web/src/sourceWords.test.ts` fail when a new rule names a product.
 

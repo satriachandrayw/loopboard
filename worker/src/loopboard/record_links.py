@@ -229,7 +229,7 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
         q = known.get(a["code"])
         if q is None:
             continue
-        if q["status"] == "open" and not kinds.source(q["source"]).cards_on_record:
+        if q["status"] == "open" and (q["answer_url"] is not None or not kinds.source(q["source"]).cards_on_record):
             stmts += answer_stmts(q["reply_code"], text=a["text"], by=a["by"], at=a["at"], ref=a["ref"], item=a["item"], source=a["source"],
                                   actor=actor, via=via, now=now)
             q["status"] = "answered"

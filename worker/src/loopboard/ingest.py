@@ -340,7 +340,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         elif stored is not None and stored.get("wait_known") and (sent is None or "wait" not in sent.keep):
             new.update(wait_known=None, wait_until=None, wait_event=None)
         # The one issue an Orca item claims (#49) is live state too: a payload without it clears a stored one.
-        if kinds.source(source).one_request and ((issue := issue_links.claimed_issue(it, source)) or (stored and stored["issue_ref"])):
+        if sent is None and kinds.source(source).one_request and ((issue := issue_links.claimed_issue(it, source)) or (stored and stored["issue_ref"])):
             new["issue_ref"] = issue
         text = {"source": source, "external_id": it.external_id, "record_kind": new.get("record_kind") or stored and stored.get("record_kind"), "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
@@ -499,14 +499,16 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                      out=out, touched=touched, actor=actor, via=via, now=now)
     _follow_waiting_on(items, source=source, moved=moved, stmts=stmts, actor=actor, via=via, now=now)
     _follow_source_text(texts, source=source, stmts=stmts, actor=actor, via=via, now=now)
-    await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
-                                stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
+    if sent is None:  # the gateway links questions by address (record_links.py)
+        await _link_named_decisions(repo, items, source=source, state=state, made=made, projects=projects,
+                                    stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, dctx, projects=projects, stmts=stmts, out=out, touched=touched, made=made,
                             source=source, actor=actor, via=via, now=now, strict=sent is not None)
     # After the items: a card's decision takes the task its issue is filed to by then.
-    await question_cards.store(repo, current, source=source, stmts=stmts, out=out, actor=actor, via=via, now=now)
+    if sent is None:
+        await question_cards.store(repo, current, source=source, stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
     _store_progress(items, source=source, stmts=stmts, now=now)
     if sent is not None:
