@@ -1,0 +1,136 @@
+"""The switch and the way back: nothing lost, doubled or closed by mistake, and nothing older arrives after going back."""
+import fcntl
+import time
+from pathlib import Path
+
+import move
+import pytest
+from loopboard import source_runs
+
+from .conftest import NAMES, write
+
+KEYS = set(NAMES.values())
+
+
+def state(here) -> str:
+    [row] = here.live.db.rows("select * from source_runs")
+    return source_runs.state(row, now=int(time.time()))
+
+
+def test_there_and_back_and_there_again(here, wiki):
+    assert here.old() is None
+    [first] = here.live.db.rows("select first_heard_at from source_runs")
+    was = here.records
+    assert here.move("switch") and here.said[-1].startswith("SWITCHED. The connector is in charge. 5 records")
+    assert here.records == was and here.via == {k: k for k in KEYS} and state(here) == "good"
+
+    write(wiki, "Acme", "second")
+    assert here.run() is None
+    assert "second" in here.records["ACME"]["summary"]
+
+    was = here.records
+    assert here.move("back") and "all the same as before" in here.said[-1]
+    assert here.records == was and here.via == {k: None for k in KEYS} and state(here) == "good"
+
+    # The old script brings a change the gateway never saw; then the switch again.
+    write(wiki, "Desk", "third")
+    assert here.run() is None
+    assert here.move("switch")
+    assert "third" in here.records["DESK"]["summary"] and here.via == {k: k for k in KEYS}
+    (wiki / "projects" / "Card.md").unlink()  # and a page that goes now goes from the board, as the gateway knows it
+    here.gate.db.rows("update records set at = at - 900000")
+    assert here.run() is None
+    assert here.records.keys() == KEYS - {"CARD"}
+    assert here.live.db.rows("select source, first_heard_at from source_runs") == [{"source": "wiki", **first}]
+
+
+def test_nothing_that_was_on_its_way_arrives_after_going_back(here, wiki):
+    assert here.move("switch")
+    here.connected = False  # the board takes nothing from the gateway for a while
+    write(wiki, "Acme", "older")
+    here.run()
+    assert here.gateway("select count(*) as n from messages where state = 'waiting'")[0]["n"] > 0
+    write(wiki, "Acme", "newer")
+    assert here.move("back")
+    assert "It was dropped" in here.said[-2] and "newer" in here.records["ACME"]["summary"]
+    here.connected = True
+    here.settle()
+    assert "newer" in here.records["ACME"]["summary"] and here.via["ACME"] is None
+    assert "refused the run (403)" in here.new()  # and nobody can send anything by hand
+    assert "newer" in here.records["ACME"]["summary"]
+
+
+def test_a_message_set_aside_cannot_be_tried_again_after_going_back(here):
+    assert here.move("switch")
+    here.gate.db.rows("update messages set state = 'aside', aside_at = 1, aside_by = 'board', reason = 'no' where subject = 'r:ACME'")
+    assert here.move("back")
+    assert here.gateway("select count(*) as n from messages where state in ('waiting', 'aside')") == [{"n": 0}]
+
+
+def test_a_note_that_cannot_be_read_stops_the_switch(here, wiki):
+    assert here.old() is None
+    was = here.records
+
+    def broken(h):  # between the old script's last run and the connector's first
+        if Path(h.s["flag"]).exists():
+            (wiki / "projects" / "Acme.md").write_bytes(b"\xff")
+        else:
+            write(wiki, "Acme")
+    here.on_run = broken
+    assert not here.move("switch")
+    assert here.said[0].startswith("NOT SWITCHED: the run of the connector was not good: partly_good") and "Going back." in here.said[0]
+    assert here.said[-1].startswith("BACK.") and here.records == was and not Path(here.s["flag"]).exists()
+
+
+def test_a_change_between_the_two_runs_is_no_silent_difference(here, wiki):
+    here.on_run = lambda h: write(wiki, "Acme", "other" if Path(h.s["flag"]).exists() else "first")
+    assert not here.move("switch")
+    assert "ACME: summary" in here.said[0] and not Path(here.s["flag"]).exists()
+
+
+def test_an_old_script_that_fails_changes_nothing(here, wiki):
+    wiki.rename(wiki.with_name("away"))
+    with pytest.raises(move.Stop, match="the old script failed.*Nothing was changed"):
+        here.move("switch")
+    assert not Path(here.s["flag"]).exists()
+
+
+def test_a_wiki_that_is_away_closes_nothing(here, wiki):
+    assert here.move("switch")
+    was = here.records
+    here.gate.db.rows("update records set at = at - 900000")
+    wiki.rename(wiki.with_name("away"))
+    assert '"outcome": "failed"' in here.run()
+    assert here.records == was
+    wiki.with_name("away").rename(wiki)
+    (wiki / "projects" / "Acme.md").write_bytes(b"\xff")
+    write(wiki, "Desk", "new")
+    assert here.run() is None
+    assert here.records["ACME"] == was["ACME"] and "new" in here.records["DESK"]["summary"]
+    assert "Acme.md is not readable text" in str(here.live.shown()["run"]["skipped"])
+
+
+def test_a_project_without_a_page_keeps_its_empty_line(here, wiki):
+    (wiki / "projects" / "East.md").unlink()
+    assert here.move("switch")
+    assert "1 projects without a page keep their empty line" in here.said[-1] and here.via["EAST"] is None
+    assert here.move("back")
+
+
+def test_stopped_halfway_it_can_be_started_again(here, wiki):
+    assert here.move("switch")
+    was = here.records
+    here.gateway("update sources set switched_on = 0")  # `back` was killed right after its first step
+    assert "403" in here.run()
+    assert here.move("back") and here.records == was
+    assert here.move("back") and "already" in here.said[-2]
+
+
+def test_it_waits_for_a_run_that_is_going(here):
+    lock = Path(here.s["lock"])
+    lock.parent.mkdir()
+    with lock.open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        with pytest.raises(move.Stop, match="15 minutes. Nothing was changed"):
+            here.move("switch")
+    assert here.slept == move.RUN_TIMEOUT

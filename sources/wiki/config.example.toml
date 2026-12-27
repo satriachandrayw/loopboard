@@ -1,0 +1,6 @@
+[wiki]
+path = "~/notes/wiki"            # the folder with the notes. It is only read
+# hubs_dir = "projects"          # where the project pages are, inside it
+
+[wiki.projects]                  # name of the project's page = its key on the board
+"Demo" = "DEMO"

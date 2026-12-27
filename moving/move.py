@@ -1,0 +1,207 @@
+"""Moves a source from its old script to its connector on the gateway, and back. Each way is one command.
+
+    python move.py switch --settings wiki.toml
+    python move.py back   --settings wiki.toml
+    python move.py status --settings wiki.toml
+
+One file (`flag`) says which of the two runs: there is a flag, the connector; there is none, the old script. The job that runs
+the source every few minutes looks at it, under a lock (`lock`). This program holds the same lock from start to end, so neither
+of the two can run in between, and they can never run at the same time.
+
+`switch` runs the old script a last time, turns the flag, runs the connector, and compares the board before and after. If
+anything is missing, different or not taken over, it goes back by itself.
+`back` first closes the gateway for the source and empties what is on its way, and only then lets the old script run. So no
+older message can arrive after it. Both can be started again at any point if they were stopped halfway."""
+import argparse
+import fcntl
+import json
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import shown
+
+WAIT, EVERY = 240, 5  # seconds for messages to reach the board
+IN_FLIGHT = 60  # a call from the gateway to the board ends within 40 seconds
+RUN_TIMEOUT = 900
+LEFT = "select count(*) as n from messages where source = '{s}' and state = 'waiting'"
+STATE = "select switched_on, (" + LEFT + ") as waiting, (select count(*) from messages where source = '{s}' and state = 'aside') as aside, " \
+        "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held from sources where source = '{s}'"
+
+
+class Stop(Exception):
+    """Nothing was changed from here on, and why."""
+
+
+class World:
+    """The live board, gateway and job, as the settings name them."""
+
+    def __init__(self, s: dict):
+        self.s = s
+
+    def _sql(self, which: str, sql: str) -> list[dict]:
+        r = subprocess.run([_home(a).replace("{sql}", " ".join(sql.split())) for a in self.s[which]], capture_output=True, text=True, timeout=120)
+        if r.returncode or "[" not in r.stdout:
+            raise Stop(f"{which} did not answer: {(r.stdout + r.stderr).strip()[-300:]}")
+        return json.loads(r.stdout[r.stdout.index("["):])[0]["results"]
+
+    def board(self, sql: str) -> list[dict]:
+        return self._sql("board_sql", sql)
+
+    def gateway(self, sql: str) -> list[dict]:
+        return self._sql("gateway_sql", sql)
+
+    def run(self) -> str | None:
+        """One run of the source, by whichever of the two the flag names. Returns what went wrong."""
+        try:
+            r = subprocess.run([_home(a) for a in self.s["run"]], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return "it did not end in time"
+        return None if r.returncode == 0 else " ".join((r.stdout + r.stderr).split())[-300:] or f"exit code {r.returncode}"
+
+    now, sleep = staticmethod(time.time), staticmethod(time.sleep)
+
+
+def _home(a: str) -> str:
+    return str(Path(a).expanduser()) if a.startswith("~") else a
+
+
+class Move:
+    def __init__(self, s: dict, world, say=print):
+        self.s, self.world, self.say, self.source = s, world, say, s["source"]
+        self.flag, self.lock = Path(s["flag"]).expanduser(), Path(s["lock"]).expanduser()
+
+    def __enter__(self):
+        self.lock.parent.mkdir(parents=True, exist_ok=True)
+        self.flag.parent.mkdir(parents=True, exist_ok=True)
+        self._held = self.lock.open("w")
+        for _ in range(RUN_TIMEOUT // EVERY):
+            try:
+                fcntl.flock(self._held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                self.world.sleep(EVERY)
+        raise Stop("a run of this source has been going for 15 minutes. Nothing was changed")
+
+    def __exit__(self, *a):
+        self._held.close()
+
+    # --- reading ---
+
+    def shown(self) -> dict:
+        return shown.read(self.world.board(shown.sql(self.source, via=True)))
+
+    def at_gateway(self) -> dict:
+        rows = self.world.gateway(STATE.format(s=self.source))
+        if not rows:
+            raise Stop("the gateway does not know this source. Nothing was changed")
+        return rows[0]
+
+    def _run(self, who: str, via: bool) -> str | None:
+        """One run, until the board has its report. Returns what is wrong."""
+        began = int(self.world.now()) - 5  # the clocks here and there
+        if wrong := self.world.run():
+            return f"{who} failed: {wrong}"
+        for _ in range(WAIT // EVERY):
+            run = self.shown()["run"]
+            if run and run["last_heard_at"] >= began and bool(run["via_gateway"]) == via and not (via and self.at_gateway()["waiting"]):
+                return None if run["outcome"] == "good" else f"the run of {who} was not good: {run['outcome']} {run['reason'] or run['skipped']}"
+            self.world.sleep(EVERY)
+        return f"the board has no report of {who} after {WAIT // 60} minutes"
+
+    # --- the two ways ---
+
+    def switch(self) -> bool:
+        if self.flag.exists():
+            raise Stop("the connector is in charge already. Nothing was changed")
+        gate = self.at_gateway()
+        if gate["waiting"] or gate["aside"] or gate["held"]:
+            raise Stop(f"the gateway still has something of this source ({_left(gate)}). Run `back` first. Nothing was changed")
+        if wrong := self._run("the old script", via=False):
+            raise Stop(f"{wrong}. Nothing was changed")
+        before = self.shown()
+        # The gateway forgets what it had before, so that it asks for every record: the old script may have written since.
+        self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
+        self.world.gateway(f"update sources set switched_on = 1 where source = '{self.source}'")
+        self.flag.write_text(time.strftime("%Y-%m-%d %H:%M\n"))
+        wrong = self._run("the connector", via=True)
+        after = self.shown()
+        problems = [wrong] if wrong else []
+        gate = self.at_gateway()
+        if gate["aside"] or gate["held"]:
+            problems.append(f"the gateway could not pass on everything ({_left(gate)})")
+        problems += [d.words() for d in shown.diff(before, after)]
+        empty = [n for n, via in after["via"].items() if via is None and shown.empty(after["records"][n])]
+        problems += [f"{n}: not taken over by the connector" for n, via in after["via"].items() if via is None and n not in empty]
+        if problems:
+            self.say("NOT SWITCHED: " + "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "") + ". Going back.")
+            self._back(before)
+            return False
+        self.say(f"SWITCHED. The connector is in charge. {len(after['records'])} records, all the same as before."
+                 + (f" {len(empty)} projects without a page keep their empty line." if empty else ""))
+        return True
+
+    def back(self) -> bool:
+        if not self.flag.exists():
+            self.say("The old script is in charge already. What the gateway still has is cleared all the same.")
+        return self._back(self.shown())
+
+    def _back(self, before: dict) -> bool:
+        self.world.gateway(f"update sources set switched_on = 0 where source = '{self.source}'")
+        for _ in range(WAIT // EVERY):
+            if not self.at_gateway()["waiting"]:
+                break
+            self.world.sleep(EVERY)
+        gate = self.at_gateway()
+        if gate["waiting"] or gate["aside"] or gate["held"]:
+            # The old script sends everything, so nothing of this is needed, and later it would be older than the board.
+            self.world.gateway(f"update messages set state = 'dismissed', aside_at = unixepoch() * 1000 where source = '{self.source}' and state in ('waiting', 'aside')")
+            self.world.gateway(f"delete from holds where source = '{self.source}'")
+            self.say(f"The gateway still had something that could not be used ({_left(gate)}). It was dropped: the old script sends everything anew.")
+            if gate["waiting"]:
+                self.world.sleep(IN_FLIGHT)
+        self.flag.unlink(missing_ok=True)
+        if wrong := self._run("the old script", via=False):
+            self.say(f"LOOK. The old script is in charge again, but {wrong}. It is tried again on its next run.")
+            return False
+        after = self.shown()
+        other = [d.words() for d in shown.diff(before, after)]
+        still = [n for n, via in after["via"].items() if via is not None]
+        self.say(f"BACK. The old script is in charge. {len(after['records'])} records, "
+                 + ("all the same as before." if not other else f"{len(other)} differences: {'; '.join(other[:5])}. Expected only if the source changed or the switch had gone wrong.")
+                 + (f" LOOK: the old script does not send {', '.join(still[:5])}, so nothing keeps them up to date." if still else ""))
+        return not still
+
+    def status(self) -> None:
+        run, gate = self.shown()["run"], self.at_gateway()
+        self.say(f"In charge: {'the connector' if self.flag.exists() else 'the old script'}. "
+                 f"Last run on the board: {run.get('outcome', 'none')}, {'through the gateway' if run.get('via_gateway') else 'from the old script'}. "
+                 f"Gateway: {'open' if gate['switched_on'] else 'closed'} for this source, {_left(gate)}.")
+
+
+def _left(gate: dict) -> str:
+    return f"{gate['waiting']} waiting, {gate['aside']} set aside, {gate['held']} held"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=("switch", "back", "status"))
+    ap.add_argument("--settings", type=Path, required=True)
+    a = ap.parse_args(argv)
+    s = tomllib.loads(a.settings.expanduser().read_text(encoding="utf-8"))
+    shown.sql(s["source"])  # refuses what is no source name
+    try:
+        if a.what == "status":
+            Move(s, World(s)).status()
+            return 0
+        with Move(s, World(s)) as m:
+            return not getattr(m, a.what)()
+    except (Stop, subprocess.TimeoutExpired) as e:
+        print(f"STOPPED: {e}.", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

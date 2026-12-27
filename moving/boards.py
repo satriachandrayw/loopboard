@@ -1,0 +1,121 @@
+"""The real code of the board and the gateway on this computer, each with a database file of its own. Nothing leaves it.
+
+The databases are sqlite through the stand-in for D1 that the tests use. It keeps two private boards: one for the old script,
+one behind a private gateway for the new connector."""
+import asyncio
+import importlib.util
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from contract_kit.standin import Server
+from loopboard import gateway as board_end
+from loopboard.app import build_app
+from loopboard.auth import new_token
+from loopboard.db import Repo as BoardRepo
+from loopboard_gateway.db import Repo as GatewayRepo
+from loopboard_gateway.http import handle
+from loopboard_gateway.pass_on import BoardDown, pass_on
+from loopboard_gateway.source import key_hash
+
+import shown
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("board_fake_d1", ROOT / "worker" / "tests" / "fakes" / "d1.py")
+_fake = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_fake)
+
+
+def clock() -> int:
+    return int(time.time() * 1000)
+
+
+class D1(_fake.FakeD1):
+    def __init__(self, path: Path, migrations: Path):
+        self._conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        done = self._conn.execute("pragma user_version").fetchone()[0]
+        for n, f in enumerate(sorted(migrations.glob("*.sql")), 1):
+            if n > done:
+                self._conn.executescript(f"begin; {f.read_text()}; pragma user_version = {n}; commit;")
+
+    def rows(self, sql: str, *args) -> list[dict]:
+        return [dict(r) for r in self._conn.execute(sql, args)]
+
+
+class Board:
+    """The board: its web address for the old script, and the end the gateway calls."""
+
+    def __init__(self, path: Path, source: str, projects: list[dict]):
+        self.db, self.lock, self.source = D1(path, ROOT / "worker" / "migrations"), threading.Lock(), source
+        for p in projects:
+            self.db.rows("insert into projects(id, key, name, created_at) values (?, ?, ?, ?) on conflict do update set key = excluded.key, "
+                         "name = excluded.name", p["id"], p["key"], p["name"], p["created_at"])
+        self.key, hashed = new_token()
+        self.db.rows("delete from api_tokens")
+        self.db.rows("insert into api_tokens(name, token_hash, scopes, source, created_at) values ('compare', ?, 'ingest', ?, 0)", hashed, source)
+        app = build_app(db=self.db)
+        self.server = Server(lambda *a: self._alone(_asgi(app, *a)))
+
+    def _alone(self, work):
+        with self.lock:
+            return asyncio.run(work)
+
+    async def take_in(self, text: str) -> str:
+        return json.dumps(await board_end.take_in(BoardRepo(self.db), json.loads(text), now=clock() // 1000))
+
+    async def probe(self) -> str:
+        return await board_end.probe(BoardRepo(self.db), now=clock() // 1000)
+
+    def shown(self) -> dict:
+        return shown.read(self.db.rows(shown.sql(self.source)))
+
+
+async def _asgi(app, method, path, headers, raw):
+    said = {"body": b""}
+
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    async def send(m):
+        if m["type"] == "http.response.start":
+            said["status"] = m["status"]
+        said["body"] += m.get("body", b"")
+    path, _, query = path.partition("?")
+    await app({"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "path": path, "raw_path": path.encode(), "scheme": "http",
+               "query_string": query.encode(), "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()], "root_path": "",
+               "client": ("127.0.0.1", 0), "server": ("127.0.0.1", 0)}, receive, send)
+    return said["status"], json.loads(said["body"] or b"null")
+
+
+class Gateway:
+    """The gateway, with one source and its key. It passes on when asked (`settle`), which on Cloudflare happens by itself."""
+
+    def __init__(self, path: Path, board: Board, declaration: dict):
+        self.db, self.board, self.lock, self.source = D1(path, ROOT / "gateway" / "migrations"), board, threading.Lock(), board.source
+        self.db.rows("insert into sources(source, label, every_minutes, commands, created_at) values (?, ?, ?, ?, ?) on conflict do nothing",
+                     self.source, declaration["name"], declaration["every_minutes"], json.dumps(declaration["commands"]), clock())
+        self.key, _ = new_token()
+        self.db.rows("delete from keys")
+        self.db.rows("insert into keys(hash, source, name, created_at) values (?, ?, 'compare', ?)", key_hash(self.key), self.source, clock())
+        self.server = Server(self._answer)
+
+    def _answer(self, method, path, headers, raw):
+        async def body():
+            return raw
+        with self.lock:
+            status, said, more, _ = asyncio.run(handle(GatewayRepo(self.db), method, path, {k.lower(): v for k, v in headers.items()}, body, now=clock()))
+        return status, said, more
+
+    def settle(self) -> list[str]:
+        """Pass everything on. Returns what is wrong: messages that still wait, are set aside, or a listing that is held."""
+        with self.lock:
+            try:
+                asyncio.run(pass_on(GatewayRepo(self.db), self.board, self.source, clock=clock, seconds=60))
+            except BoardDown as e:
+                return [f"the private board stopped: {e}"]
+        left = self.db.rows("select coalesce(substr(subject, 3), '') as record, state, reason from messages where state in ('waiting', 'aside')")
+        held = self.db.rows("select json_array_length(ids) as n from holds")
+        return [f"{r['record']}: {r['state']}, {r['reason']}" for r in left] + [f"the gateway holds a listing that would close {h['n']} records" for h in held]

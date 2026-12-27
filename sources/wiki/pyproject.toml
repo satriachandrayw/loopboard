@@ -1,0 +1,20 @@
+[project]
+name = "loopboard-wiki"
+version = "0"
+description = "Connector for project pages in a wiki of Markdown notes. connector/ itself needs no package and runs on Python 3.11 too"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest", "loopboard-contract-kit"]
+
+[tool.pytest.ini_options]
+pythonpath = ["connector"]
+testpaths = ["tests"]
+
+[tool.uv]
+required-version = ">=0.13.4"
+package = false
+
+[tool.uv.sources]
+loopboard-contract-kit = { path = "../../contract-kit", editable = true }

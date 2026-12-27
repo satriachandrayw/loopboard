@@ -1,0 +1,22 @@
+[project]
+name = "loopboard-moving"
+version = "0"
+description = "Moves a source from its old script to a connector on the gateway: compare, switch, go back"
+requires-python = ">=3.13"
+dependencies = ["loopboard", "loopboard-gateway", "loopboard-contract-kit"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.uv]
+required-version = ">=0.13.4"
+package = false
+
+[tool.uv.sources]
+loopboard = { path = "../worker", editable = true }
+loopboard-gateway = { path = "../gateway", editable = true }
+loopboard-contract-kit = { path = "../contract-kit", editable = true }
