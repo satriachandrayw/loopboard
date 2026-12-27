@@ -193,7 +193,9 @@ Every other question shows its choices, says where it is answered, and links the
 | An answer called not sent had arrived after all | it counts. A newer one that nobody holds is taken back | `an_answer_thought_lost_...` |
 | The source is switched off | the page says so and keeps his choice | `the_source_is_switched_off` |
 
-A report about an older answer never opens or changes a question he has answered since.
+A report that an older answer did **not** arrive never touches a question he has answered since. A report that it **did** arrive counts,
+because the source has that answer now: the newer one is taken back if nobody holds it yet, and the task's history shows it as not
+sent, "already answered there". So the board shows what the source has.
 
 `commands.py` holds the part that is not about answers: giving a command, its lines of history (`task.message_queued`, `_waits`,
 `_delivered`, `_acted`, `_not_sent`, each once per command) and the task page's list, which is read from those lines. Every kind of command can use it.

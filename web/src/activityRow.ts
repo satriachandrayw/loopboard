@@ -134,8 +134,9 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
   }
   if (row.type === 'decision') {
     const answer = row.answer?.trim()
-    const verb = DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
     const yours = actorName(row.answered_by) === 'you' || (!row.answered_by && !!row.answered_via && !!answer)
+    // An answer that reached a source on the gateway reads as today's do; its own line says that it arrived.
+    const verb = row.status === 'done' && row.answer_at?.gateway && yours ? DECISION_VERB.answered : DECISION_VERB[row.status] ?? row.status.replaceAll('_', ' ')
     const detail = [answer || row.status !== 'open' ? `Question: ${row.question}` : '',
       row.outcome_evidence?.trim() ? `Outcome: ${row.outcome_evidence.trim()}` : ''].filter(Boolean)
     // A question card he answered, here or there: `Paperclip OPS-1 done` beside `You` would read as Paperclip's own act.

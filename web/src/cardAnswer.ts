@@ -115,7 +115,7 @@ export function placeWords(source?: string | null): PlaceWords {
   return {
     title: `Your answer to ${p}`, see: `Open it in ${p} \u2197`, cut: `The text here is shortened. Read all of it in ${p} before you answer.`,
     queued: `Answer queued for ${p}`, sent: `Answer sent to ${p}`, own: ANSWER.other,
-    goes: () => `Goes to ${p} the next time its connector runs.`,
+    goes: () => `Goes to ${p} the next time it asks for answers.`,
     held: (r) => (r ? HELD_AT[r]?.(p) ?? `It still waits to go to ${p}.` : undefined),
     notSent: (r, evidence) => known(r)?.[1](p) ?? (evidence ? `${p} says: ${evidence}` : 'It could not be sent.'),
     short: (r) => known(r)?.[0] ?? null,

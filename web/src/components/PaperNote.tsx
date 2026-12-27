@@ -48,7 +48,7 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
             </span>
           </p>
         )}
-        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{PAPER.waits}</span></p>}
+        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{m.source ? PAPER.replyShows : PAPER.waits}</span></p>}
         {m.reply && (
           <section className="pn-reply" aria-label="Reply">
             <h3>{PAPER.replied(m.reply_by ?? 'The agent', shortTime(m.acted_at!, now))}</h3>

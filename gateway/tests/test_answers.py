@@ -492,6 +492,103 @@ async def test_switched_off_on_the_board(desk):
     assert "card_form" not in await desk.view() and (await desk.press())[0] == 404
 
 
+async def test_the_question_is_gone_but_his_answer_had_arrived(desk):
+    await desk.open()
+    await desk.press()
+    [c] = await desk.take()
+    await desk.w.send(desk.w.gone("Q", 9))
+    v = await desk.view()
+    assert (v["status"], v["answer"]) == ("answered", "Blue") and await desk.needs() == []
+    await desk.report(c, "delivered")
+    assert (await desk.view())["status"] == "done"
+
+
+async def test_its_task_is_closed_by_hand_meanwhile(desk):
+    """The question's task and the work's, both: an answer that did not go still comes back to him."""
+    await desk.open()
+    await desk.press()
+    [c] = await desk.take()
+    for key in ("DEMO-1", "DEMO-2"):
+        await desk.call("POST", f"/api/tasks/{key}/confirm-done")
+    await desk.report(c, "not_sent", reason="agent_off")
+    assert (await desk.view())["status"] == "open" and await desk.needs() == ["K-Q"]
+    assert (await desk.press(RED))[0] == 200 and [c["text"] for c in await desk.take()] == ["Red"]
+
+
+async def test_the_question_moves_to_other_work_while_his_answer_is_on_its_way(desk):
+    await desk.open()
+    await desk.w.send(desk.w.record("W2", 1, title="Another cover", project="DEMO", own_task=True, state="in_progress", addresses=["desk:W2"]))
+    await desk.press()
+    [c] = await desk.take()
+    await desk.ask(about="W2")
+    await desk.report(c, "delivered")
+    v = await desk.view()
+    assert (v["status"], v["answer"]) == ("done", "Blue") and len(await desk.sent(v["task_key"])) == 1
+
+
+async def test_the_source_stops_taking_answers_with_one_waiting(desk):
+    await desk.open()
+    await desk.press()
+    desk.w.gdb._conn.execute("update sources set commands = '[]'")
+    await desk.ask(details="more")
+    await desk.w.minute(DAY + MINUTE)
+    v = await desk.view()
+    assert (v["status"], v["not_sent"]["reason"]) == ("open", "too_old") and "card_form" not in v and await desk.needs() == ["K-Q"]
+
+
+async def test_the_board_cannot_write_after_the_gateway_took_it(desk, monkeypatch):
+    await desk.open()
+
+    async def fails(*a, **k):
+        raise RuntimeError("the database is busy")
+    with monkeypatch.context() as m:
+        m.setattr(source_answers, "handed_over", fails)
+        with pytest.raises(RuntimeError):
+            await desk.press()
+    assert await desk.needs() == ["K-Q"]
+    status, got = await desk.press()
+    assert (status, got["answer"]) == (200, "Blue") and len(await desk.take()) == 1 and await desk.history() == ["queued"]
+
+
+async def test_two_tabs_with_two_answers(desk):
+    await desk.open()
+    seq = (await desk.view())["seq"]
+    got = await asyncio.gather(desk.press(BLUE, seq=seq), desk.press(RED, seq=seq))
+    [c] = await desk.take()
+    assert sorted(s for s, _ in got) == [200, 409] and (await desk.view())["answer"] == c["text"]
+    assert next(b for s, b in got if s == 409)["decision"]["answer"] == c["text"], "the other tab sees which one stands"
+
+
+async def test_acted_at_once(desk):
+    await desk.open(CONFIRM)
+    await desk.press({"action": "reject", "reason": "The spine"})
+    [c] = await desk.take()
+    await desk.report(c, "acted", reply="Fixing it", reply_by="Desk bot")
+    v = await desk.view()
+    assert (v["status"], v["answer"]) == ("done", "Not yet: The spine") and await desk.history() == ["queued", "delivered", "acted"]
+
+
+async def test_the_day_ends_while_a_run_holds_it(desk):
+    """Too old while held: what the run reports still counts."""
+    await desk.open()
+    await desk.press()
+    await desk.w.minute(DAY - MINUTE)
+    [c] = await desk.take()
+    await desk.w.minute(2 * MINUTE)
+    assert await desk.needs() == []
+    await desk.report(c, "delivered")
+    assert (await desk.view())["status"] == "done" and await desk.needs() == []
+
+
+async def test_long_words(desk):
+    form = {"version": "v1", "type": "questions", "questions": [{"id": f"q{n}", "prompt": "P" * 900, "mode": "text"} for n in range(8)]}
+    await desk.open(form)
+    status, got = await desk.press({"action": "respond", "answers": [{"question": f"q{n}", "text": "t" * 1000} for n in range(8)]})
+    assert status == 200 and len(got["answer"]) <= 300
+    [c] = await desk.take()
+    assert [len(q["text"]) for q in c["answer"]["questions"]] == [1000] * 8 and len(c["text"]) <= 2000
+
+
 def test_the_page_has_words_for_every_reason_of_the_contract():
     root = Path(__file__).resolve().parents[2]
     contract, page = (root / "docs" / "contract.md").read_text(), (root / "web" / "src" / "cardAnswer.ts").read_text()

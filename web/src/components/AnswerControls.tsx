@@ -224,7 +224,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
       {view.card_form?.not_sent && <AnswerCameBack back={view.card_form.not_sent} source={source} />}
       {hint && (
         <p className="s answer-hint">
-          {source ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(canReply(code)) : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
+          {source ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(canReply(code) ? ANSWER.replyThere(!!view.asked_in) : '') : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
           {(!source || canReply(code)) && <>{' '}<span className="answer-code"><CopyCode code={code} /></span></>}
         </p>
       )}

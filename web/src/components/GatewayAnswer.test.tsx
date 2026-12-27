@@ -37,7 +37,7 @@ it('looks like any question answered here, and sends the choice by its id, once'
   const { f, onAnswered } = show()
   const box = await form()
   expect(within(box).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual([`Blue: Calm. ${RECOMMENDED}`, 'Red', ANSWER.other])
-  expect(box.textContent).toContain('Or reply where it was asked with K-1')
+  expect(box.textContent).toContain('Its code is K-1')
   await userEvent.click(within(box).getByLabelText('Red'))
   await userEvent.dblClick(send())
   expect(posts(f)).toEqual([{ url: PATH, body: { action: 'respond', expected_seq: 3, answers: [{ question: 'cover', options: ['x2'] }] } }])
@@ -45,10 +45,15 @@ it('looks like any question answered here, and sends the choice by its id, once'
   expect(onAnswered).toHaveBeenCalledTimes(1)
 })
 
+it('names the place to reply only when the question says where it was asked', async () => {
+  show(decision(FORM, { asked_in: { kind: 'chat', name: 'Front desk', topic: null } }))
+  expect((await form()).textContent).toContain('Or reply where it was asked with K-1')
+})
+
 it('offers no reply by a code the board made up', async () => {
   show(decision(FORM, { reply_code: 'q:0a1b' }))
   const box = await form()
-  expect(box.textContent).toContain(ANSWER.hintHere(false))
+  expect(box.textContent).toContain(ANSWER.hintHere(''))
   expect(box.textContent).not.toContain('q:0a1b')
 })
 
@@ -140,7 +145,7 @@ it('says where a question without a form is answered, with its choices as a list
 const message = (more: Partial<RunnerMessage>) => ({ id: 7, runner: 'desk', source: 'desk', command: 'a_1', kind: 'answer', target: 'desk:Q-1', text: 'Red', created_at: 1_770_000_000,
   delivered_at: null, acted_at: null, reply: null, state: 'queued', ...more }) as RunnerMessage
 
-it.each([[{}, 'Goes to Desk the next time its connector runs.'], [{ held_reason: 'unsure' }, 'may be there already'],
+it.each([[{}, 'Goes to Desk the next time it asks for answers.'], [{ held_reason: 'unsure' }, 'may be there already'],
   [{ state: 'delivered', delivered_at: 1_770_000_060 }, 'Sent to Desk at'], [{ state: 'not_sent', not_sent_reason: 'refused' }, 'Desk did not accept it'],
   [{ state: 'not_sent', not_sent_reason: 'own_word', evidence: 'the shelf is full' }, 'Desk says: the shelf is full']] as [Partial<RunnerMessage>, string][])(
   'the panel says what became of it: %o', (more, words) => {

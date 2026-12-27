@@ -41,6 +41,7 @@ export const PAPER = {
   state: { queued: 'Queued', delivered: 'Sent', acted: 'Replied', not_sent: 'Not sent' } as Record<RunnerMessage['state'], string>,
   queued: (ref: string) => `Waiting to go to ${ref} in Paperclip.`,
   sent: (ref: string, at: string) => `Sent to ${ref} at ${at}.`,
+  replyShows: 'If the agent replies, it shows here.', // a source on the gateway may never send one
   open: 'Open it in Paperclip \u2197',
   waits: 'No reply yet. The agent\u2019s next comment there shows here.',
   replied: (who: string, at: string) => `${who} replied at ${at}`,

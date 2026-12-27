@@ -43,10 +43,13 @@ export function setListParam(name: 'project' | 'sort', value: string): void {
 }
 
 // A link to one row from elsewhere: the list in its default order, across every project.
+// A question of a source on the gateway has a task of its own, as an ask has. What he wants beside it is the work it is about,
+// as with a question card: that page also says what became of his answer.
+const workOf = (r: NeedsYouRow) => (r.decision?.answer_at?.gateway && r.decision.task_key) || r.ref
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
-  if (r.kind === 'task') return taskHref(r.ref)
+  if (r.kind === 'task') return taskHref(workOf(r))
   if (r.kind === 'epic') return epicHref(r.ref)
   return null
 }
@@ -201,7 +204,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
 }
 
 function Detail({ row }: { row: NeedsYouRow }) {
-  if (row.kind === 'task') return <TaskDetail key={row.ref} taskKey={row.ref} embedded />
+  if (row.kind === 'task') return <TaskDetail key={row.ref} taskKey={workOf(row)} embedded />
   const age = ageSince(row.waiting_since)
   return (
     <section className="screen list task-detail">
@@ -299,7 +302,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
       total: Math.max(0, d.total - 1),
       toAnswer: r.ask_kind === 'later' ? d.toAnswer : Math.max(0, d.toAnswer - 1),
     })
-    setNotice(r.decision?.card_form ? `Answer queued for ${r.ref}. Its task shows when it is sent.` : `Answer saved for ${r.ref}.`)
+    setNotice(r.decision?.card_form ? `Answer queued for ${workOf(r)}. Its task shows when it is sent.` : `Answer saved for ${r.ref}.`)
     // The answer's own event (AnswerControls) triggers the quiet reload; no second fetch here.
   }
   const pickProject = (key: string) => {

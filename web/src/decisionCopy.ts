@@ -112,9 +112,10 @@ export const ANSWER = {
   justNow: 'just now',
   hint: () => 'Pick one, then Send answer. Or reply in Telegram with',
   hintText: () => 'Type your answer, then Send answer. Or reply in Telegram with',
-  // A source on the gateway: a reply reaches it where it asked, and only when it gave the question a code.
-  hintHere: (reply: boolean) => `Pick one, then Send answer.${reply ? ' Or reply where it was asked with' : ''}`,
-  hintTextHere: (reply: boolean) => `Type your answer, then Send answer.${reply ? ' Or reply where it was asked with' : ''}`,
+  // A source on the gateway: a reply reaches it only where it asked (named in the line above), with the question's code.
+  hintHere: (reply: string) => `Pick one, then Send answer.${reply}`,
+  hintTextHere: (reply: string) => `Type your answer, then Send answer.${reply}`,
+  replyThere: (asked: boolean) => (asked ? ' Or reply where it was asked with' : ' Its code is'),
   already: (by: string | null, via: string | null, answer: string) =>
     `${joinWords('Already answered', byCopy(by), viaCopy(via))}: ${answer}`,
   answered: (answer: string, by: string | null, via: string | null, when: string) =>
