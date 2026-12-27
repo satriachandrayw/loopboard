@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import card_answers
+from loopboard import card_answers, commands
 from loopboard import runner_queue as rq
 from loopboard.app import (get_bump_agents, get_now, get_nudge_enabled, get_paperclip_answers, get_paperclip_notes,
                            get_repo)
@@ -143,6 +143,7 @@ async def task_messages(key: str, request: Request, p: Principal = require("read
                                awaiting=_awaiting(request, t, links))
     msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50,
                           base=_base(request), now=now)
+    msgs += await commands.messages(repo, t)
     note = _note(request, t, links, owner)
     return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs, **bump,
             **({"note": note} if note else {})}

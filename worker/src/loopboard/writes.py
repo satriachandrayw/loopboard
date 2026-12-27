@@ -373,6 +373,8 @@ def _edited_task(tid, now):
 
 
 def item_origin(item: dict) -> str:
+    if item.get("record_kind"):  # its address says nothing to a person, and the task links to it anyway
+        return f"{kinds.called(item['source'])} {item['external_id']}"
     return item.get("url") or f"{item['source']}:{item['external_id']}"
 
 

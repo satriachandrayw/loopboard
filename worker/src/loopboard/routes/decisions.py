@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import ask_tasks, card_answers, kinds, reads
+from loopboard import ask_tasks, card_answers, kinds, reads, source_answers
 from loopboard import runner_queue as rq
 from loopboard.app import get_answer_enabled, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
@@ -165,6 +165,7 @@ async def get_one(reply_code: str, request: Request, p: Principal = require("rea
                             "order by at, id", (d["id"],))
     out["events"] = [{**r, "payload": json.loads(r["payload"])} for r in rows]
     await card_answers.attach(repo, [out], get_paperclip_answers(request))
+    await source_answers.attach(repo, [out], get_answer_enabled(request))
     return out
 
 

@@ -49,7 +49,7 @@ class Local:
         self.tmp, self.procs = tmp, {}
         self.env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "WRANGLER_REGISTRY_PATH": str(tmp / "registry"), "XDG_CONFIG_HOME": str(tmp / "xdg")}
         self.configs = []
-        self._config("worker", lambda c: c | {"services": [{"binding": "GATEWAY", "service": "loopboard-gateway", "entrypoint": "FromBoard"}]})
+        self._config("worker", lambda c: c | {"vars": {**c.get("vars", {}), "DECISIONS_ANSWER_ENABLED": "true"}, "services": [{"binding": "GATEWAY", "service": "loopboard-gateway", "entrypoint": "FromBoard"}]})
         # Without the request limit: the kit sends far more in a minute than a connector may.
         self._config("gateway", lambda c: {k: v for k, v in c.items() if k != "ratelimits"} | {"main": "src/kit_main.py"})
         (ROOT / "worker" / "public").mkdir(exist_ok=True)
@@ -122,14 +122,15 @@ def main() -> int:
         for name, source, more in (("main", "main", ["--declaration", str(declaration)]), ("second", "main", ["--new-key"]),
                                    ("other", "other", ["--declaration", str(declaration)]),
                                    ("desk", "desk", ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")]),
+                                   ("answers", "answers", ["--declaration", str(declaration)]),
                                    ("trial", trial.SOURCE, ["--declaration", str(ROOT / "contract-kit" / "example" / "connector.json")])):
             out, err = script("gateway", "make_source.py", "--source", source, *more)
             w.sql("gateway", "loopboard-gateway", out)
             keys[name] = err.split("KEY=", 1)[1].strip()
-        out, _ = script("worker", "make_token.py", "--name", "acceptance", "--scopes", "read,write")
+        out, _ = script("worker", "make_token.py", "--name", "acceptance", "--scopes", "read,write,human")
         token = next(x for x in out.splitlines() if x.startswith("TOKEN=")).removeprefix("TOKEN=")
         w.sql("worker", "loopboard", next(x for x in out.splitlines() if x.startswith("INSERT")))
-        check("two databases, five keys, one token", True)
+        check("two databases, six keys, one token", True)
 
         w.start("worker")
         w.start("gateway")
@@ -241,6 +242,60 @@ def main() -> int:
         _, notes = call("GET", BOARD + "/api/projects/DEMO/context", token)
         check("the project has its notes", isinstance(notes, dict) and (notes["context"] or {}).get("summary") == "A demo.", notes)
 
+        # A question answered on the board, and a made-up connector that collects and reports.
+        code = {"Q": "desk-9", "Q2": "desk-10"}
+
+        def ask(n: int, rid="Q", version="v1", label="Blue", state="todo", **q) -> None:
+            q = {"text": "Which cover?", "code": code[rid], "status": "open", "options": [{"id": "a", "label": label}, {"id": "b", "label": "Red"}], "pick": "a",
+                 "form": {"version": version, "type": "questions", "questions": [{"id": "cover", "prompt": "Which cover?", "required": True, "mode": "single", "other": True,
+                          "options": [{"id": "a", "label": label}, {"id": "b", "label": "Red"}]}]}, **q}
+            call("POST", GATE + "/messages", keys["answers"], {"messages": [{"contract": 1, "id": f"ask-{n}", "type": "record.changed", "record": {
+                "id": rid, "version": n, "kind": "question", "title": "Which cover?", "project": "DEMO", "state": state, "fingerprint": f"f{n}", "url": "https://desk.example/q",
+                **({"waits_on": "human:owner"} if state == "todo" else {}), "links": [{"type": "about", "to": "desk:k"}], "question": q}}]})
+
+        def question(name="desk-9") -> dict:
+            got = call("GET", BOARD + f"/api/decisions/{name}", token)[1]
+            return got if isinstance(got, dict) else {}
+
+        def needs() -> list:
+            return [r["reply_code"] for r in call("GET", BOARD + "/api/needs-you", token)[1]]
+
+        def press(choice: str, name="desk-9") -> tuple:
+            return call("POST", BOARD + f"/api/decisions/{name}/card-answer", token, {"expected_seq": question(name)["seq"], "action": "respond",
+                                                                                 "answers": [{"question": "cover", "options": [choice]}]})
+
+        def collect() -> list:
+            return call("POST", GATE + "/commands/take", keys["answers"], {"contract": 1})[1]["commands"]
+
+        def report(c: dict, status: str, **more) -> int:
+            return call("POST", f"{GATE}/commands/{c['id']}/report", keys["answers"], {"contract": 1, "status": status, "lease": c["lease"], "evidence": "seen", **more})[0]
+
+        def story() -> list:
+            _, t = call("GET", BOARD + "/api/tasks/DEMO-1?activity_limit=50", token)
+            return [(r["kind"].removeprefix("task.message_"), r["message"]["text"]) for r in reversed(t["activity"]) if r["type"] == "event" and r["kind"].startswith("task.message_")]
+
+        ask(1)
+        check("answer: the question is in Needs you with its form", wait_for(lambda: "card_form" in question()) and "desk-9" in needs(), question())
+        status, said = press("b")
+        check("answer: he answers", status == 200 and said["answer"] == "Red" and "desk-9" not in needs(), (status, said))
+        check("answer: pressed again it is the same one", press("b")[0] == 409)
+        got = collect()
+        check("answer: the connector collects it once, by its id", [c["answer"]["questions"] for c in got] == [[{"id": "cover", "options": ["b"]}]] and collect() == [], got)
+        report(got[0], "not_sent", reason="agent_off")
+        check("answer: not sent, so it is back with the reason", wait_for(lambda: "desk-9" in needs()) and question()["card_form"]["not_sent"]["reason"] == "agent_off", question())
+        press("a")
+        [c] = collect()
+        w.stop("worker")
+        check("answer: the board is away, the report is kept", report(c, "delivered") == 200)
+        w.stop("gateway")  # killed too, so nothing but its database knows of the report
+        w.start("gateway")
+        w.start("worker")  # the local tool may need a minute to find it again
+        check("answer: the minute check tells it later", wait_for(lambda: minute() or question().get("status") == "done", 120), question())
+        check("answer: the task's history has it all", story() == [("queued", "Red"), ("not_sent", "Red"), ("queued", "Blue"), ("delivered", "Blue")] and "desk-9" not in needs(), story())
+
+        ask(3, "Q2")  # for later, when the gateway is stopped
+        check("answer: a second question is open", wait_for(lambda: "card_form" in question("desk-10")), question("desk-10"))
+
         # The trial of the release plan, as it will run on the live gateway.
         (tmp / "key").write_text("KEY=" + keys["trial"])
         gate_facts = lambda: w.sql("gateway", "loopboard-gateway", " ".join(trial.GATEWAY_SQL.split()))[0]  # noqa: E731
@@ -264,6 +319,7 @@ def main() -> int:
         w.stop("gateway")
         check("gateway stopped: it still is not", state(trial.SOURCE) == "off", state(trial.SOURCE))
         status, said = call("GET", BOARD + "/api/ingest/gateway", token)
+        check("gateway stopped: an answer is refused and the question stays", (got := press("a", "desk-10"))[0] == 503 and "desk-10" in needs(), got)
         check("gateway stopped: the board says so and goes on", status == 200 and said["answers"] is False and call("GET", BOARD + "/api/board", token)[0] == 200, (status, said))
     finally:
         w.close()

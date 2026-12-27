@@ -1,4 +1,4 @@
-"""Passing stored messages on to the board, and what is done every minute.
+"""Passing stored messages on to the board, telling it what became of the owner's commands, and what is done every minute.
 
 The board answers for each message by itself, and remembers per record the last one it used (`seq`), so passing a message on
 twice does nothing. That makes this side simple: a message stays `waiting` until the board has said what became of it."""
@@ -7,7 +7,7 @@ import json
 import time
 
 from . import commands
-from .source import dumps
+from .source import dumps, iso
 
 BATCH = 20
 CALL_SECONDS, PROBE_SECONDS = 40, 10
@@ -38,6 +38,9 @@ ASIDE = ("update messages set state = case when exists (select 1 from dismissals
          "where source = ?3 and state = 'waiting' and id = ?4")
 # The board used something about these: a fault without a version is over (intake.OVER).
 OVER = "delete from dismissals where source = ? and version is null and subject in (select json_extract(value, '$[0]') from json_each(?))"
+# What the board has not heard of yet. `told` follows `rev` only when the board confirmed that very change.
+UNTOLD = "select * from commands where source = ? and told < rev order by changed_at, seq limit 50"
+TOLD = "update commands set told = ? where id = ? and told < ?"
 CLEAN = ("delete from messages where (source, id) in (select source, id from messages where state in ('used', 'dismissed') "
          "and case state when 'dismissed' then aside_at else at end < ? limit ?)")
 
@@ -120,16 +123,45 @@ async def pass_on(repo, board, source: str, *, clock, seconds: float, grace: int
     return n
 
 
+def _outcome(c: dict) -> dict:
+    """The command as it was given, and what became of it: enough for a board that never wrote down that it gave it."""
+    body = json.loads(c["body"])
+    return {**{k: v for k, v in body.items() if k != "expires_at"}, "rev": c["rev"], "status": c["status"], "changed_at": iso(c["changed_at"]),
+            **{k: c[k] for k in ("evidence", "reason", "link", "ref", "reply", "reply_by") if c[k]}}
+
+
+async def tell(repo, board, source: str) -> int:
+    """Tell the board what became of commands, until it has confirmed every change. Telling it twice does nothing there."""
+    n = 0
+    while True:
+        [rows] = await repo.read((UNTOLD, (source,)))
+        if not rows:
+            return n
+        try:
+            text = await asyncio.wait_for(board.outcomes(dumps({"source": source, "commands": [_outcome(r) for r in rows]})), CALL_SECONDS)
+            used = set(json.loads(text)["used"])
+        except Exception as e:  # noqa: BLE001 - the binding raises its own types
+            raise BoardDown(f"it did not take what became of commands: {type(e).__name__} {e}"[:200]) from None
+        done = [r for r in rows if r["id"] in used]
+        await repo.write([(TOLD, (r["rev"], r["id"], r["rev"])) for r in done] or [("select 1", ())])
+        n += len(done)
+        if len(done) < len(rows):
+            raise BoardDown(f"it could not use what became of {len(rows) - len(done)} commands; the next minute tries again")
+
+
 async def every_minute(repo, board, *, clock, seconds: float = 45) -> dict:
     """Each source by itself and all at once, so a slow or failing one holds up nobody."""
     now = clock()
+    await commands.tidy_all(repo, now)
     [rows] = await repo.read((
-        "select source, exists(select 1 from messages m where m.source = s.source and m.state = 'waiting' and m.due <= ?) as due "
-        "from sources s", (now - GRACE,)))
+        "select source, exists(select 1 from messages m where m.source = s.source and m.state = 'waiting' and m.due <= ?) as due, "
+        "exists(select 1 from commands c where c.source = s.source and c.told < c.rev) as untold from sources s", (now - GRACE,)))
     due = [r["source"] for r in rows if r["due"]]
     jobs = {s: pass_on(repo, board, s, clock=clock, seconds=seconds, grace=GRACE) for s in due} if board is not None else {}
     said = dict(zip(jobs, await asyncio.gather(*jobs.values(), return_exceptions=True)))
-    await commands.tidy_all(repo, now)
+    news = [r["source"] for r in rows if r["untold"]] if board is not None else []
+    told = zip(news, await asyncio.gather(*(tell(repo, board, s) for s in news), return_exceptions=True))
+    said |= {s: what for s, what in told if isinstance(what, BaseException) or s not in said}
     minute = now // 60_000 % 1440
     if minute // 60 == 18 and minute % 15 == 0:  # four chances in the night; the later ones find nothing
         await clean(repo, now)

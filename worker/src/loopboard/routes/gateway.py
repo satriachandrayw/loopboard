@@ -27,7 +27,7 @@ class HeldIn(BaseModel):
     action: Literal["close", "keep"]
 
 
-def _binding(request: Request):
+def binding(request: Request):
     override = getattr(request.app.state, "gateway", None)
     return override if override is not None else getattr(request.scope.get("env"), "GATEWAY", None)
 
@@ -35,7 +35,7 @@ def _binding(request: Request):
 async def _ask(request: Request, name: str, *args, seconds: int):
     """(status, body) from the gateway; 503 when it does not answer."""
     try:
-        got = json.loads(await asyncio.wait_for(getattr(_binding(request), name)(*args), seconds))
+        got = json.loads(await asyncio.wait_for(getattr(binding(request), name)(*args), seconds))
         return got["status"], got["body"]
     except Exception as e:  # noqa: BLE001 - the binding raises its own types
         print(json.dumps({"level": "warn", "at": "gateway", "call": name, "error": f"{type(e).__name__}: {e}"[:300]}))
@@ -43,7 +43,7 @@ async def _ask(request: Request, name: str, *args, seconds: int):
 
 
 async def _act(request: Request, name: str, *args):
-    if _binding(request) is None:
+    if binding(request) is None:
         raise HTTPException(404, "there is no gateway")
     status, body = await _ask(request, name, *args, seconds=ACT_SECONDS)
     if status != 200:
@@ -53,7 +53,7 @@ async def _act(request: Request, name: str, *args):
 
 async def switches(request: Request) -> dict[str, bool] | None:
     """Which sources are switched on at the gateway, or None without an answer."""
-    if _binding(request) is None:
+    if binding(request) is None:
         return None
     status, body = await _ask(request, "switches", seconds=SWITCH_SECONDS)
     return body["sources"] if status == 200 else None
@@ -61,7 +61,7 @@ async def switches(request: Request) -> dict[str, bool] | None:
 
 @router.get("/api/ingest/gateway")
 async def overview(request: Request, p: Principal = require("read")):
-    if _binding(request) is None:
+    if binding(request) is None:
         return {"connected": False, "sources": []}
     status, body = await _ask(request, "overview", seconds=READ_SECONDS)
     return {"connected": True, "answers": status == 200, "sources": body["sources"] if status == 200 else []}

@@ -1095,7 +1095,9 @@ characters, an unknown option, `expected_seq` missing for Access, `answered_by` 
 
 ### POST /api/decisions/{reply_code}/card-answer
 
-Answers a question card on its Paperclip issue (GitHub issue #73). Off unless the Worker var `PAPERCLIP_ANSWERS` names the
+Answers a question with a form: a question card on its Paperclip issue, or a question of a source on the gateway.
+
+**A question card** (GitHub issue #73). Off unless the Worker var `PAPERCLIP_ANSWERS` names the
 card's project (project keys separated by commas; empty, the default, is off) and `DECISIONS_ANSWER_ENABLED` is `true`:
 with either off the route is 404 for every caller. For a human: an Access session or a `human` token; every other token is 403.
 
@@ -1115,6 +1117,14 @@ issue) or `stale_seq` (the question changed since he read it); 422.
 While it is on, `GET /api/needs-you`, `GET /api/tasks/{key}` (`ask`, `open_asks`) and `GET /api/decisions/{reply_code}` add
 `card_form` to such an open decision: the `form` without `version`, with the two labels as `accept` and `reject`, and
 `not_sent` (`{reason, at, text}`) when his last answer to it was not sent.
+
+**A question of a source on the gateway** ([gateway.md](gateway.md#answers)) that came with a `form`, from a source that declared
+`answer`. Needs only `DECISIONS_ANSWER_ENABLED`. The same body; it must fit the form. The gateway gets the answer first, and only then
+is the decision `answered`. Nothing changed after any other status than 200, but after 503 the gateway may have the answer: the same
+call again is the same answer. 503 `{"error": "no_answer"}`: the gateway does not answer. 409 also with `switched_off`, `not_accepted` or
+`unknown_source`, without a `decision`. 409 `already_answered` also when an earlier call had already given another choice; `decision` shows it.
+Its `card_form` adds `pick` (the id of the recommended choice), and `not_sent` the connector's `evidence`. `not_sent` stands on the
+decision itself too, also while it has no form to show. Its `answer_at` has `gateway: true`.
 
 ### GET /api/decisions
 
@@ -1593,7 +1603,9 @@ Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_ur
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
 link, `source` its name) for a task whose source the board only follows. Work of a source on the gateway adds `declared`, the commands that source said it
 accepts; none can be sent yet. `can_send` says whether this caller may queue (a human: an Access session or a
-`human` token). `messages` holds the task's newest 50 message views, newest first. 404 unknown task.
+`human` token). `messages` holds the task's newest 50 message views, newest first, then the commands given to sources on the gateway, newest first:
+the same keys, with `source` (also as `runner`), `command` (its id there), `reply_by`, `link`, `source_ref`, `evidence`, `held_reason`,
+`not_sent_reason` and their times. 404 unknown task.
 While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
 - an open task with no runner record that waits on a mapped agent: `runner` `hermes`, `target` `task:<KEY>`, plus
   `"unlinked": true` and `"agent"` (the name from `waiting_on`); with the nudge on too, a task waiting for the

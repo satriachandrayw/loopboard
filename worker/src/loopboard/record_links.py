@@ -244,7 +244,7 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
 
 
 # A gateway question that came before its place has no item and no task of its own yet, and those are what Needs you lists.
-UNASKED_SQL = ("select d.source, d.external_id, d.reply_code, d.question, d.answer_how, d.answer_url, d.created_at, p.key as project_key "
+UNASKED_SQL = ("select d.source, d.external_id, d.reply_code, d.question, d.answer_how, d.answer_url, d.created_at, json_extract(d.said, '$.title') as title, p.key as project_key "
                "from decisions d join projects p on p.id = d.project_id where d.answer_url is not null and d.status = 'open' "
                "and not exists (select 1 from items i where i.source = d.source and i.external_id = d.external_id) order by d.id limit 100")
 
@@ -254,7 +254,7 @@ async def _ask(repo, *, actor, via, now) -> int:
     rows = await repo.query(UNASKED_SQL)
     for q in rows:
         at = datetime.fromtimestamp(min(q["created_at"], now), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        it = ItemIn(external_id=q["external_id"], title=q["question"], url=q["answer_url"] or None, status_category="todo", waiting_on="human:owner",
+        it = ItemIn(external_id=q["external_id"], title=q["title"] or q["question"], url=q["answer_url"] or None, status_category="todo", waiting_on="human:owner",
                     last_activity_at=at, project_key=q["project_key"], question=q["question"], answer_how=q["answer_how"], reply_code=q["reply_code"])
         await ingest_items(repo, source=q["source"], items=[it], actor=actor, via=via, now=now, sent=Sent(kind="question", stmts=[]))
         await repo.batch(_follow(q["reply_code"], actor=actor, via=via, now=now))  # into the epic of the task it is about

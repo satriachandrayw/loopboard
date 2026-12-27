@@ -1,13 +1,14 @@
-"""Answering a question card on the board (loopboard#73, docs/api.md)."""
+"""Answering a question with a form on the board: a question card (loopboard#73), or a question of a gateway source (docs/api.md)."""
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from loopboard import card_answers, reads
-from loopboard.app import get_now, get_paperclip_answers, get_repo
+from loopboard import card_answers, commands, reads, source_answers
+from loopboard.app import get_answer_enabled, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
+from loopboard.routes.gateway import binding
 
 router = APIRouter()
 TYPED_MAX = 1000
@@ -48,6 +49,8 @@ async def _view(repo, code: str, projects) -> dict:
 @router.post("/api/decisions/{reply_code}/card-answer")
 async def card_answer(reply_code: str, body: CardAnswerIn, request: Request, p: Principal = require("write"),
                       repo=Depends(get_repo), now: int = Depends(get_now)):
+    if get_answer_enabled(request) and (d := await source_answers.question(repo, reply_code)) is not None:
+        return await _to_source(d, body, request, p, repo, now)
     projects = get_paperclip_answers(request)
     if not projects:
         raise HTTPException(404, "not found")  # switched off, the route is not there
@@ -76,4 +79,40 @@ async def card_answer(reply_code: str, body: CardAnswerIn, request: Request, p: 
     out = await _view(repo, reply_code, projects)
     if after["n"] == before["n"]:  # lost a race: another click or the sync moved it first
         return await conflict("stale_seq" if out["status"] == "open" else "already_answered")
+    return out
+
+
+async def _to_source(d: dict, body: CardAnswerIn, request: Request, p: Principal, repo, now: int):
+    """A question of a gateway source. The gateway takes the answer first; without its yes nothing changes here."""
+    if not p.is_human:
+        raise HTTPException(403, "answering needs a signed-in session")
+    code = d["reply_code"]
+
+    async def view() -> dict:
+        out = await reads.decision_views(repo, "d.reply_code = ?", (code,), with_seq=True)
+        await source_answers.attach(repo, out, True)
+        return out[0]
+
+    async def conflict(error: str, status: int = 409):
+        return JSONResponse({"error": error, "decision": await view()}, status_code=status)
+    if d["status"] != "open":
+        return await conflict("already_answered")
+    c = source_answers.card(d)
+    if c is None:
+        return await conflict("answer_at_source")
+    if d["seq"] != body.expected_seq:
+        return await conflict("stale_seq")
+    why = card_answers.refusal(c["form"], body)
+    if why is not None:
+        raise HTTPException(422, why)
+    task = await repo.first("select key, summary from tasks where id = ?", (d["history_task"],))
+    given = source_answers.command(d, c, body, who=f"human:{p.name}", task=task)
+    status, got = await commands.give(binding(request), d["source"], given)
+    if status != 200:
+        # `no_answer`: it may be there or not. The same press again is the same answer, so nothing goes twice.
+        return JSONResponse({"error": got["error"] if status in (404, 409) else "no_answer"}, status_code=409 if status in (404, 409) else 503)
+    await source_answers.handed_over(repo, d, got, actor=p.name, now=now)
+    out = await view()
+    if got["answer"] != given["answer"]:  # an earlier press, whose reply was lost, had already gone with another choice
+        return await conflict("already_answered")
     return out

@@ -2,8 +2,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from loopboard import card_answers, contexts, reads, source_runs
-from loopboard.app import get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
+from loopboard import card_answers, contexts, reads, source_answers, source_runs
+from loopboard.app import get_answer_enabled, get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 from loopboard.routes import gateway
 
@@ -44,6 +44,7 @@ async def needs_you(request: Request, project: str | None = None, limit: int | N
         out = await reads.needs_you_page(repo, now=now, project_key=project, limit=limit, offset=offset, sort=sort)
         rows = out["rows"]
     await card_answers.attach(repo, [r.get("decision") for r in rows], get_paperclip_answers(request))
+    await source_answers.attach(repo, [r.get("decision") for r in rows], get_answer_enabled(request))
     return out
 
 
@@ -113,6 +114,9 @@ async def task_detail(key: str, request: Request, activity_limit: int = Query(10
                                   activity_offset=activity_offset, since=since, fsince=fsince, changes=changes)
     if out is None:
         raise HTTPException(404, f"task {key} not found")
+    # The computed `ask` and the list may hold the same question as two views.
+    for views in ([(out.get("ask") or {}).get("decision")], [a.get("decision") for a in out.get("open_asks", ())]):
+        await source_answers.attach(repo, views, get_answer_enabled(request))
     await card_answers.attach(repo, [a.get("decision") for a in (out.get("ask") or {}, *out.get("open_asks", ()))],
                               get_paperclip_answers(request))
     return out

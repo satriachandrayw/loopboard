@@ -8,10 +8,11 @@ from pathlib import Path
 
 from kit_hooks import answer
 from loopboard import gateway as board_end
+from loopboard import source_answers
 from loopboard.db import Repo as BoardRepo
 from loopboard_gateway.db import Repo
 from loopboard_gateway.http import handle
-from loopboard_gateway.pass_on import BoardDown, every_minute, pass_on
+from loopboard_gateway.pass_on import BoardDown, every_minute, pass_on, tell
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("board_fake_d1", ROOT / "worker" / "tests" / "fakes" / "d1.py")
@@ -64,6 +65,14 @@ class Board:
         failing = [m for m in body["messages"] if self.fail_on and m.get("record", {}).get("id") == self.fail_on]
         got = await board_end.take_in(self.repo, {**body, "messages": [m for m in body["messages"] if m not in failing]}, now=self.clock() // 1000)
         got["results"] += [{"id": m["id"], "result": "failed", "reason": "a passing trouble"} for m in failing]
+        if self.lose_answer:
+            raise ConnectionError("the connection broke before the answer came")
+        return json.dumps(got)
+
+    async def outcomes(self, text: str) -> str:
+        if self.down:
+            raise ConnectionError("the board does not answer")
+        got = await source_answers.take_outcomes(self.repo, json.loads(text), now=self.clock() // 1000)
         if self.lose_answer:
             raise ConnectionError("the connection broke before the answer came")
         return json.dumps(got)
@@ -182,5 +191,6 @@ class World:
     async def _later(self, source):
         try:
             await pass_on(self.repo, self.board, source, clock=self.clock, seconds=5)
+            await tell(self.repo, self.board, source)
         except BoardDown:
             pass

@@ -192,8 +192,7 @@ def noun(i: dict) -> str:
         return known
     if not i.get("record_kind"):
         return f"{i['source']} item"
-    s = i["source"].replace("-", " ").replace("_", " ")
-    return f"{s[:1].upper()}{s[1:]} {'item' if i['record_kind'] == 'work' else i['record_kind'].replace('_', '-')}"
+    return f"{called(i['source'])} {'item' if i['record_kind'] == 'work' else i['record_kind'].replace('_', '-')}"
 
 
 def place(name: str) -> str:
@@ -202,6 +201,12 @@ def place(name: str) -> str:
 
 def named(name: str) -> str:
     return source(name).name or place(name)
+
+
+def called(name: str) -> str:
+    """The name of a source on the gateway, in a sentence: `Desk`."""
+    s = name.replace("-", " ").replace("_", " ")
+    return f"{s[:1].upper()}{s[1:]}"
 
 
 def only_a_source(owner: str, items=()) -> bool:

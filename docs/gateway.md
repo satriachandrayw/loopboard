@@ -115,7 +115,7 @@ They call each other over service bindings, never over a public address:
 
 | From | Binding | Entrypoint | Methods |
 | --- | --- | --- | --- |
-| gateway | `BOARD` | `FromGateway` in `worker/src/main.py` | `take_in`, `probe` |
+| gateway | `BOARD` | `FromGateway` in `worker/src/main.py` | `take_in`, `outcomes`, `probe` |
 | board | `GATEWAY` | `FromBoard` in `gateway/src/main.py` | `overview`, `switches`, `try_again`, `dismiss`, `held`, `give` |
 
 The board runs without `GATEWAY`; the Sources page then shows no part of the gateway. A Worker can be bound only to one that is
@@ -130,7 +130,7 @@ The board asks what kind a record is, never which source it came from. [rules-by
 | `work`, `run` | a linked item. Its sign of life and wait show on the task. The task page says where the work stands, with its link |
 | `change` | a pull request on the task: open, merged, live |
 | `request` | an issue. It counts as work once somebody has started it |
-| `question` | a question of its own, in Needs you while it is open. It is answered at the source, through its `url` |
+| `question` | a question of its own, in Needs you while it is open. With a `form` it is answered on the board ([Answers](#answers)), else at the source, through its `url` |
 | `follow_up` | goes on the task of what it is about, else on the task of the source's `catch_all` record |
 | `context` | the project's notes. A project has one page of notes, from whichever source sent them last |
 
@@ -167,11 +167,39 @@ These are shortened or left out, and the record is used:
 - An unknown `project`, `epic` or `task` is left out. The record then waits in Unfiled for a person.
 - The first 6 choices are shown, each as one line, `label: note`, of at most 80 characters. The page of the question has them all.
 - An answer longer than 300 characters is cut. The source keeps the whole text.
-- A `form` is not used yet.
+
+## Answers
+
+A question that came with a `form`, from a source that declared `answer`, is answered on the board (`worker/src/loopboard/source_answers.py`).
+Every other question shows its choices, says where it is answered, and links there.
+
+1. **He presses Send.** The board works out the command's id from the question, its form's version and the try, and gives the
+   command to the gateway (`give`). The gateway keeps the only line. Only after its yes does the board mark the question as answered.
+2. **The connector collects it** once, acts, and reports.
+3. **The gateway tells the board** (`outcomes`) right after the report, and every minute until the board confirmed that very change
+   (`rev`, `told`). It sends the whole command along, so a board that failed right after step 1 still learns what was given.
+4. **The board** closes the question, or opens it again with the reason, and writes a line in the task's history for each step.
+
+| What goes wrong | What he sees | Test in `gateway/tests/test_answers.py` |
+| --- | --- | --- |
+| Send is pressed twice | one answer | `send_pressed_twice` |
+| The gateway is away | the page says so and keeps his choice. The question stays open | `the_gateway_is_away` |
+| The gateway took it, but its reply was lost | he presses again: the same id, so the same answer. With another choice, the first one stands and he sees which | `the_reply_of_the_gateway_is_lost` |
+| The board fails right after giving it | the report brings it | `the_board_failed_right_after_giving_it_and_learns_it_from_the_report` |
+| It was not sent | the question is open again, with the reason | `not_sent_the_question_is_open_again_and_says_why` |
+| Nobody knows whether it arrived | it stays off Needs you, and the task says so. When the source closes the question, that counts | `unsure_...` |
+| The question changed, or was answered there first | the new question is open, or the answer there is shown | `the_question_changed_...`, `the_question_was_answered_there_first` |
+| Nobody collects it for 24 hours | the question is open again | `nobody_collects_it_for_a_day` |
+| An answer called not sent had arrived after all | it counts. A newer one that nobody holds is taken back | `an_answer_thought_lost_...` |
+| The source is switched off | the page says so and keeps his choice | `the_source_is_switched_off` |
+
+A report about an older answer never opens or changes a question he has answered since.
+
+`commands.py` holds the part that is not about answers: giving a command, its lines of history (`task.message_queued`, `_waits`,
+`_delivered`, `_acted`, `_not_sent`, each once per command) and the task page's list, which is read from those lines. Every kind of command can use it.
 
 ## Not yet
 
-- The board gives the gateway no commands yet: its own queue serves only today's sources. An action that a source declared
-  shows as "Not available yet", with the link to the record if it has one. An action it did not declare is not shown. The board
-  learns what a source declared with each delivery.
-- A question of a gateway source is not answered on the board. It shows its choices and the link.
+- The other commands (notes, Send back, Merge and so on) are not given yet: the board's own queue serves only today's sources. An
+  action that a source declared shows as "Not available yet", with the link to the record if it has one. An action it did not
+  declare is not shown. The board learns what a source declared with each delivery.

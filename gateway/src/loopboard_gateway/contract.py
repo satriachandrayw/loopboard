@@ -801,7 +801,7 @@ SCHEMA = json.loads(r"""{
     },
     "form": {
      "$ref": "#/$defs/form",
-     "description": "how the board may answer it by itself. Without it the board shows the question and its `url`"
+     "description": "how the board may ask it by itself, if you also declared `answer`. Without it the board shows the choices and its `url`"
     }
    },
    "required": [

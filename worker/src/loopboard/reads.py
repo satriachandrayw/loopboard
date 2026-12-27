@@ -3,6 +3,7 @@ import json
 from dataclasses import replace
 import re
 
+from . import commands
 from . import evidence as ev
 from . import filing_format as ff
 from . import kinds
@@ -769,7 +770,7 @@ async def decision_views(
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
              **({"answered_via": "chat"} if r["answered_via"] == kinds.IN_CHAT and r["answer_url"] is not None else {}),
-             "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
+             "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]) or answer_arrived(r), "too_late_at": too_late.get(r["id"]),
              "answer_at": at_its_source(r) or answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
              "answer_posted_to": None if at_its_source(r) else answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
              "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
@@ -777,10 +778,16 @@ async def decision_views(
 
 
 def at_its_source(r) -> dict | None:
-    """A gateway source's question is answered there: the board can't bring it an answer yet (docs/gateway.md)."""
+    """A gateway source's question is answered there, or here when it came with a form (source_answers.attach)."""
     if r.get("answer_url") is None:
         return None
-    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None, "page": True}
+    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None, "page": True, "gateway": True}
+
+
+def answer_arrived(r) -> int | None:
+    """When an answer handed to the gateway reached the source."""
+    sent = json.loads(r["sent"]) if r.get("sent") else {}
+    return sent["ended_at"] if sent.get("state") in commands.ARRIVED else None
 
 
 def card_url(r) -> str | None:
@@ -996,6 +1003,8 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
             r.pop("record_kind", None)
         elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
             r = {**r, "item": _item_context(by_id[r["subject_id"]])}
+        elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("command") and r["kind"].startswith("task.message_"):
+            r = {**r, "message": commands.shown(r["payload"])}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}

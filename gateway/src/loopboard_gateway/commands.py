@@ -1,4 +1,5 @@
-"""The owner's commands, kept until the connector collects them (docs/contract.md, Commands)."""
+"""The owner's commands, kept until the connector collects them (docs/contract.md, Commands). This is the only line they wait in:
+the board hands each one over (`give`) and hears what became of it (pass_on.tell)."""
 import json
 import secrets
 
@@ -10,13 +11,14 @@ AGE = 24 * 3600_000
 WATCH = 14 * 86_400_000
 ENDED = ("delivered", "acted", "not_sent")
 LINE = "select * from commands where source = ? and status in ('waiting', 'unsure') order by seq"
-SOURCE = "select rev, seq, commands, can_look_up from sources where source = ?"
+SOURCE = "select rev, seq, commands, can_look_up, switched_on from sources where source = ?"
 FIELDS = ("status", "lease", "until", "delivered_at", "evidence", "reason", "link", "ref", "reply", "reply_by")
-SAVE = f"update commands set {', '.join(f'{f} = ?' for f in FIELDS)}, changed_at = ? where id = ?"
+SAVE = f"update commands set {', '.join(f'{f} = ?' for f in FIELDS)}, changed_at = ?, rev = rev + ? where id = ?"
+NEWS = ("status", "evidence", "reason", "link", "ref", "reply", "reply_by")  # the owner hears of a change in one of these
 
 
-def _save(c: dict, now: int):
-    return SAVE, (*(c[f] for f in FIELDS), now, c["id"])
+def _save(c: dict, was: dict, now: int):
+    return SAVE, (*(c[f] for f in FIELDS), now, int(any(c[f] != was[f] for f in NEWS)), c["id"])
 
 
 def _tidy(c: dict, can_look: bool, now: int) -> bool:
@@ -43,11 +45,16 @@ async def give(repo, source: str, command: dict, now: int) -> dict:
         raise Refused(422, "wrong_format", wrong)
 
     async def plan():
-        [src], known = await repo.read((SOURCE, (source,)), ("select source, body from commands where id = ?", (cid,)))
+        found, known = await repo.read((SOURCE, (source,)), ("select source, body from commands where id = ?", (cid,)))
+        if not found:
+            raise Refused(404, "unknown_source", "the gateway has no such source")
+        [src] = found
         if known:
             if known[0]["source"] != source:
                 raise Refused(409, "id_in_use", "another source has a command with this id")
             return json.loads(known[0]["body"]), 0, 0, []
+        if not src["switched_on"]:
+            raise Refused(409, "switched_off", "this source is switched off")
         if given["kind"] not in json.loads(src["commands"]):
             raise Refused(409, "not_accepted", f"this source does not take a `{given['kind']}`")
         seq = max(src["seq"] + 1, now)
@@ -66,6 +73,7 @@ async def take(repo, source: str, body, now: int) -> dict:
         [src], line = await repo.read((SOURCE, (source,)), (LINE, (source,)))
         can_look, out, busy, stmts = bool(src["can_look_up"]), [], set(), []
         for c in line:
+            was = dict(c)
             changed = _tidy(c, can_look, now)
             offered = c["status"] == "waiting" or c["status"] == "unsure" and can_look
             about = c["record"]
@@ -79,9 +87,21 @@ async def take(repo, source: str, body, now: int) -> dict:
             elif c["status"] == "unsure" and now < c["until"]:
                 busy.add(about)  # its run is acting right now
             if changed:
-                stmts.append(_save(c, now))
+                stmts.append(_save(c, was, now))
         return {"commands": out}, src["rev"], max(src["seq"], now), stmts
     return await change(repo, source, plan)
+
+
+async def _withdraw(repo, source: str, arrived: dict, now: int) -> list:
+    """An answer thought lost arrived after all. A newer one to the same form that nobody holds yet does not go any more."""
+    [line] = await repo.read((LINE, (source,)))
+    version = lambda c: (json.loads(c["body"]).get("answer") or {}).get("form_version")  # noqa: E731
+    out = []
+    for c in line:
+        if c["id"] != arrived["id"] and c["kind"] == "answer" and c["record"] == arrived["record"] and version(c) \
+                and version(c) == version(arrived) and c["status"] == "waiting" and now >= c["until"]:
+            out.append(_save({**c, "status": "not_sent", "lease": None, "reason": "already_answered", "evidence": "an earlier answer had arrived"}, c, now))
+    return out
 
 
 async def report(repo, source: str, cid: str, body, now: int) -> dict:
@@ -111,7 +131,10 @@ async def report(repo, source: str, cid: str, body, now: int) -> dict:
                 c.update(lease=None, until=0)
             else:
                 c["status"] = said
-        return {"status": c["status"]}, src["rev"], max(src["seq"], now), [_save(c, now)] if c != before else []
+        stmts = [_save(c, before, now)] if c != before else []
+        if c["kind"] == "answer" and c["status"] in ("delivered", "acted") and before["status"] not in ("delivered", "acted"):
+            stmts += await _withdraw(repo, source, c, now)
+        return {"status": c["status"]}, src["rev"], max(src["seq"], now), stmts
     return await change(repo, source, plan)
 
 
@@ -129,6 +152,6 @@ async def tidy_all(repo, now: int) -> None:
     for r in rows:
         async def plan(source=r["source"]):
             [src], line = await repo.read((SOURCE, (source,)), (LINE, (source,)))
-            changed = [c for c in line if _tidy(c, bool(src["can_look_up"]), now)]
-            return None, src["rev"], max(src["seq"], now), [_save(c, now) for c in changed]
+            pairs = [(c, dict(c)) for c in line]
+            return None, src["rev"], max(src["seq"], now), [_save(c, was, now) for c, was in pairs if _tidy(c, bool(src["can_look_up"]), now)]
         await change(repo, r["source"], plan)

@@ -180,7 +180,7 @@ async def test_a_question_becomes_a_decision_on_the_task_it_is_about(board):
         ("DEMO-1", "open", ["Yes", "No: wait a week"], "No: wait a week", "Because.", 1, "Press a button")
     page = await get(board, "/api/decisions/K-1")
     assert page["asked_in"] == {"kind": "chat", "name": "Front desk"}
-    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1", "page": True} and page["answer_posted_to"] is None
+    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1", "page": True, "gateway": True} and page["answer_posted_to"] is None
     rows = (await get(board, "/api/needs-you"))
     assert [r["reply_code"] for r in rows] == ["K-1"]
 
@@ -207,6 +207,8 @@ async def test_needs_you_asks_the_same_whichever_comes_first(board, first):
     assert (row["reply_code"], row["project_key"], row["ask_kind"], row["card"]["key"]) == ("K-1", "DEMO", "decide", await task_of(board, "W-1"))
     assert (await decision(board))["task_key"] == await task_of(board, "W-1") and \
         await board.query("select e.key from tasks t left join epics e on e.id = t.epic_id") == [{"key": "DEMO-E1"}] * 2
+    made = await board.query("select t.summary, e.payload from tasks t join events e on e.subject_type = 'task' and e.subject_id = t.id and e.kind = 'task.created' where t.reply_code = 'K-1'")
+    assert [(m["summary"], json.loads(m["payload"])["origin"]) for m in made] == [(q["record"]["title"], f"Desk {q['record']['id']}")]
 
 
 async def test_a_question_that_a_person_files_is_asked_in_needs_you(board):

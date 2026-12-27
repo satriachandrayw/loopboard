@@ -431,7 +431,7 @@ with the state `done`, or `canceled` when nobody answered, and without `waits_on
 | `answered_via` |  | `board`, `chat`, `source` | where the answer was given |
 | `closed_at` |  | time | when it was over |
 | `outcome` |  | text, 1 to 300 characters | what shows that the answer was acted on, one line |
-| `form` |  | object: [form](#form) | how the board may answer it by itself. Without it the board shows the question and its `url` |
+| `form` |  | object: [form](#form) | how the board may ask it by itself, if you also declared `answer`. Without it the board shows the choices and its `url` |
 <!-- end -->
 
 #### choice
@@ -507,6 +507,28 @@ something, leave the form out: the board then shows the question with its link, 
 | `page` |  | note path | its page |
 | `line` |  | text, 1 to 300 characters | one line about it |
 <!-- end -->
+
+#### How an answer from the board ends
+
+The board asks a question itself when it has a `form` and you declared the command `answer`. Every other question is answered at
+its `url`. You get the answer as a command ([form_answer](#form_answer)), with the choice by its id. What you report about it
+decides what happens to the question on the board:
+
+| You report | The question |
+| --- | --- |
+| nothing yet, or `waiting` | stays answered, off the owner's list. He sees that the answer waits, and your `reason` |
+| `unsure` | the same. It does not come back by itself, because the answer may have arrived |
+| `delivered` or `acted` | is done, with his answer |
+| `not_sent` with `already_answered` | is closed. It takes the answer from your record of the question, so send that record too |
+| `not_sent` with `question_gone`, `record_done`, `record_canceled` or `record_not_found` | is closed without an answer |
+| `not_sent` with `question_changed` | is open again. The choices show once your record brings the question with another `form.version` |
+| `not_sent` with any other reason, or nobody collected it within 24 hours | is open again, with the reason and your `evidence` |
+
+- **Compare before you act:** `answer.form_version` must be the version the question has now. If not, report `question_changed`.
+- **Keep sending the question as your source has it,** also while an answer is on its way. The board shows it as he answered it
+  until your report, and uses your newest record after that. A record that still says `open` never undoes a delivered answer.
+- **What came of it:** send the question later with `done` or `failed` and an `outcome`. The board shows it on the answer.
+- **To ask again** after a delivered answer, send a new record with an id of its own.
 
 ## A record that is gone
 

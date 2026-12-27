@@ -40,7 +40,7 @@ async def handle(repo, method: str, path: str, headers, read, *, now: int, slow_
         if (method, path) == ("GET", "/commands/delivered"):
             return 200, await commands.delivered(repo, source, now), {}, None
         if method == "POST" and (m := REPORT.fullmatch(path)):
-            return 200, await commands.report(repo, source, m.group(1), parse(await read()), now), {}, None
+            return 200, await commands.report(repo, source, m.group(1), parse(await read()), now), {}, source
         raise Refused(404, "unknown_path", "no such path")
     except Refused as e:
         return e.status, e.body, {"Retry-After": str(e.retry_after)} if e.retry_after else {}, None

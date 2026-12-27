@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError as WrongShape
 
-from . import ask_tasks, contexts, kinds, record_links, source_runs
+from . import ask_tasks, contexts, kinds, record_links, source_answers, source_runs
 from .cards import SEQ
 from .decisions import OPTION_MAX
 from .ingest import DECISION_EVENT, EVENT, Sent, ingest_items
@@ -92,8 +92,13 @@ def own_code(source: str, record: str) -> str:
     return "q:" + hashlib.sha256(f"{source} {record}".encode()).hexdigest()[:12]
 
 
+def option_words(q: dict) -> dict[str, str]:
+    """Each choice of a question as the board shows it, by its id."""
+    return {o["id"]: (f"{o['label']}: {o['note']}" if o.get("note") else o["label"]).strip()[:OPTION_MAX].strip() for o in q.get("options") or ()}
+
+
 def decision(r: dict, q: dict) -> DecisionIn:
-    words = {o["id"]: (f"{o['label']}: {o['note']}" if o.get("note") else o["label"]).strip()[:OPTION_MAX].strip() for o in q.get("options") or ()}
+    words = option_words(q)
     at = {k: parse_ts(q[k]) if q.get(k) else None for k in ("asked_at", "answered_at", "closed_at")}
     place = q.get("asked_in")
     return DecisionIn(
@@ -121,12 +126,15 @@ async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
     if r["kind"] == "question":
         # The code is the question's name on the board, so it can't change under the owner's hands.
-        had = await repo.query("select reply_code from decisions where source = ? and external_id = ? order by id limit 1", (source, r["id"]))
+        had = await repo.query("select * from decisions where source = ? and external_id = ? order by id limit 1", (source, r["id"]))
         code = r["question"].get("code")
         if had and code and code != had[0]["reply_code"]:
             raise Refused(f"this question already has the code {had[0]['reply_code']}: ask under {code} as a new record")
         if had:
             r = {**r, "question": {**r["question"], "code": had[0]["reply_code"]}}
+        said = json.dumps({**r["question"], "title": r["title"]}, sort_keys=True, ensure_ascii=False)
+        q, more = source_answers.received(had[0] if had else None, r["question"], source=source, now=now)
+        r = {**r, "question": q}
     if r["kind"] == "question" and not known and place:  # it belongs where the thing it is about is
         r, known = {**r, "project": place["project_key"]}, {place["project_key"]}
     it = item(r, source=source, at=min(m["at"], now), projects=known)
@@ -134,6 +142,7 @@ async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     if it.question is not None:
         stmts.append(("update decisions set answer_url = ? where source = ? and external_id = ? and answer_url is not ?",
                       (it.url or "", source, r["id"], it.url or "")))
+        stmts += [(f"update decisions set said = ?, seq = {SEQ} where source = ? and external_id = ? and said is not ?", (said, source, r["id"], said)), *more]
     await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now, sent=Sent(
         kind=r["kind"], place=place, catch_all=bool(r.get("catch_all")), keep=unread, stmts=[*stmts, _used(source, r["id"], m, was)]))
 
@@ -163,6 +172,7 @@ async def _close(repo, source: str, ids: list[str], m: dict, now: int) -> None:
         stmts = [_used(source, i, m, seqs.get(i, -1)) for i in use]
         if use:
             stmts.append(("delete from project_contexts where source = ? and record in (select value from json_each(?))", (source, json.dumps(use))))
+            stmts.append((source_answers.GONE, (source, json.dumps(use))))
         for q in await repo.query(f"select reply_code, status from decisions where source = ? and external_id in ({_qs(len(use))}) and answer_url is not null "
                                   "and status = 'open'", [source, *use]) if use else ():
             stmts += [(f"update decisions set status = 'moot', outcome_evidence = 'Gone from its source', status_at = ?, updated_at = ?, seq = {SEQ} "

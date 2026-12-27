@@ -6,7 +6,7 @@ from workers import Response, WorkerEntrypoint
 from loopboard_gateway import admin, commands
 from loopboard_gateway.db import Repo
 from loopboard_gateway.http import handle
-from loopboard_gateway.pass_on import BoardDown, every_minute, pass_on
+from loopboard_gateway.pass_on import BoardDown, every_minute, pass_on, tell
 from loopboard_gateway.source import Refused
 
 AT_ONCE_SECONDS = 20  # work after the answer may take 30 seconds at most
@@ -21,15 +21,16 @@ def say(**what) -> None:
 
 
 async def pass_on_now(repo, board, source: str, clock=clock) -> None:
-    """Right after a message was stored. Whatever stops this, the minute check goes on with it."""
+    """Right after a message or a report was stored. Whatever stops this, the minute check goes on with it."""
     if board is None:
         return
-    try:
-        await pass_on(repo, board, source, clock=clock, seconds=AT_ONCE_SECONDS)
-    except BoardDown as e:
-        say(level="warn", at="pass_on", source=source, board="down", why=str(e))
-    except Exception as e:  # noqa: BLE001
-        say(level="error", at="pass_on", source=source, error=f"{type(e).__name__}: {e}"[:500])
+    for at, work in (("pass_on", lambda: pass_on(repo, board, source, clock=clock, seconds=AT_ONCE_SECONDS)), ("tell", lambda: tell(repo, board, source))):
+        try:
+            await work()
+        except BoardDown as e:
+            say(level="warn", at=at, source=source, board="down", why=str(e))
+        except Exception as e:  # noqa: BLE001
+            say(level="error", at=at, source=source, error=f"{type(e).__name__}: {e}"[:500])
 
 
 class Default(WorkerEntrypoint):

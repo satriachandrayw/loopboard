@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, worktype
+from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, source_answers, worktype
 from loopboard.app import build_app
 from loopboard.db import Repo
 
@@ -34,6 +34,9 @@ class FromGateway(WorkerEntrypoint):
 
     async def take_in(self, text: str) -> str:
         return json.dumps(await gateway.take_in(Repo(self.env.DB), json.loads(text), now=int(time.time())))
+
+    async def outcomes(self, text: str) -> str:
+        return json.dumps(await source_answers.take_outcomes(Repo(self.env.DB), json.loads(text), now=int(time.time())))
 
     async def probe(self) -> str:
         return await gateway.probe(Repo(self.env.DB), now=int(time.time()))
