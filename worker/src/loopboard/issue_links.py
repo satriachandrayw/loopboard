@@ -6,7 +6,9 @@ refuses a second task for the issue.
 """
 import json
 
-SOURCE = "github-issues"
+from . import kinds
+
+[SOURCE] = [n for n, s in kinds.TODAY.items() if s.kind == "request"]  # whose records an item claims by id
 CLAIM_PREFIX = f"{SOURCE}:"
 # How long a new Orca item stays unfiled for an issue that is not on the board yet: only the issue knows the task's
 # project and epic, and the issues sync brings it later than the Orca sync brings the item.
@@ -15,13 +17,16 @@ ISSUE_WAIT_SECONDS = 45 * 60
 # Each issue is one lookup on the partial index. Every linking item gives a row, with or without a live task, so an
 # issue that two items link is seen as such.
 LINKS_SQL = (
-    "select o.issue_ref, o.external_id as item, t.id, t.key, t.project_id, t.epic_id "
+    "select o.issue_ref, o.source, o.external_id as item, t.id, t.key, t.project_id, t.epic_id "
     "from (select distinct value from json_each(?)) j cross join items o on o.issue_ref = j.value "
-    "left join tasks t on t.id = o.task_id and t.status != 'canceled' where o.source = 'orca'")
+    "left join tasks t on t.id = o.task_id and t.status != 'canceled'")
 
 
-def claimed_issue(it) -> str | None:
-    """The external id of the one issue an ingest item claims, or None when it claims none or several."""
+def claimed_issue(it, source: str) -> str | None:
+    """The external id of the one issue an ingest item claims, or None when it claims none or several, or when the items
+    of its source are not made for one request."""
+    if not kinds.source(source).one_request:
+        return None
     refs = {c for c in it.claims or () if c.startswith(CLAIM_PREFIX)}
     return refs.pop()[len(CLAIM_PREFIX):] if len(refs) == 1 else None
 

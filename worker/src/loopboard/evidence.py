@@ -4,6 +4,7 @@ Pure functions over data the reads already load (derived status, parked flag, li
 its epic's doc links. Evidence is only ever shown: nothing here refuses, delays or sends anything."""
 from dataclasses import dataclass, field
 
+from . import kinds
 from .derive import TaskDerived
 
 RULES = ("tracker", "design", "plan", "agent", "pr", "artifact")
@@ -21,10 +22,7 @@ LABELS = {
     "before_rules": "Created before the evidence rules",
 }
 OPEN = ("backlog", "todo", "in_progress", "blocked", "review")
-# Q2 (b): any open link from an agent source is the agent, a parked Orca item and a blocked card included.
-# ORCA_WORKERS_ONLY = True would count only Orca workers (an external_id with a `/`), Q2 (a).
-AGENT_SOURCES = ("kanban", "paperclip", "orca")
-ORCA_WORKERS_ONLY = False
+# Q2 (b): any open record of work is the agent, a parked item and a blocked card included (kinds.agent_work).
 # Q3 (b): the epic's design and plan count for its tasks, and a bug needs only a plan.
 BUG_NEEDS_DESIGN = False
 _DURABLE = ("tracker", "design", "plan")
@@ -60,21 +58,15 @@ def _counted(items):
 
 
 def _tracker(items):
-    return next((i for i in _counted(items) if i["source"] == "github-issues"), None)
+    return next((i for i in _counted(items) if kinds.is_(i, "request")), None)
 
 
 def _is_agent(i: dict) -> bool:
-    if i["source"] not in AGENT_SOURCES or i["status_category"] not in OPEN:
-        return False
-    if i["source"] == "paperclip" and str(i["external_id"]).startswith("approval:"):
-        return False  # a Paperclip approval is an ask, not the work
-    if i["source"] == "orca" and ORCA_WORKERS_ONLY and "/" not in str(i["external_id"]):
-        return False
-    return True
+    return kinds.agent_work(i) and i["status_category"] in OPEN
 
 
 def _pr(items):
-    return next((i for i in _counted(items) if i["source"] == "github" and i["status_category"] != "canceled"),
+    return next((i for i in _counted(items) if kinds.is_(i, "change") and i["status_category"] != "canceled"),
                 None)
 
 
@@ -93,7 +85,7 @@ def work_kind(task: dict, items: list[dict]) -> str | None:
     """`code`, `other`, or None (unknown): the stored kind, else `code` when the task has a pull request link."""
     if task.get("work_kind"):
         return task["work_kind"]
-    return "code" if any(i["source"] == "github" for i in _counted(items)) else None
+    return "code" if any(kinds.is_(i, "change") for i in _counted(items)) else None
 
 
 def task_evidence(task: dict, items: list[dict], derived: TaskDerived, *, parked: bool, docs: list[dict],

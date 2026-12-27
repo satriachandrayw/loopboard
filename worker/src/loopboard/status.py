@@ -3,6 +3,7 @@ when work counts as forgotten, the week's update lines, the forgotten work per e
 
 Every rule reads only what a load_tasks row holds plus the task's newest runner progress line (`line`:
 `{at, by, text}` or None), so nothing on the page is made up."""
+from . import kinds
 from .derive import effective_category, live_links, moved_at
 from .model import DAY
 from .waits import link_waits
@@ -13,7 +14,6 @@ FORGET_DAYS = 7
 FORGET_SECONDS = FORGET_DAYS * DAY
 UPDATE_LIMIT = 5
 NOTHING_RUNNING_LIMIT = 3
-RUNNERS = ("orca", "kanban")
 MOVING = ("in_progress", "review")
 GROUPS = ("you", "release", "forgotten", "moving", "not_started")
 
@@ -55,33 +55,32 @@ def group(task: dict, items: list[dict], derived, line: dict | None, now: int, *
 
 
 def nothing_running(items: list[dict], derived, grp: str) -> bool:
-    """Forgotten work that claims to be in progress with no Orca or Kanban link running: only the owner can say
+    """Forgotten work that claims to be in progress with no agent seen working on it: only the owner can say
     whether it is still wanted."""
     if grp != "forgotten" or derived.status != "in_progress":
         return False
-    return not any(i["source"] in RUNNERS and effective_category(i) == "in_progress" for i in live_links(items))
+    return not any(kinds.seen_working(i) and effective_category(i) == "in_progress" for i in live_links(items))
 
 
 _STATE = {"in_progress": "running", "review": "in review", "blocked": "blocked", "done": "done",
           "todo": "not started", "backlog": "not started", "canceled": "canceled"}
-_NAMES = {"orca": "Orca item", "kanban": "Kanban card"}
 
 
 def link_words(i: dict) -> str:
     """A link's state in a few plain words: `PR #228 merged`, `issue #12 closed`, `Orca item running`."""
     cat = effective_category(i)
-    n = str(i.get("external_id") or "").rpartition("#")[2]
-    if i["source"] == "github":
+    n = kinds.number(i)
+    if kinds.is_(i, "change"):
         if i.get("merged_at"):
-            return f"PR #{n} live" if i.get("live_at") else f"PR #{n} merged"
+            return f"PR {n} live" if i.get("live_at") else f"PR {n} merged"
         if cat == "done":
-            return f"PR #{n} closed"
-        return f"PR #{n} open as a draft" if cat == "in_progress" else f"PR #{n} open"
-    if i["source"] == "github-issues":
-        return f"issue #{n} closed" if cat == "done" else f"issue #{n} open"
+            return f"PR {n} closed"
+        return f"PR {n} open as a draft" if cat == "in_progress" else f"PR {n} open"
+    if kinds.is_(i, "request"):
+        return f"issue {n} closed" if cat == "done" else f"issue {n} open"
     # A link with a reported scheduled wait (GitHub issue #7) waits rather than runs.
     state = "waiting" if cat == "in_progress" and link_waits(i) else _STATE.get(cat, cat)
-    return f"{_NAMES.get(i['source'], i['source'] + ' item')} {state}"
+    return f"{kinds.noun(i)} {state}"
 
 
 def _update(r: dict, now: int) -> dict | None:

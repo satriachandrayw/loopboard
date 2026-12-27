@@ -25,9 +25,10 @@ Paperclip. Merging stays the owner's act and is only queued: Loopboard never mer
 """
 import json
 
-RUNNERS = ("hermes", "orca")
-PAPERCLIP = "paperclip"
-QUEUES = (*RUNNERS, PAPERCLIP)  # every queue a token can pull; `paperclip` has a delivery script, not an agent host
+from . import kinds
+from .kinds import CARRIED, RUNNERS
+
+QUEUES = (*RUNNERS, CARRIED)  # every queue a token can pull; CARRIED has a delivery script, not an agent host
 KINDS = ("answer", "send_back", "revise", "cancel", "merge", "close", "validate", "comment")
 # what the owner queues from a task; `comment` is the nudge (a short note to the agent), behind NUDGE_ENABLED
 OWNER_KINDS = ("send_back", "revise", "cancel", "merge", "close", "validate", "comment")
@@ -39,9 +40,6 @@ TEXT_MAX = 500
 EVIDENCE_MAX = 300
 REPLY_MAX = 4000  # the agent's reply (a validation: one line per done-when outcome and check), sent with its acted ack
 PULL_MAX = 50
-RUNNER_SOURCES = {"kanban": "hermes", "hermes-asks": "hermes", "orca": "orca"}
-TRACKED_ONLY = ("paperclip",)
-ANSWER_SOURCE = "hermes-asks"  # the decisions whose Loopboard answer goes through the Hermes queue
 ACT_STATES = ("delivered", "acted")
 # Notes to Paperclip. A note older than this is never sent: an old note would surprise the agent.
 NOTE_MAX_AGE = 24 * 3600
@@ -56,62 +54,49 @@ NOT_SENT_ANSWER = ("card_answered", "card_gone", "card_changed")  # an answer on
 # The bump box (issue #30): a task with no runner record is nudged as itself, `task:<KEY>`, through Hermes.
 TASK_TARGET = "task:"
 DESCRIPTION_MAX = 1500  # the task's description in a `task:` message's view, cut
-STATUS_SOURCES = ("paperclip", "github", "github-issues")  # whose status a task no runner reaches shows, in order
 
 
 def scope(runner: str) -> str:
     return f"runner:{runner}"
 
 
-def target_of(source: str, external_id: str) -> str | None:
-    """The runner's own name for what it acts on; None for a source no runner owns."""
-    if source == "kanban":
-        return f"kanban:{external_id}"
-    if source == "hermes-asks":
-        return f"hermes-ask:{external_id}"
-    if source == "orca":
-        return "orca:" + external_id.split("/", 1)[0]  # a worker (`<bot>#<n>/<ref>`) is addressed by its item
-    return None
-
-
 def owner_of(items: list[dict], origin_item_id) -> dict:
     """{runner, target, tracked_only, source_url} for a task's links (rows with id, source, external_id, url,
     status_category, last_activity_at). The origin item decides first; else the newest open runner link, else the
-    newest runner link; a Paperclip origin or only Paperclip links make the task tracked only."""
+    newest runner link; an origin the board only follows, or only such links, make the task tracked only."""
     none = {"runner": None, "target": None, "tracked_only": False, "source_url": None}
     origin = next((i for i in items if i["id"] == origin_item_id), None)
-    if origin is not None and origin["source"] in TRACKED_ONLY:
+    if origin is not None and kinds.tracked(origin):
         return {**none, "tracked_only": True, "source_url": origin.get("url")}
-    if origin is not None and origin["source"] in RUNNER_SOURCES:
-        return {**none, "runner": RUNNER_SOURCES[origin["source"]],
-                "target": target_of(origin["source"], origin["external_id"])}
-    ranked = sorted((i for i in items if i["source"] in RUNNER_SOURCES),
+    if origin is not None and kinds.queue(origin):
+        return {**none, "runner": kinds.queue(origin), "target": kinds.queue_target(origin)}
+    ranked = sorted((i for i in items if kinds.queue(i)),
                     key=lambda i: (i["status_category"] not in ("done", "canceled"), i["last_activity_at"], i["id"]),
                     reverse=True)
     if ranked:
         i = ranked[0]
-        return {**none, "runner": RUNNER_SOURCES[i["source"]], "target": target_of(i["source"], i["external_id"])}
-    paper = [i for i in items if i["source"] in TRACKED_ONLY]
+        return {**none, "runner": kinds.queue(i), "target": kinds.queue_target(i)}
+    paper = [i for i in items if kinds.tracked(i)]
     if paper:
         return {**none, "tracked_only": True, "source_url": paper[0].get("url")}
     return none
 
 
 def note_of(items: list[dict], owner: dict, origin_item_id) -> dict | None:
-    """Where a note on a task tracked only goes: its Paperclip issue (an open one first, then the origin, then the
+    """Where a note on a task tracked only goes: its record at the source (an open one first, then the origin, then the
     newest), as {runner, target, ref, url, agent, closed}. `agent` is the agent the issue is assigned to (null: a note
     starts nobody), `closed` is `issue_done` or `issue_canceled` when no issue is open, since a comment would reopen
-    it. None when the task is not Paperclip's. An approval request is no issue."""
+    it. None when its source takes no notes. An approval request is no issue."""
     if not owner["tracked_only"]:
         return None
-    issues = [i for i in items if i["source"] == PAPERCLIP and not i["external_id"].startswith("approval:")]
+    issues = [i for i in items if kinds.takes_notes(i)]
     if not issues:
         return None
     i = max(issues, key=lambda i: (i["status_category"] not in CLOSED, i["id"] == origin_item_id,
                                    i["last_activity_at"], i["id"]))
     closed = {"done": "issue_done", "canceled": "issue_canceled"}.get(i["status_category"])
     who = str(i.get("owner") or "")
-    return {"runner": PAPERCLIP, "target": f"{PAPERCLIP}:{i['external_id']}", "ref": i["external_id"],
+    return {"runner": kinds.of(i).queue, "target": f"{i['source']}:{i['external_id']}", "ref": i["external_id"],
             "url": i.get("url"), "agent": who.removeprefix("agent:") if who.startswith("agent:") else None,
             "closed": closed}
 
@@ -120,7 +105,7 @@ def in_review(i: dict) -> bool:
     """An open PR waiting on the owner's review: the PR item itself waits on a human and is in review (not a draft,
     not merged or closed). The same rule tags a PR "Your review" on the task page; a PR whose checks run waits on
     `source:CI`, and one whose checks failed waits on its agent."""
-    return (i["source"] == "github" and not i.get("merged_at") and i["status_category"] == "review"
+    return (kinds.reviewed_here(i) and not i.get("merged_at") and i["status_category"] == "review"
             and str(i.get("waiting_on") or "").startswith("human:"))
 
 
@@ -135,18 +120,17 @@ def review_of(items: list[dict], task: dict) -> dict | None:
     if not prs:
         return None
     p = max(prs, key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]))
-    ref = f"github:{p['external_id']}"
-    open_runs = sorted((i for i in items if i["source"] in RUNNER_SOURCES and i["source"] != "hermes-asks"
+    ref = f"{p['source']}:{p['external_id']}"
+    open_runs = sorted((i for i in items if kinds.queue(i) and not kinds.is_(i, "question")
                         and i["status_category"] not in CLOSED),
                        key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]),
                        reverse=True)
     if open_runs:
         r = open_runs[0]
-        return {"pr": ref, "url": p.get("url"), "runner": RUNNER_SOURCES[r["source"]],
-                "target": target_of(r["source"], r["external_id"]), "relay": None}
-    paper = next((i for i in items if i["source"] in TRACKED_ONLY), None)
-    return {"pr": ref, "url": p.get("url"), "runner": "hermes", "target": ref,
-            "relay": f"paperclip:{paper['external_id']}" if paper else None}
+        return {"pr": ref, "url": p.get("url"), "runner": kinds.queue(r), "target": kinds.queue_target(r), "relay": None}
+    paper = next((i for i in items if kinds.tracked(i) and kinds.of(i).queue), None)
+    return {"pr": ref, "url": p.get("url"), "runner": kinds.FALLBACK, "target": ref,
+            "relay": f"{paper['source']}:{paper['external_id']}" if paper else None}
 
 
 def waiting_agent(task: dict) -> str | None:
@@ -181,17 +165,17 @@ def bump_of(task: dict, agents: dict[str, str] | None, *, awaiting: bool = False
         return {"runner": None, "target": None, "no_runner": "no_agent", "agent": None} if awaiting else None
     runner = agents.get(name.lower())
     if runner in RUNNERS:
-        return {"runner": "hermes", "target": f"{TASK_TARGET}{task['key']}", "unlinked": True, "agent": name}
-    return {"runner": None, "target": None, "no_runner": "paperclip" if runner == "paperclip" else "unknown",
+        return {"runner": kinds.FALLBACK, "target": f"{TASK_TARGET}{task['key']}", "unlinked": True, "agent": name}
+    return {"runner": None, "target": None, "no_runner": CARRIED if runner == CARRIED else "unknown",
             "agent": name}
 
 
 def source_status(items: list[dict]) -> dict | None:
     """Where a task no runner reaches stands at its source, from the record the board already holds (never a new
-    call out): its Paperclip issue, else its GitHub PR or issue (the origin first, then the newest). `synced_at` is
+    call out): its work the board only follows, else its change or request (the origin first, then the newest). `synced_at` is
     when the sync last brought a change of it."""
-    for source in STATUS_SOURCES:
-        rows = [i for i in items if i["source"] == source]
+    for which in (kinds.tracked, lambda i: kinds.is_(i, "change"), lambda i: kinds.is_(i, "request")):
+        rows = [i for i in items if which(i)]
         if rows:
             i = max(rows, key=lambda i: (i.get("is_origin", False), i["last_activity_at"], i["id"]))
             return {"source": i["source"], "ref": i["external_id"], "url": i.get("url"),
@@ -221,7 +205,7 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 
 async def task_links(repo, task: dict) -> list[dict]:
-    return await repo.query("select id, source, external_id, url, status_category, last_activity_at, merged_at, "
+    return await repo.query("select id, source, external_id, record_kind, url, status_category, last_activity_at, merged_at, "
                             "waiting_on, raw_status, updated_at, filing, live_at, owner "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
@@ -278,7 +262,7 @@ def view(row: dict, *, base: str = "", notes: dict | None = None, now: int | Non
         out["task_url"] = f"{base.rstrip('/')}/#/task/{row['task_key']}"
         out["task_notes"] = (notes or {}).get(row["task_id"], [])  # doc-link refs only, never the notes' text
     out["state"] = state_of(row)
-    if row["runner"] == PAPERCLIP:  # only these rows carry the keys, so every other message reads as before
+    if row["runner"] == CARRIED:  # only these rows carry the keys, so every other message reads as before
         out.update(note_state(row, now))
         if row.get("card_answer"):
             out["card_answer"] = json.loads(row["card_answer"])
@@ -323,7 +307,7 @@ async def on_board(repo, msgs: list[dict]) -> list[dict]:
     rows = await repo.query("select m.id from runner_messages m join items i on i.source = ? "
                             "and i.external_id = substr(m.target, ?) and i.task_id = m.task_id and i.filing != 'ignored' "
                             "where m.id in (select value from json_each(?))",
-                            (PAPERCLIP, len(PAPERCLIP) + 2, json.dumps([m["id"] for m in msgs]))) if msgs else []
+                            (CARRIED, len(CARRIED) + 2, json.dumps([m["id"] for m in msgs]))) if msgs else []
     there = {r["id"] for r in rows}
     return [{**m, "on_board": m["id"] in there} for m in msgs]
 
@@ -349,9 +333,9 @@ def answer_stmt(decision_id: int, *, who: str, now: int):
     """Queue a Loopboard answer for the Hermes runner (goes right after the statement that records the answer,
     and only when that changed a row). The answer is read back from the stored decision."""
     return ("insert into runner_messages(runner, kind, task_id, decision_id, target, text, created_by, created_at) "
-            "select 'hermes', 'answer', d.task_id, d.id, 'hermes-ask:' || d.reply_code, d.answer, ?, ? "
+            f"select '{kinds.FALLBACK}', 'answer', d.task_id, d.id, '{kinds.ASK_TARGET}' || d.reply_code, d.answer, ?, ? "
             "from decisions d where d.id = ? and d.source = ? and changes() > 0",
-            (who, now, decision_id, ANSWER_SOURCE))
+            (who, now, decision_id, kinds.ANSWERS))
 
 
 def decision_report_stmt(decision_id: int, kind: str, evidence: str | None, now: int):

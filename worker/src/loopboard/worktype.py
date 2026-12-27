@@ -12,6 +12,7 @@ and the AI pass (`ai`, with its probability as the confidence). `run` is the cro
 import json
 import re
 
+from . import kinds
 from .model import AUTO_DONE_WHEN
 
 TYPES = ("enhancement", "bug", "tech-debt", "chore", "security")
@@ -105,12 +106,12 @@ def rule_for(items, summary: str | None = None) -> tuple[str, str] | None:
     starts with (agents title cards and Orca items the same way); None when no rule applies."""
     links = _counted(items)
     for i in links:
-        if i["source"] in ("github-issues", "github"):
+        if kinds.is_(i, "request", "change"):
             t = from_labels(i.get("labels"))
             if t:
                 return t, "label"
     for i in links:
-        if i["source"] == "github":
+        if kinds.is_(i, "change"):
             t = from_title(i.get("title"))
             if t:
                 return t, "commit_prefix"

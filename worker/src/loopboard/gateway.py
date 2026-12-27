@@ -3,20 +3,23 @@
 The gateway numbers a source's messages (`seq`). The board keeps, per record, the number of the last one it used, and writes
 it in the same transaction as the change. A message that comes twice, or after a newer one, changes nothing.
 
-Which rule applies to which kind of record is not decided here yet: a record becomes a plain linked item. The kinds that need
-rules of their own are refused with the reason, so they stay at the gateway and nothing is lost."""
+A record becomes an item of its kind, and the board's rules ask that kind (kinds.py). A question becomes a decision as well,
+a project's notes only its context. record_links.py does what the links, addresses and answers say. What the board can't use
+is refused with the reason, so it stays at the gateway and nothing is lost."""
+import hashlib
 import json
 from datetime import UTC, datetime
 
 from pydantic import ValidationError as WrongShape
 
-from . import source_runs
-from .ingest import EVENT, ingest_items
-from .model import OPEN_CATEGORIES, ItemIn, ValidationError
+from . import ask_tasks, contexts, kinds, record_links, source_runs
+from .cards import SEQ
+from .decisions import OPTION_MAX
+from .ingest import DECISION_EVENT, EVENT, Sent, ingest_items
+from .model import OPEN_CATEGORIES, DecisionIn, ItemIn, ProjectContextIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 
 ACTOR = VIA = "gateway"
-NOT_YET = {"question": "questions", "context": "project notes"}
 # `seq = ?`: the number this change was worked out from. Another one by now stops the whole transaction (the trigger refuses
 # a number that does not rise), and the change is worked out again.
 USED = ("insert into gateway_records(source, record, seq, message) values (?, ?, ?, ?) on conflict(source, record) "
@@ -43,7 +46,7 @@ async def _seq(repo, source: str, records: list[str]) -> dict[str, int]:
     return out
 
 
-def item(record: dict, *, at: int, projects: set[str]) -> ItemIn:
+def item(record: dict, *, source: str, at: int, projects: set[str]) -> ItemIn:
     """The record as the board's own item."""
     r, unread = record, set(record.get("not_read") or ())
     out = {"external_id": r["id"], "title": r["title"], "status_category": r["state"],
@@ -54,6 +57,8 @@ def item(record: dict, *, at: int, projects: set[str]) -> ItemIn:
     if r.get("project") in projects:
         out["project_key"] = r["project"]
     out |= {f"{k}_key": r[k] for k in ("epic", "task") if r.get(k)}
+    if r["kind"] == "follow_up":
+        out["follow_up"] = True
     if "labels" not in unread:
         out["labels"] = r.get("labels") or []
     if r.get("refs"):
@@ -70,10 +75,33 @@ def item(record: dict, *, at: int, projects: set[str]) -> ItemIn:
         out |= {"beat_at": beat["at"], "beat_note": beat.get("note"), "beat_idle": beat.get("idle")}
     if "wait" in r:
         out["wait"] = {k: r["wait"].get(k) for k in ("until", "event")}
-    change = r.get("change") or {}
-    out |= {mine: change[k] for k, mine in (("merged_at", "merged_at"), ("live_at", "live_at"), ("scope", "change_scope"),
-                                            ("branch", "branch")) if change.get(k)}
-    return ItemIn(**out)
+    if "change" not in unread:
+        change = r.get("change") or {}
+        out |= {mine: change.get(k) for k, mine in (("merged_at", "merged_at"), ("live_at", "live_at"), ("scope", "change_scope"),
+                                                    ("branch", "branch"))}
+    it = ItemIn(**out)
+    if q := r.get("question"):
+        # Set after the check: a question without a project is no fault here. It stays among the unsorted ones.
+        it.question, it.answer_how, it.reply_code = q["text"], q.get("how_to_answer"), q.get("code") or own_code(source, r["id"])
+        it.decision = decision(r, q)
+    return it
+
+
+def own_code(source: str, record: str) -> str:
+    """The reply code of a question that has none."""
+    return "q:" + hashlib.sha256(f"{source} {record}".encode()).hexdigest()[:12]
+
+
+def decision(r: dict, q: dict) -> DecisionIn:
+    words = {o["id"]: f"{o['label']}: {o['note']}" if o.get("note") else o["label"] for o in q.get("options") or ()}
+    at = {k: parse_ts(q[k]) if q.get(k) else None for k in ("asked_at", "answered_at", "closed_at")}
+    place = q.get("asked_in")
+    return DecisionIn(
+        task=r.get("task") or r.get("epic"), options=list(words.values()), pick=(words.get(q.get("pick")) or "").strip()[:OPTION_MAX] or None,
+        status=q["status"], answer=q.get("answer"), answered_by=q.get("answered_by"), answered_via=kinds.stored_via(q.get("answered_via")),
+        answered_at=at["answered_at"], created_at=at["asked_at"], closed_at=at["closed_at"], outcome_evidence=q.get("outcome"),
+        context=q.get("details"), context_source=q.get("details_from"), context_drafted=bool(q.get("details_drafted")),
+        asked_in=place and {"kind": kinds.stored_place(place["kind"]), "name": place.get("name"), "ref": place.get("address")})
 
 
 def _iso(ts: int) -> str:
@@ -86,12 +114,32 @@ def _used(source: str, record: str, m: dict, was: int):
 
 async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     r = m["record"]
-    if r["kind"] in NOT_YET:
-        raise Refused(f"the board can't use {NOT_YET[r['kind']]} from the gateway yet")
+    if r["kind"] == "context":
+        return await _context(repo, source, m, was, now)
+    unread = frozenset(r.get("not_read") or ())
+    place = await record_links.home(repo, source, r, unread)
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
-    it = item(r, at=min(m["at"], now), projects=known)
-    await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now,
-                       newest_with=_used(source, r["id"], m, was))
+    if r["kind"] == "question" and not known and place:  # it belongs where the thing it is about is
+        r, known = {**r, "project": place["project_key"]}, {place["project_key"]}
+    it = item(r, source=source, at=min(m["at"], now), projects=known)
+    stmts = record_links.store_stmts(source, r, unread)
+    if it.question is not None:
+        stmts.append(("update decisions set answer_url = ? where source = ? and external_id = ? and answer_url is not ?",
+                      (it.url or "", source, r["id"], it.url or "")))
+    await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now, sent=Sent(
+        kind=r["kind"], place=place, catch_all=bool(r.get("catch_all")), keep=unread, stmts=[*stmts, _used(source, r["id"], m, was)]))
+
+
+async def _context(repo, source: str, m: dict, was: int, now: int) -> None:
+    """What a project is about: its one page of notes, whichever source sent it last."""
+    r = m["record"]
+    c = r["context"]
+    note = ProjectContextIn(project_key=r["project"], hub=c.get("page"), summary=c.get("summary"),
+                            topics=[{"name": t["name"], "path": t.get("page"), "line": t.get("line")} for t in c.get("topics") or ()])
+    ids = await contexts.resolve(repo, [note])
+    await repo.batch([
+        ("delete from project_contexts where source = ? and record = ? and project_id != ?", (source, r["id"], ids[r["project"]])),
+        *contexts.stmts(source=source, contexts=[note], projects=ids, now=now, record=r["id"]), _used(source, r["id"], m, was)])
 
 
 async def _close(repo, source: str, ids: list[str], m: dict, now: int) -> None:
@@ -103,6 +151,15 @@ async def _close(repo, source: str, ids: list[str], m: dict, now: int) -> None:
         rows = {r["external_id"]: r for r in await repo.query(
             f"select id, external_id, status_category, epic_id from items where source = ? and external_id in ({_qs(len(use))})", [source, *use])} if use else {}
         stmts = [_used(source, i, m, seqs.get(i, -1)) for i in use]
+        if use:
+            stmts.append(("delete from project_contexts where source = ? and record in (select value from json_each(?))", (source, json.dumps(use))))
+        for q in await repo.query(f"select reply_code, status from decisions where source = ? and external_id in ({_qs(len(use))}) and answer_url is not null "
+                                  "and status = 'open'", [source, *use]) if use else ():
+            stmts += [(f"update decisions set status = 'moot', outcome_evidence = 'Gone from its source', status_at = ?, updated_at = ?, seq = {SEQ} "
+                       "where reply_code = ? and status = 'open'", (now, now, q["reply_code"])),
+                      (DECISION_EVENT + "select id, ?, ?, ?, 'decision.updated', ? from decisions where reply_code = ? and changes() > 0",
+                       (now, ACTOR, VIA, json.dumps({"from": "open", "status": "moot", "outcome_evidence": "Gone from its source"}), q["reply_code"])),
+                      *ask_tasks.task_stmts(q["reply_code"], actor=ACTOR, via=VIA, now=now)]
         for r in rows.values():
             if r["status_category"] not in OPEN_CATEGORIES:
                 continue
@@ -160,6 +217,12 @@ async def take_in(repo, body: dict, *, now: int) -> dict:
             print(json.dumps({"level": "error", "at": "gateway", "source": source, "message": m["id"], "error": f"{type(e).__name__}: {e}"[:500]}))
             said |= {"result": "failed", "reason": f"{type(e).__name__}: {e}"[:300]}
         results.append(said)
+    changed = {m["id"] for m, said in zip(body["messages"], results) if m["type"] == "record.changed" and said["result"] == "applied"}
+    if changed:
+        try:
+            await record_links.settle(repo, touched=[(source, m["record"]) for m in body["messages"] if m["id"] in changed], actor=ACTOR, via=VIA, now=now)
+        except Exception as e:  # noqa: BLE001 - the records are on the board; the cron does this part again
+            print(json.dumps({"level": "error", "at": "gateway", "source": source, "step": "links", "error": f"{type(e).__name__}: {e}"[:500]}))
     return {"results": results}
 
 

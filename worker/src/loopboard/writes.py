@@ -2,6 +2,7 @@
 import json
 import re
 
+from . import kinds
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
 from .derive import derive_task
@@ -355,8 +356,8 @@ async def check_issue_task(repo, item, *, task_id=None):
     t = (await tasks_of_issues(repo, [issue])).get(issue)
     if t is None or t["id"] == task_id:
         return
-    raise Conflict(f"Orca item {t['item']} already links issue {issue} and is on task {t['key']}: link the issue to "
-                   f"{t['key']}, or take the link off the Orca item first")
+    raise Conflict(f"{kinds.noun(t)} {t['item']} already links issue {issue} and is on task {t['key']}: link the issue to "
+                   f"{t['key']}, or take the link off the {kinds.noun(t)} first")
 
 
 def _touch_epic(eid, now):
@@ -380,7 +381,7 @@ def source_task_text(item: dict) -> dict:
     it (`body`, `done_means`; docs/design-source-text.md), with the defaults ("Created from <origin>", the
     auto done when) for what the text lacks. `text_from_source` is 1 when there was any text. A pull
     request's checklist is its review steps, never the done when."""
-    t = task_text(item.get("body"), item.get("done_means"), checklist=item["source"] != "github")
+    t = task_text(item.get("body"), item.get("done_means"), checklist=not kinds.is_(item, "change"))
     return {"goal": (t or {}).get("goal"),
             "description": (t or {}).get("description") or f"Created from {item_origin(item)}",
             "done_when": (t or {}).get("done_when") or AUTO_DONE_WHEN,

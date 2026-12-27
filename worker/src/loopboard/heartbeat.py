@@ -4,14 +4,12 @@ them with `send_beat = true`). It mirrors the Hermes Kanban rule: a running work
 with no beat for over an hour has gone quiet. Pure: it reads only the task's item rows the reads already load."""
 from __future__ import annotations
 
+from . import kinds
 from .derive import live_links
 
 # A run whose newest beat is at most this old is working; older (or none) is quiet. Mirrored as
 # BEAT_FRESH_SECONDS in web/src/brief.ts (tests/test_heartbeat.py::test_web_and_worker_share_the_threshold).
 BEAT_FRESH_SECONDS = 3600
-# Only these sources run agents with a beat. Paperclip links have no beat source, so they never make a task
-# Working or Quiet.
-AGENT_SOURCES = ("kanban", "orca")
 
 
 def _agent(item: dict) -> str | None:
@@ -37,7 +35,7 @@ def _is_idle(item: dict) -> bool:
 
 def agent_state(items: list[dict], now: int) -> dict | None:
     """`{"state": "working", "agent", "beat_at", "note"}`, `{"state": "quiet" | "not_working", "agent", "beat_at"}`,
-    or None. None when the task has no live Kanban or Orca link, and also when none of them carries a beat: with
+    or None. None when the task has no live link of a source that shows its agents working, and also when none of them carries a beat: with
     the connectors' `send_beat` off nothing is stored, and the task reads exactly as before the heartbeat.
 
     - working: an active run beat within BEAT_FRESH_SECONDS (the newest beat wins across runs);
@@ -45,7 +43,7 @@ def agent_state(items: list[dict], now: int) -> dict | None:
     - not_working: no active run (a run idle at its prompt is not active); `beat_at` is the newest beat of any
       agent link. It adds `"idle": true` when that newest beat is a run idle at its prompt (GitHub issue #27), so
       the note says idle rather than stopped; the key is absent otherwise."""
-    links = [i for i in live_links(items) if i["source"] in AGENT_SOURCES]
+    links = [i for i in live_links(items) if kinds.seen_working(i)]
     beats = [i for i in links if i.get("beat_at") is not None]
     if not beats:
         return None

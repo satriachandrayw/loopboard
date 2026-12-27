@@ -14,6 +14,7 @@ is an epic goal over ws.EPIC_GOAL_CHARS characters.
 import json
 import re
 
+from . import kinds
 from .model import AUTO_DONE_WHEN
 from .worktype import DECISIVE
 from . import writing_standard as ws
@@ -37,9 +38,6 @@ LABELS = {
     "done_plain": "Done when is not 1-5 short outcomes",
     "check": "No one check at the end",
 }
-# Owners that name a connector, not who does the work (a task made from an item without an assignee).
-SOURCE_OWNERS = {"github", "github-issues", "kanban", "orca", "paperclip", "hermes-asks", "asks", "planned",
-                 "migration"}
 _AUTO_DESCRIPTION = ("Created from ", "Migrated from ")
 _KEY = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]{1,9}-E?\d{1,6}(?![A-Za-z0-9_-])")
 _PREFIX = re.compile(r"^\s*[A-Za-z]+(?:\([^)]{0,60}\))?!?:\s*")
@@ -62,7 +60,7 @@ def _unsure(row) -> bool:
             and (row.get("change_type_confidence") or 0) < DECISIVE)
 
 
-def task_gaps(task: dict, *, since=None) -> list[str]:
+def task_gaps(task: dict, *, since=None, items=()) -> list[str]:
     """The template parts an open task misses, in TASK_RULES order; [] for a decision task (a question for
     the owner, not work) and for a task created before `since`."""
     if task.get("reply_code") or not applies(task.get("created_at"), since):
@@ -78,7 +76,7 @@ def task_gaps(task: dict, *, since=None) -> list[str]:
     if _blank(task.get("done_when")) or task["done_when"].strip() == AUTO_DONE_WHEN:
         out.append("done_when")
     owner = (task.get("owner") or "").strip()
-    if not owner or owner in SOURCE_OWNERS:
+    if not owner or kinds.only_a_source(owner, items):
         out.append("owner")
     if task.get("change_type") is None:
         out.append("type")
@@ -135,7 +133,7 @@ def _closes(raw) -> list:
 def pr_gaps(item: dict, *, since=None) -> list[str]:
     """`["key"]` for a pull request that names no task or epic key (as its title prefix or anywhere in its
     title) and closes no issue; [] otherwise and for other sources."""
-    if item.get("source") != "github" or not applies(item.get("created_at"), since):
+    if not kinds.is_(item, "change") or not applies(item.get("created_at"), since):
         return []
     if item.get("named_key") or _KEY.search(item.get("title") or "") or _closes(item.get("closes")):
         return []

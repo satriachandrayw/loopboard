@@ -10,6 +10,8 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from . import kinds
+
 # --- thresholds (calibrated on a live copy, see the design) ---
 ITEM_SURE = 0.60  # text score of the best task
 ITEM_MARGIN = 0.30  # over the second best
@@ -179,7 +181,7 @@ def linked_items(items) -> dict[int, list]:
     """task id -> its linked items that count as its text (not ignored, not asks)."""
     by_task: dict[int, list] = defaultdict(list)
     for i in items:
-        if i.get("task_id") and i.get("filing") != "ignored" and i.get("source") != "hermes-asks":
+        if i.get("task_id") and i.get("filing") != "ignored" and not kinds.is_(i, "question"):
             by_task[i["task_id"]].append(i)
     return by_task
 
@@ -198,7 +200,7 @@ def corpus(tasks, items) -> dict[int, Idf]:
 def item_candidate(i) -> bool:
     """An item the matcher looks at: unfiled, with a project, not canceled, not an ask."""
     return (i["filing"] == "unfiled" and i.get("project_id") is not None and i["status_category"] != "canceled"
-            and i["source"] != "hermes-asks")
+            and not kinds.is_(i, "question"))
 
 
 def task_candidate(t, links) -> bool:
@@ -237,9 +239,11 @@ class _Tasks:
             tid = i.get("task_id")
             if tid not in self.by_id or i.get("filing") == "ignored":
                 continue
-            if i["source"] == "github-issues":
-                self.issue_task[i["external_id"]] = tid
-            elif i["source"] == "github" and i.get("branch") and i["branch"] not in DEFAULT_BRANCHES:
+            if kinds.is_(i, "request"):
+                self.issue_task[f"{i['source']} {i['external_id']}"] = tid
+                if not i.get("record_kind"):  # a pull request names today's issues by their number
+                    self.issue_task[i["external_id"]] = tid
+            elif kinds.is_(i, "change") and i.get("branch") and i["branch"] not in DEFAULT_BRANCHES:
                 self.branch_tasks[(_repo(i["external_id"]), i["branch"])].add((tid, i["external_id"]))
 
     def exact(self, it, pid, qids) -> dict[int, list[str]]:
@@ -254,11 +258,10 @@ class _Tasks:
             for tid, ext in sorted(self.branch_tasks.get((_repo(it["external_id"]), branch), ())):
                 if ext != it["external_id"] and self.by_id[tid]["project_id"] == pid:
                     out[tid].append(f"same branch as {ext}")
-        for n in _closes(it):
-            ext = f"{_repo(it['external_id'])}#{n}"
+        for ext in (*(f"{_repo(it['external_id'])}#{n}" for n in _closes(it)), *it.get("closes_refs", ())):
             tid = self.issue_task.get(ext)
             if tid and self.by_id[tid]["project_id"] == pid:
-                out[tid].append(f"closes {ext}")
+                out[tid].append(f"closes {ext.rpartition(' ')[2]}")
         for k in sorted(_keys(qids)):
             for tid in sorted(self.named[pid].get(k, ())):
                 out[tid].append(f"both name {k}")

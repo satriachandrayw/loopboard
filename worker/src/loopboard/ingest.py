@@ -30,11 +30,11 @@ items outside that list and outside the request are closed (`done`), each with a
 """
 import json
 import re
+from dataclasses import dataclass, field
 
-from . import ask_tasks, issue_links
+from . import ask_tasks, issue_links, kinds
 from . import cards as question_cards
 from . import decisions as dec
-from .runner_queue import ANSWER_SOURCE
 from .derive import NO_RELEASE, effective_category, live_links
 from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
@@ -57,9 +57,37 @@ TEXT_KEYS = ("body", "done_means")
 BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 # The scheduled wait (GitHub issue #7): live state on the item, never an event, like the beat.
 WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
-QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref",)  # the issue an Orca item claims (#49): never an event either
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref", "record_kind", "catch_all")  # the issue an Orca item claims (#49): never an event either
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
+
+
+@dataclass
+class Sent:
+    """One record from the gateway. It is the newest by the gateway's own count, so it is not compared by
+    `last_activity_at`; it carries the full state, so what it leaves out is cleared, except the parts in `keep`, which
+    its connector could not read (docs/contract.md, Record)."""
+    kind: str
+    stmts: list  # written in the same transaction, last
+    place: dict | None = None  # the task its links lead to: {id, key, project_id, epic_id, project_key}
+    catch_all: bool = False
+    keep: frozenset = field(default_factory=frozenset)
+
+    def cleared(self, it) -> dict:
+        """The item's columns whose empty value counts here; today's sources only ever add to them."""
+        out = {"record_kind": self.kind, "catch_all": 1 if self.catch_all else None}
+        times = lambda *names: {n: parse_ts(v) if (v := getattr(it, n)) else None for n in names}  # noqa: E731
+        if "change" not in self.keep:
+            out |= times("merged_at", "live_at")
+        if "sign_of_life" not in self.keep:
+            out |= {**times("beat_at"), "beat_note": it.beat_note, "beat_idle": 1 if it.beat_idle else None}
+        if "text" not in self.keep:
+            out["body"] = it.body
+        if "done_when" not in self.keep:
+            out["done_means"] = it.task_done_when
+        return out
+
+
 ITEM_ID = "(select id from items where source = ? and external_id = ?)"
 
 
@@ -158,24 +186,23 @@ async def _refs_and_seqs(repo, project_ids) -> tuple[dict[int, list], dict[int, 
 
 
 async def ingest_items(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
-                       still_open: list[str] | None = None, newest_with: tuple | None = None) -> dict:
+                       still_open: list[str] | None = None, sent: "Sent | None" = None) -> dict:
     """Upsert items. The write batch is one transaction, so a lost create race rolls everything
     back; it is retried once, re-reading state, so the raced item goes through the update path.
 
-    `newest_with` is for the gateway (gateway.py), which knows by itself that these items are the newest: they are not
-    compared by `last_activity_at`, and this statement is written in the same transaction."""
+    `sent` is for the gateway (gateway.py): what it knows about the one item beyond its fields (`Sent`)."""
     try:
         return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now,
-                                  still_open=still_open, newest_with=newest_with)
+                                  still_open=still_open, sent=sent)
     except Exception as e:
         if not _lost_create_race(e):
             raise
     return await _ingest_once(repo, source=source, items=items, actor=actor, via=via, now=now, still_open=still_open,
-                              newest_with=newest_with)
+                              sent=sent)
 
 
 async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, via: str, now: int,
-                       still_open: list[str] | None = None, newest_with: tuple | None = None) -> dict:
+                       still_open: list[str] | None = None, sent: "Sent | None" = None) -> dict:
     # Reject far-future timestamps up front: nothing is written for the request.
     for it in items:
         for name in ("last_activity_at", "merged_at", "live_at", "beat_at"):
@@ -223,7 +250,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "follow_ups_unplaced": 0, "closed_gone": 0, "cards_created": 0, "cards_closed": 0}
     # The decisions' links are resolved before any item (#54): a new ask whose decision names a card in another
     # project gets its task made there. Same selects as before, only earlier.
-    dctx = await _resolve_decisions(repo, items=items, projects=projects, out=out)
+    dctx = await _resolve_decisions(repo, items=items, projects=projects, out=out, sent=sent)
     homes = _ask_homes(items, dctx, projects)
     # Refs are matched within the item's project; load them once for every project in the batch.
     ref_projects = {p["id"] for p in projects.values()} | {e["project_id"] for e in epics.values()} | {
@@ -255,10 +282,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     for it in items:
         ts = parse_ts(it.last_activity_at)
         stored = state.get(it.external_id)
-        if newest_with is not None and stored is not None:
+        if sent is not None and stored is not None:
             ts = max(ts, stored["last_activity_at"])
-        upto = ts if newest_with is None else 2**40  # the row may have moved since: these items are the newest anyway
-        if stored is None and it.closed_ask_without_project:
+        upto = ts if sent is None else 2**40  # the row may have moved since: these items are the newest anyway
+        if stored is None and (it.closed_ask_without_project or it.question is not None and not it.project_key):
             continue  # the decision is the record: no item row, no task (upserted by _upsert_decisions)
         if stored is not None and stored["last_activity_at"] > ts:
             out["skipped_older"] += 1
@@ -279,6 +306,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))
+        if sent is not None:
+            new |= sent.cleared(it)
         # A merged pull request that only changes docs or tests has nothing to release (#46): live at its merge.
         # An unknown scope (none sent, none stored) keeps today's rule.
         now_ = {k: new[k] if k in new else stored and stored[k]
@@ -294,27 +323,29 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new["done_means"] = it.task_done_when
         # A newer beat replaces the stored one with its note; no beat, or an older one, keeps it (the run's last
         # beat stays after it ends, for the marker's `Not working` note).
-        if it.beat_at is not None:
+        if it.beat_at is not None and sent is None:
             beat = parse_ts(it.beat_at)
             if stored is None or stored["beat_at"] is None or beat > stored["beat_at"]:
                 new.update(beat_at=beat, beat_note=it.beat_note)
         # Idle at its prompt (#26) is live state, not a beat: each payload says it afresh, even with a beat no newer
         # than the stored one (an idle worker's last activity stands still), and one without it (working again, or
         # gone with no beat) clears it. Written only when set or stored, so other payloads never touch the column.
-        if it.beat_idle or (stored is not None and stored.get("beat_idle")):
+        if sent is None and (it.beat_idle or (stored is not None and stored.get("beat_idle"))):
             new["beat_idle"] = 1 if it.beat_idle else None
         # The scheduled wait (#7) is live state too: a payload with `wait` says it afresh (nothing booked is known
         # and empty), and one without it clears a stored one. Items that never carried one are never touched.
         if it.wait is not None:
             new.update(wait_known=1, wait_until=parse_ts(it.wait.until) if it.wait.until else None,
                        wait_event=it.wait.event)
-        elif stored is not None and stored.get("wait_known"):
+        elif stored is not None and stored.get("wait_known") and (sent is None or "wait" not in sent.keep):
             new.update(wait_known=None, wait_until=None, wait_event=None)
         # The one issue an Orca item claims (#49) is live state too: a payload without it clears a stored one.
-        if source == "orca" and ((issue := issue_links.claimed_issue(it)) or (stored and stored["issue_ref"])):
+        if kinds.source(source).one_request and ((issue := issue_links.claimed_issue(it, source)) or (stored and stored["issue_ref"])):
             new["issue_ref"] = issue
-        text = {"source": source, "external_id": it.external_id, "url": it.url,
+        text = {"source": source, "external_id": it.external_id, "record_kind": new.get("record_kind") or stored and stored.get("record_kind"), "url": it.url,
                 **{k: new[k] if k in new else stored and stored[k] for k in TEXT_KEYS}}
+        # Its text was there and is gone: a task that still follows it goes back to the defaults.
+        text["text_gone"] = stored is not None and any(stored.get(k) for k in TEXT_KEYS) and not any(text[k] for k in TEXT_KEYS)
         if any(k in new for k in TEXT_KEYS):
             texts[it.external_id] = text
         # A tag or ref files only a new or unfiled item; an epic, standalone or ignored filing (set
@@ -330,6 +361,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new["project_id"] = projects[it.project_key]["id"]
         project_id = new.get("project_id", stored and stored["project_id"])
         task = tasks.get(it.task_key) if eligible else None
+        if task is None and eligible and sent is not None:
+            task = sent.place
         if task is None and eligible and it.project_key:
             task = _linked_issue_task(it, source=source, claimed=claimed, issue_tasks=issue_tasks)
         if task is None and eligible and project_id in refs:
@@ -346,7 +379,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             and not keeps_project and not _waits_for_issue(it, source=source, claimed=claimed, stored=stored, now=now)
         if follow:
             task = _follow_up_target(it, tasks=tasks, claimed=claimed, state=state, made=made,
-                                     standing_ext=standing_ext)
+                                     standing_ext=standing_ext) or (sent and sent.place)
             if task is None:
                 out["follow_ups_unplaced"] += 1
             elif stored is None or stored["task_id"] != task["id"] or stored["filing"] in ("unfiled", "ignored"):
@@ -471,13 +504,13 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # Outside the skipped_older gate above: a decision-only change with an unchanged
     # last_activity_at is applied. Its statements go at the end, so `guarded` indexes stay valid.
     await _upsert_decisions(repo, dctx, projects=projects, stmts=stmts, out=out, touched=touched, made=made,
-                            source=source, actor=actor, via=via, now=now)
+                            source=source, actor=actor, via=via, now=now, strict=sent is not None)
     # After the items: a card's decision takes the task its issue is filed to by then.
     await question_cards.store(repo, current, source=source, stmts=stmts, out=out, actor=actor, via=via, now=now)
     # Also outside the gates: a line is stored on every ingest that sends it, once per (item, ref).
     _store_progress(items, source=source, stmts=stmts, now=now)
-    if newest_with is not None:
-        stmts.append(newest_with)
+    if sent is not None:
+        stmts += sent.stmts
     if stmts:
         changes = await repo.batch(stmts)
         for i in guarded:
@@ -594,7 +627,7 @@ def _linked_issue_task(it, *, source, claimed, issue_tasks):
     an Orca item made that task."""
     if source == issue_links.SOURCE:
         return issue_tasks.get(it.external_id)
-    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    issue = issue_links.claimed_issue(it, source)
     row = claimed.get(issue_links.CLAIM_PREFIX + issue) if issue else None
     return _task_of_all([row], source=source, project_id=row["task_project_id"]) if row else None
 
@@ -602,7 +635,7 @@ def _linked_issue_task(it, *, source, claimed, issue_tasks):
 def _waits_for_issue(it, *, source, claimed, stored, now) -> bool:
     """A new Orca item whose one issue the board has not seen yet stays unfiled until the issue arrives or the wait is
     over (#70), so the pair gets the same task whichever syncs first."""
-    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    issue = issue_links.claimed_issue(it, source)
     return bool(issue) and issue_links.CLAIM_PREFIX + issue not in claimed \
         and (stored is None or now - stored["created_at"] < issue_links.ISSUE_WAIT_SECONDS)
 
@@ -610,7 +643,7 @@ def _waits_for_issue(it, *, source, claimed, stored, now) -> bool:
 def _join(it, *, source, claimed, project_id):
     """The open task every stored claimed item of another source is filed to (`_task_of_all`). An Orca item's issue
     has had its say in `_linked_issue_task`: still unfiled, it does not keep the item off its pull requests' task."""
-    issue = issue_links.claimed_issue(it) if source == "orca" else None
+    issue = issue_links.claimed_issue(it, source)
     return _task_of_all([claimed[c] for c in it.claims if not c.startswith(source + ":") and c in claimed
                          and c != f"{issue_links.CLAIM_PREFIX}{issue}"], source=source, project_id=project_id)
 
@@ -656,11 +689,11 @@ def _file_claims(items, *, source, state, made, claimed, projects, stmts, out, t
         task_sql, arg, ref, project_id, epic_id = mine
         filing = "epic" if epic_id else "standalone"
         homes, issue = {project_id}, None
-        if source == "orca":
+        if kinds.source(source).one_request:
             # Its workers and pull requests sit in the project it was sent with, which is not its task's when its
             # issue or its task page led it to another project (#70). Its one issue follows it from any project.
             homes |= {projects[it.project_key]["id"]} if it.project_key else set()
-            issue = issue_links.claimed_issue(it)
+            issue = issue_links.claimed_issue(it, source)
         for c in it.claims:
             csrc, cext = c.split(":", 1)
             local = csrc == source and cext in state
@@ -721,34 +754,35 @@ AT_DEFAULTS = ("(coalesce(trim(goal), '') = '' and description like 'Created fro
 # text: one issue, so two linked issues never take turns.
 PR_TASK_OF_ISSUE = (
     f"id = (select task_id from items where id = {ITEM_ID}) "
-    # Its origin item by id (#56): an `in (select id from items where source = 'github' ...)` read every PR item.
-    "and exists (select 1 from items o where o.id = tasks.origin_item_id and o.source = 'github') "
-    "and (select min(l.id) from items l where l.task_id = tasks.id and l.source = 'github-issues' "
+    # Its origin item by id (#56): an `in (select id from items where ...)` read every PR item.
+    f"and exists (select 1 from items o where o.id = tasks.origin_item_id and {kinds.sql_is('o', 'change')}) "
+    f"and (select min(l.id) from items l where l.task_id = tasks.id and {kinds.sql_is('l', 'request')} "
     f"and coalesce(trim(l.body), '') != '') = {ITEM_ID}")
 # The issue says what the work is for, so a pull request's own text fills its task only while no linked issue has text.
-NO_ISSUE_TEXT = ("not exists (select 1 from items l where l.task_id = tasks.id and l.source = 'github-issues' "
+NO_ISSUE_TEXT = (f"not exists (select 1 from items l where l.task_id = tasks.id and {kinds.sql_is('l', 'request')} "
                  "and coalesce(trim(l.body), '') != '')")
 
 
 def _follow_source_text(texts, *, source, stmts, actor, via, now):
     """The task made from an item that sent its text takes the goal, description and done when that text
     gives, while no person has edited them (`text_from_source = 1`, or every field still at its default);
-    a GitHub issue's text also goes to the task made from a pull request it is linked to (PR_TASK_OF_ISSUE),
+    a request's text also goes to the task made from a pull request it is linked to (PR_TASK_OF_ISSUE),
     before the pull request's own (NO_ISSUE_TEXT; docs/design-source-text.md). Idempotent SQL: the event and the
     update only fire when a value differs."""
     for ext, item in texts.items():
         t = source_task_text(item)
-        if not t["text_from_source"]:
+        gone = not t["text_from_source"]
+        if gone and not (item.get("record_kind") and item.get("text_gone")):
             continue
         vals = (t["goal"], t["description"], t["done_when"])
         own = f"origin_item_id = {ITEM_ID}"
-        whom = [(f"{own} and {NO_ISSUE_TEXT}" if source == "github" else own, (source, ext))]
-        if source == "github-issues":
+        whom = [(f"{own} and {NO_ISSUE_TEXT}" if kinds.is_(item, "change") else own, (source, ext))]
+        if kinds.is_(item, "request"):
             whom.append((PR_TASK_OF_ISSUE, (source, ext, source, ext)))
         for which, args in whom:
-            where = (f"{which} and merged_into is null and (text_from_source = 1 or {AT_DEFAULTS}) "
+            where = (f"{which} and merged_into is null and (text_from_source = 1 or {AT_DEFAULTS if not gone else 'false'}) "
                      "and (goal is not ? or description is not ? or done_when is not ?)")
-            wargs = (*args, AUTO_DONE_WHEN, *vals)
+            wargs = (*args, *([] if gone else [AUTO_DONE_WHEN]), *vals)
             # The event reads the task before the update below: each field as {"from": old, "to": new}.
             payload = ("json_object('from_source', ?, " + ", ".join(
                 f"'{k}', json_object('from', {k}, 'to', ?)" for k in ("goal", "description", "done_when")) + ")")
@@ -765,9 +799,9 @@ DECISIONS_NAMED_SQL = (
     "d.source, "
     f"p.key as project_key, {ask_tasks.MIRROR_EPIC} from decisions d left join projects p on p.id = d.project_id "
     "where d.reply_code in (select value from json_each(?)) "
-    "or (d.asked_kind = 'orca_worker' and d.asked_ref in (select value from json_each(?))) "
+    f"or (d.asked_kind = '{kinds.RUN}' and d.asked_ref in (select value from json_each(?))) "
     # Asked in an item's own Orca chat (LOOPBOARD-181): open, or asked within CHAT_LINK_RECENT_SECONDS.
-    "or (d.asked_kind = 'orca_chat' and d.asked_ref in (select value from json_each(?)) "
+    f"or (d.asked_kind = '{kinds.CHAT}' and d.asked_ref in (select value from json_each(?)) "
     "and d.task_id is null and d.epic_id is null and (d.status = 'open' or d.created_at >= ?))")
 # A decision asked in an item's own chat links to the item's task while it is open, or when it was asked within the
 # last day (answered before the next Orca sync saw it open). Older closed ones stay as they are: a chat drifts to
@@ -794,10 +828,10 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     chat of its own."""
     named_now = {it.external_id: it for it in items if it.decision_codes}
     asked = {it.external_id: it for it in items if it.asked_codes}
-    workers = {it.external_id: d for it in items if source == "orca" and (d := _dispatch_of(it.external_id))}
+    workers = {it.external_id: d for it in items if kinds.source(source).one_request and (d := _dispatch_of(it.external_id))}
     chats = {it.external_id: it.own_chat for it in items
-             if source == "orca" and it.own_chat and it.external_id not in workers}
-    answering = [it for it in items if source == "orca" and it.decision_answers]
+             if kinds.source(source).one_request and it.own_chat and it.external_id not in workers}
+    answering = [it for it in items if kinds.source(source).one_request and it.decision_answers]
     if not (named_now or asked or workers or chats or answering):
         return
     codes = {c.strip() for it in named_now.values() for c in it.decision_codes} | {
@@ -809,16 +843,16 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     by_dispatch: dict[str, list] = {}
     by_chat: dict[str, list] = {}
     for r in rows:
-        if r["asked_kind"] == "orca_worker" and r["asked_ref"] in workers.values():
+        if r["asked_kind"] == kinds.RUN and r["asked_ref"] in workers.values():
             by_dispatch.setdefault(r["asked_ref"], []).append(r["reply_code"])
-        if r["asked_kind"] == "orca_chat" and r["asked_ref"] in chats.values():
+        if r["asked_kind"] == kinds.CHAT and r["asked_ref"] in chats.values():
             by_chat.setdefault(r["asked_ref"], []).append(r["reply_code"])
     wanted = [(ext, c.strip(), f"named by {source}:{ext}") for ext, it in named_now.items()
               for c in dict.fromkeys(it.decision_codes)]
     for ext, it in asked.items():
         for a in it.asked_codes:
             d = named.get(a.code.strip())
-            if d is not None and d["asked_kind"] == "orca_chat" and a.chat and d["asked_ref"] == a.chat:
+            if d is not None and d["asked_kind"] == kinds.CHAT and a.chat and d["asked_ref"] == a.chat:
                 wanted.append((ext, a.code.strip(), f"asked on {source}:{ext}"))
     wanted += [(ext, code, f"asked by {source}:{ext}") for ext, d in workers.items()
                for code in sorted(by_dispatch.get(d, ()))]
@@ -837,17 +871,7 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
         if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
             out["decision_link_refused"] += 1
             continue
-        frm = {"project": d["project_key"], "task": None, "link_how": d["link_how"]}
-        stmts += [
-            (DECISION_EVENT + "select id, ?, ?, ?, 'decision.linked', json_object("
-             "'from', json(?), 'to', json_object('project', ?, 'task', (select key from tasks where id = "
-             f"{task_sql}), 'link_how', 'task'), 'who', ?, 'why', ?) from decisions where reply_code = ? "
-             "and task_id is null and epic_id is null",
-             (now, actor, via, json.dumps(frm), keys.get(project_id), arg, actor, why, code)),
-            (f"update decisions set task_id = {task_sql}, project_id = ?, link_how = 'task', updated_at = ?, "
-             f"seq = {SEQ} where reply_code = ? and task_id is null and epic_id is null",
-             (arg, project_id, now, code)),
-        ]
+        stmts += link_stmts(d, task_sql, arg, project_id=project_id, project_key=keys.get(project_id), why=why, actor=actor, via=via, now=now)
         named[code] = {**d, "task_id": -1}  # linked: a later item leaves it
         out["decisions_linked"] += 1
         linked.append(code)
@@ -856,37 +880,54 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     # links in the same batch.
     stmts += ask_tasks.project_stmts(linked, actor=actor, via=via, now=now)
     stmts += ask_tasks.epic_stmts(linked, actor=actor, via=via, now=now)
-    _answer_on_items(answering, named, stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
+    _answer_on_items(answering, named, source=source, stmts=stmts, out=out, touched=touched, actor=actor, via=via, now=now)
 
 
-ITEM_ANSWER_VIA = "orca"  # the decision event's `via` for an answer given on an Orca item
+def link_stmts(d, task_sql, arg, *, project_id, project_key, why, actor, via, now) -> list:
+    """Link the decision `d` (reply_code, project_key, link_how) to a task, unless it has a place by then."""
+    frm = {"project": d["project_key"], "task": None, "link_how": d["link_how"]}
+    return [
+        (DECISION_EVENT + "select id, ?, ?, ?, 'decision.linked', json_object("
+         "'from', json(?), 'to', json_object('project', ?, 'task', (select key from tasks where id = "
+         f"{task_sql}), 'link_how', 'task'), 'who', ?, 'why', ?) from decisions where reply_code = ? "
+         "and task_id is null and epic_id is null",
+         (now, actor, via, json.dumps(frm), project_key, arg, actor, why, d["reply_code"])),
+        (f"update decisions set task_id = {task_sql}, project_id = ?, link_how = 'task', updated_at = ?, "
+         f"seq = {SEQ} where reply_code = ? and task_id is null and epic_id is null",
+         (arg, project_id, now, d["reply_code"])),
+    ]
 
 
-def _answer_on_items(items, named, *, stmts, out, touched, actor, via, now):
+def answer_stmts(code, *, text, by, at, ref, item, source, actor, via, now) -> list:
+    """The owner answered the decision where `item` lives: his words, cut to the board's limit, while it is still open."""
+    text = text if len(text) <= dec.TEXT_MAX else text[:dec.TEXT_MAX - 1].rstrip() + "…"
+    payload = {"from": "open", "status": "answered", "answer": text, "answered_by": by, "item": item, "ref": ref}
+    return [
+        (f"update decisions set status = 'answered', answer = ?, answered_by = ?, answered_at = ?, "
+         f"status_at = ?, updated_at = ?, seq = {SEQ} where reply_code = ? and status = 'open'",
+         (text, by, at, at, now, code)),
+        (DECISION_EVENT + "select id, ?, ?, ?, 'decision.answered', ? from decisions where reply_code = ? "
+         "and changes() > 0", (now, actor, source, json.dumps(payload, sort_keys=True), code)),
+        *ask_tasks.task_stmts(code, actor=actor, via=via, now=now),
+    ]
+
+
+def _answer_on_items(items, named, *, source, stmts, out, touched, actor, via, now):
     """The owner's answers given on Orca items (loopboard#58): each answers its decision when that is a Hermes ask
     still open on the board, so the board never asks him again what he answered on the item. His first answer per
     code wins; one already answered (on the board, on Telegram, or here) is left as it is. The answer is his words
     cut to the board's own limit; `answered_via` stays empty (its stored vocabulary is the board's and Telegram's)
-    and the `decision.answered` event says where: `via` orca, with the item and the answer's ref. Nothing is queued
+    and the `decision.answered` event says where: `via` the item's source, with the item and the answer's ref. Nothing is queued
     for the asker: he answered the asker's own question in place. The ask's mirror task closes as on any answer."""
     done: set[str] = set()
     for it in items:
         for a in sorted(it.decision_answers, key=lambda a: a.at):
             d = named.get(a.code)
-            if d is None or a.code in done or d["status"] != "open" or d["source"] != ANSWER_SOURCE:
+            if d is None or a.code in done or d["status"] != "open" or d["source"] != kinds.ANSWERS:
                 continue
             done.add(a.code)
-            text = a.text if len(a.text) <= dec.TEXT_MAX else a.text[:dec.TEXT_MAX - 1].rstrip() + "…"
-            payload = {"from": "open", "status": "answered", "answer": text, "answered_by": a.by,
-                       "item": f"orca:{it.external_id}", "ref": a.ref}
-            stmts += [
-                (f"update decisions set status = 'answered', answer = ?, answered_by = ?, answered_at = ?, "
-                 f"status_at = ?, updated_at = ?, seq = {SEQ} where reply_code = ? and status = 'open'",
-                 (text, a.by, a.at, a.at, now, a.code)),
-                (DECISION_EVENT + "select id, ?, ?, ?, 'decision.answered', ? from decisions where reply_code = ? "
-                 "and changes() > 0", (now, actor, ITEM_ANSWER_VIA, json.dumps(payload, sort_keys=True), a.code)),
-                *ask_tasks.task_stmts(a.code, actor=actor, via=via, now=now),
-            ]
+            stmts += answer_stmts(a.code, text=a.text, by=a.by, at=a.at, ref=a.ref, item=f"{source}:{it.external_id}", source=source,
+                                  actor=actor, via=via, now=now)
             named[a.code] = {**d, "status": "answered"}
             out["decisions_answered_on_item"] += 1
             touched.update(e for e in (d["mirror_epic_id"],) if e)
@@ -898,7 +939,7 @@ DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "
                  "link_how", "context", "context_source", "context_drafted", "asked_kind", "asked_name", "asked_ref")
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 CANDIDATES_SQL = (
-    "select i.source, i.external_id, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
+    "select i.source, i.external_id, i.record_kind, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
     "t.project_id as task_project_id, t.status as task_status, t.epic_id as task_epic_id, t.key as task_key, "
     "(select p.key from projects p where p.id = t.project_id) as task_project_key, "
     # An ask item whose task is its decision's own echo (the mirror task): never a card (LOOPBOARD-181). Looked up
@@ -908,8 +949,8 @@ CANDIDATES_SQL = (
     "from items i join tasks t on t.id = i.task_id "
     "where i.task_id in (select i2.task_id from items i2 join tasks t2 on t2.id = i2.task_id "
     "where t2.project_id in (select value from json_each(?)) and ("
-    "(i2.source = 'kanban' and i2.external_id in (select value from json_each(?))) "
-    "or (i2.source in ('github', 'github-issues') and exists (select 1 from json_each(?) j "
+    f"({kinds.sql_is('i2', 'work')} and i2.external_id in (select value from json_each(?))) "
+    f"or ({kinds.sql_is('i2', 'change', 'request')} and exists (select 1 from json_each(?) j "
     "where i2.external_id like '%#' || j.value)) "
     "or exists (select 1 from json_each(?) j where i2.title like '%' || j.value || '%')) "
     "union select value from json_each(?) "
@@ -941,14 +982,14 @@ def _by_items(n: dict, items: list[dict]):
     or None."""
     mine = [i for i in items if i["task_project_id"] == n["project_id"] and i["task_status"] != "canceled"
             and not i.get("is_ask")]
-    cards = [i for i in mine if i["source"] == "kanban" and i["external_id"] in n["card_ids"]]
+    cards = [i for i in mine if kinds.is_(i, "work") and i["external_id"] in n["card_ids"]]
     if len(cards) == 1:
         return cards[0], "card_id"
     # A number step only for a text that names one number (LOOPBOARD-181): "#4013 and #4043", "issues #7 to #19" or
     # "account #1 ... #2" name no single item. A pull request first, then an issue the text calls an issue.
     if len(n["prs"]) == 1:
-        for source, nums in (("github", n["prs"]), ("github-issues", n.get("issues", []))):
-            prs = [i for i in mine if i["source"] == source and any(i["external_id"].endswith("#" + x) for x in nums)]
+        for kind, nums in (("change", n["prs"]), ("request", n.get("issues", []))):
+            prs = [i for i in mine if kinds.is_(i, kind) and any(i["external_id"].endswith("#" + x) for x in nums)]
             if len(prs) == 1:
                 return prs[0], "pr"
     if len(n["tracker_keys"]) == 1:
@@ -965,7 +1006,7 @@ def _by_target(n: dict, items: list[dict]):
             if f"{i['source']}:{i['external_id']}" in n["targets"] and i["task_status"] != "canceled"]
     if len({i["task_id"] for i in hits}) != 1:
         return None
-    return hits[0], dec.TARGET_LINK_HOW[hits[0]["source"]]
+    return hits[0], kinds.of(hits[0]).link_how
 
 
 def _by_key_ref(n: dict, items: list[dict]):
@@ -979,7 +1020,7 @@ def _by_key_ref(n: dict, items: list[dict]):
     return hits[0], "tracker_key"
 
 
-async def _resolve_decisions(repo, *, items, projects, out) -> dict:
+async def _resolve_decisions(repo, *, items, projects, out, sent=None) -> dict:
     """The reads of _upsert_decisions, run before the items (#54): at most three selects over an ingest with
     decisions (none without): the stored decisions by code, the known task/epic keys, and the candidate items.
     The link rule runs once per new decision. Returns what _upsert_decisions writes from."""
@@ -1009,7 +1050,12 @@ async def _resolve_decisions(repo, *, items, projects, out) -> dict:
         news[code] = rule_input(it.question, fields["options"], fields["target"], task_arg=task_arg,
                                 project_id=projects[it.project_key]["id"] if it.project_key else None)
 
-    links, card_epics, card_keys, by_task = await link_rule(repo, news, out=out)
+    # A gateway record says by address what it is about, which wins over what its text happens to name.
+    placed = {c: sent.place for c in news} if sent is not None and sent.place and not any(n["task_arg"] for n in news.values()) else {}
+    links, card_epics, card_keys, by_task = await link_rule(repo, {} if placed else news, out=out)
+    for code, t in placed.items():
+        links[code], card_epics[code] = ("task", t["id"], "task", t["project_id"]), t["epic_id"]
+        card_keys[code] = (t["key"], t["project_key"])
     return {"todo": todo, "state": state, "prep": prep, "links": links, "card_epics": card_epics,
             "card_keys": card_keys, "by_task": by_task}
 
@@ -1022,9 +1068,9 @@ def rule_input(question, options, target, *, task_arg=None, project_id=None) -> 
     keys = dec.keys_in(text)
     return {"project_id": project_id, "text": text, "task_arg": task_arg, "tracker_keys": keys,
             "card_ids": dec.card_ids_in(text), "prs": dec.pr_numbers_in(text), "issues": dec.issue_numbers_in(text),
-            "targets": dec.target_refs(target), "needs_target": target is None,
+            "targets": kinds.target_refs(target), "needs_target": target is None,
             # A Paperclip issue the text names by its key, in any project (LOOPBOARD-181).
-            "key_refs": [f"paperclip:{k}" for k in keys]}
+            "key_refs": kinds.refs_by_key(keys)}
 
 
 async def link_rule(repo, news: dict[str, dict], *, out) -> tuple[dict, dict, dict, dict]:
@@ -1107,7 +1153,7 @@ def _ask_homes(items, dctx, projects) -> dict[str, tuple]:
     return homes
 
 
-async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, source, actor, via, now):
+async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, source, actor, via, now, strict=False):
     """Upsert the `decision` of each item that has one, in payload order, appending its statements to
     `stmts` (written by reply code, so they need no ids), from the reads of _resolve_decisions. A status change
     moves the decision's mirror task (ask_tasks), whose epic is loaded with the stored decision and added to
@@ -1122,7 +1168,7 @@ async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, 
         f, raw = p["f"], p["raw"]
         cur = state.get(code)
         if cur is not None:
-            if _update_decision(cur, it, f, raw, stmts, out, source=source, actor=actor, via=via, now=now):
+            if _update_decision(cur, it, f, raw, stmts, out, source=source, actor=actor, via=via, now=now, strict=strict):
                 stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))
                 if cur.get("mirror_epic_id"):
                     touched.add(cur["mirror_epic_id"])
@@ -1187,15 +1233,18 @@ def _asked_cols(asked: dict | None) -> dict:
     return {f"asked_{k}": asked.get(k) for k in ("kind", "name", "ref")}
 
 
-def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now) -> bool:
+def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now, strict=False) -> bool:
     """One existing decision. A refused move changes nothing but its counter and one rejected event.
-    Returns whether its status changed."""
+    Returns whether its status changed. `strict` (the gateway): a record that can never be used is refused as a whole,
+    with the reason; one that only comes late is not a fault."""
     code = cur["reply_code"]
 
     def ev(kind, payload, once=False):
         return _decision_event(kind, payload, code, actor=actor, via=via, now=now, once=once)
 
-    def refuse(reason):
+    def refuse(reason, fault=True):
+        if strict and fault:
+            raise ValidationError(f"question {code}: {reason}")
         out["decision_rejected"] += 1
         stmts.append(ev("decision.rejected", {"status": raw["status"], "reason": reason}, once=True))
 
@@ -1213,7 +1262,7 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now) ->
         new = old  # the wire cannot say picked_up: its writer still reports the row as answered
     ok, why = dec.transition(old, new)
     if not ok:
-        return refuse(why)
+        return refuse(why, fault=False)
     if old in dec.TERMINAL and new == old:
         return False  # a final row is never edited; only an unanswered close may reopen (dec.transition)
     changes: dict = {}

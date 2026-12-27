@@ -9,10 +9,10 @@ anything back.
 """
 import json
 
+from . import kinds
 from .decisions import OPTION_MAX, OPTIONS_MAX
 from .model import OPEN_CATEGORIES
 
-SOURCES = ("paperclip",)
 CARD_PREFIX = "card:"  # a card decision's external_id: `card:<the card's id at the source>`
 SETTLED = {"answered": "done", "gone": "moot"}
 
@@ -43,7 +43,7 @@ def _fields(card) -> dict:
 async def store(repo, items, *, source, stmts, out, actor, via, now) -> None:
     """Append the statements that bring the stored cards of `items` (those not older than their stored row) in line
     with what the source says. One select, only for a source that has cards and items that may have some."""
-    if source not in SOURCES:
+    if not kinds.source(source).cards_on_record:
         return
     last = {it.external_id: it for it in items if it.cards is not None or it.status_category not in OPEN_CATEGORIES}
     if not last:
@@ -71,7 +71,7 @@ async def store(repo, items, *, source, stmts, out, actor, via, now) -> None:
                 _update(cur, changes, "decision.updated", stmts=stmts, actor=actor, via=via, now=now)
         for card_ext, cur in have.items():
             # Answered here and still on its way counts as open too: what the source says about a settled card wins.
-            sent = cur["status"] == "answered" and cur["answered_via"] == "loopboard"
+            sent = cur["status"] == "answered" and cur["answered_via"] == kinds.ON_BOARD
             if not (cur["status"] == "open" or sent) or card_ext in pending:
                 continue
             s = settled.get(card_ext)

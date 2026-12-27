@@ -133,7 +133,7 @@ async def test_0028_keeps_rows():
     await issue(repo)
     await work(repo, "ci: unblock (#7)")
     before = await repo.query("select * from items order by id")
-    db.apply_migrations()
+    db.apply_migrations(upto="0028_named_issue_indexes.sql")
     assert await repo.query("select * from items order by id") == before
 
 

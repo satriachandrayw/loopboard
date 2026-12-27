@@ -1,8 +1,8 @@
 """The facts a board card and a Needs you row show about a task's linked work (docs/design-task-page-f.md, The board
 card and The Needs you row): its pull requests by state, the newest link's change and the running agent's own next
 step. Pure: it reads only the item rows the reads already load, so no read costs one more D1 call."""
+from . import kinds
 from .derive import effective_category, live_links
-from .heartbeat import AGENT_SOURCES
 from .status import link_words
 
 # The PR bar's order. Mirrored as PR_TONES in web/src/brief.ts (tests/test_card_facts.py).
@@ -26,7 +26,7 @@ def pr_tone(i: dict) -> str:
 def pr_counts(items: list[dict]) -> dict | None:
     """How many of the task's pull requests are in each state, every state named; None with no pull request. One
     closed without a merge is canceled at the source, so it does not count."""
-    tones = [pr_tone(i) for i in live_links(items) if i["source"] == "github"]
+    tones = [pr_tone(i) for i in live_links(items) if kinds.is_(i, "change")]
     return {t: tones.count(t) for t in PR_TONES} if tones else None
 
 
@@ -34,7 +34,7 @@ def _change_words(i: dict) -> str:
     """link_words, except where it would not read right as a card's Last: an agent's running record says `updated` (the
     marker beside it says whether the agent works), and an ask is a question, not an item."""
     cat = effective_category(i)
-    if i["source"] in ("asks", "hermes-asks"):
+    if kinds.is_(i, "question"):
         return "question closed" if cat == "done" else "question asked"
     words = link_words(i)
     return words.removesuffix(" running") + " updated" if words.endswith(" running") else words
@@ -50,8 +50,8 @@ def last_change(items: list[dict]) -> dict | None:
 
 
 def next_hint(items: list[dict]) -> str | None:
-    """The next step of the newest running Orca or Kanban link that states one, in the agent's words; else None."""
-    said = [i for i in live_links(items) if i["source"] in AGENT_SOURCES and effective_category(i) == "in_progress"
+    """The next step of the newest link with an agent running on it that states one, in the agent's words; else None."""
+    said = [i for i in live_links(items) if kinds.seen_working(i) and effective_category(i) == "in_progress"
             and (i.get("next_step") or "").strip()]
     return max(said, key=lambda x: (x["last_activity_at"] or 0, x["id"]))["next_step"].strip() if said else None
 

@@ -10,15 +10,13 @@ stalled rule that follows. Pure: it reads only the task's item rows the reads al
 """
 from __future__ import annotations
 
+from . import kinds
 from .derive import effective_category, live_links
 from .heartbeat import _is_run
 
 # A wake this long past with no activity since is overdue. Mirrored as WAKE_GRACE_SECONDS in web/src/waitLabel.ts
 # (tests/test_waits.py::test_web_and_worker_share_the_grace).
 WAKE_GRACE_SECONDS = 2 * 3600
-# What a link that says nothing waits on reads as.
-DEFAULT_WHAT = {"kanban": "scheduled"}
-FALLBACK_WHAT = "a scheduled check"
 
 
 def link_waits(i: dict) -> bool:
@@ -34,7 +32,7 @@ def _waits(items: list[dict]) -> list[dict]:
 
 
 def _what(i: dict) -> str:
-    return (i.get("next_step") or "").strip() or DEFAULT_WHAT.get(i["source"], FALLBACK_WHAT)
+    return (i.get("next_step") or "").strip() or kinds.of(i).wait
 
 
 def task_wait(items: list[dict], now: int) -> dict | None:

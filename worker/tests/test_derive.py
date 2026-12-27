@@ -7,7 +7,7 @@ NOW = 1_800_000_000
 
 
 def it(cat, *, merged=None, live=None, waiting="agent:hermes", blocked=None, filing="epic"):
-    return {"status_category": cat, "filing": filing, "merged_at": merged, "live_at": live,
+    return {"source": "kanban", "external_id": "t_1", "status_category": cat, "filing": filing, "merged_at": merged, "live_at": live,
             "waiting_on": waiting, "blocked_reason": blocked}
 
 

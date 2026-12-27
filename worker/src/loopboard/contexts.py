@@ -11,10 +11,10 @@ from .model import ValidationError
 from .recompute import _qs, chunks
 from .redact import redact
 
-UPSERT = ("insert into project_contexts (project_id, source, hub_path, summary, topics, synced_at) "
-          "values (?, ?, ?, ?, ?, ?) on conflict(project_id) do update set source = excluded.source, "
+UPSERT = ("insert into project_contexts (project_id, source, hub_path, summary, topics, synced_at, record) "
+          "values (?, ?, ?, ?, ?, ?, ?) on conflict(project_id) do update set source = excluded.source, "
           "hub_path = excluded.hub_path, summary = excluded.summary, topics = excluded.topics, "
-          "synced_at = excluded.synced_at")
+          "synced_at = excluded.synced_at, record = excluded.record")
 
 
 async def resolve(repo, contexts) -> dict[str, int]:
@@ -37,13 +37,17 @@ async def store(repo, *, source: str, contexts, projects: dict[str, int], now: i
     """Replace each project's context in one batch; `synced_at` is now. Returns how many were stored."""
     if not contexts:
         return 0
-    stmts = []
+    await repo.batch(rows := stmts(source=source, contexts=contexts, projects=projects, now=now))
+    return len(rows)
+
+
+def stmts(*, source: str, contexts, projects: dict[str, int], now: int, record: str | None = None) -> list:
+    out = []
     for c in contexts:
         topics = [{"name": t.name, "path": t.path, "line": t.line} for t in c.topics]
-        stmts.append((UPSERT, (projects[c.project_key], source, c.hub, c.summary,
-                               json.dumps(topics, ensure_ascii=False), now)))
-    await repo.batch(stmts)
-    return len(stmts)
+        out.append((UPSERT, (projects[c.project_key], source, c.hub, c.summary,
+                               json.dumps(topics, ensure_ascii=False), now, record)))
+    return out
 
 
 async def project_context(repo, *, project_key: str) -> dict | None:

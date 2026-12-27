@@ -7,6 +7,7 @@ Settled there first: it takes what was answered there. Not sent: the question is
 """
 import json
 
+from . import kinds
 from . import runner_queue as rq
 from .cards import SEQ
 from .decisions import TEXT_MAX
@@ -24,7 +25,7 @@ OPEN_SQL = ("select d.id, d.reply_code, d.seq, d.card, d.task_id, d.target, t.ke
             "where m.decision_id = d.id and m.kind = 'answer' and m.not_sent_at is not null order by m.id desc limit 1) as not_sent "
             "from decisions d join tasks t on t.id = d.task_id join projects p on p.id = t.project_id "
             "join items i on i.source = d.source and i.task_id = d.task_id and d.target = i.source || ':' || i.external_id "
-            "where d.reply_code in (select value from json_each(?)) and d.status = 'open' and d.source = 'paperclip' "
+            f"where d.reply_code in (select value from json_each(?)) and d.status = 'open' and d.source = '{kinds.CARRIED}' "
             "and json_extract(d.card, '$.form') is not null and p.key in (select value from json_each(?)) "
             f"and i.filing != 'ignored' and i.status_category in ({', '.join(repr(c) for c in OPEN_CATEGORIES)})")
 
@@ -125,20 +126,20 @@ def answer_stmts(row: dict, body, *, who: str, actor: str, now: int) -> list:
     press = {"id": card["id"], "version": card["form"]["version"], "kind": card["kind"], "url": card["url"], "action": body.action,
              "options": body.options, "reason": body.reason, "answers": [a.model_dump() for a in body.answers]}
     return [
-        ("update decisions set status = 'answered', answer = ?, answered_by = ?, answered_via = 'loopboard', answered_at = ?, "
+        (f"update decisions set status = 'answered', answer = ?, answered_by = ?, answered_via = '{kinds.ON_BOARD}', answered_at = ?, "
          f"status_at = ?, updated_at = ?, seq = {SEQ} where id = ? and status = 'open' and seq = ?",
          (rq.cut(text, TEXT_MAX), who, now, now, now, row["id"], body.expected_seq)),
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
-         "select ?, ?, ?, 'loopboard', 'decision.answered', ? where changes() > 0",
+         f"select ?, ?, ?, '{kinds.ON_BOARD}', 'decision.answered', ? where changes() > 0",
          (row["id"], now, actor, json.dumps({"action": body.action, "expected_seq": body.expected_seq,
                                              "who": who.removeprefix("human:")}, sort_keys=True))),
         ("insert into runner_messages(runner, kind, task_id, decision_id, target, text, card_answer, created_by, created_at) "
          "select ?, 'answer', ?, ?, ?, ?, ?, ?, ? where changes() > 0",
-         (rq.PAPERCLIP, row["task_id"], row["id"], row["target"], rq.cut(text, FULL_MAX), json.dumps(press, sort_keys=True), who, now)),
+         (kinds.CARRIED, row["task_id"], row["id"], row["target"], rq.cut(text, FULL_MAX), json.dumps(press, sort_keys=True), who, now)),
         ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
          "select ?, ?, 'api', 'task', ?, 'task.message_queued', json_object('kind', 'answer', 'message', "
          "(select max(id) from runner_messages where decision_id = ?), 'runner', ?, 'target', ?) where changes() > 0",
-         (now, actor, row["task_id"], row["id"], rq.PAPERCLIP, row["target"])),
+         (now, actor, row["task_id"], row["id"], kinds.CARRIED, row["target"])),
         rq.moved_stmt(row["task_id"], now, guard=True),
     ]
 
@@ -147,9 +148,9 @@ def settle_stmts(m: dict, state: str, *, reason: str | None = None, found=None, 
     """What the delivery's word does to the question, after the message row took it. Only while this message is the
     question's newest answer, took that state, and nothing else closed the question since."""
     if state == "delivered":
-        new = {"status": "done", "outcome_evidence": "Answered on its card in Paperclip"}
+        new = {"status": "done", "outcome_evidence": f"Answered on its card in {kinds.named(kinds.CARRIED)}"}
     elif reason == "card_answered":
-        new = {"status": "done", "outcome_evidence": "Answered in Paperclip first", "answer": found.answer,
+        new = {"status": "done", "outcome_evidence": f"Answered in {kinds.named(kinds.CARRIED)} first", "answer": found.answer,
                "answered_by": found.answered_by, "answered_at": found.answered_at or now, "answered_via": None}
     else:
         over = OVER.get(reason or "")
@@ -161,7 +162,7 @@ def settle_stmts(m: dict, state: str, *, reason: str | None = None, found=None, 
     column = "delivered_at" if state == "delivered" else "not_sent_at"
     return [
         (f"update decisions set {sets}status_at = ?, updated_at = ?, seq = {SEQ} where id = ? and status = 'answered' "
-         "and answered_via = 'loopboard' and exists (select 1 from runner_messages m where m.id = ? "
+         f"and answered_via = '{kinds.ON_BOARD}' and exists (select 1 from runner_messages m where m.id = ? "
          f"and m.{column} is not null and m.id = (select max(id) from runner_messages where decision_id = decisions.id))",
          (*new.values(), now, now, m["decision_id"], m["id"])),
         ("insert into decision_events(decision_id, at, actor, via, kind, payload) "
@@ -176,7 +177,7 @@ async def expire(repo, *, now: int) -> int:
     have been pressed (`unsure`) waits for the script's word."""
     waits = "delivered_at is null and acted_at is null and not_sent_at is null"
     late = await repo.query(f"select id, task_id, decision_id from runner_messages where runner = ? and kind = 'answer' and {waits} "
-                            "and coalesce(held_reason, '') != ? and created_at < ?", (rq.PAPERCLIP, rq.UNSURE, now - rq.NOTE_MAX_AGE))
+                            "and coalesce(held_reason, '') != ? and created_at < ?", (kinds.CARRIED, rq.UNSURE, now - rq.NOTE_MAX_AGE))
     for m in late:
         await repo.batch([
             (f"update runner_messages set not_sent_at = ?, not_sent_reason = 'too_old' where id = ? and {waits}", (now, m["id"])),

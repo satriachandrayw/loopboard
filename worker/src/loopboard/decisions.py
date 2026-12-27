@@ -5,6 +5,8 @@ the ask item's reply_code. docs/api.md has the wire contract.
 """
 import re
 
+from . import kinds
+
 OPTIONS_MAX = 6
 OPTION_MAX = 80
 TEXT_MAX = 300
@@ -14,7 +16,7 @@ BY_MAX = 100
 CONTEXT_MAX = 1000
 CONTEXT_SOURCE_MAX = 200
 # Where a decision was asked (`asked_in`): the kinds of place, and how long its name and reference may be.
-ASKED_KINDS = ("orca_chat", "orca_worker", "telegram", "job")
+ASKED_KINDS = tuple(kinds.PLACES)
 ASKED_NAME_MAX = 120
 ASKED_REF_MAX = 100
 
@@ -23,7 +25,7 @@ INGEST_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "dro
 TERMINAL = ("done", "failed", "moot", "expired", "dropped")
 # Unanswered closes its asker may reopen (a wrong close undone in the asker's ledger): back to open.
 REOPENABLE = ("moot", "expired", "dropped")
-ANSWERED_VIA = ("loopboard", "telegram")
+ANSWERED_VIA = (kinds.ON_BOARD, kinds.IN_CHAT)
 LINK_HOW = ("task", "text", "card_id", "pr", "tracker_key", "project", "manual", "none")
 EVENT_KINDS = ("decision.created", "decision.linked", "decision.answered", "decision.updated",
                "decision.follow_up", "decision.rejected", "decision.corrected",
@@ -223,28 +225,10 @@ def link_for(task_arg, text, known_keys, own_keys=None) -> tuple[str | None, str
     return None, "none"
 
 
-# A target names the item the answer goes to; the link rule links the decision to that item's task.
-# The stored link_how is the one of the matching text step for that kind of item (no new value).
-TARGET_LINK_HOW = {"kanban": "card_id", "github": "pr", "github-issues": "pr", "paperclip": "tracker_key"}
-
-
-def target_refs(target) -> list[str]:
-    """The stored items (`<source>:<external_id>`) a target may name: a Kanban card, a GitHub pull
-    request or issue, a Paperclip issue. [] for `thread` or no target."""
-    if not isinstance(target, str) or ":" not in target:
-        return []
-    kind, ref = target.split(":", 1)
-    if kind == "github":
-        return [f"github:{ref}", f"github-issues:{ref}"]
-    if kind in ("kanban", "paperclip"):
-        return [f"{kind}:{ref}"]
-    return []
-
-
 def default_target(open_task_links) -> str:
-    """The linked task's single open kanban or GitHub link as a target, else `thread`. Each link is a
+    """The linked task's single open link whose source takes the answer there as a target, else `thread`. Each link is a
     dict with `source` and `external_id`."""
-    ours = [i for i in open_task_links if i.get("source") in ("kanban", "github")]
+    ours = [i for i in open_task_links if kinds.of(i).posted_to]
     if len(ours) == 1:
         target = f"{ours[0]['source']}:{ours[0]['external_id']}"
         if valid_target(target):

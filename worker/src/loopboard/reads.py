@@ -5,13 +5,14 @@ import re
 
 from . import evidence as ev
 from . import filing_format as ff
+from . import kinds
 from . import status as st
 from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASSIGNED_HOW, assigned_issue, assigned_question, card_ask, ASK_SOURCES, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
+from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
                      moved_at, not_taken, open_items, untouched, untriaged)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
@@ -45,7 +46,7 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              "where tl.task_id = t.id) as label_names, "
              # the oldest question card pending on the task's issue (loopboard#5) and how many are; null without one
              "(select json_object('reply_code', d.reply_code, 'question', d.question, 'answer_how', d.answer_how, "
-             "'url', json_extract(d.card, '$.url'), 'open', count(*) over ()) from decisions d where d.task_id = t.id "
+             "'url', json_extract(d.card, '$.url'), 'source', d.source, 'open', count(*) over ()) from decisions d where d.task_id = t.id "
              "and d.status = 'open' and d.card is not null order by d.created_at, d.id limit 1) as card_ask, "
              # an open question to the owner about the task from anywhere else (a D-code): it has its own row, so the
              # issue's card and its assignment get none
@@ -109,9 +110,8 @@ LINE_AT_SQL = ("(select max(p.at) from progress p join items i on i.id = p.item_
 # whichever task that work is filed on, null with none. Only a title that names one issue counts: with several, which one
 # it works on is a guess. A pull request names an issue of its own repo; a card names no repo, so its number counts only
 # when one issue of the project has it. Questions, chat signals and other issues are no work. The expressions are those
-# of the indexes of migration 0028, so each issue is one lookup; a column of the links select, so no more D1 calls.
-_NO_WORK = "'github-issues', 'hermes-threads', " + ", ".join(f"'{s}'" for s in ASK_SOURCES)
-
+# of the indexes of migrations 0028 and 0034, so each issue is one lookup; a column of the links select, so no more D1 calls.
+# The two halves of "a request of this number": today's by the partial index, the gateway's by the project.
 
 def _number(col: str) -> str:
     return f"cast(substr({col}, instr({col}, '#') + 1) as integer)"
@@ -121,16 +121,20 @@ def _repo_of(a: str) -> str:
     return f"substr({a}.external_id, 1, instr({a}.external_id, '#'))"
 
 
+def _twin(half: str) -> str:
+    return (f"exists (select 1 from items o where {half} and o.project_id = i.project_id "
+            f"and {_number('o.external_id')} = {_number('i.external_id')} and o.id != i.id)")
+
+
 NAMED_AT_SQL = (
-    "case when i.source = 'github-issues' and i.status_category not in ('done', 'canceled') then "
+    f"case when {kinds.sql_is('i', 'request')} and i.status_category not in ('done', 'canceled') then "
     f"(select max(w.last_activity_at) from items w where w.project_id = i.project_id "
     f"and {_number('w.title')} = {_number('i.external_id')} "
     "and length(w.title) - length(replace(w.title, '#', '')) = 1 "
     "and substr(w.title, instr(w.title, '#') - 1, 1) not glob '[A-Za-z0-9]' "
-    f"and w.source not in ({_NO_WORK}) and w.filing != 'ignored' and w.status_category != 'canceled' "
-    f"and case when w.source = 'github' then {_repo_of('w')} = {_repo_of('i')} "
-    "else not exists (select 1 from items o where o.source = 'github-issues' and o.project_id = i.project_id "
-    f"and {_number('o.external_id')} = {_number('i.external_id')} and o.id != i.id) end) end as named_at")
+    f"and {kinds.sql_not('w', 'request', 'question', 'follow_up')} and w.filing != 'ignored' and w.status_category != 'canceled' "
+    f"and case when {kinds.sql_is('w', 'change')} then {_repo_of('w')} = {_repo_of('i')} "
+    f"else not ({_twin(kinds.sql_today('o', 'request'))} or {_twin(kinds.sql_own('o', 'request'))}) end) end as named_at")
 LINKS_SQL = f"select i.*, {NAMED_AT_SQL} from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
@@ -208,12 +212,11 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
 
 
 DOC_FIELDS = ("kind", "ref", "title", "role", "added_by", "added_at")
-REPO_SOURCES = ("github", "github-issues")
 
 
 async def _attach_docs(repo, rows, *, epic_ids=()) -> dict[int, list[dict]]:
     """Set each load_tasks row's `docs` (its own doc links), `epic_docs` (its epic's; [] with no epic) and
-    `has_repo` (its project has a github or github-issues item). Two selects, whatever the row count. Returns
+    `has_repo` (its project has a change or a request). Two selects, whatever the row count. Returns
     the doc links of every epic read (the rows' epics and `epic_ids`), by epic id."""
     task_ids = [r["task"]["id"] for r in rows]
     eids = sorted({r["task"]["epic_id"] for r in rows if r["task"]["epic_id"] is not None} | set(epic_ids))
@@ -231,7 +234,7 @@ async def _attach_docs(repo, rows, *, epic_ids=()) -> dict[int, list[dict]]:
     if rows:
         with_repo = {r["project_id"] for r in await repo.query(
             "select distinct coalesce(i.project_id, t.project_id) as project_id from items i "
-            f"left join tasks t on t.id = i.task_id where i.source in ({_qs(len(REPO_SOURCES))})", REPO_SOURCES)}
+            f"left join tasks t on t.id = i.task_id where {kinds.sql_is('i', 'change', 'request')}")}
     for r in rows:
         t = r["task"]
         r["docs"] = by_task.get(t["id"], [])
@@ -439,7 +442,7 @@ def link_state(i: dict) -> str:
     if i.get("merged_at"):
         return "live" if i.get("live_at") else "merged"
     c = effective_category(i)
-    if i["source"] == "github" and c != "done":
+    if kinds.is_(i, "change") and c != "done":
         return "open"
     if c == "in_progress" and link_waits(i):
         return "waiting"
@@ -586,7 +589,7 @@ def row_format(row, fsince=None) -> list[str]:
     """The filing format gaps of a load_tasks row; [] once the task is done or canceled."""
     if row["derived"].status in ("done", "canceled"):
         return []
-    return ff.task_gaps(row["task"], since=fsince)
+    return ff.task_gaps(row["task"], since=fsince, items=row["items"])
 
 
 def _view(row, now, th, dc=None, since=None, fsince=None) -> dict:
@@ -756,11 +759,19 @@ async def decision_views(
             events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
              "context_drafted": bool(r["context_drafted"]),
+             **({"answered_via": "chat"} if r["answered_via"] == kinds.IN_CHAT and r["answer_url"] is not None else {}),
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]), "too_late_at": too_late.get(r["id"]),
-             "answer_at": answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
-             "answer_posted_to": answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
+             "answer_at": at_its_source(r) or answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
+             "answer_posted_to": None if at_its_source(r) else answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
              "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
             for r in rows]
+
+
+def at_its_source(r) -> dict | None:
+    """A gateway source's question is answered there: the board can't bring it an answer yet (docs/gateway.md)."""
+    if r.get("answer_url") is None:
+        return None
+    return {"source": r["source"], "ref": r["external_id"], "url": r["answer_url"] or None}
 
 
 def card_url(r) -> str | None:
@@ -776,15 +787,11 @@ def asked_in(r) -> dict | None:
     kind = r.get("asked_kind")
     if not kind:
         return None
-    out = {"kind": kind, "name": r.get("asked_name")}
+    out = {"kind": kind if r.get("answer_url") is None else kinds.PLACES[kind], "name": r.get("asked_name")}
     ref = r.get("asked_ref")
-    if kind == "telegram" and isinstance(ref, str) and ref.isdigit():
+    if kind == kinds.TOPIC and r.get("answer_url") is None and isinstance(ref, str) and ref.isdigit():
         out["topic"] = ref
     return out
-
-
-# The connector sources that are each target system itself: only a decision one of them sent is owned by its target.
-OWNER_SOURCES = {"kanban": ("kanban",), "paperclip": ("paperclip",), "github": ("github", "github-issues")}
 
 
 def target_item(target, url) -> dict | None:
@@ -793,19 +800,14 @@ def target_item(target, url) -> dict | None:
     if not target or target == "thread" or ":" not in target:
         return None
     source, _, ref = target.partition(":")
-    if url is None and source == "github" and "#" in ref:
-        repo_name, _, n = ref.rpartition("#")
-        url = f"https://github.com/{repo_name}/issues/{n}"
-    return {"source": source, "ref": ref, "url": url}
+    return {"source": source, "ref": ref, "url": url if url is not None else kinds.page(target)}
 
 
 def owned_by_target(target, source) -> bool:
     """True when the decision came from its target's own system (a Kanban card's decision from the Kanban
     connector, and so on). A Hermes ask's target (its `on_answer`) only says where Hermes posts the answer
     afterwards: the asking agent still gets it from Loopboard, so it is never owned there."""
-    if not target or ":" not in target:
-        return False
-    return source in OWNER_SOURCES.get(target.partition(":")[0], ())
+    return any(r.partition(":")[0] == source for r in kinds.target_refs(target))
 
 
 def answer_at(target, url, source) -> dict | None:
@@ -845,7 +847,6 @@ DCODE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
 
 # A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
 # waiter, block reason, next step, title, activity time or text. The task page folds these by default.
-RUNNER_SOURCES = ("orca", "kanban")
 SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
                             "last_activity_at", "text_changed"))
 # A text change at the source (issue #24): an item of any source whose only changes are its text and activity time,
@@ -890,11 +891,11 @@ def _filing_clean_up(r: dict, p: dict) -> bool:
         and all(k in NO_CHANGE_NOTES for k, v in p.items() if not _from_to(v))
 
 
-def _sync_change(r: dict, sources: dict) -> bool:
+def _sync_change(r: dict, items: dict) -> bool:
     """A `task.updated` that changes only `waiting_on`, only takes the source's text or is filing clean-up (the
-    work-type pass, or no value changed); an `item.updated` of an Orca or Kanban item whose every change is in
+    work-type pass, or no value changed); an `item.updated` of an item whose source shows its agents working and whose every change is in
     SYNC_ITEM_KEYS, or one of any item whose only change is its text at the source. Every other row shows, including
-    any other GitHub item change, a person's edit of the task's text and a change type a person sets."""
+    any other change of a pull request or an issue, a person's edit of the task's text and a change type a person sets."""
     if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
         return False
     p = r["payload"]
@@ -906,7 +907,7 @@ def _sync_change(r: dict, sources: dict) -> bool:
             return True
         if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
             return True
-        return sources.get(r["subject_id"]) in RUNNER_SOURCES and keys <= SYNC_ITEM_KEYS
+        return r["subject_id"] in items and kinds.seen_working(items[r["subject_id"]]) and keys <= SYNC_ITEM_KEYS
     return False
 
 
@@ -980,9 +981,9 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
-            if m["kind"] == "comment" or m["runner"] == rq.PAPERCLIP:  # every other kind reads exactly as before the nudge
+            if m["kind"] == "comment" or m["runner"] == rq.CARRIED:  # every other kind reads exactly as before the nudge
                 r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
-                if m["runner"] == rq.PAPERCLIP:
+                if m["runner"] == rq.CARRIED:
                     r["message"].update({k: m[k] for k in ("link", "not_sent_reason")})
         out.append(r)
     return out
@@ -1013,10 +1014,6 @@ def _ask(kind, question, answer_how, reply_code, *, auto=True, missing=False, ur
             "auto": auto, "missing_question": missing, "url": url}
 
 
-# Where an item blocked on his input asks him, in the ask's answer_how (other sources read by their source name).
-SOURCE_NAMES = {"orca": "Orca", "kanban": "Kanban"}
-
-
 def _missing(ref) -> dict:
     return _ask("decide", NO_QUESTION, ASK_AGENT, f"{ref}?", missing=True)
 
@@ -1042,7 +1039,7 @@ def _computed(task, items, flags):
                 **({"more_questions": c["open"] - 1} if c["open"] > 1 else {})}
     links = live_links(items)
     if "blocked_needs_input" in flags:
-        card = next((i for i in links if i["source"] == "kanban" and effective_category(i) == "blocked"
+        card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "blocked"
                      and i.get("blocked_reason") == "needs_input"), None)
         if card:
             cid = card["external_id"]
@@ -1051,17 +1048,17 @@ def _computed(task, items, flags):
                         url=card.get("url"))
     human = _human(task.get("waiting_on"))
     if human:
-        prs = [i for i in links if i["source"] == "github" and link_state(i) == "open"]
+        prs = [i for i in links if kinds.is_(i, "change") and link_state(i) == "open"]
         prs.sort(key=lambda i: not _human(i.get("waiting_on")))
         if prs:
             name = _pr_name(prs[0]["external_id"])
             return _ask("review", f"Merge PR {name}?", REPLY, f"merge {name}", url=prs[0].get("url"))
-        card = next((i for i in links if i["source"] == "kanban" and effective_category(i) == "review"), None)
+        card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "review"), None)
         if card:
             cid = card["external_id"]
             return _ask("review", f"Approve card {cid}?", REPLY, f"push {cid}", url=card.get("url"))
     if (mine := assigned_issue(task, items)) is not None:
-        return _ask("decide", assigned_question(mine), ASSIGNED_HOW, None, url=mine.get("url"))
+        return _ask("decide", assigned_question(mine), assigned_how(mine), None, url=mine.get("url"))
     if human or "blocked_needs_input" in flags:
         return _missing(task["key"])
     return None
@@ -1128,7 +1125,7 @@ def _input_ask(derived):
     i = next((a for a in derived.asks if a["kind"] == "input"), None)
     if i is None or derived.status not in OPEN_TASK:
         return None
-    where = SOURCE_NAMES.get(i["source"], i["source"])
+    where = kinds.place(i["source"])
     return _ask("decide", i["text"], f"Answer it in {where}, item {i['ref']}.", None, url=i["url"])
 
 
@@ -1405,7 +1402,7 @@ async def unfiled(repo, *, now, project_key=None, state="open", fsince=None) -> 
 
 
 def _open_pr(i, cat=None) -> bool:
-    return i["source"] == "github" and (cat or effective_category(i)) in OPEN_CATEGORIES and not i.get("live_at")
+    return kinds.is_(i, "change") and (cat or effective_category(i)) in OPEN_CATEGORIES and not i.get("live_at")
 
 
 async def projects(repo) -> list[dict]:
@@ -1519,10 +1516,9 @@ def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
     sync changes the task page folds (#40). Built from the loaded tasks and links: no D1 call."""
     items = {i["id"]: i for r in rows for i in r["items"]}
     keys = {r["task"]["id"]: r["task"]["key"] for r in rows}
-    sources = {i: it["source"] for i, it in items.items()}
     out = []
     for r in activity:
-        sync = _sync_change(r, sources)
+        sync = _sync_change(r, items)
         item = None
         if r["type"] == "progress":
             item = items.get(r["item_id"])
@@ -1545,9 +1541,9 @@ def text_source_item(t: dict, items: list[dict]) -> dict | None:
     """The item whose text a task follows: the item it was made from, or, for a task made from a pull request, its
     oldest linked issue with text when it has one (ingest.PR_TASK_OF_ISSUE)."""
     origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
-    if origin is None or origin["source"] != "github":
+    if origin is None or not kinds.is_(origin, "change"):
         return origin
-    issues = sorted((i for i in items if i["source"] == "github-issues" and (i.get("body") or "").strip()),
+    issues = sorted((i for i in items if kinds.is_(i, "request") and (i.get("body") or "").strip()),
                     key=lambda i: i["id"])
     return issues[0] if issues else origin
 
@@ -1645,8 +1641,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     activity = _activity(events, out["decisions"], lines)
     # Sync changes fold by default; `changes=all` shows them, each marked `sync`, so the brief's Last can skip them.
     # Either way the response counts them.
-    sources = {i["id"]: i["source"] for i in row["items"]}
-    sync = [_sync_change(r, sources) for r in activity]
+    mine = {i["id"]: i for i in row["items"]}
+    sync = [_sync_change(r, mine) for r in activity]
     full = activity
     out["sync_hidden"] = sum(sync)
     if changes == "all":
@@ -1706,7 +1702,7 @@ async def _detail_ask(repo, row, now, asked=None):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])
     # The link goes with an ask that has no code and no form to answer it with: an issue assigned to him.
-    return a and {k: v for k, v in a.items() if k != "url" or (v and a["answer_how"] == ASSIGNED_HOW)}
+    return a and {k: v for k, v in a.items() if k != "url" or (v and a["auto"] and (a["answer_how"] or "").startswith(ASSIGNED))}
 
 
 async def task_card(repo, *, key, now, since=None, fsince=None):
@@ -1924,7 +1920,7 @@ async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) ->
     sql = ("select i.*, p.key as project_key, t.key as task_key, e.key as epic_key from items i "
            "left join projects p on p.id = i.project_id left join tasks t on t.id = i.task_id "
            "left join epics e on e.id = i.epic_id "
-           f"where i.source = 'github' and i.filing != 'ignored' and i.status_category in ({_OPEN_SQL}) "
+           f"where {kinds.sql_is('i', 'change')} and i.filing != 'ignored' and i.status_category in ({_OPEN_SQL}) "
            "and coalesce(i.live_at, 0) = 0")
     args: tuple = ()
     if project_key:

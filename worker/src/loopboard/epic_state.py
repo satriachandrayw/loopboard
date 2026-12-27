@@ -21,10 +21,10 @@ links is owned by an agent, that agent.
 
 The stored `epics.stage` and `epics.waiting_on` stay in the table and are written as before; the reads show these.
 """
-from .derive import ASK_SOURCES, effective_category, live_links
+from . import kinds
+from .derive import effective_category, live_links
 from .next_step import _moved, epic_next
 
-TRACKER_SOURCES = ("github-issues",)  # an issue is work once started (or closed); before, it only says what is wanted
 NOT_STARTED = ("backlog", "todo")
 SHUT = ("done", "canceled")
 OPEN_TASK = ("todo", "in_progress", "review")
@@ -37,9 +37,10 @@ def _human(w) -> bool:
 
 
 def _is_work(i: dict) -> bool:
-    if i["source"] in ASK_SOURCES:
+    if kinds.is_(i, "question"):
         return False
-    return i["source"] not in TRACKER_SOURCES or effective_category(i) not in NOT_STARTED
+    # A request is work once started (or closed); before, it only says what is wanted.
+    return not kinds.is_(i, "request") or effective_category(i) not in NOT_STARTED
 
 
 def work_links(rows: list[dict]) -> list[dict]:

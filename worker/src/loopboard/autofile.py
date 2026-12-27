@@ -6,7 +6,7 @@ batches and one epic recompute. `plan` is its pure core, also used by the dry-ru
 import json
 from dataclasses import dataclass, field
 
-from . import issue_links, writes
+from . import issue_links, kinds, record_links, writes
 from .autofile_match import TOP, Match, corpus, effective, item_candidate, match_items, match_tasks
 from .model import OPEN_CATEGORIES
 from .recompute import recompute_epics
@@ -22,9 +22,9 @@ NO_SUGGEST = ("dismissed", "undone", "moved")  # a pair with one of these is nev
 
 TASKS_SQL = ("select id, project_id, epic_id, key, summary, refs, status, question, created_at from tasks "
              "where status != 'canceled'")
-ITEMS_SQL = ("select id, source, external_id, project_id, task_id, filing, title, status_category, merged_at, "
+ITEMS_SQL = ("select id, source, external_id, record_kind, project_id, task_id, filing, title, status_category, merged_at, "
              "live_at, last_activity_at, branch, closes, issue_ref, created_at from items "
-             "where filing != 'ignored' and source != 'hermes-asks'")
+             f"where filing != 'ignored' and {kinds.sql_not('items', 'question', 'context')}")
 EPICS_SQL = "select id, project_id, key, title, goal, manual_column, board_column from epics"
 RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state "
                "from filing_suggestions")
@@ -191,6 +191,8 @@ async def run(repo, *, now: int, mode: str | None) -> dict:
         return {"mode": "off"}
     tasks = await repo.query(TASKS_SQL)
     items = await repo.query(ITEMS_SQL)
+    named = await record_links.closing(repo)
+    items = [{**i, "closes_refs": named[ref]} if (ref := f"{i['source']} {i['external_id']}") in named else i for i in items]
     epics = await repo.query(EPICS_SQL)
     records = await repo.query(RECORDS_SQL)
     p = plan(tasks, items, epics, records, mode=mode, waiting=issue_links.waiting_items(items, now=now))

@@ -1,0 +1,322 @@
+"""Every kind and every field a gateway source can send takes effect on the board (docs/contract.md)."""
+import json
+
+import httpx
+import pytest
+
+from loopboard import record_links
+from loopboard.app import build_app
+from loopboard.auth import hash_token
+from loopboard.ingest import ingest_items
+from loopboard.model import ItemIn
+from tests.test_gateway import NOW, changed, one, take
+
+WEB = "https://desk.example"
+
+
+@pytest.fixture
+async def board(repo):
+    for key in ("DEMO", "SHOP"):
+        await repo.execute("insert into projects(key, name, created_at) values (?, ?, 1)", (key, key))
+    return repo
+
+
+async def send(repo, *messages, **kw):
+    results, reasons = await take(repo, *messages, **kw)
+    assert set(results) == {"applied"}, reasons
+
+
+async def ours(repo, ext, source="github", **more):
+    """An item of one of today's sources."""
+    it = {"title": ext, "status_category": "review", "waiting_on": "agent:x", "last_activity_at": "2026-02-02T02:00:00Z", "project_key": "DEMO", **more}
+    await ingest_items(repo, source=source, items=[ItemIn(external_id=ext, **it)], actor="t", via="t", now=NOW)
+
+
+async def task_of(repo, rid):
+    rows = await repo.query("select t.key from items i join tasks t on t.id = i.task_id where i.external_id = ?", (rid,))
+    return rows[0]["key"] if rows else None
+
+
+async def get(repo, path, **state):
+    await repo.execute("insert or ignore into api_tokens(name, token_hash, scopes, created_at) values ('r', ?, 'read', 1)", (hash_token("lb_r"),))
+    app = build_app(db=repo.db, clock=lambda: NOW)
+    for k, v in state.items():
+        setattr(app.state, k, v)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t", headers={"Authorization": "Bearer lb_r"}) as c:
+        r = await c.get(path)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+def work(seq, rid="W-1", **more):
+    return changed(seq, rid, project="DEMO", own_task=True, state="in_progress", **{"url": f"{WEB}/{rid}", **more})
+
+
+def link(type_, to, **more):
+    return {"type": type_, "to": to, **more}
+
+
+def question(seq, rid="Q-1", *, state="todo", **q):
+    more = {} if state != "todo" else {"waits_on": "human:sam"}
+    m = changed(seq, rid, kind="question", state=state, **more)
+    if state != "todo":
+        del m["record"]["waits_on"]
+    m["record"] |= {k: q.pop(k) for k in ("links", "project", "url", "task", "addresses") if k in q}
+    m["record"]["question"] = {"text": "Send it on Friday?", "status": "open", "code": "K-1", **q}
+    return m
+
+
+async def decision(repo, code="K-1"):
+    rows = await repo.query("select d.*, t.key as task_key from decisions d left join tasks t on t.id = d.task_id where d.reply_code = ?", (code,))
+    return rows[0] if rows else None
+
+
+# --- links by address ---
+
+@pytest.mark.parametrize("type_", ["delivered_by", "delivers", "worked_by", "requested_by"])
+@pytest.mark.parametrize("first", ["linking", "linked"])
+async def test_linked_records_share_a_task_whichever_comes_first(board, type_, first):
+    a = work(1, "W-1", links=[link(type_, "desk:B")])
+    b = changed(2, "B", kind="change", addresses=["desk:B"])
+    if first == "linked":
+        a["seq"], b["seq"] = 2, 1
+        await send(board, b, a)
+    else:
+        await send(board, a, b)
+    assert await task_of(board, "W-1") == await task_of(board, "B") == "DEMO-1"
+
+
+async def test_two_records_that_each_want_a_task_get_one(board):
+    await send(board, work(1, "W-1", links=[link("requested_by", "desk:R")]))
+    await send(board, work(2, "R", kind="request", addresses=["desk:R"]))
+    assert await task_of(board, "R") == "DEMO-1"
+
+
+async def test_a_link_reaches_a_record_of_a_source_that_sends_no_addresses(board):
+    url = "https://github.com/acme/app/pull/7"
+    await send(board, work(1, links=[link("delivered_by", url)]))
+    await ours(board, "acme/app#7", url=url)
+    assert await task_of(board, "acme/app#7") is None
+    assert await record_links.settle(board, actor="cron", via="cron", now=NOW) == 1
+    assert await task_of(board, "acme/app#7") == "DEMO-1"
+    assert await record_links.settle(board, actor="cron", via="cron", now=NOW) == 0
+
+
+async def test_an_address_belongs_to_the_first_until_it_lets_go(board):
+    await send(board, work(1, "A", addresses=["desk:x"]), work(2, "B", addresses=["desk:x"]))
+    await send(board, changed(3, "C", kind="change", links=[link("delivers", "desk:x")]))
+    assert await task_of(board, "C") == await task_of(board, "A")
+    await send(board, work(4, "A"))
+    await send(board, changed(5, "D", kind="change", links=[link("delivers", "desk:x")]))
+    assert await task_of(board, "D") == await task_of(board, "B") != await task_of(board, "A")
+
+
+async def test_a_record_with_partners_on_two_tasks_is_left_for_a_person(board):
+    await send(board, work(1, "A", addresses=["desk:a"]), work(2, "B", addresses=["desk:b"]))
+    await send(board, changed(3, "C", kind="change", links=[link("delivers", "desk:a"), link("delivers", "desk:b")]))
+    assert await task_of(board, "C") is None
+
+
+async def test_links_that_were_not_read_stay_and_an_unknown_type_does_nothing(board):
+    await send(board, work(1, links=[link("delivered_by", "desk:B"), link("likes", "desk:Z")]))
+    await send(board, work(2, not_read=["links"]))
+    await send(board, changed(3, "Z", kind="change", addresses=["desk:Z"]), changed(4, "B", kind="change", addresses=["desk:B"]))
+    assert (await task_of(board, "B"), await task_of(board, "Z")) == ("DEMO-1", None)
+
+
+async def test_a_link_that_is_no_longer_sent_does_not_count(board):
+    await send(board, work(1, links=[link("delivered_by", "desk:B")]))
+    await send(board, work(2))
+    await send(board, changed(3, "B", kind="change", addresses=["desk:B"]))
+    assert await task_of(board, "B") is None
+
+
+async def test_what_a_person_ignored_stays_ignored(board):
+    await send(board, changed(1, "B", kind="change", addresses=["desk:B"]))
+    await board.execute("update items set filing = 'ignored'")
+    await send(board, work(2, links=[link("delivered_by", "desk:B")]))
+    await record_links.settle(board, actor="cron", via="cron", now=NOW)
+    assert await task_of(board, "B") is None
+
+
+async def test_closes_is_only_a_hint(board):
+    from loopboard import autofile
+    await send(board, work(1, "142", kind="request", addresses=["desk:142"]),
+               changed(2, "C", kind="change", project="DEMO", links=[link("closes", "desk:142")]))
+    assert await task_of(board, "C") is None
+    await autofile.run(board, now=NOW, mode="suggest")
+    [s] = await board.query("select reasons from filing_suggestions")
+    assert "closes 142" in s["reasons"]
+
+
+# --- follow-ups ---
+
+async def test_a_follow_up_goes_to_what_it_is_about_else_to_the_catch_all(board):
+    await send(board, work(1, "HOME", catch_all=True), changed(2, "F", kind="follow_up", links=[link("about", "desk:B")]),
+               changed(3, "G", kind="follow_up"))
+    assert (await task_of(board, "F"), await task_of(board, "G")) == ("DEMO-1", "DEMO-1")
+    await send(board, work(4, "B", addresses=["desk:B"]))
+    assert (await task_of(board, "F"), await task_of(board, "G")) == ("DEMO-2", "DEMO-1")
+
+
+# --- questions ---
+
+async def test_a_question_becomes_a_decision_on_the_task_it_is_about(board):
+    await send(board, work(1, addresses=["desk:W"]))
+    await send(board, question(2, links=[link("about", "desk:W")], url=f"{WEB}/q1", options=[
+        {"id": "a", "label": "Yes"}, {"id": "b", "label": "No", "note": "wait a week"}], pick="b", details="Because.", details_from="the desk",
+        details_drafted=True, asked_at="2026-02-02T02:00:00Z", asked_in={"kind": "chat", "name": "Front desk", "address": "chat:1"},
+        how_to_answer="Press a button"))
+    d = await decision(board)
+    assert (d["task_key"], d["status"], json.loads(d["options"]), d["pick"], d["context"], d["context_drafted"], d["answer_how"]) == \
+        ("DEMO-1", "open", ["Yes", "No: wait a week"], "No: wait a week", "Because.", 1, "Press a button")
+    page = await get(board, "/api/decisions/K-1")
+    assert page["asked_in"] == {"kind": "chat", "name": "Front desk"}
+    assert page["answer_at"] == {"source": "desk", "ref": "Q-1", "url": f"{WEB}/q1"} and page["answer_posted_to"] is None
+    rows = (await get(board, "/api/needs-you"))
+    assert [r["reply_code"] for r in rows] == ["K-1"]
+
+
+async def test_a_question_before_the_thing_it_is_about(board):
+    await send(board, question(1, links=[link("about", "desk:W")]))
+    d = await decision(board)
+    assert (d["task_key"], d["project_id"]) == (None, None)
+    assert [x["reply_code"] for x in (await get(board, "/api/decisions?unsorted=1"))["decisions"]] == ["K-1"]
+    await send(board, work(2, addresses=["desk:W"]))
+    assert (await decision(board))["task_key"] == "DEMO-1"
+
+
+async def test_a_question_finds_its_task_by_where_it_was_asked(board):
+    await send(board, question(1, asked_in={"kind": "run", "address": "chat:7"}), work(2, addresses=["chat:7"]))
+    assert (await decision(board))["task_key"] == "DEMO-1"
+
+
+@pytest.mark.parametrize(("seen_in", "task"), [(None, "DEMO-1"), ("chat:7", "DEMO-1"), ("chat:8", None)])
+async def test_asks_shows_the_question_on_the_record_that_asked(board, seen_in, task):
+    await send(board, question(1, asked_in={"kind": "chat", "address": "chat:7"}),
+               work(2, links=[link("asks", "code:K-1", **({"in": seen_in} if seen_in else {}))]))
+    assert (await decision(board))["task_key"] == task
+
+
+async def test_a_question_without_a_code_still_gets_one(board):
+    m = question(1, project="DEMO")
+    del m["record"]["question"]["code"]
+    await send(board, m)
+    [d] = await board.query("select reply_code from decisions")
+    assert d["reply_code"].startswith("q:")
+
+
+async def test_a_question_is_answered_at_its_source_not_on_the_board(board):
+    await send(board, question(1, project="DEMO", options=[{"id": "a", "label": "Yes"}]))
+    await board.execute("insert into api_tokens(name, token_hash, scopes, created_at) values ('relay', ?, 'answer:relay', 1)", (hash_token("lb_a"),))
+    app = build_app(db=board.db, clock=lambda: NOW)
+    app.state.answer_enabled = True
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t", headers={"Authorization": "Bearer lb_a"}) as c:
+        r = await c.post("/api/decisions/K-1/answer", json={"option": "a", "answered_by": "human:sam"})
+    assert r.status_code == 409 and r.json()["error"] == "answer_at_source"
+    assert (await decision(board))["status"] == "open"
+
+
+async def test_what_became_of_a_question(board):
+    await send(board, question(1, project="DEMO"))
+    await send(board, question(2, state="done", project="DEMO", status="answered", answer="Yes", answered_by="human:sam", answered_via="chat",
+                               answered_at="2026-02-02T02:10:00Z"))
+    page = await get(board, "/api/decisions/K-1")
+    assert (page["status"], page["answer"], page["answered_by"], page["answered_via"]) == ("answered", "Yes", "human:sam", "chat")
+    assert (await get(board, "/api/needs-you")) == []
+    await send(board, question(3, state="done", project="DEMO", status="done", outcome="Sent on Friday"))
+    assert (await decision(board))["outcome_evidence"] == "Sent on Friday"
+
+
+async def test_a_question_that_is_gone_is_no_longer_asked_and_can_come_back(board):
+    await send(board, question(1, project="DEMO"))
+    await send(board, {"id": "g", "seq": 2, "at": NOW, "type": "record.gone", "record": {"id": "Q-1", "version": 2}})
+    assert (await decision(board))["status"] == "moot" and (await get(board, "/api/needs-you")) == []
+    await send(board, question(3, project="DEMO"))
+    assert (await decision(board))["status"] == "open" and len((await get(board, "/api/needs-you"))) == 1
+
+
+async def test_a_code_of_another_source_is_refused_with_the_reason(board):
+    await send(board, question(1, project="DEMO"))
+    [result], [reason] = await take(board, question(1, "other", project="DEMO"), source="shop")
+    assert result == "refused" and "belongs to another source" in reason
+
+
+# --- answers found at the source ---
+
+async def test_the_first_answer_found_at_a_source_counts(board):
+    def said(n, text, at):
+        return {"id": f"a{n}", "to": "code:K-1", "text": text, "at": at, "by": "human:sam"}
+    await send(board, work(1, answers=[said(2, "No", "2026-02-02T02:20:00Z"), said(1, "Yes", "2026-02-02T02:10:00Z")]))
+    await send(board, question(2, project="DEMO"))
+    d = await decision(board)
+    assert (d["status"], d["answer"], d["answered_by"]) == ("answered", "Yes", "human:sam")
+    # The asker's own source still says open: his answer stands.
+    await send(board, question(3, project="DEMO", details="more"))
+    assert (await decision(board))["answer"] == "Yes"
+
+
+async def test_an_answer_to_a_question_of_todays_source(board):
+    await ours(board, "D-9", "hermes-asks", status_category="todo", waiting_on="human:sam", question="Ship it?", reply_code="D-9", decision={})
+    await send(board, work(1, answers=[{"id": "a", "to": "code:D-9", "text": "Ship it", "at": "2026-02-02T02:10:00Z", "by": "human:sam"}]))
+    d = await decision(board, "D-9")
+    assert (d["status"], d["answer"]) == ("answered", "Ship it")
+    assert await board.query("select * from runner_messages") == []
+
+
+# --- project notes ---
+
+async def test_project_notes(board):
+    note = {"kind": "context", "project": "DEMO", "context": {"page": "projects/demo.md", "summary": "A demo.", "topics": [{"name": "Prices", "line": "Ten"}]}}
+    m = changed(1, "N", **note)
+    del m["record"]["state"], m["record"]["waits_on"]
+    await send(board, m)
+    got = (await get(board, "/api/projects/DEMO/context"))["context"]
+    assert (got["hub"], got["summary"], got["topics"], got["source"]) == ("projects/demo.md", "A demo.", [{"name": "Prices", "path": None, "line": "Ten"}], "desk")
+    assert await board.query("select * from items") == []
+    m2 = json.loads(json.dumps(m)) | {"id": "m2", "seq": 2}
+    m2["record"]["project"] = "SHOP"
+    await send(board, m2)
+    assert (await get(board, "/api/projects/DEMO/context"))["context"] is None
+    await send(board, {"id": "g", "seq": 3, "at": NOW, "type": "record.gone", "record": {"id": "N", "version": 3}})
+    assert (await get(board, "/api/projects/SHOP/context"))["context"] is None
+
+
+# --- what is left out, and what could not be read ---
+
+async def test_a_text_that_is_removed_goes_from_the_record_and_from_a_task_that_follows_it(board):
+    await send(board, work(1, text="## Goal\n\nSell more.\n", done_when="It sells"))
+    [t] = await board.query("select goal, description, done_when from tasks")
+    assert t["goal"] == "Sell more." and t["done_when"] == "It sells"
+    await send(board, work(2, not_read=["text", "done_when"]))
+    assert (await board.query("select goal, done_when from tasks")) == [{"goal": "Sell more.", "done_when": "It sells"}]
+    await send(board, work(3))
+    [t] = await board.query("select goal, description, done_when from tasks")
+    assert t["goal"] is None and t["description"].startswith("Created from ") and (await one(board, "W-1"))["body"] is None
+
+
+async def test_a_removed_text_leaves_the_words_a_person_wrote(board):
+    await send(board, work(1, text="## Goal\n\nSell more.\n"))
+    await board.execute("update tasks set goal = 'Mine', text_from_source = 0")
+    await send(board, work(2))
+    assert (await board.query("select goal from tasks")) == [{"goal": "Mine"}]
+
+
+async def test_a_wait_that_was_not_read_stays_and_one_left_out_goes(board):
+    await send(board, work(1, wait={"until": "2026-02-03T00:00:00Z", "event": "a call"}))
+    await send(board, work(2, not_read=["wait"]))
+    r = await one(board, "W-1")
+    assert (r["wait_known"], r["wait_event"]) == (1, "a call") and r["wait_until"]
+    await send(board, work(3))
+    assert (await one(board, "W-1"))["wait_known"] is None
+
+
+async def test_the_change_and_the_sign_of_life_follow_the_same_rule(board):
+    beat, change = {"at": "2026-02-02T02:00:00Z", "note": "typing", "idle": True}, {"merged_at": "2026-02-02T01:00:00Z", "branch": "b", "scope": "code"}
+    await send(board, work(1, sign_of_life=beat, change=change))
+    await send(board, work(2, not_read=["sign_of_life", "change"]))
+    r = await one(board, "W-1")
+    assert r["beat_at"] and r["beat_idle"] == 1 and r["merged_at"] and r["branch"] == "b" and r["change_scope"] == "code"
+    await send(board, work(3))
+    r = await one(board, "W-1")
+    assert not any(r[k] for k in ("beat_at", "beat_note", "beat_idle", "merged_at", "branch", "change_scope"))

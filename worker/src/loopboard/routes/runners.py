@@ -221,7 +221,7 @@ async def pull(runner: str, request: Request, limit: int = Query(rq.PULL_MAX, ge
     acks it acted on later. The paperclip queue also lists its delivered notes that wait for the agent's reply
     (`state=delivered`), so its script keeps no list of its own; switched off, it hands out nothing. His answers to
     question cards come only when asked for (`kind=answer`), and have their own switch."""
-    if runner == rq.PAPERCLIP:
+    if runner == rq.CARRIED:
         if not (get_paperclip_answers(request) if kind == "answer" else get_paperclip_notes(request)):
             return {"messages": []}
         where = f"m.runner = ? and m.kind = '{kind}' and m.acted_at is null and m.not_sent_at is null and "
@@ -243,9 +243,9 @@ async def ack(runner: str, mid: int, body: AckIn, request: Request, p: Principal
     m = await repo.first("select id, task_id, kind, decision_id from runner_messages where id = ? and runner = ?", (mid, runner))
     if m is None:
         raise HTTPException(404, f"message {mid} not found")
-    if body.only_paperclip and runner != rq.PAPERCLIP:
+    if body.only_paperclip and runner != rq.CARRIED:
         raise HTTPException(422, "only the paperclip queue takes these")
-    if runner == rq.PAPERCLIP:
+    if runner == rq.CARRIED:
         return await _ack_note(repo, m, body, request, actor=p.name, now=now)
     if body.state == "delivered":
         change = ("update runner_messages set delivered_at = ?, delivered_evidence = ? "

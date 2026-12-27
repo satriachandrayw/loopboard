@@ -2,6 +2,7 @@
 import json
 from dataclasses import dataclass, field
 
+from . import kinds
 from .model import DONE_HIDE_SECONDS, OPEN_CATEGORIES
 
 
@@ -89,21 +90,18 @@ def live_links(items: list[dict]) -> list[dict]:
     return [i for i in items if i.get("filing") != "ignored" and i["status_category"] != "canceled"]
 
 
-ASK_SOURCES = ("asks", "hermes-asks")  # a question to the owner, never work
-
-
 def untriaged(i: dict) -> bool:
-    """An open GitHub issue with no triage label and no assignee: the connector sends only those as `backlog`. Its
+    """An open request nobody sorted or took yet: only those are sent as `backlog`. Its
     `waiting_on` is the connector's triage default (who would sort it), never someone who took it (loopboard#64)."""
-    return i.get("source") == "github-issues" and i.get("status_category") == "backlog"
+    return kinds.is_(i, "request") and i.get("status_category") == "backlog"
 
 
 def untouched(items: list[dict]) -> bool:
-    """Only GitHub issues stand behind the task: no run, card or pull request, finished or not (a closed ask is no
-    work), none that names the issue either (`named_at`), and nobody is assigned. Triaged or not, nobody has started
+    """Only requests stand behind the task: no run, card or pull request, finished or not (a closed question is no
+    work), none that names the request either (`named_at`), and nobody is assigned. Triaged or not, nobody has started
     on it."""
-    links = [i for i in live_links(items) if not (i["source"] in ASK_SOURCES and effective_category(i) == "done")]
-    return bool(links) and all(i["source"] == "github-issues" and effective_category(i) != "done" and not i.get("owner")
+    links = [i for i in live_links(items) if not (kinds.is_(i, "question") and effective_category(i) == "done")]
+    return bool(links) and all(kinds.is_(i, "request") and effective_category(i) != "done" and not i.get("owner")
                                and not i.get("named_at") for i in links)
 
 
@@ -113,10 +111,10 @@ def not_taken(task: dict, items: list[dict]) -> bool:
     question of its own, an owner it names itself, or a waiter other than the issue's triage default."""
     if task.get("status") == "canceled" or task.get("done_over_links_at") or task.get("question"):
         return False
-    links = [i for i in live_links(items) if i["source"] == "github-issues"]
+    links = [i for i in live_links(items) if kinds.is_(i, "request")]
     if not untouched(items) or not all(untriaged(i) for i in links):
         return False
-    return ((task.get("owner") or "github-issues") == "github-issues"
+    return (task.get("owner") in {None, "", *(i["source"] for i in links)}  # a task made from a request is owned by its source
             and task.get("waiting_on") in {None, *(i.get("waiting_on") for i in links)})
 
 
@@ -136,14 +134,14 @@ def moved_at(task: dict, links: list[dict]) -> int:
 
 def _issue_left_open(links: list[dict], cats: list[str]) -> str | None:
     """The reason when a task's pull requests are all finished, at least one merged, and the only links not done are
-    GitHub issues still open (loopboard#46): its work is in, the issue just isn't closed. Else None."""
-    prs = [i for i in links if i.get("source") == "github"]
+    requests still open (loopboard#46): its work is in, the issue just isn't closed. Else None."""
+    prs = [i for i in links if kinds.is_(i, "change")]
     if not any(i.get("merged_at") for i in prs):
         return None
-    if any(c != "done" for i, c in zip(links, cats) if i.get("source") == "github"):
+    if any(c != "done" for i, c in zip(links, cats) if kinds.is_(i, "change")):
         return None
     left = [i for i, c in zip(links, cats) if c != "done"]
-    if not left or any(i.get("source") != "github-issues" for i in left):
+    if not left or any(not kinds.is_(i, "request") for i in left):
         return None
     return REASONS["issue_open" if len(prs) == 1 else "issues_open"]
 
@@ -162,13 +160,13 @@ def _ask(task, kind, text, item=None) -> dict:
 
 
 def _open_pr(i: dict) -> bool:
-    return i.get("source") == "github" and not i.get("merged_at") and effective_category(i) not in ("done", "canceled")
+    return kinds.is_(i, "change") and not i.get("merged_at") and effective_category(i) not in ("done", "canceled")
 
 
 def _input_text(i: dict) -> str:
     if i.get("next_step"):
         return i["next_step"]
-    if i.get("source") == "kanban":
+    if kinds.of(i).decided_as_card:
         return f"What should card {i.get('external_id')} do next?"
     return f"{i.get('source')} {i.get('external_id')} needs your input"
 
@@ -178,7 +176,11 @@ def _on_his_input(i: dict) -> bool:
     return i.get("blocked_reason") == "needs_input" and _human(i.get("waiting_on"))
 
 
-ASSIGNED_HOW = "Open the issue in Paperclip, then finish it or give it back to an agent."
+ASSIGNED = "Open the issue in "
+
+
+def assigned_how(item: dict) -> str:
+    return f"{ASSIGNED}{kinds.named(item['source'])}, then finish it or give it back to an agent."
 
 
 def card_ask(task: dict) -> dict | None:
@@ -194,16 +196,16 @@ def card_ask(task: dict) -> dict | None:
 def card_answer_out(task: dict, item: dict) -> bool:
     """He answered a question card of the task here and the board has not heard from its issue since (loopboard#73):
     the issue's stored state is from before the answer, so it does not wait on him."""
-    return item.get("source") == "paperclip" and (item.get("updated_at") or 0) <= (task.get("card_answered_at") or -1)
+    return kinds.of(item).cards_on_record and (item.get("updated_at") or 0) <= (task.get("card_answered_at") or -1)
 
 
 def assigned_issue(task: dict, items: list[dict]) -> dict | None:
-    """The open Paperclip issue behind the task that is assigned to the human (loopboard#4), else None; None too while
+    """The open record of work behind the task that waits on the human (loopboard#4), else None; None too while
     another question about the task is open. An approval is an ask of its own."""
     if task.get("asked_elsewhere"):
         return None
-    return next((i for i in live_links(items) if i.get("source") == "paperclip" and _human(i.get("waiting_on"))
-                 and effective_category(i) != "done" and not str(i.get("external_id")).startswith("approval:")
+    return next((i for i in live_links(items) if kinds.agent_work(i) and kinds.of(i).asks_when_his
+                 and _human(i.get("waiting_on")) and effective_category(i) != "done"
                  and not card_answer_out(task, i)), None)
 
 
@@ -223,14 +225,13 @@ def task_asks(task: dict, items: list[dict]) -> list[dict]:
     if asked and (human or needs):
         return [_ask(task, "question", task["question"])]
     if (c := card_ask(task)) is not None:
-        return [{**_ask(task, "card", c["question"]), "source": "paperclip", "url": c["url"]}]
+        return [{**_ask(task, "card", c["question"]), "source": c["source"], "url": c["url"]}]
     if needs:
         return [_ask(task, "input", _input_text(needs[0]), needs[0])]
     prs = [i for i in links if _open_pr(i) and (human or _human(i.get("waiting_on")))]
     if prs:
         prs.sort(key=lambda i: not _human(i.get("waiting_on")))
-        n = prs[0]["external_id"].rpartition("#")[2]
-        return [_ask(task, "pr", f"PR #{n} waiting for your review", prs[0])]
+        return [_ask(task, "pr", f"PR {kinds.number(prs[0])} waiting for your review", prs[0])]
     if (mine := assigned_issue(task, items)) is not None:
         return [_ask(task, "assigned", assigned_question(mine), mine)]
     return []
@@ -265,7 +266,7 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
     links = live_links(items)
     cats = [effective_category(i) for i in links]
     d = TaskDerived("todo", [], "", bool(links), sum(1 for c in cats if c == "done"), len(links),
-                    task.get("waiting_on"), only_asks=bool(links) and all(i.get("source") in ASK_SOURCES for i in links))
+                    task.get("waiting_on"), only_asks=bool(links) and all(kinds.is_(i, "question") for i in links))
     counted = [i for i in items if i.get("filing") != "ignored"]
     closed = bool(task.get("origin_item_id") and counted
                   and all(i["status_category"] == "canceled" for i in counted))

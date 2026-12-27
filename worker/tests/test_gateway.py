@@ -79,8 +79,8 @@ async def test_an_unknown_project_never_stops_a_record(repo):
 
 
 async def test_one_bad_message_among_good_ones(repo):
-    results, reasons = await take(repo, changed(1, "A"), changed(2, "B", kind="question"), changed(3, "C"))
-    assert results == ["applied", "refused", "applied"] and "question" in reasons[1]
+    results, reasons = await take(repo, changed(1, "A"), changed(2, "B", kind="context", project="NOPE", context={"summary": "x"}), changed(3, "C"))
+    assert results == ["applied", "refused", "applied"] and "NOPE" in reasons[1]
 
 
 async def test_gone_and_back(repo):
@@ -348,7 +348,7 @@ def test_migration_0033_only_adds():
     db.apply_migrations(upto="0032_source_runs.sql")
     db._conn.execute("insert into source_runs(source, first_heard_at, last_heard_at, outcome) values ('desk', 1, 1, 'good')")
     before = {r[0]: r[1] for r in db._conn.execute("select name, sql from sqlite_master where name != 'source_runs'")}
-    db.apply_migrations()
+    db.apply_migrations(upto="0033_gateway.sql")
     after = {r[0]: r[1] for r in db._conn.execute("select name, sql from sqlite_master")}
     assert before.items() <= after.items()
     # The code that is live while the migration runs names its columns, so it goes on working.
