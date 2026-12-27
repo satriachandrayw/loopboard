@@ -12,7 +12,7 @@ def as_before(v):
     out = {k: as_before(x) for k, x in v.items()}
     if "source" in out and "external_id" in out:  # a link, or the item of an activity row
         out = {k: x for k, x in out.items() if k not in SAYS}
-    if "source" in out and "count" in out and "state" in out:  # one source in `links_summary`
+    if "kind" in out and "count" in out and "state" in out:  # one source in `links_summary`
         out = {k: x for k, x in out.items() if k not in {*SAYS, "source", "queue"}}
     if set(out) == {"source", "ref", "url", "page"}:  # `answer_at`
         del out["page"]
