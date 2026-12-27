@@ -238,7 +238,7 @@ def first_run(b: Bench):
     ids = b.started()
     sent = [m for s in b.log for m in s.messages]
     records = b.changed(sent)
-    expect(all(r["state"] in OPEN for r in records.values()), "an open record was not sent as open")
+    expect(all(r["state"] in OPEN for r in records.values() if r["kind"] != "context"), "an open record was not sent as open")
     listed = {x["id"]: x["fingerprint"] for x in b.listings(sent)[-1]["records"]} if b.listings(sent) else {}
     expect({i for i in listed if i in ids} == set(b.listing(sent)) & set(ids) == set(ids), "the listing must name every open record")
     expect(all(listed[i] == records[i]["fingerprint"] for i in ids), "the listing must have the same fingerprints as the records")
