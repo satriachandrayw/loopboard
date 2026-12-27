@@ -15,6 +15,7 @@ older message can arrive after it. Both can be started again at any point if the
 import argparse
 import fcntl
 import json
+import re
 import subprocess
 import sys
 import time
@@ -24,15 +25,17 @@ from pathlib import Path
 import shown
 
 WAIT, EVERY = 240, 5  # seconds for messages to reach the board
+DRAIN = 90  # the gateway passes on what is left once a minute
 IN_FLIGHT = 60  # a call from the gateway to the board ends within 40 seconds
 RUN_TIMEOUT = 900
+TRIES = 4
 LEFT = "select count(*) as n from messages where source = '{s}' and state = 'waiting'"
 STATE = "select switched_on, (" + LEFT + ") as waiting, (select count(*) from messages where source = '{s}' and state = 'aside') as aside, " \
         "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held from sources where source = '{s}'"
 
 
 class Stop(Exception):
-    """Nothing was changed from here on, and why."""
+    """It could not go on, and why."""
 
 
 class World:
@@ -42,10 +45,21 @@ class World:
         self.s = s
 
     def _sql(self, which: str, sql: str) -> list[dict]:
-        r = subprocess.run([_home(a).replace("{sql}", " ".join(sql.split())) for a in self.s[which]], capture_output=True, text=True, timeout=120)
-        if r.returncode or "[" not in r.stdout:
-            raise Stop(f"{which} did not answer: {(r.stdout + r.stderr).strip()[-300:]}")
-        return json.loads(r.stdout[r.stdout.index("["):])[0]["results"]
+        """Each statement of this program can be sent twice without harm, so one that got no answer is."""
+        argv, why = [_home(a).replace("{sql}", " ".join(sql.split())) for a in self.s[which]], ""
+        for n in range(TRIES):
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+                if r.returncode == 0:
+                    return json.loads(r.stdout[r.stdout.index("["):])[0]["results"]
+                why = r.stdout + r.stderr
+            except (subprocess.TimeoutExpired, ValueError, LookupError, TypeError) as e:
+                why = type(e).__name__
+            if "no such column" in why:
+                raise Stop(f"{which}: the database there is older than this program: {re.search('no such column[^\"]*?(?= at |$)', why)[0]}")
+            self.sleep(5 * (n + 1))
+        said = re.search(r'"(?:text|message)": "([^"]+)"', why)
+        raise Stop(f"{which} did not answer: {said[1] if said else ' '.join(why.split())[-200:]}")
 
     def board(self, sql: str) -> list[dict]:
         return self._sql("board_sql", sql)
@@ -114,6 +128,8 @@ class Move:
     # --- the two ways ---
 
     def switch(self) -> bool:
+        if not self._compared():
+            raise Stop("the comparison has not had all its days, or one of them was not good. Nothing was changed")
         if self.flag.exists():
             raise Stop("the connector is in charge already. Nothing was changed")
         gate = self.at_gateway()
@@ -126,15 +142,19 @@ class Move:
         self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
         self.world.gateway(f"update sources set switched_on = 1 where source = '{self.source}'")
         self.flag.write_text(time.strftime("%Y-%m-%d %H:%M\n"))
-        wrong = self._run("the connector", via=True)
-        after = self.shown()
-        problems = [wrong] if wrong else []
-        gate = self.at_gateway()
-        if gate["aside"] or gate["held"]:
-            problems.append(f"the gateway could not pass on everything ({_left(gate)})")
-        problems += [d.words() for d in shown.diff(before, after)]
-        empty = [n for n, via in after["via"].items() if via is None and shown.empty(after["records"][n])]
-        problems += [f"{n}: not taken over by the connector" for n, via in after["via"].items() if via is None and n not in empty]
+        problems, empty = [], []
+        try:
+            wrong = self._run("the connector", via=True)
+            after = self.shown()
+            problems += [wrong] if wrong else []
+            gate = self.at_gateway()
+            if gate["aside"] or gate["held"]:
+                problems.append(f"the gateway could not pass on everything ({_left(gate)})")
+            problems += [d.words() for d in shown.diff(before, after)]
+            empty = [n for n, via in after["via"].items() if via is None and shown.empty(after["records"][n])]
+            problems += [f"{n}: not taken over by the connector" for n, via in after["via"].items() if via is None and n not in empty]
+        except Stop as e:
+            problems.append(f"it could not be checked: {e}")
         if problems:
             self.say("NOT SWITCHED: " + "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "") + ". Going back.")
             self._back(before)
@@ -143,6 +163,13 @@ class Move:
                  + (f" {len(empty)} projects without a page keep their empty line." if empty else ""))
         return True
 
+    def _compared(self) -> bool:
+        if "state" not in self.s:
+            return True
+        days = Path(self.s["state"]).expanduser() / "days.txt"
+        said = days.read_text().splitlines() if days.exists() else []
+        return len(said) >= self.s.get("days", 3) and all(x.startswith("ok") for x in said)
+
     def back(self) -> bool:
         if not self.flag.exists():
             self.say("The old script is in charge already. What the gateway still has is cleared all the same.")
@@ -150,7 +177,7 @@ class Move:
 
     def _back(self, before: dict) -> bool:
         self.world.gateway(f"update sources set switched_on = 0 where source = '{self.source}'")
-        for _ in range(WAIT // EVERY):
+        for _ in range(DRAIN // EVERY):
             if not self.at_gateway()["waiting"]:
                 break
             self.world.sleep(EVERY)
@@ -170,7 +197,7 @@ class Move:
         other = [d.words() for d in shown.diff(before, after)]
         still = [n for n, via in after["via"].items() if via is not None]
         self.say(f"BACK. The old script is in charge. {len(after['records'])} records, "
-                 + ("all the same as before." if not other else f"{len(other)} differences: {'; '.join(other[:5])}. Expected only if the source changed or the switch had gone wrong.")
+                 + ("all the same as before." if not other else f"{len(other)} changed: {'; '.join(other[:5])}. Right if the source changed since the last run; else look.")
                  + (f" LOOK: the old script does not send {', '.join(still[:5])}, so nothing keeps them up to date." if still else ""))
         return not still
 
@@ -198,8 +225,8 @@ def main(argv=None) -> int:
             return 0
         with Move(s, World(s)) as m:
             return not getattr(m, a.what)()
-    except (Stop, subprocess.TimeoutExpired) as e:
-        print(f"STOPPED: {e}.", file=sys.stderr)
+    except Stop as e:
+        print(f"STOPPED: {e}." + ("" if "Nothing was changed" in str(e) or a.what == "status" else " Start `back` again: until it ends well, do not count on either."), file=sys.stderr)
         return 2
 
 

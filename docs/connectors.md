@@ -1,5 +1,8 @@
 # Connectors
 
+This page is about the connectors that send straight to the board. One that sends to the gateway is a program of its own in `sources/`:
+see [moving.md](moving.md) and [contract.md](contract.md).
+
 A connector reads one external source and pushes its items to Loopboard through
 `POST /api/ingest`. Run one with `loopboard sync <connector> --config PATH`.
 

@@ -134,3 +134,37 @@ def test_it_waits_for_a_run_that_is_going(here):
         with pytest.raises(move.Stop, match="15 minutes. Nothing was changed"):
             here.move("switch")
     assert here.slept == move.RUN_TIMEOUT
+
+
+def test_no_answer_during_the_switch_goes_back(here, monkeypatch):
+    """The network goes right after the flag was turned, and comes back."""
+    real, n = here.board, []
+
+    def board(sql):
+        if Path(here.s["flag"]).exists() and not n:
+            n.append(1)
+            raise move.Stop("board_sql did not answer")
+        return real(sql)
+    here.board = board
+    assert not here.move("switch")
+    assert "it could not be checked: board_sql did not answer" in here.said[0] and here.said[-1].startswith("BACK.")
+    assert not Path(here.s["flag"]).exists() and here.via == {k: None for k in KEYS}
+
+
+def test_no_switch_before_the_days_of_comparison_were_good(here, tmp_path):
+    here.s["state"] = str(tmp_path)
+    for said in ("", "ok   1\nok   2\n", "ok   1\nlook 2\nok   3\n"):
+        (tmp_path / "days.txt").write_text(said)
+        with pytest.raises(move.Stop, match="Nothing was changed"):
+            here.move("switch")
+    (tmp_path / "days.txt").write_text("ok   1\nok   2\nok   3\n")
+    assert here.move("switch")
+
+
+def test_a_database_that_does_not_answer_is_asked_again(tmp_path):
+    (tmp_path / "db.sh").write_text('echo x >> "$1"; [ "$(wc -l < "$1")" -ge 3 ] && echo \'say [{"results": [{"n": 1}]}]\' || { echo \'{"text": "gone away"}\'; exit 1; }')
+    w = move.World({"board_sql": ["bash", str(tmp_path / "db.sh"), str(tmp_path / "n"), "{sql}"], "gateway_sql": ["bash", "-c", "echo '{\"text\": \"no such column: c.record at offset 9\"}'; exit 1"]})
+    w.sleep = lambda s: None
+    assert w.board("select 1") == [{"n": 1}]
+    with pytest.raises(move.Stop, match="older than this program: no such column: c.record$"):
+        w.gateway("select 1")

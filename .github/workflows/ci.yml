@@ -55,6 +55,7 @@ jobs:
           enable-cache: false
       - run: bash scripts/acceptance-local.sh
       - run: bash scripts/acceptance-gateway.sh
+      - run: bash scripts/practice-move.sh
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

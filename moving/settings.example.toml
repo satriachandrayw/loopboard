@@ -1,0 +1,23 @@
+# Settings of one source that moves (docs/moving.md). compare.py and move.py both read this file.
+source = "wiki"
+label = "Wiki"
+
+# compare.py
+state = "~/.local/state/loopboard/compare-wiki"        # its databases and its log
+connector = "~/.local/share/loopboard/wiki/current"    # what sources/install.py installed
+live = ["python3", "-I", "~/bin/read-live-board.py", "{name}", "{sql}", "{out}"]   # writes the rows to {out}/{name}.json
+days = 3
+every_minutes = 15
+# explained = [{ record = "DEMO", field = "summary", why = "a sentence" }]
+
+# move.py. A command that starts with ~ or an argument that does is read from the home folder.
+flag = "~/.local/state/loopboard/moved-wiki"
+lock = "~/.local/state/loopboard/moving-wiki.lock"
+run = ["env", "LOOPBOARD_LEG_LOCKED=1", "LOOPBOARD_SYNC_CONNECTORS=wiki", "bash", "~/bin/sync.sh"]  # one run, by whoever the flag names
+board_sql = ["npx", "--yes", "wrangler@4.173.0", "d1", "execute", "loopboard", "--remote", "--json", "-c", "~/.config/loopboard/wrangler.local.jsonc", "--command", "{sql}"]
+gateway_sql = ["npx", "--yes", "wrangler@4.173.0", "d1", "execute", "loopboard-gateway", "--remote", "--json", "-c", "~/.config/loopboard/gateway.wrangler.local.jsonc", "--command", "{sql}"]
+
+# moving/cases/wiki.py
+[wiki]
+config = "~/.config/loopboard/connectors-wiki.toml"
+old_code = "~/projects/loopboard/connectors/src"

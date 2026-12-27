@@ -4,7 +4,7 @@ Connectors send to the gateway, and the gateway passes each change on to the boa
 of its own (`gateway/`), so sources keep delivering while the board is down or a release broke it. What a connector sends and
 gets back is in [contract.md](contract.md). This page is about what is behind that.
 
-No source uses it yet. Until one does, the board works as before: connectors send to `POST /api/ingest`.
+A source comes over by itself, with a way back: [moving.md](moving.md). Until it does, its connector sends to `POST /api/ingest` as before.
 
 ## In short
 
