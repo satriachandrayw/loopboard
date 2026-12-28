@@ -465,3 +465,30 @@ async def test_0026_keeps_rows():
     after = {t: await repo.query(f"select * from {t}") for t in before}
     assert [r.pop("issue_ref") for r in after["items"]] == [None]
     assert after == before
+
+
+@pytest.mark.parametrize("item_is", ["unfiled", "filed", "closed", "one of two"])
+async def test_auto_filing_leaves_the_issue_of_one_open_item_alone(repo, item_is):
+    """GitHub issue #99: filed onto a look-alike task while its item was on its way, the pair ended on two tasks."""
+    await mk_epic(repo)
+    title = "ERP screens keep header and filters while loading (audit unit C)"
+    for s in ("Item pages batch 2: quote-led items", "Solution pages batch 1: material jobs",
+              "Footer links to the areas", "Blog post on bike rental prices", "Hero photo shows the signboard", title):
+        await mk_task(repo, epic_id=1, summary=s)
+    mine = orca(claims=[CLAIM], title="Cedar")
+    await sync(repo, "orca", NOW, mine)
+    if item_is == "filed":  # its wait ran out, so it has a task of its own when the issue comes
+        await sync(repo, "orca", NOW + ISSUE_WAIT_SECONDS, mine)
+    elif item_is == "closed":
+        await repo.execute("update items set status_category = 'canceled'")
+    elif item_is == "one of two":  # an issue that two items link belongs to neither
+        await sync(repo, "orca", NOW, orca(external_id="helper#2", claims=[CLAIM], title="Maple"))
+    late = NOW + ISSUE_WAIT_SECONDS + 60
+    await sync(repo, SRC, late, issue(**{**UNTRIAGED, "title": title}))
+    out = await autofile.run(repo, now=late, mode="auto")
+    if item_is in ("closed", "one of two"):
+        assert out["items_filed"] == 1
+        return
+    assert out["items_filed"] == 0
+    await sync(repo, "orca", late + 60, mine)
+    assert await same_task(repo, "helper#1", ISSUE)

@@ -7,6 +7,7 @@ refuses a second task for the issue.
 import json
 
 from . import kinds
+from .model import OPEN_CATEGORIES
 
 [SOURCE] = [n for n, s in kinds.TODAY.items() if s.kind == "request"]  # whose records an item claims by id
 CLAIM_PREFIX = f"{SOURCE}:"
@@ -32,10 +33,19 @@ def claimed_issue(it, source: str) -> str | None:
 
 
 def waiting_items(items, *, now) -> set[int]:
-    """The ids of the stored items that wait for their issue. `items` holds every item that is not ignored."""
-    seen = {i["external_id"] for i in items if i["source"] == SOURCE}
-    return {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and i["issue_ref"] not in seen
-            and now - i["created_at"] < ISSUE_WAIT_SECONDS}
+    """The ids of the stored items that no rule but ingest may file, because their partner will name their task: an Orca
+    item that waits for its issue, and an unfiled issue that one open Orca item links (GitHub issue #99): the next sync of
+    that item files it. `items` holds every item that is not ignored."""
+    seen = {i["external_id"]: i for i in items if i["source"] == SOURCE}
+    out = {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and i["issue_ref"] not in seen
+           and now - i["created_at"] < ISSUE_WAIT_SECONDS}
+    by_issue: dict[str, list] = {}
+    for i in items:
+        if i["issue_ref"] in seen:
+            by_issue.setdefault(i["issue_ref"], []).append(i)
+    # An issue that several items link belongs to none of them, and a closed item without a task gets none any more.
+    return out | {seen[ref]["id"] for ref, by in by_issue.items() if len(by) == 1 and seen[ref]["filing"] == "unfiled"
+                  and (by[0]["task_id"] is not None or by[0]["status_category"] in OPEN_CATEGORIES)}
 
 
 async def tasks_of_issues(repo, issues) -> dict[str, dict]:

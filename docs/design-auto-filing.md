@@ -30,8 +30,9 @@ sure. Loopboard stays records-only: the matcher writes filings and records, neve
 
 An item is only compared with tasks of its own project, and a task only with epics of its own
 project. Items without a project, asks (`hermes-asks`), ignored and canceled items are never
-matched, nor is an Orca item that still waits for the GitHub issue it links ([api.md](api.md#post-apiingest),
-`claims`); ask tasks (with a `question`) and canceled tasks are never targets.
+matched. Nor is an Orca item that still waits for the GitHub issue it links ([api.md](api.md#post-apiingest),
+`claims`), or an unfiled issue that one open Orca item links: the two belong on one task, and the item's next sync files the
+issue there (GitHub issue #99). Ask tasks (with a `question`) and canceled tasks are never targets.
 
 ### Item → task
 
