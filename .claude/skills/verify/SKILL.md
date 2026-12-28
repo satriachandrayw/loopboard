@@ -11,7 +11,8 @@ All commands run from the root of the checkout. Everything they make is in git-i
 ## 1. Set up, once per checkout
 
 ```bash
-(cd web && npm ci --no-audit --no-fund && npm run build)
+bash scripts/setup-workspace.sh   # every package; quick when Orca already ran it for this workspace
+(cd web && npm run build)
 npm install --prefix worker/.wrangler/verify/pw --no-audit --no-fund playwright@1.64.0
 node worker/.wrangler/verify/pw/node_modules/playwright/cli.js install chromium-headless-shell
 bash .claude/skills/verify/board.sh seed

@@ -5,6 +5,7 @@
 Prerequisites: uv 0.13.4 or newer, Node.js with npm. Python 3.13 is fetched by uv.
 
 ```bash
+bash scripts/setup-workspace.sh   # the packages of every project; Orca runs it for a new workspace (orca.yaml)
 bash scripts/test.sh              # worker, connector and web suites, plus the web build
 bash scripts/acceptance-local.sh  # local stack check: D1, dev server, sync, HTTP checks
 ```

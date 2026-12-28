@@ -1,0 +1,6 @@
+# Orca reads this from a new workspace's own commit: https://orca.dev/docs/model/orca-yaml
+scripts:
+  setup: |
+    bash "$ORCA_WORKTREE_PATH/scripts/setup-workspace.sh"
+# The agent starts after a successful setup, so its first test run fails on the code, not on a missing package.
+setupAgentStartupPolicy: wait-for-setup
