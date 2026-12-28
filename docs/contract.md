@@ -239,8 +239,12 @@ you name it in `not_read`.
   keeps what it had. `not_read` is part of what you hash, so the record gets another fingerprint by itself once you can
   read all of it. If the title or the state cannot be read, skip the record instead.
 - **Two lists only grow on the board:** lines in `progress` and answers in `answers`. Leaving one out later removes
-  nothing. Send the newest ten lines each time. Of more than ten new lines between two runs, the older ones never reach
-  the board.
+  nothing. Send the newest ten lines each time. For more than ten new lines since the last run, send the record once per
+  ten lines, the oldest lines first and the newest last, all with the same `version`: each message is used in its order,
+  so every line arrives. Remember how far you read only once the answers are there, or a failed run loses lines.
+- **Pick an id that stays.** If a record can move at the source, from one agent or list to another, leave that name out of
+  the id and use the number or code that stays. Under another id it is another record. (Today's Orca connector has the
+  bot's name in its ids and tells the board of the other ones; see [connectors.md](connectors.md#an-item-that-changes-bot).)
 
 ### Text and times
 

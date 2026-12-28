@@ -20,6 +20,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | Field today | Place in the contract |
 | --- | --- |
 | `external_id` | `record.id` |
+| `former_ids` | none. A connector for the gateway picks an id that stays when the item changes hands, so nothing has to say what it was before |
 | `title` | `record.title` |
 | `url` | `record.url`; the item's own page is also in `record.addresses` |
 | `status_category` | `record.state`, the same seven words |

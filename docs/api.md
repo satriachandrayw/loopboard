@@ -85,6 +85,16 @@ Every open item of that source outside `still_open` and outside the request's it
 `done`, last activity unchanged) with an `item.updated` event carrying `gone_from_source: true`; the response
 counts `closed_gone`. Without `still_open` nothing is closed: ingest never closes what a request leaves out.
 
+**A record that got another id** (GitHub issue #90). An item may carry `former_ids`, at most 50 other ids the same record may
+have had at its source. What is stored under one of them goes on under `external_id`: the same row, with its task, lines and
+history, and with an `item.updated` event that carries `record` (`{from, to}`). Its questions and the messages not delivered
+yet follow it. When both ids are stored, the row with the task stays. The other one is `canceled` with `raw_status`
+`moved`, on no task and `ignored`; the lines only it had move along. An item older than what is stored changes nothing. The
+response counts `records_moved`. A Worker older than this field refuses it (422).
+
+**Which items have a task.** The response's `on_task` lists the sent `own_task` items that are on a task, however they got
+there (not the ignored ones). It is always there, also for a request with no items.
+
 An item with a `question` is an ask (for example from the [asks connector](connectors.md#asks-file))
 and skips the linking above: its text often names another tracker's key, and it must not be linked
 to that task.

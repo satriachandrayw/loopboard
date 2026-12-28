@@ -32,7 +32,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import ask_tasks, issue_links, kinds
+from . import ask_tasks, issue_links, kinds, new_ids
 from . import cards as question_cards
 from . import decisions as dec
 from .derive import NO_RELEASE, effective_category, live_links
@@ -230,6 +230,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         k for k in title_keys if not EPIC_KEY.fullmatch(k)}
     tasks = await _tasks_by_key(repo, task_keys) if task_keys else {}
 
+    # What is stored under an id a record had before goes on under its id of now (#90), before anything reads it.
+    touched: set[int] = set()
+    taken_over = await new_ids.take_over(repo, items, source=source, touched=touched, actor=actor, via=via, now=now)
     # Current state per external_id; updated in memory as the batch is applied in order.
     state: dict[str, dict | None] = {}
     for part in chunks(sorted({it.external_id for it in items})):
@@ -247,7 +250,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
            "decision_rejected": 0, "decision_fields_dropped": 0,
            "own_tasks": 0, "claims_filed": 0, "claims_elsewhere": 0, "decisions_linked": 0,
            "decision_link_refused": 0, "decisions_answered_on_item": 0, "follow_ups_placed": 0,
-           "follow_ups_unplaced": 0, "closed_gone": 0, "cards_created": 0, "cards_closed": 0}
+           "follow_ups_unplaced": 0, "closed_gone": 0, "cards_created": 0, "cards_closed": 0,
+           "records_moved": taken_over}
     # The decisions' links are resolved before any item (#54): a new ask whose decision names a card in another
     # project gets its task made there. Same selects as before, only earlier.
     dctx = await _resolve_decisions(repo, items=items, projects=projects, out=out, sent=sent)
@@ -270,7 +274,6 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     issue_tasks = await issue_links.tasks_of_issues(repo, fresh) if fresh else {}
     standing_ext = next((it.external_id for it in items if it.standing), None)
 
-    touched: set[int] = set()
     stmts: list = []
     made: dict[str, str] = {}  # external_id -> key of the task made for it in this request
     # external_ids that are new or whose source state (WAITER_KEYS) changed; one skipped as older
@@ -520,6 +523,11 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 out["updated"] -= 1
                 out["skipped_older"] += 1
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
+    # Which of these pieces of work have a task, however they got it: a connector cannot see one that a person filed,
+    # and what it keeps back until then (an item's comments, #89) it may send from now on.
+    # Always there, so a connector can ask with no items whether this Worker says it.
+    out["on_task"] = sorted({it.external_id for it in items if it.own_task and _task_of(it.external_id, state=state, made=made)
+                             and state[it.external_id]["filing"] != "ignored"})
     return out
 
 
@@ -572,7 +580,8 @@ PROGRESS_SQL = (
     # `cross join` keeps the lines outside (#56): each line is one lookup on the items key (source, external_id).
     # With a plain join SQLite put every item of the source outside and read all the lines for each one.
     "from json_each(?) j cross join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext') "
-    "order by j.key")
+    # A payload has the newest line first: stored from its end, the later of two lines of one second has the higher id.
+    "order by j.key desc")
 
 
 def _store_progress(items, *, source, stmts, now):

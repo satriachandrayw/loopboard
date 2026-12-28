@@ -881,7 +881,7 @@ DCODE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
 # A runner's record changing only these (docs/design-task-page-f.md, Part A) is a sync change: its status,
 # waiter, block reason, next step, title, activity time or text. The task page folds these by default.
 SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
-                            "last_activity_at", "text_changed"))
+                            "last_activity_at", "text_changed", "record"))
 # A text change at the source (issue #24): an item of any source whose only changes are its text and activity time,
 # and the task text that follows it (`from_source`, or the one-off script that put the source's text back).
 SOURCE_TEXT_ITEM_KEYS = frozenset(("text_changed", "last_activity_at"))

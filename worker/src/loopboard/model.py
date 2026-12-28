@@ -263,6 +263,9 @@ class ItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     external_id: str = Field(min_length=1, max_length=200)
+    # Other ids this same record may have had at its source: what is stored under one goes on under `external_id`
+    # (new_ids.py; GitHub issue #90).
+    former_ids: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None, max_length=50)
     title: str = Field(min_length=1, max_length=300)
     url: str | None = Field(default=None, max_length=500)
     status_category: Literal[CATEGORIES]  # type: ignore[valid-type]

@@ -67,6 +67,15 @@ async def test_a_newer_message_wins_whatever_its_own_time_says(repo):
     assert (await one(repo))["title"] == "T-1 at 2"
 
 
+async def test_a_record_sent_once_per_ten_lines_keeps_every_line(repo):
+    """What docs/contract.md asks for after a gap: oldest lines first, the newest line first in each message."""
+    lines = [{"id": f"c{n:02}", "at": f"2026-01-01T00:00:{n // 2:02}Z", "by": "Helper", "kind": "comment", "text": f"Line {n}."}
+             for n in range(24)]
+    parts = [lines[0:10][::-1], lines[10:20][::-1], lines[14:24][::-1]]
+    assert (await take(repo, *[{**changed(i + 1, progress=p), "id": f"m{i}"} for i, p in enumerate(parts)]))[0] == ["applied"] * 3
+    assert [r["ref"] for r in await repo.query("select ref from progress order by at, id", ())] == [ln["id"] for ln in lines]
+
+
 async def test_a_field_left_out_is_cleared_and_an_unread_one_is_kept(repo):
     await take(repo, changed(1, owner="agent:a", next_step="Write it", blocked_reason="other"))
     await take(repo, changed(2, not_read=["owner"]))
