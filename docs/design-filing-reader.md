@@ -99,5 +99,6 @@ run had used, 14 to 45 days old) checked the new epic cut.
   read as real twins, but the board does not say so. Counted as wrong they are more than 1 in 20, so it only suggests.
 - **Pull requests.** Several of the 8 misses named a twin of the task on the board.
 - **Notes.** Few records name their note, so the links at 90 were also read by hand: none pointed at a note about something else.
-- **Fits no epic.** Only 11 records in set 2 are marked so. None was filed, which is too few to rely on. An older test had 37, and most of its mistakes there.
+- **Fits no epic.** Only 11 records in set 2 are marked so. None was filed. An older test had 37, and 1 was.
+- **The older test** asked with other words, about 165 other tasks: at 85 it was right in 41 of 45, so expect a little less than the table.
 - The epics were right among the first two in 106 of 114 (set 2) and 217 of 228 (set 3), which is why two are offered.
