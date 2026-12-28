@@ -61,7 +61,11 @@ def test_what_the_board_shows_wrong_is_found(board):
 def test_a_task_left_without_work_is_found(board):
     steps = [{"do": "orca_new", "n": 1, "title": "[SITE-E1] Amber work", "status": "in_progress"},
              {"do": "file", "source": "orca", "n": 1, "how": "task", "to": "DEMO-1"}]
-    assert [f["check"] for f in syncing.run(board, steps)[0]] == ["task.empty"]
+    assert syncing.run(board, steps) == ([], {})
+    got, w = syncing.play(board, steps, shaken=True)
+    assert got["tasks"][syncing.EMPTY]["status"] == "canceled"
+    got["tasks"][syncing.EMPTY]["column"] = "todo"  # as it was left before GitHub issue #96
+    assert [f["check"] for f in syncing.judge(steps, got, w)] == ["task.empty"]
 
 
 def test_only_filing_may_depend_on_who_came_first():
