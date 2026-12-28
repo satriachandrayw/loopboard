@@ -365,5 +365,3 @@ def test_task_prefix_sets_task_key_and_strips_title():
 def test_payload_omits_progress_when_none():
     task, show = mk("running")
     assert "progress" not in kanban.map_task(task, show, human="owner", tenants=TENANTS).to_payload()
-    assert "progress" not in kanban.map_task(task, show, human="owner", tenants=TENANTS,
-                                             send_progress=True).to_payload()

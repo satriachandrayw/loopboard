@@ -497,5 +497,6 @@ def test_cli_send_progress_needs_events_db(tmp_path, capsys, fixture_db):
     code, out = run_cli_main(tmp_path, capsys, "--events-db", str(db), post=post, cfg_extra="send_progress = true\n")
     # The comment, plus the fixtures' three block reasons (read only with the switch on).
     assert code == 0 and last_line(out)["progress_lines"] == 4
-    three = next(i for i in posted[0]["items"] if i["external_id"] == "3")
+    assert posted[0] == {"source": "kanban", "items": []}  # no place yet: it asks the board how far it got
+    three = next(i for i in posted[1]["items"] if i["external_id"] == "3")
     assert three["progress"][0]["text"] == "Tests pass."

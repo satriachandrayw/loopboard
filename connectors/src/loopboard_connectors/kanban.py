@@ -13,11 +13,12 @@ import re
 import sqlite3
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import BEAT_NOTE_MAX, Item, SourceError, card_body, cut, newest_lines, progress_line, split_key_prefix
+from .contract import BEAT_NOTE_MAX, Item, SourceError, card_body, cut, earlier_lines, newest_lines, progress_line, rounds, split_key_prefix
 from .plainline import plain_line
 from .runs import Skips
 
@@ -62,27 +63,35 @@ _CODE = re.compile(r"[a-z0-9_]+")
 _AUTHORS = {"default": "hermes"}
 
 
-def progress_lines(task: dict, show: dict) -> list[dict] | None:
-    """The card's newest 5 lines: comments (`comment:<id>`, by the author), `completed` and `review_requested`
-    summaries (`event:<id>`, kind result) and `blocked` reasons (`event:<id>`, kind blocked), by the assignee."""
+def card_lines(task: dict, show: dict) -> list[tuple[str, int, int, dict]]:
+    """Every line of the card, oldest first, each `(table, row id, written at, line)`: comments (`comment:<id>`, by the author),
+    `completed` and `review_requested` summaries (`event:<id>`, kind result) and `blocked` reasons (`event:<id>`, kind
+    blocked), by the assignee.
+
+    Times are to the second, so within one the rows' own order counts (GitHub issue #94). Comments and events are numbered
+    apart, but Kanban writes a `commented` event with each comment, and that one's number places it among the events. When
+    the two do not pair up, a comment goes before the events of its second: an agent comments, then closes."""
     assignee = task.get("assignee") if isinstance(task.get("assignee"), str) and task.get("assignee") else "kanban"
-    lines = []
-    for c in show.get("comments") or ():
+    comments = sorted(show.get("comments") or (), key=lambda c: c["id"])
+    events = sorted((e for e in show.get("events") or () if e.get("id") is not None), key=lambda e: e["id"])
+    said = [e["id"] for e in events if e.get("kind") == "commented"]
+    places = said if len(said) == len(comments) else [0] * len(comments)
+    rows = []
+    for c, place in zip(comments, places):
         author = c.get("author") or "kanban"
-        lines.append(progress_line(f"comment:{c['id']}", _iso(c["created_at"]), _AUTHORS.get(author, author),
-                                   "comment", plain_line(c.get("body"))))
-    for e in show.get("events") or ():
+        line = progress_line(f"comment:{c['id']}", _iso(c["created_at"]), _AUTHORS.get(author, author), "comment", plain_line(c.get("body")))
+        rows.append((int(c["created_at"]), place, c["id"], "comment", line))
+    for e in events:
         p = e.get("payload") or {}
-        if e.get("id") is None:
-            continue
         if e.get("kind") in ("completed", "review_requested") and isinstance(p.get("summary"), str):
             kind, text = "result", p["summary"]
         elif e.get("kind") == "blocked" and isinstance(p.get("reason"), str) and not _CODE.fullmatch(p["reason"]):
             kind, text = "blocked", p["reason"]
         else:
             continue
-        lines.append(progress_line(f"event:{e['id']}", _iso(e["created_at"]), assignee, kind, plain_line(text)))
-    return newest_lines(lines) or None
+        line = progress_line(f"event:{e['id']}", _iso(e["created_at"]), assignee, kind, plain_line(text))
+        rows.append((int(e["created_at"]), e["id"], e["id"], "event", line))
+    return [(table, n, at, line) for at, _, n, table, line in sorted(rows, key=lambda r: r[:3]) if line]
 
 
 def beat_of(task: dict, events: list) -> tuple[str | None, str | None]:
@@ -105,7 +114,7 @@ def beat_of(task: dict, events: list) -> tuple[str | None, str | None]:
 
 def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
              route: routing.Route = routing.identity, send_body: bool = False,
-             send_progress: bool = False, send_beat: bool = False, send_wait: bool = False) -> Item:
+             send_beat: bool = False, send_wait: bool = False) -> Item:
     status = _need(task, "status")
     if status not in CATEGORY:
         raise SourceError(f"unknown status: {status}")
@@ -143,7 +152,6 @@ def map_task(task: dict, show: dict, *, human: str, tenants: dict[str, str],
         project_key=project, epic_key=epic_key, task_key=task_key,
         last_activity_at=_iso(max(stamps)),
         body=card_body(task.get("body")) if send_body else None,
-        progress=progress_lines(task, show) if send_progress else None,
         beat_at=beat_at, beat_note=beat_note,
         wait=_wait(task) if send_wait and status == "scheduled" else None,
     )
@@ -298,14 +306,63 @@ def _read_progress(path, task_ids: list, *, beat: bool = False) -> dict[str, dic
     return shows
 
 
-def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
-            board: str | None, events_db=None, route: routing.Route = routing.identity,
-            send_body: bool = False, send_progress: bool = False, send_beat: bool = False,
-            send_wait: bool = False, skips: Skips | None = None) -> list[Item]:
+MARGIN = 3600  # seconds before the last good run from which a lost place is read again: the board stores a line once
+
+
+@dataclass
+class Read:
+    """What one run read. The cache file keeps how far each card's lines were read, and that moves on only in `save`, once the
+    board has them: a run that is cut off, or whose request is refused, reads them again."""
+    items: list[Item] = field(default_factory=list)
+    later: list[list[Item]] = field(default_factory=list)  # rounds to send after `items`: the same cards with their next lines
+    cache: Path | None = None
+    since: int | None = None  # a card without a place sends its lines from this time on; None: not known, nothing is kept
+    before: dict = field(default_factory=dict)  # card id -> [its last comment, its last event] before this run
+    after: dict = field(default_factory=dict)  # and after it
+
+    def save(self, refused=()) -> None:
+        """Write the cache, once the board took the run, except the cards in `refused`."""
+        if self.cache is None or self.since is None:
+            return
+        cards = {i: self.before.get(i) if i in refused else at for i, at in self.after.items()}
+        text = json.dumps({"since": self.since, "cards": {i: at for i, at in cards.items() if at}}, sort_keys=True)
+        if not self.cache.exists() or self.cache.read_text(errors="replace") != text:
+            tmp = self.cache.with_name(self.cache.name + ".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, self.cache)
+
+
+def _load_places(path) -> tuple[int | None, dict]:
+    """(`since`, the places) of the cache file; (None, {}) when there is none or it cannot be read."""
+    try:
+        d = json.loads(Path(path).read_text())
+        since = d["since"]
+        places = {i: [int(c), int(e)] for i, (c, e) in d["cards"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, {}
+    return (since, places) if isinstance(since, int) and not isinstance(since, bool) else (None, {})
+
+
+def collect(run_cli: Callable[[list[str]], str], **options) -> list[Item]:
+    """Every card with its newest lines (`read` for what a run really sends)."""
+    return read(run_cli, **options).items
+
+
+def read(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[str, str],
+         board: str | None, events_db=None, route: routing.Route = routing.identity,
+         send_body: bool = False, send_progress: bool = False, send_beat: bool = False,
+         send_wait: bool = False, skips: Skips | None = None, cache=None, lines_since: int | None = None,
+         last_good: Callable[[], tuple[bool, int | None]] | None = None) -> Read:
     """`route` may move a card to another project by its title (routing rules); `send_body` sends each
     card's body (already in the list output, no extra read); `send_beat` each card's newest heartbeat (from the
     events already read); `send_wait` a scheduled card's `scheduled_until` (in the list output, no extra read).
-    A card that cannot be read is noted in `skips` and the others are returned."""
+    A card that cannot be read is noted in `skips` and the others are returned.
+
+    With `send_progress` a card sends every line written since the last run that arrived, in as many payloads as that takes
+    (GitHub issue #92), and its newest 5 on every sync. `cache` keeps the places. Without one `last_good()` asks the board when
+    the last good run was: `(it says, epoch seconds or None for never)`. A board that does not say (an older Worker) gets the
+    newest 5 alone and no place is kept, so the next run asks again. `lines_since` (epoch seconds) sends every line written
+    from then on once more: the way to bring back lost ones, never part of a normal run."""
     skips = Skips() if skips is None else skips
     base = ["hermes", "kanban"] + (["--board", board] if board else [])
     tasks = _parse(run_cli(base + ["list", "--archived", "--json"]))
@@ -319,9 +376,16 @@ def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[st
             listed.append((str(_need_value(t, "id")), t))
         except SourceError as e:
             skips.add(f"card {n} in the list", e)
+    out = Read(cache=Path(cache) if cache and send_progress else None)
+    if out.cache:
+        out.since, out.before = _load_places(out.cache)
+        if out.since is None and last_good is not None:
+            says, at = last_good()
+            out.since = None if not says else max(at - MARGIN, 0) if at else 0
     shows = read_events(events_db, [t["id"] for _, t in listed], progress=send_progress,
                         beat=send_beat) if events_db else None
-    items = []
+    out.after = dict(out.before)  # a card that is not listed now keeps its place
+    items, more = [], {}
     for tid, t in listed:
         if shows is not None:
             show = shows[tid]
@@ -334,12 +398,26 @@ def collect(run_cli: Callable[[list[str]], str], *, human: str, tenants: dict[st
         try:
             if "unreadable" in show:
                 raise SourceError(show["unreadable"])
-            items.append(map_task(t, show, human=human, tenants=tenants, route=route, send_body=send_body,
-                                  send_progress=send_progress, send_beat=send_beat, send_wait=send_wait))
+            it = map_task(t, show, human=human, tenants=tenants, route=route, send_body=send_body,
+                          send_beat=send_beat, send_wait=send_wait)
+            if send_progress:
+                lines = card_lines(t, show)
+                it.progress = newest_lines([ln for *_, ln in reversed(lines)]) or None
+                place = out.before.get(tid)
+
+                def new(table, n, at) -> bool:
+                    if lines_since is not None and at >= lines_since:
+                        return True
+                    return n > place[table == "event"] if place else out.since is not None and at >= out.since
+                more[tid] = earlier_lines([ln for table, n, at, ln in lines if new(table, n, at)], it.progress)
+                out.after[tid] = [max((r["id"] for r in show.get(k) or () if r.get("id") is not None), default=0) for k in ("comments", "events")]
+            items.append(it)
         except (SourceError, KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as e:
             skips.add(tid, e)
     skips.require(len(items))
-    return items
+    # Oldest lines first: a card with more than one payload of them goes out with the first, and again in later rounds.
+    out.items, out.later = rounds(items, more)
+    return out
 
 
 def _child_env(exclude=()) -> dict[str, str]:

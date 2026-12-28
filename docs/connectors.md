@@ -36,7 +36,9 @@ A connector reads one external source and pushes its items to Loopboard through
 ### Progress lines (`send_progress`)
 
 With `[orca] send_progress = true` or `[kanban] send_progress = true` (default `false`), an item carries
-`progress`: the runner's newest 5 lines on its own record, newest first, each `{ref, at, by, kind, text}`
+`progress`: lines on the runner's own record, newest first, each `{ref, at, by, kind, text}`. Every sync sends the newest 5, and
+before them every line that is new since the last good run, in as many payloads as it takes, oldest first. Lines of the same
+second keep the order of their source (GitHub issue #94)
 ([design-task-page-f.md](design-task-page-f.md) § Part A; ingest field in [api.md](api.md#post-apiingest)).
 A Worker older than the progress release refuses the key (422 on the whole request), so switch it on only
 once that Worker is live. With the switch off the payloads are byte-for-byte what they were.
@@ -182,7 +184,7 @@ title (before the 300-character cut).
 | `[demo-e5] Add checkout retry` | none | none | unchanged |
 | `[DEMO5] Add checkout retry` | none | none | unchanged |
 
-Only the leading position becomes a prefix key, and lowercase or malformed keys are ignored. A key
+A title may have line breaks after the key (GitHub issue #95). Only the leading position becomes a prefix key, and lowercase or malformed keys are ignored. A key
 elsewhere in the stored title (`Add checkout retry [DEMO-12]`, `fix: [DEMO-E5] retry`) is left to the
 Worker's title-key step (step 3 below). The title is the only source of a key: bodies, descriptions,
 labels and comments are never read.
@@ -235,11 +237,25 @@ back to `source:kanban` where it would have been the agent.
 With `send_progress = true` (it needs `events_db`; without it the run stops with exit 2,
 `[kanban] send_progress needs events_db`), the same one read-only query also returns the cards'
 `task_comments` (`id`, `author`, `body`, `created_at`), the `summary` of `completed` and `review_requested`
-events and the `reason` of `blocked` events. Each card sends its newest 5 of: comments (`ref`
+events and the `reason` of `blocked` events. Each card sends as lines: comments (`ref`
 `comment:<id>`, `by` the author, the `default` profile as `hermes`, `kind` `comment`), summaries (`ref`
 `event:<id>`, `by` the assignee, `kind` `result`) and block reasons (`ref` `event:<id>`, `kind` `blocked`; a
 reason that is a bare code such as `initial_status` is skipped). The `result` column and every other payload
 are never read; heartbeat notes only with `send_beat` ([Heartbeats](#heartbeats-send_beat)).
+
+**Every line arrives** (GitHub issue #92), by the rule Orca has ([below](#every-comment-arrives)):
+- The cache (`[kanban] cache`, default `kanban-cache.json` beside the config) keeps for each card the last comment and the last
+  event that the board has. A sync sends all that came after them, oldest first, then the newest 5 as always.
+- The cache moves on only once the board has taken the run. After a failed run the next one sends the same lines again, and the
+  board stores each once. A refused card holds back only its own lines. A dry run writes no cache.
+- **Without a cache** (the first run with this rule, or a lost file) the connector asks the board with an empty request when the
+  last good run was (`last_good_at`, [api.md](api.md#post-apiingest)) and sends what was written since one hour before that. A
+  board that never had a good run gets every line. An older Worker does not answer it: then only the newest 5 go and no place is
+  kept, so nothing is lost by updating the connector first.
+- **In one second** a comment stands where Kanban's own `commented` event stands among the card's events.
+
+**Bringing back lost lines** is a step to run by hand: `loopboard sync kanban --lines-since DAY`, with `--dry-run` and
+`--on-board FILE` to count first, as [for Orca](#every-comment-arrives). It has no undo.
 
 Known limitation (parked): items are keyed by `(kanban, task id)`, so syncing two Kanban boards
 whose task ids overlap makes them collide and overwrite each other. Sync one board per Loopboard
@@ -979,6 +995,8 @@ The line also has `skipped`, how many records were left out, when there were any
   `kind`. A missing file, a missing table or column, or a locked or unreadable database fails the
   run (exit 1, `{"connector":"kanban","error":...}`); there is no fallback to `show`. Point it at the
   file of the board you sync (`--board`). Ignored in `--cli-replay` mode. Unset: one `show` per card.
+- `[kanban] cache`: the file that keeps how far each card's lines were read, with `send_progress` (default `kanban-cache.json`),
+  relative to the config file.
 - `[kanban.tenants]`: Hermes tenant to project key (for example `demo = "DEMO"`).
 - `[kanban] send_progress`, `[orca] send_progress`: `true` sends the runner's progress lines (see
   [Progress lines](#progress-lines-send_progress); default `false`). The Kanban one needs `events_db`. A

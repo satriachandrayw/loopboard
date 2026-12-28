@@ -71,6 +71,12 @@ class IngestClient:
             self.on_task = set(res["on_task"])
         return self.on_task
 
+    def last_good(self, source: str) -> tuple[bool, int | None]:
+        """(whether the board says it, when the source's last good run was or None for never). An older Worker does not."""
+        res = self._post_with_retry(json.dumps({"source": source, "items": []}).encode(), self._headers())
+        at = res.get("last_good_at")
+        return "last_good_at" in res, at if isinstance(at, int) else None
+
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
 

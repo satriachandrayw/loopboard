@@ -29,12 +29,12 @@ import re
 import subprocess
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import BEAT_NOTE_MAX, PROGRESS_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
+from .contract import BEAT_NOTE_MAX, PROGRESS_MAX, Item, SourceError, cut, earlier_lines, newest_lines, progress_line, rounds, split_key_prefix
 from .plainline import MAX as PLAIN_MAX, plain_line
 from .runs import Skips
 
@@ -653,15 +653,6 @@ def item_progress(st: dict, own: bool) -> list[dict] | None:
     return lines or None
 
 
-def earlier_lines(fresh: list[dict], newest: list[dict] | None, own: bool) -> list[list[dict]]:
-    """The lines just read that are not among the newest ones the item sends anyway, as payloads of the size one item may
-    carry: the oldest payload first, the newest line first in each."""
-    there = {ln["ref"] for ln in newest or ()}
-    left = [ln for ln in fresh if ln["ref"] not in there]
-    size = PROGRESS_MAX * (2 if own else 1)
-    return [left[i:i + size][::-1] for i in range(0, len(left), size)]
-
-
 def own_chats(raws) -> dict:
     """Item number -> its Orca chat id, for each item whose chat no other listed item shares (LOOPBOARD-181). An item
     made in a project's main chat shares it with every other item made there, so that chat names no single item."""
@@ -953,7 +944,7 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
                     st = prog.get(num)
             st = st or {}
             it.progress = item_progress(st, own)
-            more[it.external_id] = earlier_lines(fresh, it.progress, own)
+            more[it.external_id] = earlier_lines(fresh, it.progress, PROGRESS_MAX * (2 if own else 1))
             if own and answers and st.get("answers"):
                 it.decision_answers = [dict(a) for a in st["answers"]]
             asked[it.external_id] = st.get("asked") or []
@@ -977,14 +968,7 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
         if it.external_id in asked:
             it.asked_codes = asked_codes(asked[it.external_id], skip=open_now)
     # Oldest lines first: an item with more than one payload of them goes out with the first, and again in later rounds.
-    out.items = workers + items
-    for n, it in enumerate(out.items):
-        if chunks := more.get(it.external_id):
-            for at, lines in enumerate([*chunks[1:], it.progress]):
-                if at == len(out.later):
-                    out.later.append([])
-                out.later[at].append(replace(it, progress=lines))
-            out.items[n] = replace(it, progress=chunks[0])
+    out.items, out.later = rounds(workers + items, more)
     if not progress:
         out.after = prog  # a map kept earlier is left as it was
     return out

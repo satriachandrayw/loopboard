@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 
 ABILITIES = ("read",)
 
 # v1a.4: a title starting with "[DEMO-E5] " names the epic the item belongs to; tasks design:
-# "[DEMO-12] " names the task. Only the leading position counts.
-KEY_PREFIX = re.compile(r"^\s*\[([A-Z][A-Z0-9]{1,9}-(?:E[0-9]+|[0-9]+))\]\s*(.+)$")
+# "[DEMO-12] " names the task. Only the leading position counts; what follows may have line breaks (GitHub issue #95).
+KEY_PREFIX = re.compile(r"^\s*\[([A-Z][A-Z0-9]{1,9}-(?:E[0-9]+|[0-9]+))\]\s*(.+)$", re.S)
 
 
 def split_key_prefix(title: str) -> tuple[str | None, str | None, str]:
@@ -24,7 +24,7 @@ def split_key_prefix(title: str) -> tuple[str | None, str | None, str]:
 LABELS_MAX = 20
 LABEL_MAX = 50
 BODY_MAX = 16000  # the Worker's limit on an item's `body`
-PROGRESS_MAX = 5  # the Worker takes at most 5 progress lines per item
+PROGRESS_MAX = 5  # the newest lines of a runner that an item sends on every sync, and the most of them in one payload
 
 
 def progress_line(ref: str, at: str, by: str, kind: str, text: str | None) -> dict | None:
@@ -35,11 +35,36 @@ def progress_line(ref: str, at: str, by: str, kind: str, text: str | None) -> di
 
 
 def newest_lines(lines) -> list[dict]:
-    """At most PROGRESS_MAX lines, newest first, one per ref (the first seen wins)."""
+    """At most PROGRESS_MAX lines, newest first, one per ref (the first seen wins). `lines` is newest first within a second:
+    times are to the second, so lines of the same one keep the order they are given in (GitHub issue #94)."""
     out: dict[str, dict] = {}
     for ln in sorted((x for x in lines if x), key=lambda x: x["at"], reverse=True):
         out.setdefault(ln["ref"], ln)
     return list(out.values())[:PROGRESS_MAX]
+
+
+def earlier_lines(fresh: list[dict], newest: list[dict] | None, size: int = PROGRESS_MAX) -> list[list[dict]]:
+    """The lines just read (`fresh`, oldest first) that have to go before the newest ones the item sends anyway, as payloads of
+    at most `size` lines: the oldest payload first, the newest line first in each. That is every line up to the last one that
+    is not among the newest: one that is, but is older than a line sent here, goes here too, or it would be stored after it."""
+    there = {ln["ref"] for ln in newest or ()}
+    upto = max((n for n, ln in enumerate(fresh, 1) if ln["ref"] not in there), default=0)
+    return [fresh[i:min(i + size, upto)][::-1] for i in range(0, upto, size)]
+
+
+def rounds(items: list, more: dict[str, list]) -> tuple[list, list[list]]:
+    """(what a run sends, what it sends after that, round by round) so that every line arrives in order. `more`: external id ->
+    the payloads of `earlier_lines`. Such an item goes out with the first of them and again with each next one, last its
+    newest lines."""
+    first, later = list(items), []
+    for n, it in enumerate(first):
+        if chunks := more.get(it.external_id):
+            for at, lines in enumerate([*chunks[1:], it.progress]):
+                if at == len(later):
+                    later.append([])
+                later[at].append(replace(it, progress=lines))
+            first[n] = replace(it, progress=chunks[0])
+    return first, later
 
 
 BEAT_NOTE_MAX = 120  # the Worker's limit on an item's `beat_note`

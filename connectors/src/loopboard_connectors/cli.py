@@ -58,6 +58,11 @@ def _sync_kanban(rep, args, env, post, run_cli) -> int:
         send_wait = wait_flag(cfg.get("kanban", {}), "kanban")
         if send_progress and events_db is None:
             raise ConfigError("[kanban] send_progress needs events_db")
+        cache = cfg.get("kanban", {}).get("cache", "kanban-cache.json")
+        if not isinstance(cache, str) or not cache:
+            raise ConfigError("[kanban] cache must be a path string")
+        cache = Path(args.config).parent / Path(cache).expanduser()
+        lines_since, have = _lines_args(args, send_progress, "kanban")
     except ConfigError as e:
         _fail(rep, "kanban", str(e))
         return 2
@@ -72,28 +77,36 @@ def _sync_kanban(rep, args, env, post, run_cli) -> int:
             run_cli = lambda argv: kanban.run_cli_subprocess(argv, exclude=exclude)  # noqa: E731
     kcfg = cfg.get("kanban", {})
     human = cfg.get("general", {}).get("human", "owner")
+    client = None if args.dry_run else IngestClient(url, token, post=post)
     try:
-        items = kanban.collect(run_cli, human=human, tenants=kcfg.get("tenants", {}),
+        got = kanban.read(run_cli, human=human, tenants=kcfg.get("tenants", {}),
                                board=args.board or kcfg.get("board") or None,
                                events_db=events_db, route=route, send_body=send_body,
-                               send_progress=send_progress, send_beat=send_beat, send_wait=send_wait, skips=rep.skips)
+                               send_progress=send_progress, send_beat=send_beat, send_wait=send_wait, skips=rep.skips,
+                          cache=cache, lines_since=lines_since and lines_since // 1000,
+                          last_good=client and (lambda: client.last_good("kanban")))
+    except IngestRejected as e:
+        _fail(rep, "kanban", f"ingest rejected (HTTP {e.status})")
+        return 3
     except SourceError as e:
         _fail(rep, "kanban", str(e))
         return 1
+    items = got.items
     totals = {k: 0 for k in COUNTS}
     posts = 0
-    if items and not args.dry_run:
-        client = IngestClient(url, token, post=post)
+    if items and client:
         try:
-            totals = client.send("kanban", items, skips=rep.skips)
+            totals = client.send("kanban", items, skips=rep.skips, later=got.later)
         except IngestRejected as e:
             _fail(rep, "kanban", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
+        got.save(refused=rep.skips.refused)
     _done(rep, {"connector": "kanban", "collected": len(items), **totals, "posts": posts,
            "dry_run": bool(args.dry_run), **({"progress_lines": progress_count(items)} if send_progress else {}),
            **({"beats": beat_count(items)} if send_beat else {}),
-           **({"waits": wait_count(items)} if send_wait else {})})
+           **({"waits": wait_count(items)} if send_wait else {}),
+           **({} if lines_since is None else _lines_to_add(got, have))})
     return 0
 
 
@@ -555,9 +568,19 @@ def _on_board(path: str | None) -> set | None:
         raise ConfigError("--on-board must be a JSON list of {external_id, ref}") from None
 
 
+def _lines_args(args, progress: bool, name: str) -> tuple[int | None, set | None]:
+    """`--lines-since` in ms and the lines of `--on-board`."""
+    lines_since = _moment(args.lines_since, "--lines-since")
+    if args.on_board and lines_since is None:
+        raise ConfigError("--on-board goes with --lines-since")
+    if lines_since is not None and not progress:
+        raise ConfigError(f"--lines-since needs [{name}] send_progress = true")
+    return lines_since, _on_board(args.on_board)
+
+
 def _lines_to_add(got, have: set | None) -> dict:
     """What `--lines-since` sends per item, or, with the lines the board has, what it would add."""
-    sent = {(it.external_id, ln["ref"]) for rows in [got.items, *got.later] for it in rows if it.own_task for ln in it.progress or ()}
+    sent = {(it.external_id, ln["ref"]) for rows in [got.items, *got.later] for it in rows if it.own_task or it.source == "kanban" for ln in it.progress or ()}
     count = Counter(ext for ext, _ in sent - (have or set()))
     return {"lines_sent" if have is None else "lines_to_add": {"total": sum(count.values()), "items": dict(sorted(count.items()))}}
 
@@ -584,12 +607,7 @@ def _sync_orca(rep, args, env, post, run_cli, now) -> int:
             run_cli = lambda argv: orca.run_cli_subprocess(argv, exclude=exclude)  # noqa: E731
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        lines_since = _moment(args.lines_since, "--lines-since")
-        if args.on_board and lines_since is None:
-            raise ConfigError("--on-board goes with --lines-since")
-        if lines_since is not None and not o["progress"]:
-            raise ConfigError("--lines-since needs [orca] send_progress = true")
-        have = _on_board(args.on_board)
+        lines_since, have = _lines_args(args, o["progress"], "orca")
     except ConfigError as e:
         _fail(rep, "orca", str(e))
         return 2
@@ -880,10 +898,11 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     o.add_argument("--cli-replay", metavar="DIR")
     o.add_argument("--closed-days", type=int, metavar="N", help="0 sends every closed item (first import)")
     o.add_argument("--dry-run", action="store_true")
-    o.add_argument("--lines-since", metavar="DAY", help="bring back lost comments: read every item that gets its comments once "
-                   "more and send those written after DAY (2026-12-21). With --dry-run it only counts them")
-    o.add_argument("--on-board", metavar="FILE", help="with --lines-since: count only the lines that are not in FILE, a JSON list of "
-                   "{external_id, ref} read from the board")
+    for c in (k, o):
+        c.add_argument("--lines-since", metavar="DAY", help="bring back lost comments: read every item that gets its comments once "
+                       "more and send those written after DAY (2026-12-21). With --dry-run it only counts them")
+        c.add_argument("--on-board", metavar="FILE", help="with --lines-since: count only the lines that are not in FILE, a JSON list of "
+                       "{external_id, ref} read from the board")
     ht = sp.add_parser("hermes-threads")
     ht.add_argument("--config", required=True)
     ht.add_argument("--dry-run", action="store_true")
