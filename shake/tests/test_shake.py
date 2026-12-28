@@ -68,6 +68,16 @@ def test_a_task_left_without_work_is_found(board):
     assert [f["check"] for f in syncing.judge(steps, got, w)] == ["task.empty"]
 
 
+def test_half_a_character_pair_must_show_as_its_replacement(board):
+    steps = [{"do": "orca_new", "n": 1, "title": "[DEMO-1] Oak", "description": "\ud800"}, {"do": "orca_comment", "n": 1, "text": "Said \ud800", "count": 7}]
+    assert syncing.run(board, steps) == ([], {})
+    got, w = syncing.play(board, steps, shaken=True)
+    lines = next(iter(got["items"].values()))["lines"]
+    assert lines[0][1] == "1 of 7: Said \ufffd"
+    lines[0][1] = "1 of 7: Said "
+    assert "lines.text" in {f["check"] for f in syncing.judge(steps, got, w)}
+
+
 def test_only_filing_may_depend_on_who_came_first():
     def f(check):
         return {"check": check, "where": "orca helper#1", "shows": 1, "should": 2}

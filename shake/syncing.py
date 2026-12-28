@@ -10,7 +10,7 @@ from pathlib import Path
 import known
 import stage
 from loopboard_connectors.plainline import plain_line
-from world import CARD_STATUS, ORCA_STATUS, SYNCS, World, card_id, refs_of
+from world import CARD_STATUS, ORCA_STATUS, SYNCS, World, card_id, refs_of, whole
 
 # The board every case starts with. DEMO-E3 is canceled; DEMO-3 has no epic.
 EPICS = {"DEMO-E1": "Lanterns", "DEMO-E2": "Orchards", "DEMO-E3": "Dropped", "SITE-E1": "Harbours"}
@@ -295,10 +295,11 @@ ORCA_SHOWS = {"planned": "todo", "in_progress": "in_progress", "waiting": "in_pr
 
 
 def truth(w: World) -> dict:
-    """record -> {status, lines} as the sources have it. `status` None: the clean run is the judge."""
+    """record -> {status, lines} as the sources have it. `status` None: the clean run is the judge. Orca's texts can hold half of
+    a character pair, and the board shows a replacement for it (docs/api.md, 'Broken characters')."""
     out = {}
     for n, x in w.items.items():
-        lines = [[e["id"], plain_line(e["data"]["text"])] for e in x["events"]]
+        lines = [[e["id"], whole(plain_line(e["data"]["text"]))] for e in x["events"]]
         out[f"orca {x['bot']}#{n}"] = {"status": ORCA_SHOWS[x["raw"]["status"]], "lines": [ln for ln in lines if ln[1]]}
     for n in w.cards:
         rows = w.kanban.execute("select 'comment', id, body from task_comments where task_id = ? union all select 'event', id, "
