@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
+from . import asks, filing_reader, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
 from .client import COUNTS, REFUSED, IngestClient, _urllib_post
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
@@ -870,8 +870,38 @@ def _report(args, env, post) -> int:
     return 0 if sent else 3
 
 
+def _read_filing(args, env, post, claude) -> int:
+    """`loopboard read`: one run of the filing reader (docs/design-filing-reader.md). Its token reads and writes, so it is not
+    a connector's: those only send."""
+    try:
+        cfg = load_config(args.config)
+        url = cfg.get("loopboard", {}).get("url")
+        if not url:
+            raise ConfigError("[loopboard] url is not set")
+        check_url(url)
+        token = resolve_token(cfg, env)
+        s = filing_reader.settings(cfg, args.config)
+    except ConfigError as e:
+        _emit({"reader": "error", "error": str(e)})
+        return 2
+    lock = filing_reader.locked(Path(args.config).with_suffix(".lock"))
+    if lock is None:
+        _emit({"reader": "skipped", "why": "another run is still reading"})
+        return 0
+    claude = claude or filing_reader.Claude(s["claude"], s["model"], env=env)
+    try:
+        out = filing_reader.run(filing_reader.board(url, token, send=post), claude, s["notes"], most=args.most or s["most"])
+    except (SourceError, IngestRejected) as e:
+        _emit({"reader": "error", "error": _scrub(str(e), token), "used": getattr(claude, "used", None)})
+        return 1
+    finally:
+        lock.close()
+    _emit({"reader": "done", **out, "used": getattr(claude, "used", None)})
+    return 0
+
+
 def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None, graphql=None, now=None,
-         paperclip_get=None, report_post=None) -> int:
+         paperclip_get=None, report_post=None, claude=None) -> int:
     """`post` sends the records and `report_post` the run's report. A caller that gives only `post` gets no report."""
     p = argparse.ArgumentParser(prog="loopboard")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -913,6 +943,9 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     w = sp.add_parser("wiki")
     w.add_argument("--config", required=True)
     w.add_argument("--dry-run", action="store_true")
+    fr = sub.add_parser("read", help="read new records for their meaning and file them (docs/design-filing-reader.md)")
+    fr.add_argument("--config", required=True)
+    fr.add_argument("--most", type=int, metavar="N", help="read at most N records (default [reader] most, 60)")
     r = sub.add_parser("report", help="say how a source's run went when its connector did not start")
     r.add_argument("connector", choices=list(sp.choices))
     r.add_argument("--config", required=True)
@@ -921,6 +954,8 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     how.add_argument("--unchanged", action="store_true", help="good, and nothing changed since the last run")
     how.add_argument("--off", action="store_true", help="switched off on purpose, until the next run reports")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.cmd == "read":
+        return _read_filing(args, env, post, claude)
     if report_post is None and post is None:
         report_post = _urllib_post
     if args.cmd == "report":

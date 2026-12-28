@@ -739,3 +739,67 @@ class SourceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     stall_hours: float = Field(gt=0, le=8760)
+
+
+# --- the filing reader (docs/design-filing-reader.md) ---
+
+class NoteIn(BaseModel):
+    """A design note the first model could choose for a record."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ref: str = Field(min_length=1, max_length=500)
+    title: str = Field(min_length=1, max_length=200)
+    about: str = Field(default="", max_length=400)
+    role: Literal["design", "plan"] = "design"
+
+    @field_validator("ref")
+    @classmethod
+    def _path(cls, v):
+        if not is_note_path(v):
+            raise ValueError("a note ref is a relative path ending in .md, with no .. segment")
+        return v
+
+
+class ReadIn(BaseModel):
+    """What the first model said about one record. A name of something that does not exist counts as no answer."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ref: str = Field(pattern=r"^(item|task):[0-9]{1,12}$")
+    hash: str = Field(max_length=64)
+    project: str | None = Field(default=None, max_length=40)
+    epic: str | None = Field(default=None, max_length=40)
+    epic2: str | None = Field(default=None, max_length=40)
+    task: str | None = Field(default=None, max_length=40)
+    task2: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=500)
+    project_sure: int = Field(default=0, ge=0, le=100)
+    epic_sure: int = Field(default=0, ge=0, le=100)
+    task_sure: int = Field(default=0, ge=0, le=100)
+    note_sure: int = Field(default=0, ge=0, le=100)
+    notes: list[NoteIn] = Field(default=[], max_length=10)
+    why: str = Field(default="", max_length=1000)
+    goal: str | None = Field(default=None, max_length=2000)
+    done_when: str | None = Field(default=None, max_length=2000)
+
+
+class ReadingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: list[ReadIn] = Field(min_length=1, max_length=5)
+
+
+class ProposalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    project: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    new_name: str | None = Field(default=None, min_length=1, max_length=100)
+    title: str = Field(min_length=1, max_length=200)
+    goal: str = Field(min_length=1, max_length=1000)
+    why: str = Field(default="", max_length=1000)
+    members: list[str] = Field(min_length=3, max_length=50)
+
+
+class ProposalsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    groups: list[ProposalIn] = Field(max_length=10)

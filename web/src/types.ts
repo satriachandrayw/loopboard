@@ -168,11 +168,16 @@ export interface UnfiledRow {
   format_missing?: string[]
 }
 
-// GET /api/filing-suggestions (docs/design-auto-filing.md).
+// GET /api/filing-suggestions (docs/design-auto-filing.md, docs/design-filing-reader.md). What a suggestion or a filing
+// points at: absent from older servers, where an item always went to a task and a task to an epic.
+export type FilingTarget = 'task' | 'epic' | 'project' | 'note'
+
 export interface ItemSuggestion {
   id: number
   item_id: number
-  project_key: string
+  project_key: string | null
+  target_type?: FilingTarget
+  by_reader?: boolean
   target_key: string
   target_title: string
   target_epic_key: string | null
@@ -187,6 +192,8 @@ export interface TaskSuggestion {
   task_key: string
   task_summary: string
   project_key: string
+  target_type?: FilingTarget
+  by_reader?: boolean
   target_key: string
   target_title: string
   score: number
@@ -198,6 +205,8 @@ export interface TaskSuggestion {
 export interface AutoFiling {
   id: number
   subject_type: 'item' | 'task'
+  target_type?: FilingTarget
+  by_reader?: boolean
   score: number
   reasons: string[]
   filed_at: number
@@ -210,7 +219,20 @@ export interface AutoFiling {
   target_title: string
 }
 
+// An epic (or a project with its first epic) for work that fits none. Only the owner makes it.
+export interface EpicProposal {
+  id: number
+  project_key: string
+  project_name: string
+  new_project: boolean
+  title: string
+  goal: string
+  why: string
+  members: { key: string; summary: string }[]
+}
+
 export interface FilingSuggestions {
+  proposals: EpicProposal[]
   items: ItemSuggestion[]
   tasks: TaskSuggestion[]
   auto: AutoFiling[]

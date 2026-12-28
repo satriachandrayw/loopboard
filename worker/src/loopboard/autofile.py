@@ -17,6 +17,7 @@ MODES = ("suggest", "auto")
 MAX_AUTO = 100  # auto-filings per run
 WRITE_CHUNK = 400  # statements per batch
 RECENT_SECONDS = 14 * 86400
+OWN = {"item": "task", "task": "epic"}  # what the words file: a subject to its target
 NO_AUTO = ("auto", "undone", "moved")  # a subject with one of these is never filed automatically again
 NO_SUGGEST = ("dismissed", "undone", "moved")  # a pair with one of these is never suggested again
 
@@ -32,7 +33,7 @@ TEXTS_SQL = ("select i.id, i.body from tasks t join items i on i.task_id = t.id 
              "and i.status_category != 'canceled' and (i.body like '%epic%' "
              f"or {kinds.sql_not('i', 'change')} and (i.body like '%part of%' or i.body like '%issue%'))")
 OLD_KEYS_SQL = "select old_key, subject_id from key_redirects where subject_type = 'epic'"
-RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state "
+RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state, by_reader "
                "from filing_suggestions")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 
@@ -80,8 +81,12 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
     no_auto, blocked = set(), set()
     task_by_id = {t["id"]: t for t in tasks}
     item_by_id = {i["id"]: i for i in items}
+    read = {(r["subject_type"], r["subject_id"]) for r in records if r["by_reader"] and r["state"] == "open"
+            and OWN[r["subject_type"]] == r["target_type"]}
     for r in records:
         subject = (r["subject_type"], r["subject_id"])
+        if r["target_type"] != OWN[r["subject_type"]]:
+            continue  # a kind of filing only the reader makes (reader.py)
         if r["state"] in NO_AUTO:
             no_auto.add(subject)
         if r["state"] in NO_SUGGEST:
@@ -105,6 +110,8 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
             p.autos.append(Auto("task", tid, ms[0].target_id, ms[0]))
             new_epic[tid] = ms[0].target_id
             continue
+        if ("task", tid) in read:
+            continue  # what it means says more than what its words look like
         for rank, m in enumerate(ms[:TOP], 1):
             p.open_rows[("task", tid, "epic", m.target_id)] = (m.score, rank, int(m.sure), m.reasons)
     for iid in sorted(im):
@@ -120,7 +127,7 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
             p.autos.append(Auto("item", iid, t["id"], ms[0], epic_id=new_epic.get(t["id"], t["epic_id"]),
                                 project_id=t["project_id"]))
             continue
-        if _visible(it):
+        if _visible(it) and ("item", iid) not in read:
             for rank, m in enumerate(ms[:TOP], 1):
                 p.open_rows[("item", iid, "task", m.target_id)] = (m.score, rank, int(m.sure), m.reasons)
     return p
@@ -182,9 +189,9 @@ def _fits_none_stmts(tid, now) -> list:
 def _sync_open(p: Plan, records, now) -> list:
     """Statements that make the stored open rows equal the plan's (insert, update, delete)."""
     have = {(r["subject_type"], r["subject_id"], r["target_type"], r["target_id"]): r
-            for r in records if r["state"] == "open"}
+            for r in records if r["state"] == "open" and not r["by_reader"]}
     taken = {(r["subject_type"], r["subject_id"], r["target_type"], r["target_id"])
-             for r in records if r["state"] != "open"}
+             for r in records if r["state"] != "open" or r["by_reader"]}
     stmts = []
     for k, r in have.items():
         if k not in p.open_rows:
@@ -261,7 +268,11 @@ async def accept(repo, *, suggestion_id, actor, now) -> dict:
     row = await _record(repo, suggestion_id)
     if row["state"] != "open":
         raise writes.Conflict(f"suggestion {suggestion_id} is {row['state']}")
-    if row["subject_type"] == "item":
+    if row["target_type"] != OWN[row["subject_type"]]:
+        from . import reader
+
+        await reader.accept(repo, row, actor=actor, now=now)
+    elif row["subject_type"] == "item":
         item = await repo.first("select * from items where id = ?", (row["subject_id"],))
         task = await repo.first("select key from tasks where id = ?", (row["target_id"],))
         if item is None or task is None:
@@ -279,8 +290,10 @@ async def accept(repo, *, suggestion_id, actor, now) -> dict:
     await repo.batch([
         ("update filing_suggestions set state = 'accepted', decided_by = ?, updated_at = ? where id = ?",
          (actor, now, row["id"])),
-        ("delete from filing_suggestions where subject_type = ? and subject_id = ? and state = 'open'",
-         (row["subject_type"], row["subject_id"])),
+        # A note or an epic says nothing about the other; a task it joined or a project it went to says it all.
+        ("delete from filing_suggestions where subject_type = ? and subject_id = ? and state = 'open' "
+         "and (target_type = ? or ? or subject_type = 'item')",
+         (row["subject_type"], row["subject_id"], row["target_type"], int(row["target_type"] in ("task", "project")))),
     ])
     return await _record(repo, suggestion_id)
 
@@ -298,7 +311,13 @@ async def undo(repo, *, suggestion_id, actor, now) -> dict:
     row = await _record(repo, suggestion_id)
     if row["state"] != "auto":
         raise writes.Conflict(f"suggestion {suggestion_id} is {row['state']}, not an auto-filing")
-    if row["subject_type"] == "item":
+    if row["target_type"] != OWN[row["subject_type"]]:
+        from . import reader
+
+        if not await reader.undo(repo, row, actor=actor, now=now):
+            await _set_state(repo, row, "moved", ACTOR, now)
+            raise writes.Conflict("it was changed since")
+    elif row["subject_type"] == "item":
         item = await repo.first("select * from items where id = ?", (row["subject_id"],))
         if item is None or item["task_id"] != row["target_id"]:
             await _set_state(repo, row, "moved", ACTOR, now)
@@ -316,42 +335,44 @@ async def undo(repo, *, suggestion_id, actor, now) -> dict:
 
 # --- read ---
 
+TARGET = ("s.target_type, coalesce(tt.key, te.key, tp.key, n.ref) as target_key, coalesce(tt.summary, te.title, tp.name, n.title) as target_title")
+TARGETS = ("left join tasks tt on s.target_type = 'task' and tt.id = s.target_id "
+           "left join epics te on s.target_type = 'epic' and te.id = s.target_id "
+           "left join projects tp on s.target_type = 'project' and tp.id = s.target_id "
+           "left join filing_notes n on s.target_type = 'note' and n.id = s.target_id ")
+IS_THERE = "coalesce(tt.id, te.id, tp.id, n.id) is not null"
 ITEM_ROWS = (
-    "select s.id, s.subject_id as item_id, s.score, s.rank, s.sure, s.reasons, p.key as project_key, "
-    "t.key as target_key, t.summary as target_title, e.key as target_epic_key "
-    "from filing_suggestions s join items i on i.id = s.subject_id join tasks t on t.id = s.target_id "
-    "join projects p on p.id = i.project_id left join epics e on e.id = t.epic_id "
-    "where s.subject_type = 'item' and s.state = 'open' and i.filing = 'unfiled'")
+    f"select s.id, s.subject_id as item_id, s.score, s.rank, s.sure, s.reasons, s.by_reader, p.key as project_key, {TARGET}, "
+    "e.key as target_epic_key from filing_suggestions s join items i on i.id = s.subject_id "
+    f"{TARGETS}left join projects p on p.id = i.project_id left join epics e on e.id = tt.epic_id "
+    f"where s.subject_type = 'item' and s.state = 'open' and i.filing = 'unfiled' and {IS_THERE} and coalesce(tt.status, '') != 'canceled'")
 TASK_ROWS = (
-    "select s.id, t.key as task_key, t.summary as task_summary, s.score, s.rank, s.sure, s.reasons, "
-    "p.key as project_key, e.key as target_key, e.title as target_title "
-    "from filing_suggestions s join tasks t on t.id = s.subject_id join epics e on e.id = s.target_id "
-    "join projects p on p.id = t.project_id "
-    "where s.subject_type = 'task' and s.state = 'open' and t.epic_id is null")
+    f"select s.id, t.key as task_key, t.summary as task_summary, s.score, s.rank, s.sure, s.reasons, s.by_reader, p.key as project_key, {TARGET} "
+    f"from filing_suggestions s join tasks t on t.id = s.subject_id {TARGETS}join projects p on p.id = t.project_id "
+    "where s.subject_type = 'task' and s.state = 'open' and t.status != 'canceled' and (t.epic_id is null or s.target_type in ('task', 'note')) "
+    f"and {IS_THERE} and coalesce(tt.status, '') != 'canceled'")
 AUTO_ROWS = (
-    "select s.id, s.subject_type, s.score, s.reasons, s.updated_at as filed_at, i.id as item_id, i.title, i.url, "
-    "null as task_key, p.key as project_key, t.key as target_key, t.summary as target_title "
-    "from filing_suggestions s join items i on i.id = s.subject_id join tasks t on t.id = s.target_id "
-    "join projects p on p.id = t.project_id "
-    "where s.subject_type = 'item' and s.state = 'auto' and s.updated_at >= ?{p} "
-    "union all "
-    "select s.id, s.subject_type, s.score, s.reasons, s.updated_at, null, t.summary, null, t.key, p.key, e.key, "
-    "e.title from filing_suggestions s join tasks t on t.id = s.subject_id join epics e on e.id = s.target_id "
-    "join projects p on p.id = t.project_id "
-    "where s.subject_type = 'task' and s.state = 'auto' and s.updated_at >= ?{p} "
-    "order by 5 desc, 1 desc")
+    f"select s.id, s.subject_type, s.score, s.reasons, s.by_reader, s.updated_at as filed_at, i.id as item_id, coalesce(i.title, t.summary) as title, "
+    f"i.url, t.key as task_key, p.key as project_key, {TARGET} "
+    "from filing_suggestions s left join items i on s.subject_type = 'item' and i.id = s.subject_id "
+    f"left join tasks t on s.subject_type = 'task' and t.id = s.subject_id {TARGETS}"
+    "join projects p on p.id = coalesce(tt.project_id, te.project_id, tp.id, t.project_id) "
+    f"where s.state = 'auto' and s.updated_at >= ? and coalesce(i.id, t.id) is not null and {IS_THERE}")
 
 
 async def suggestions(repo, *, now, project_key=None) -> dict:
-    """Open suggestions for unfiled items and epic-less tasks, best first per subject, and the
-    auto-filings of the last 14 days (newest first)."""
+    """Open suggestions for unfiled items and for tasks, best first per subject, the auto-filings of the last 14 days
+    (newest first), and the epics the filing reader proposes."""
     where, args = (" and p.key = ?", (project_key,)) if project_key else ("", ())
-    items = await repo.query(ITEM_ROWS + where + " order by s.subject_id desc, s.rank", args)
-    tasks = await repo.query(TASK_ROWS + where + " order by t.id desc, s.rank", args)
+    items = await repo.query(ITEM_ROWS + where + " order by s.subject_id desc, s.target_type desc, s.rank", args)
+    tasks = await repo.query(TASK_ROWS + where + " order by t.id desc, s.target_type, s.rank", args)
     since = now - RECENT_SECONDS
-    auto = await repo.query(AUTO_ROWS.format(p=where), (since, *args, since, *args))
+    auto = await repo.query(AUTO_ROWS + where + " order by s.updated_at desc, s.id desc", (since, *args))
     for r in (*items, *tasks, *auto):
         r["reasons"] = json.loads(r["reasons"])
+        r["by_reader"] = bool(r["by_reader"])
         if "sure" in r:
             r["sure"] = bool(r["sure"])
-    return {"items": items, "tasks": tasks, "auto": auto}
+    from . import reader
+
+    return {"items": items, "tasks": tasks, "auto": auto, "proposals": await reader.proposals(repo, project_key)}

@@ -4,7 +4,7 @@ import time
 from workers import WorkerEntrypoint, asgi
 
 from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, source_answers, task_fill, worktype
-from loopboard.app import build_app
+from loopboard.app import build_app, clef
 from loopboard.db import Repo
 
 app = build_app()
@@ -47,15 +47,6 @@ class FromGateway(WorkerEntrypoint):
 def clef_caller(env):
     """An async callable that sends a Clef body to Workers AI and returns the reply as Python data, or None
     when the AI pass is off (WORK_TYPE_AI is not `on`, or no `AI` binding)."""
-    binding = getattr(env, "AI", None)
-    if (getattr(env, "WORK_TYPE_AI", "") or "") != "on" or binding is None:
+    if (getattr(env, "WORK_TYPE_AI", "") or "") != "on":
         return None
-
-    async def call(body):
-        import js
-        from pyodide.ffi import to_js
-
-        res = await binding.run(worktype.MODEL_ID, to_js(body, dict_converter=js.Object.fromEntries))
-        return res.to_py() if hasattr(res, "to_py") else res
-
-    return call
+    return clef(getattr(env, "AI", None), worktype.MODEL_ID)

@@ -8,6 +8,7 @@ import json
 
 from . import kinds
 from .model import AUTO_DONE_WHEN
+from .source_text import DONE_WHEN_MAX, GOAL_MAX, _cut_words, same_words
 from .writes import source_task_text
 
 FIELDS = ("goal", "description", "done_when")
@@ -26,11 +27,15 @@ def _has(a: str, column: str) -> str:
 _HELPS = (f"({kinds.sql_is('l', 'request')} and {_has('l', 'body')} "
           f"or {kinds.sql_is('l', 'work', 'run')} and {_has('l', 'done_means')})")
 # Only the record it was made from does, so ingest writes that record's text and nothing else (ingest._follow_source_text).
-ALONE = ("(not exists (select 1 from items l where l.task_id = tasks.id and l.id != tasks.origin_item_id "
-         f"and {_HELPS}) or exists (select 1 from items o where o.id = tasks.origin_item_id and {kinds.sql_is('o', 'change')}))")
+# And the filing reader pointed at no words of it, which only `run` adds.
+ALONE = ("(not exists (select 1 from filing_reads r where r.subject_type = 'task' and r.subject_id = tasks.id "
+         "and (r.goal is not null or r.done_when is not null)) and (not exists (select 1 from items l where l.task_id = tasks.id and l.id != tasks.origin_item_id "
+         f"and {_HELPS}) or exists (select 1 from items o where o.id = tasks.origin_item_id and {kinds.sql_is('o', 'change')})))")
 
 SQL = ("select tasks.id as task, tasks.goal, tasks.description, tasks.done_when, tasks.origin_item_id as origin, "
-       "l.id, l.source, l.external_id, l.record_kind, l.url, l.body, l.done_means, l.issue_ref "
+       "l.id, l.source, l.external_id, l.record_kind, l.url, l.body, l.done_means, l.issue_ref, "
+       "(select r.goal from filing_reads r where r.subject_type = 'task' and r.subject_id = tasks.id) as goal_said, "
+       "(select r.done_when from filing_reads r where r.subject_type = 'task' and r.subject_id = tasks.id) as done_said "
        "from tasks join items l on l.task_id = tasks.id "
        f"where (l.id = tasks.origin_item_id or {_HELPS}) and tasks.merged_into is null and tasks.origin_item_id is not null "
        f"and (tasks.text_from_source = 1 or {AT_DEFAULTS})")
@@ -70,25 +75,40 @@ def compose(origin: dict, links: list[dict]) -> tuple[dict, dict]:
     return out, giver
 
 
-async def run(repo, *, actor: str, via: str, now: int, source: str | None = None, sent=()) -> int:
-    """Write what `compose` gives; the number of tasks changed. With `source`, for the tasks of the records `sent` in
+def addsame_words(new: dict, rows: list[dict]) -> dict:
+    """What the rules find no words for, in the source's own words as the filing reader pointed at them (reader.py), while a
+    record of the task still says so."""
+    text = same_words("\n".join(f"{r['body'] or ''}\n{r['done_means'] or ''}" for r in rows))
+    goal, done = (q if (q := rows[0][k]) and same_words(q) in text else None for k in ("goal_said", "done_said"))
+    if goal and not new["goal"]:
+        new = {**new, "goal": _cut_words(goal, GOAL_MAX), "text_from_source": 1}
+    if done and new["done_when"] == AUTO_DONE_WHEN:
+        new = {**new, "done_when": _cut_words(done, DONE_WHEN_MAX), "text_from_source": 1}
+    return new
+
+
+async def run(repo, *, actor: str, via: str, now: int, source: str | None = None, sent=(), tasks=None) -> int:
+    """Write what `compose` gives, and for these `tasks` (ids) only when given; the number of tasks changed. With `source`, for the tasks of the records `sent` in
     this request; without, for every task that may be open and still misses a part (the cron). One select, and one
     batch only when something changes."""
-    if source is None:
+    if tasks is not None:
+        sql, args = SQL + " and tasks.id in (select value from json_each(?))", (AUTO_DONE_WHEN, json.dumps(tasks))
+    elif source is None:
         from .reads import MAYBE_OPEN
 
         sql, args = SQL + GAPS + " and " + MAYBE_OPEN.replace("t.", "tasks."), (AUTO_DONE_WHEN, AUTO_DONE_WHEN)
     else:
         sql, args = SQL + SENT, (AUTO_DONE_WHEN, json.dumps(sorted(sent)), source)
-    tasks: dict[int, list] = {}
+    found: dict[int, list] = {}
     for r in await repo.query(sql + " order by l.id", args):
-        tasks.setdefault(r["task"], []).append(r)
+        found.setdefault(r["task"], []).append(r)
     stmts = []
-    for tid, rows in tasks.items():
+    for tid, rows in found.items():
         origin = next((r for r in rows if r["id"] == r["origin"]), None)
         if origin is None:
             continue
         new, giver = compose(origin, rows)
+        new = addsame_words(new, rows)
         if not new["text_from_source"] or all(new[k] == rows[0][k] for k in FIELDS):
             continue
         payload = {"from_source": f"{giver['source']}:{giver['external_id']}",

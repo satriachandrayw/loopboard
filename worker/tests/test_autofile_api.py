@@ -23,12 +23,12 @@ async def test_get_lists_suggestions(make_app, client_for):
         res = await c.get("/api/filing-suggestions", headers=r)
         assert res.status_code == 200
         body = res.json()
-        assert set(body) == {"items", "tasks", "auto"}
+        assert set(body) == {"items", "tasks", "auto", "proposals"}
         top = next(x for x in body["items"] if x["item_id"] == s["pr"] and x["rank"] == 1)
         assert (top["target_key"], top["sure"], top["project_key"]) == ("DEMO-12", True, "DEMO")
         assert [x["task_key"] for x in body["tasks"]] == ["DEMO-12"]
         res = await c.get("/api/filing-suggestions?project=NOPE", headers=r)
-        assert res.json() == {"items": [], "tasks": [], "auto": []}
+        assert res.json() == {"items": [], "tasks": [], "auto": [], "proposals": []}
 
 
 async def test_accept_dismiss_undo_routes(make_app, client_for):

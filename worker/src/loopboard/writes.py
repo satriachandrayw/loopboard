@@ -72,8 +72,8 @@ class Forbidden(Exception):
     pass
 
 
-def _ev(now, actor, stype, sid, kind, payload):
-    return (EVENT, (now, actor, stype, sid, kind, json.dumps(payload)))
+def _ev(now, actor, stype, sid, kind, payload, via="api"):
+    return (EVENT.replace("'api'", "?"), (now, actor, via, stype, sid, kind, json.dumps(payload)))
 
 
 def filed_away_stmt(stype, sid, ttype, tid, *, actor, now) -> tuple:
@@ -645,6 +645,10 @@ async def _confirm_linked_done(repo, task, *, actor, now) -> dict:
     return await _task(repo, task["key"])
 
 
+_MERGED_ITEMS = ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+                 "select ?, ?, ?, 'item', id, 'item.linked', ? from items where task_id = ?")
+
+
 async def merge_tasks(repo, *, key, into, actor, now) -> dict:
     a, b = await _task(repo, key), await _task(repo, into)
     if a["id"] == b["id"]:
@@ -653,6 +657,14 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
         raise ValidationError("tasks can only be merged within one project")
     if "canceled" in (a["status"], b["status"]):
         raise ValidationError("cannot merge from or into a canceled task")
+    await repo.batch(merge_stmts(a, b, actor=actor, via="api", now=now))
+    await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
+    return await _task(repo, into)
+
+
+def merge_stmts(a, b, *, actor, via, now, extra=None) -> list:
+    """Everything on task `a` goes to `b`, and `a` is canceled as merged into it."""
+    extra = extra or {}
     refs = json.loads(b["refs"] or "[]")
     for r in [a["key"], *json.loads(a["refs"] or "[]")]:
         if r not in refs and r != b["key"]:
@@ -660,22 +672,40 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
     if len(refs) > 10:
         raise ValidationError("merged refs would exceed 10; trim the survivor's refs first")
     filing = "epic" if b["epic_id"] else "standalone"
-    await repo.batch([
-        ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
-         "select ?, ?, 'api', 'item', id, 'item.linked', ? from items where task_id = ?",
-         (now, actor, json.dumps({"task_key": b["key"], "from_task_key": a["key"], "merge": True}), a["id"])),
+    return [
+        (_MERGED_ITEMS, (now, actor, via, json.dumps({"task_key": b["key"], "from_task_key": a["key"], "merge": True, **extra}), a["id"])),
         ("update items set task_id = ?, epic_id = ?, project_id = ?, filing = ?, updated_at = ? where task_id = ?",
          (b["id"], b["epic_id"], b["project_id"], filing, now, a["id"])),
         ("update tasks set refs = ?, updated_at = ? where id = ?", (json.dumps(refs), now, b["id"])),
         ("update tasks set status = 'canceled', merged_into = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (b["id"], now, now, a["id"])),
-        _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"]}),
+        _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"], **extra}, via),
         _ev(now, actor, "task", b["id"], "task.updated",
-            {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}),
+            {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}, via),
+        *_edited_epic(a["epic_id"], now), *_edited_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
+    ]
+
+
+async def unmerge_tasks(repo, a, into_id, *, items, status, actor, now) -> None:
+    """Undo a merge the filing reader made: `a` is open again with the records it had, those that are still where the merge
+    put them."""
+    b = await _one(repo, "select * from tasks where id = ?", (into_id,), "task not found")
+    refs = [r for r in json.loads(b["refs"] or "[]") if r != a["key"]]
+    filing = "epic" if a["epic_id"] else "standalone"
+    here = "task_id = ? and id in (select value from json_each(?))"
+    where = (into_id, json.dumps(items))
+    await repo.batch([
+        (_MERGED_ITEMS.partition(" where ")[0] + f" where {here}",
+         (now, actor, "api", json.dumps({"task_key": a["key"], "from_task_key": b["key"], "undo": True}), *where)),
+        ("update tasks set status = ?, merged_into = null, updated_at = ? where id = ? and merged_into = ?", (status, now, a["id"], into_id)),
+        (f"update items set task_id = ?, epic_id = ?, project_id = ?, filing = ?, updated_at = ? where {here}",
+         (a["id"], a["epic_id"], a["project_id"], filing, now, *where)),
+        ("update tasks set refs = ?, updated_at = ? where id = ?", (json.dumps(refs), now, into_id)),
+        _ev(now, actor, "task", a["id"], "task.status_changed", {"from": "canceled", "to": status, "reason": f"Not the same work as {b['key']}"}),
+        _ev(now, actor, "task", into_id, "task.updated", {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}}),
         *_edited_epic(a["epic_id"], now), *_edited_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
     ])
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
-    return await _task(repo, into)
 
 
 async def link_item(repo, *, item_id, task_key, actor, now) -> dict:

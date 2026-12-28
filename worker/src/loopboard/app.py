@@ -34,7 +34,7 @@ class ApiHeaders:
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
               nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None,
-              paperclip_answers=None, gateway=None) -> FastAPI:
+              paperclip_answers=None, gateway=None, reader=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -54,6 +54,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.paperclip_notes = paperclip_notes
     app.state.paperclip_answers = paperclip_answers
     app.state.gateway = gateway
+    app.state.reader = reader
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -110,6 +111,34 @@ def get_repo(request: Request) -> Repo:
 
 def get_now(request: Request) -> int:
     return int(request.app.state.clock())
+
+
+def get_reader(request: Request):
+    """(mode, Clef) of the filing reader (docs/design-filing-reader.md): off unless FILING_READER is `suggest` or `auto`. Clef
+    is an async callable, or None with no `AI` binding: then no answer is taken."""
+    from loopboard.reader import CLEF_ID
+
+    override = getattr(request.app.state, "reader", None)
+    if override is not None:
+        return override
+    env = request.scope.get("env")
+    mode = str(getattr(env, "FILING_READER", "") or "").strip().lower()
+    return mode or "off", clef(getattr(env, "AI", None), CLEF_ID)
+
+
+def clef(binding, model: str):
+    """An async callable that sends a Clef body to Workers AI and returns the reply as Python data; None with no binding."""
+    if binding is None:
+        return None
+
+    async def call(body):
+        import js
+        from pyodide.ffi import to_js
+
+        res = await binding.run(model, to_js(body, dict_converter=js.Object.fromEntries))
+        return res.to_py() if hasattr(res, "to_py") else res
+
+    return call
 
 
 def get_access(request: Request):

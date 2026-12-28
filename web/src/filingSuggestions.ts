@@ -5,13 +5,14 @@ import type { FilingSuggestions } from './types'
 
 // Data and actions of the auto-filing UI (docs/design-auto-filing.md), shared by Inbox › Unfiled.
 
-const EMPTY: FilingSuggestions = { items: [], tasks: [], auto: [] }
+const EMPTY: FilingSuggestions = { items: [], tasks: [], auto: [], proposals: [] }
 function clean(body: unknown): FilingSuggestions {
   const b = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Partial<FilingSuggestions>
   return {
     items: Array.isArray(b.items) ? b.items : [],
     tasks: Array.isArray(b.tasks) ? b.tasks : [],
     auto: Array.isArray(b.auto) ? b.auto : [],
+    proposals: Array.isArray(b.proposals) ? b.proposals : [],
   }
 }
 
@@ -31,14 +32,14 @@ export function useFilingSuggestions(path: string, onAuth: () => void) {
   return { data, setData, load }
 }
 
-export type Act = (id: number, action: 'accept' | 'dismiss' | 'undo') => Promise<boolean>
+export type Act = (id: number, action: 'accept' | 'dismiss' | 'undo', what?: 'suggestions' | 'proposals') => Promise<boolean>
 
 // One POST; a refusal is reported through onError with the API's own words.
 export function useAct(onAuth: () => void, onError: (msg: string | null) => void): Act {
-  return useCallback(async (id, action) => {
+  return useCallback(async (id, action, what = 'suggestions') => {
     onError(null)
     try {
-      await apiPost(`/api/filing-suggestions/${id}/${action}`)
+      await apiPost(`/api/filing-${what}/${id}/${action}`)
       announceChange()
       return true
     } catch (e) {

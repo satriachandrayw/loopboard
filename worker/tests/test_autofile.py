@@ -270,6 +270,6 @@ async def test_read_lists_open_suggestions_and_recent_autos(repo):
     rows = [r for r in out["items"] if r["item_id"] == other]
     assert rows and rows[0]["target_key"] == "DEMO-12" and rows[0]["target_epic_key"] == "DEMO-E1"
     assert (await autofile.suggestions(repo, now=NOW + 900, project_key="OTHER")) == {
-        "items": [], "tasks": [], "auto": []}
+        "items": [], "tasks": [], "auto": [], "proposals": []}
     # older than 14 days: no longer listed as recent
     assert (await autofile.suggestions(repo, now=NOW + 15 * 86400))["auto"] == []

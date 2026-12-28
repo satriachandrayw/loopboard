@@ -124,3 +124,67 @@ it('test_no_suggestions_reads_cleanly', async () => {
   expect(screen.queryByRole('region', { name: 'Filed automatically' })).toBeNull()
   expect(screen.queryByRole('region', { name: 'Tasks without an epic' })).toBeNull()
 })
+
+// The filing reader's kinds (docs/design-filing-reader.md).
+const read = (id: number, type: string, key: string, title: string, rank = 1) => ({
+  id, task_key: 'DEMO-30', task_summary: 'Basket hides the size', project_key: 'DEMO', target_type: type, by_reader: true,
+  target_key: key, target_title: title, score: 0.6, rank, sure: false, reasons: ['It is about the basket.', 'the readers do not agree'],
+})
+const only = (extra: object) => routes({ '/api/unfiled': [], '/api/filing-suggestions': { items: [], tasks: [], auto: [], proposals: [], ...extra } })
+
+it('test_the_best_two_epics_are_one_tap_each', async () => {
+  const f = stubApi({ ...only({ tasks: [read(1, 'epic', 'DEMO-E1', 'Basket'), read(2, 'epic', 'DEMO-E2', 'Search', 2)] }),
+    'POST /api/filing-suggestions/2/accept': { id: 2, state: 'accepted' } })
+  render(<Unfiled />)
+  const sec = await screen.findByRole('region', { name: 'Tasks without an epic' })
+  expect(within(sec).getByText(/It is about the basket/)).toBeTruthy()
+  expect(within(sec).getByRole('button', { name: 'File to DEMO-E1' })).toBeTruthy()
+  await userEvent.click(within(sec).getByRole('button', { name: 'File to DEMO-E2' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Tasks without an epic' })).toBeNull())
+  expect(posts(f).map((p) => p.url)).toEqual(['/api/filing-suggestions/2/accept'])
+})
+
+it('test_neither_dismisses_both', async () => {
+  const f = stubApi({ ...only({ tasks: [read(1, 'epic', 'DEMO-E1', 'Basket'), read(2, 'epic', 'DEMO-E2', 'Search', 2)] }),
+    'POST /api/filing-suggestions/1/dismiss': { id: 1 }, 'POST /api/filing-suggestions/2/dismiss': { id: 2 } })
+  render(<Unfiled />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Neither' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Tasks without an epic' })).toBeNull())
+  expect(posts(f).map((p) => p.url)).toEqual(['/api/filing-suggestions/1/dismiss', '/api/filing-suggestions/2/dismiss'])
+})
+
+it('test_each_kind_says_what_the_tap_does', async () => {
+  stubApi(only({ tasks: [read(1, 'task', 'DEMO-9', 'Sizes in the basket'), read(2, 'note', 'designs/Basket - Design.md', 'Basket - Design'),
+    read(3, 'project', 'SITE', 'Site')] }))
+  render(<Unfiled />)
+  expect(await screen.findByRole('button', { name: 'Merge into DEMO-9' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Link the note' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Move to SITE' })).toBeTruthy()
+})
+
+it('test_a_filing_of_each_kind_is_named_and_can_be_undone', async () => {
+  const auto = (id: number, subject: string, type: string, key: string, title: string) => ({ id, subject_type: subject, target_type: type, by_reader: true,
+    score: 0.9, reasons: ['x'], filed_at: ago(1), item_id: null, title: 'Basket hides the size', url: null, task_key: 'DEMO-30', project_key: 'DEMO',
+    target_key: key, target_title: title })
+  const f = stubApi({ ...only({ auto: [auto(1, 'task', 'task', 'DEMO-9', 'Sizes'), auto(2, 'task', 'note', 'designs/B.md', 'Basket - Design'),
+    auto(3, 'item', 'epic', 'DEMO-E1', 'Basket')] }), 'POST /api/filing-suggestions/2/undo': { id: 2, state: 'undone' } })
+  render(<Unfiled />)
+  const sec = await screen.findByRole('region', { name: 'Filed automatically' })
+  for (const words of ['Merged into', 'Linked the design note', 'New task in epic']) expect(within(sec).getByText(words)).toBeTruthy()
+  await userEvent.click(within(within(sec).getByText('Basket - Design').closest('li')!).getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(within(sec).queryByText('Basket - Design')).toBeNull())
+  expect(posts(f).map((p) => p.url)).toEqual(['/api/filing-suggestions/2/undo'])
+})
+
+it('test_a_new_epic_waits_for_the_owner', async () => {
+  const p = { id: 4, project_key: 'MUSEUM', project_name: 'Museum', new_project: true, title: 'First rooms', goal: 'Visitors see old shoes.',
+    why: 'All are rooms.', members: [{ key: 'DEMO-5', summary: 'Room 1' }, { key: 'DEMO-6', summary: 'Room 2' }, { key: 'DEMO-7', summary: 'Room 3' }] }
+  const f = stubApi({ ...only({ proposals: [p] }), 'POST /api/filing-proposals/4/dismiss': { id: 4, state: 'dismissed' } })
+  render(<Unfiled />)
+  const sec = await screen.findByRole('region', { name: 'New epics to decide' })
+  expect(within(sec).getByText('Also makes the project Museum (MUSEUM).')).toBeTruthy()
+  expect(within(sec).getByRole('button', { name: 'Make the epic with 3 tasks' })).toBeTruthy()
+  await userEvent.click(within(sec).getByRole('button', { name: 'No epic' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'New epics to decide' })).toBeNull())
+  expect(posts(f).map((x) => x.url)).toEqual(['/api/filing-proposals/4/dismiss'])
+})

@@ -94,6 +94,11 @@ def _clean(text: str | None) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+def same_words(text: str) -> str:
+    """The text without case, spacing and markup, to see whether another one holds the same words."""
+    return " ".join(re.sub(r"[*_`#>\[\]|]+", " ", text).split()).casefold()
+
+
 def epics_said(body: str | None) -> set[str]:
     """The epic keys the text's `Epic:` lines name, and "none" for a line that says the work fits no epic."""
     said = (v.upper() for v in _EPIC_LINE.findall(_clean(body)))

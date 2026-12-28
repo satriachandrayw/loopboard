@@ -1,11 +1,12 @@
 """Filing suggestions and auto-filings (docs/design-auto-filing.md)."""
 import json
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
-from loopboard import autofile
-from loopboard.app import get_now, get_repo
+from loopboard import autofile, reader
+from loopboard.app import get_now, get_reader, get_repo
 from loopboard.auth import Principal, require
+from loopboard.model import ProposalsIn, ReadingIn
 from loopboard.routes.writes import _json_only, _run
 
 router = APIRouter()
@@ -45,3 +46,33 @@ async def dismiss(suggestion_id: int, request: Request, p: Principal = require("
 async def undo(suggestion_id: int, request: Request, p: Principal = require("write"), repo=Depends(get_repo),
                now: int = Depends(get_now)):
     return await _act("undo", suggestion_id, request, p, repo, now)
+
+
+@router.get("/api/filing-reader")
+async def reader_work(limit: int = Query(default=20, ge=1, le=reader.BATCH), p: Principal = require("read"), repo=Depends(get_repo),
+                      now: int = Depends(get_now), how=Depends(get_reader)):
+    return await reader.work(repo, now=now, mode=how[0], limit=limit)
+
+
+@router.post("/api/filing-reader")
+async def reader_answers(body: ReadingIn, p: Principal = require("write"), repo=Depends(get_repo), now: int = Depends(get_now),
+                         how=Depends(get_reader)):
+    return await _run(reader.take(repo, body.answers, ai=how[1], now=now, mode=how[0]))
+
+
+@router.post("/api/filing-reader/proposals")
+async def reader_proposals(body: ProposalsIn, p: Principal = require("write"), repo=Depends(get_repo), now: int = Depends(get_now),
+                           how=Depends(get_reader)):
+    return await _run(reader.propose(repo, body.groups, now=now, mode=how[0]))
+
+
+@router.post("/api/filing-proposals/{proposal_id}/accept")
+async def accept_proposal(proposal_id: int, request: Request, p: Principal = require("write"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    _json_only(request)
+    return await _run(reader.decide(repo, proposal_id=proposal_id, yes=True, actor=p.name, now=now))
+
+
+@router.post("/api/filing-proposals/{proposal_id}/dismiss")
+async def dismiss_proposal(proposal_id: int, request: Request, p: Principal = require("write"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    _json_only(request)
+    return await _run(reader.decide(repo, proposal_id=proposal_id, yes=False, actor=p.name, now=now))

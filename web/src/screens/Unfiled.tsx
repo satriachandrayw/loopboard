@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import { FormatChip } from '../components/ChangeType'
 import DecisionFile from '../components/DecisionFile'
-import { AutoFilings, ItemSuggestionLine, TasksWithoutEpic } from '../components/FilingSuggestions'
+import { AutoFilings, EpicProposals, ItemSuggestionLine, TaskSuggestions } from '../components/FilingSuggestions'
 import { useAct, useFilingSuggestions } from '../filingSuggestions'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
@@ -258,7 +258,10 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
             </li>
           ))}
         </ul>
-        <TasksWithoutEpic rows={sugg.data.tasks} busy={busy} act={act} onGone={dropSuggestions} />
+        <EpicProposals rows={sugg.data.proposals} busy={busy} act={act}
+          onGone={(id, made) => (made ? void sugg.load()
+            : sugg.setData((d) => ({ ...d, proposals: d.proposals.filter((p) => p.id !== id) })))} />
+        <TaskSuggestions rows={sugg.data.tasks} busy={busy} act={act} onGone={dropSuggestions} />
         <AutoFilings rows={sugg.data.auto} busy={busy} act={act}
           onGone={(id) => sugg.setData((d) => ({ ...d, auto: d.auto.filter((a) => a.id !== id) }))} />
         {decisionTotal > 0 && (
