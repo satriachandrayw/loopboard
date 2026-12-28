@@ -194,8 +194,9 @@ async def test_when_the_readers_differ_only_an_epic_is_still_offered(repo):
     assert await snapshot(repo) == before
 
 
-def test_two_tasks_are_never_made_one_without_a_person():
-    assert REAL["same"] is None and all(REAL[k] for k in ("epic", "task", "change", "note", "project"))
+def test_only_what_was_right_often_enough_files_by_itself():
+    """Measured (docs/design-filing-reader.md). A lower cut, or one for the others, needs a new measurement first."""
+    assert REAL == {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90}
 
 
 async def test_a_second_run_changes_nothing(repo):

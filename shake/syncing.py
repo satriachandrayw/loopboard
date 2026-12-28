@@ -287,10 +287,10 @@ def look(b: stage.Stage) -> dict:
                                                             "task": name[i["task"]], "lines": lines.get(i["id"], [])} for i in live}, "tasks": tasks,
             "auto": {f"{r['source']} {r['external_id']}" for r in b.rows("select i.source, i.external_id from events e join items i on i.id = e.subject_id "
                                                                           "where e.subject_type = 'item' and e.actor = 'auto-file'")},
-            # Records the filing reader placed, and those on a task it placed.
+            # Records the filing reader placed, and those on the same task, which follow it.
             "read": {f"{r['source']} {r['external_id']}" for r in b.rows(
-                "select i.source, i.external_id from filing_suggestions s join items i on (s.subject_type = 'item' and i.id = s.subject_id) or "
-                "(s.subject_type = 'task' and i.task_id = s.subject_id) where s.by_reader = 1 and s.state in ('auto', 'undone', 'moved')")}
+                "select i.source, i.external_id from filing_suggestions s left join items p on s.subject_type = 'item' and p.id = s.subject_id "
+                "join items i on i.id = p.id or i.task_id = p.task_id or (s.subject_type = 'task' and i.task_id = s.subject_id) where s.by_reader = 1 and s.state in ('auto', 'undone', 'moved')")}
             | {r["key"] for r in b.rows("select t.key from filing_suggestions s join tasks t on t.id = s.subject_id where s.subject_type = 'task' "
                                         "and s.by_reader = 1 and s.state in ('auto', 'undone', 'moved')")},
             "arrived": {f"{i['source']} {i['external_id']}": i["created_at"] for i in live}}

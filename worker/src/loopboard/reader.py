@@ -22,9 +22,9 @@ from .redact import redact
 from .source_text import same_words
 
 # Per question: how sure the first model must be, with Clef naming the same target, before anything is filed. None: that
-# answer only suggests. Measured on live tasks whose answer is known (docs/design-filing-reader.md, What was measured).
+# answer only suggests, for it was wrong in more than 1 of 20. Measured on live tasks whose answer is known (docs/design-filing-reader.md, What was measured).
 # `task` is an unfiled record that joins a task, `change` a pull request that does, `same` a task that would go into another.
-SURE = {"epic": 70, "task": 70, "change": 70, "same": None, "note": 90, "project": 90}
+SURE = {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90}
 MODES = ("suggest", "auto")
 # What is worth a tap when it is not filed. Two epics are always offered; anything else needs both models and this much.
 SUGGEST = {"epic": 0, "task": 60, "change": 60, "same": 80, "note": 60, "project": 80}

@@ -27,6 +27,7 @@ BASE = f"http://localhost:{PORT}"
 START = 1_796_000_000  # the case's clock at its first step
 # The local Worker runs from a copy whose entry file takes the time from the test (a header); nothing else differs.
 ENTRY = """NOW, DOWN = [0], [False]
+reader.SURE.update(ALL_SURE)
 
 
 async def _second(body):
@@ -60,6 +61,8 @@ def second_reader(body):
                                    for q, v in body["questions"].items()}}}
 '''
 exec(SECOND)
+# More than it files by itself today: whatever it may file one day has to end well too.
+ALL_SURE = {"epic": 70, "task": 70, "change": 70}
 AGENTS = {"builder": "hermes", "carrier": "paperclip"}
 TOKENS = {"ui": ("read,write,human", None), "reader": ("read,write", None), "orca": ("ingest", "orca"), "github": ("ingest", "github"),
           "github-issues": ("ingest", "github-issues"), "kanban": ("ingest", "kanban"), "paperclip": ("ingest", "paperclip"),
@@ -119,8 +122,10 @@ class InProcess(Stage):
 
     def __init__(self):
         super().__init__()
+        from loopboard import reader
         from loopboard.app import build_app
         from loopboard.db import Repo
+        reader.SURE.update(ALL_SURE)
         fake = _module("shake_fake_d1", ROOT / "worker" / "tests" / "fakes" / "d1.py")
         self.db = fake.FakeD1()
         self.db.apply_migrations()
@@ -200,7 +205,7 @@ class LocalWorker(Stage):
             entry = (here / "src" / "main.py").read_text()
             if entry.count("app = build_app()\n") != 1:
                 raise SystemExit("the Worker's entry file has changed: see ENTRY in shake/stage.py")
-            (here / "src" / "main.py").write_text(entry.replace("app = build_app()\n", SECOND + "\n\n" + ENTRY).replace("time.time()", "NOW[0]"))
+            (here / "src" / "main.py").write_text(entry.replace("app = build_app()\n", SECOND + f"\n\nfrom loopboard import reader  # noqa: E402\nALL_SURE = {ALL_SURE}\n" + ENTRY).replace("time.time()", "NOW[0]"))
             r = subprocess.run(["npx", "--yes", "wrangler", "d1", "migrations", "apply", "loopboard", "--local", "--persist-to", str(self.dir / "d1")],
                                cwd=here, env=env, capture_output=True, text=True, timeout=600)
             if r.returncode:

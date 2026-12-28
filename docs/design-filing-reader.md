@@ -20,16 +20,16 @@ The board decides everything. The command holds no rule about filing, and sends 
 
 | Question | Filed from | Below that |
 |---|---|---|
-| Epic, for a task with none or an unfiled record | both agree, Claude 70 sure | the best two, one tap each |
-| An unfiled record is a task that exists | both agree, 70 | suggested from 60 |
-| A pull request belongs to a task | both agree, 70 | suggested from 60 |
+| Epic, for a task with none or an unfiled record | both agree, Claude 85 sure | the best two, one tap each |
+| An unfiled record is a task that exists | not by itself | suggested from 60 |
+| A pull request belongs to a task | not by itself | suggested from 60 |
 | Design note | both agree, 90 | suggested from 60 |
 | Project, for a record that has none | both agree, 90 | suggested from 80 |
 | Project, for a task that has one | never: its key would change | suggested from 80 |
 | Two tasks are the same work | never: a merge closes one | suggested from 80 |
 | Fits no epic | never | the nearest epic, next to **Fits no epic** |
 
-The numbers are `SURE` and `SUGGEST` in `worker/src/loopboard/reader.py`. An unfiled record that is new work in an epic gets a task there.
+A question files by itself only when at most 1 of 20 filings was wrong ([below](#what-was-measured)). The numbers are `SURE` and `SUGGEST` in `worker/src/loopboard/reader.py`. An unfiled record that is new work in an epic gets a task there.
 
 ## What is read
 
@@ -82,4 +82,22 @@ project or a note, `by_reader` marks the reader's rows, and `detail` holds what 
 
 ## What was measured
 
-@@MEASURED@@
+Live copy, 28 Dec 2026. The known answer was hidden: epic, keys, `Epic:` lines and links taken out, and the shortlist as it was when the
+record arrived. "Right" is the answer the board has. Set 1 chose the first cuts, set 2 (the last 14 days) showed that some were too low, and set 3 (tasks no
+run had used, 14 to 45 days old) checked the new epic cut.
+
+| Question, both models agree | Cut | Set 1 | Set 2 | Set 3 | Files by itself |
+|---|---|---|---|---|---|
+| Epic | 70 | 119 of 120 | 64 of 69 | 118 of 124 | no |
+| Epic | 85 | 94 of 95 | 52 of 53 | 99 of 102 | yes |
+| Task that exists, for a record that tells it again | 70 | 72 of 72 | 100 of 103 | 19 of 19 | no: see below |
+| Pull request | 70 | 49 of 50 | 73 of 81 | | no |
+| Project | 90 | 235 of 235 | 173 of 174 | 221 of 222 | yes |
+| Note named in the text, name taken out | 90 | 7 of 7 | | | yes |
+
+- **Task that exists.** Of the tasks that stand on their own, it also called 8 of 158, 4 of 82 and 13 of 213 the same as another one. Most
+  read as real twins, but the board does not say so. Counted as wrong they are more than 1 in 20, so it only suggests.
+- **Pull requests.** Several of the 8 misses named a twin of the task on the board.
+- **Notes.** Few records name their note, so the links at 90 were also read by hand: none pointed at a note about something else.
+- **Fits no epic.** Only 11 records in set 2 are marked so. None was filed, which is too few to rely on. An older test had 37, and most of its mistakes there.
+- The epics were right among the first two in 106 of 114 (set 2) and 217 of 228 (set 3), which is why two are offered.

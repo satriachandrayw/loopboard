@@ -120,3 +120,17 @@ def test_replay_says_whether_a_saved_case_fails(board, tmp_path, capsys):
     path.write_text(json.dumps([{"seed": "sync:1", "steps": CALM, "sign": "sync lines.missing orca"}]))
     assert shake.main(["replay", str(path), "--in-process"]) == 0
     assert "0 of 1 fail twice" in capsys.readouterr().out
+
+
+def test_a_record_follows_the_one_the_reader_placed_and_a_key_still_wins(board):
+    steps = [{"do": "pr_new", "ref": "acme/app#12", "title": "Oak", "branch": "wt/t_00000001"},
+             {"do": "card_new", "n": 1, "title": "Birch", "body": "Falcon jasmine pebble.", "status": "ready"},
+             {"do": "sync", "which": "kanban"}, {"do": "read", "fault": "lost"}]
+    assert syncing.run(board, steps)[0] == []
+
+    def f(check, where):
+        return {"check": check, "where": where, "shows": None, "should": None}
+    facts = {"arrived": {}, "closed": {}, "auto": set(), "issues": {}, "read": {"orca helper#1"}}
+    faults, why = known.split([f("filing.wrong_epic", "orca helper#1"), f("filing.wrong_epic", "orca helper#12"), f("filing.not_by_key", "orca helper#1"),
+                               f("pair.split", "orca helper#1 and its issue"), f("record.status", "orca helper#1")], [], facts)
+    assert why == {"the filing reader": 1} and len(faults) == 4
