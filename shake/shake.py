@@ -34,7 +34,16 @@ def sign(kind: str, f: dict) -> str:
 
 def shape(steps: list[dict]) -> tuple:
     """The shortened case without its names: the same shape is the same fault."""
-    return tuple(sorted({(s["do"], *(k for k, v in s.items() if k in PLAIN and v != PLAIN[k]), s.get("fault"), s.get("how")) for s in steps}, key=str))
+    return tuple(sorted({(s["do"], *(k for k, v in s.items() if k in PLAIN and v != PLAIN[k]), s.get("fault"), s.get("how") if s["do"] == "agent" else None) for s in steps}, key=str))
+
+
+def broken(steps) -> bool:
+    """Holds half of a character pair, which no UTF-8 text can hold."""
+    return "\\ud800" in json.dumps(steps)
+
+
+def mended(steps) -> list[dict]:
+    return json.loads(json.dumps(steps).replace("\\ud800", "?"))
 
 
 def signs(b, kind, steps) -> dict[str, dict]:
@@ -71,10 +80,14 @@ def hunt(args) -> dict:
             if sg not in again:
                 stats["unsteady"] += 1
                 continue
-            if sum(k.startswith(sg + "|") for k in kept) >= PER_SIGN or seen[sg] > 12:
+            if sum(k.startswith(sg + "|") for k in kept) >= PER_SIGN or seen[sg] > 40:
                 continue
-            short = shorten(steps, lambda s: sg in signs(b, kind, s), most=120)
-            key = f"{sg}|{shape(short)}"
+            case = steps
+            if f"{sg}|broken" in kept and broken(case):  # is there anything else under the fault that is known by now?
+                if sg not in signs(b, kind, case := mended(case)):
+                    continue
+            short = shorten(case, lambda s: sg in signs(b, kind, s), most=120)
+            key = f"{sg}|{'broken' if broken(short) and sg not in signs(b, kind, mended(short)) else shape(short)}"
             if key not in kept:
                 kept[key] = {"sign": sg, "seed": f"{kind}:{seed}", "steps": short, **signs(b, kind, short)[sg]}
                 print(f"  {time.time() - start:5.0f}s  {sg}  seed {kind}:{seed}  {len(steps)} steps cut to {len(short)}", flush=True)

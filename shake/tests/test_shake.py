@@ -58,10 +58,16 @@ def test_what_the_board_shows_wrong_is_found(board):
     assert {f["check"] for f in syncing.judge(CALM, {**got, "items": {}}, w)} == {"record.missing"}
 
 
+def test_a_task_left_without_work_is_found(board):
+    steps = [{"do": "orca_new", "n": 1, "title": "[SITE-E1] Amber work", "status": "in_progress"},
+             {"do": "file", "source": "orca", "n": 1, "how": "task", "to": "DEMO-1"}]
+    assert [f["check"] for f in syncing.run(board, steps)[0]] == ["task.empty"]
+
+
 def test_only_filing_may_depend_on_who_came_first():
     def f(check):
         return {"check": check, "where": "orca helper#1", "shows": 1, "should": 2}
-    facts = {"arrived": {}, "pairs": {}, "closed": {}}
+    facts = {"arrived": {}, "pairs": {}, "closed": {}, "auto": set(), "issues": {}}
     faults, why = known.split([f("order.item.task"), f("order.item.title"), f("state.item.task")], [], facts)
     assert [x["check"] for x in faults] == ["order.item.title", "state.item.task"] and why == {"first come": 1}
     assert all(reason for _, _, reason in known.KNOWN)

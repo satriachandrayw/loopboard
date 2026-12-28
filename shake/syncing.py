@@ -16,10 +16,16 @@ from world import CARD_STATUS, ORCA_STATUS, SYNCS, World, card_id, refs_of
 EPICS = {"DEMO-E1": "Lanterns", "DEMO-E2": "Orchards", "DEMO-E3": "Dropped", "SITE-E1": "Harbours"}
 TASKS = {"DEMO-1": "DEMO-E1", "DEMO-2": "DEMO-E2", "DEMO-3": None, "SITE-1": "SITE-E1"}
 KEY = re.compile(r"(?<![A-Za-z0-9_-])(?:DEMO|SITE)-E?\d+(?![A-Za-z0-9_-])")
-WORDS = ("amber", "basket", "copper", "drizzle", "ember", "fennel", "gravel", "hazel", "indigo", "juniper", "kettle", "lichen")
+# Many, for the board files work with alike titles together (known.py).
+WORDS = tuple("""amber basket copper drizzle ember fennel gravel hazel indigo juniper kettle lichen marble nettle orchid pepper quartz raven
+saffron thistle umber velvet walnut yarrow zephyr anchor bramble candle dahlia easel falcon garnet harbour ivory jasmine kelp lantern mango
+nutmeg olive parsley quilt ribbon sparrow timber urchin violin willow acorn beacon cobalt dune elder flint ginger heron inkwell jigsaw kite
+lagoon meadow needle opal plum quill ripple sable tulip vessel wicker badger clover domino engine ferry goblet hammock island jacket ladle
+magnet noodle otter pebble rocket saddle tunnel vapour whistle bishop cactus dagger emerald fossil glacier helmet""".split())
 STRANGE = ("", "   ", "\u0000", "a\u0000b", "\ud800", "\U0001f600" * 80, "\u202eabc\u202c", "x" * 5000, "<b>bold</b> & \"quotes\" 'single'",
            "line one\n\nline two", "\r\n", "'; drop table items; --", "0", "null", "\u00a0", "D-12 and D-13", "a\u2028b", "[DEMO-1]", "[DEMO-1", "# Epic: DEMO-E1",
            "[] ", "Epic:", "-", "%s {0} \\n")
+EMPTY = "task with no record"
 FAULTS = ("down", "cut", "error", "lost", "unheard", "killed")
 QUIET_STEPS = ("sync", "late", "cron", "wait")
 WAIT = 50 * 60  # past the 45 minutes an Orca item waits for the issue it links
@@ -261,7 +267,7 @@ def look(b: stage.Stage) -> dict:
         lines.setdefault(r["item_id"], []).append([r["ref"], r["text"]])
     tasks = {}
     for t in b.rows("select t.*, e.key as epic from tasks t left join epics e on e.id = t.epic_id where merged_into is null"):
-        tasks[name.get(t["key"], t["key"] if t["key"] in TASKS else "task with no record")] = {
+        tasks[name.get(t["key"], t["key"] if t["key"] in TASKS else EMPTY)] = {
             k: t[k] for k in ("goal", "description", "done_when", "epic", "waiting_on", "status")}
     columns = {}
     for p in ("DEMO", "SITE"):
@@ -269,10 +275,12 @@ def look(b: stage.Stage) -> dict:
             for col, rows in lane["tasks"].items():
                 columns |= {t["key"]: col for t in rows}
     for key, col in columns.items():
-        if (called := name.get(key, key)) in tasks:
-            tasks[called]["column"] = col
+        if (called := name.get(key, key if key in TASKS else EMPTY)) in tasks and tasks[called].get("column") in (None, "done", "canceled"):
+            tasks[called]["column"] = col  # of several empty ones, one that is still open
     return {"items": {f"{i['source']} {i['external_id']}": {**{k: i[k] for k in FIELDS}, "filing": i["filing"], "project": i["project"], "epic": i["epic"],
                                                             "task": name[i["task"]], "lines": lines.get(i["id"], [])} for i in live}, "tasks": tasks,
+            "auto": {f"{r['source']} {r['external_id']}" for r in b.rows("select i.source, i.external_id from events e join items i on i.id = e.subject_id "
+                                                                          "where e.subject_type = 'item' and e.actor = 'auto-file'")},
             "arrived": {f"{i['source']} {i['external_id']}": i["created_at"] for i in live}}
 
 
@@ -362,6 +370,8 @@ def pairs(steps: list[dict], ties: dict) -> dict[int, str]:
             links.setdefault(s["n"], []).extend([s["do"], *(ref for kind, ref in s.get("links", ()) if kind == "issue")])
     count = Counter(r for v in links.values() for r in set(v))
     odd = {s["n"] for s in steps if s["do"] == "file"}
+    # A key of its own goes before the issue it links (docs/api.md, the order of linking).
+    odd |= {s["n"] for s in steps if s["do"].startswith("orca") and KEY.search(json.dumps([s.get("title"), s.get("description"), s.get("links")]))}
     return {n: v[1] for n, v in links.items() if len(v) == 2 and v[0] == "orca_new" and count[v[1]] == 1 and not odd & {n, v[1]}
             and len(ties[f"orca {n}"]) <= 1}
 
@@ -372,8 +382,15 @@ def judge(steps, got: dict, w: World) -> list[dict]:
     for me in sorted(items.keys() - src.keys()):
         out.append(fault("record.extra", me, items[me]["status_category"], "no such record"))
     ties = related(steps, w)
+    refused = {}
+    for which, _, code, said in w.runs[w.quiet:]:
+        if (code != 0 or '"skipped"' in said) and which.partition(":")[0] not in refused:
+            refused[which.partition(":")[0]] = fault("sync.refused", which, said, "a run that goes well")
+    out += refused.values()
     for me, t in src.items():
         i = items.get(me)
+        if me.partition(" ")[0] in refused:
+            continue  # what is missing after that comes from it
         if i is None:
             out.append(fault("record.missing", me, None, "on the board"))
             continue
@@ -396,10 +413,9 @@ def judge(steps, got: dict, w: World) -> list[dict]:
         if key := first_key(steps, plain, keys):
             if key in TASKS and i["task"] != key or key in EPICS and i["epic"] != key:
                 out.append(fault("filing.not_by_key", me, [i["task"], i["epic"]], key))
-    for which, _, code, said in w.runs[w.quiet:]:
-        if code != 0 or '"skipped"' in said:
-            out.append(fault("sync.refused", which, said, "a run that goes well"))
-            break
+    if (t := got["tasks"].get(EMPTY)) and t.get("column") not in (None, "done", "canceled"):
+        out.append(fault("task.empty", "task the board made for a record that was filed elsewhere since",
+                         f"in {t['column']}, waiting on {t['waiting_on']}, with no work on it", "not on the board"))
     for n, ref in pairs(steps, ties).items():
         a = items.get(f"orca {w.items[n]['bot']}#{n}") if n in w.items else None
         c = items.get(f"github-issues {ref}")
@@ -413,6 +429,8 @@ def differs(got: dict, want: dict) -> list[dict]:
     for kind in ("items", "tasks"):
         for me in sorted(want[kind].keys() | got[kind].keys()):
             a, c = got[kind].get(me), want[kind].get(me)
+            if me == EMPTY:
+                continue  # judge() has its own check for it
             if a is None or c is None:
                 if kind == "tasks":
                     out.append(fault("state.tasks", me, "there" if a else "not there", "there" if c else "not there"))
@@ -457,8 +475,8 @@ def run(b: stage.Stage, steps: list[dict]) -> tuple[list[dict], dict[str, int]]:
         out += diff
     ties = related(steps, w)
     facts = {"arrived": got["arrived"], "pairs": {f"orca {w.items[n]['bot']}#{n}": ref for n, ref in pairs(steps, ties).items() if n in w.items},
-             "closed": {k: t.get("column") in ("done", "canceled") for k, t in got["tasks"].items()}}
+             "auto": got["auto"],
+             "issues": {f"orca {x['bot']}#{n}": {r[14:] for r in refs_of(x["raw"]) if r.startswith("github-issues ")} for n, x in w.items.items()},
+             # A task made from a record that was then canceled is on no column at all.
+             "closed": {k: t.get("column") in ("done", "canceled", None) for k, t in got["tasks"].items()}}
     return known.split(out, steps, facts)
-
-
-__all__ = ["make", "run", "refs_of"]

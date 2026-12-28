@@ -1,5 +1,6 @@
 """Behaviour that looks like a fault and is right. One list, each with its reason. An entry says which findings it explains:
-`(finding, steps, facts) -> bool`, where `facts` has the times at which each record reached the board (`arrived`)."""
+`(finding, steps, facts) -> bool`, where `facts` has the times at which each record reached the board (`arrived`),
+the records auto-filing placed (`auto`), the pairs of an item and its one issue (`pairs`), the issues an item links (`issues`) and the closed tasks (`closed`)."""
 
 WAIT = 45 * 60
 # Where a record is filed, and what its task then says. A title, a status or a text of a record never depends on the order.
@@ -19,6 +20,11 @@ KNOWN = [
      "none of them. So which source was read first decides, with nothing going wrong at all."),
     ("late issue", _late_issue,
      "An Orca item waits at most 45 minutes for the issue it links (docs/api.md, 'claims'), then it gets a task of its own and keeps it."),
+    ("its issue decides", lambda f, s, x: f["check"] == "filing.not_by_key" and len(x["issues"].get(f["where"], ())) == 1,
+     "An Orca item that links one issue is on the issue's task, in the project and epic of the issue, whatever epic its own title names "
+     "(docs/connectors.md, 'Its GitHub issue')."),
+    ("alike titles", lambda f, s, x: f["check"].startswith("filing.wrong_") and f["where"] in x["auto"],
+     "Auto-filing puts an unfiled record on the task whose title has the same words (docs/design-auto-filing.md). Its history says so and why."),
     ("closed task", lambda f, s, x: f["check"].endswith("task.waiting_on") and x["closed"].get(f["where"]),
      "Nobody waits on a task that is done or canceled, so the waiter it was closed with has no meaning."),
 ]

@@ -285,13 +285,5 @@ class World:
 
 
 def refs_of(raw: dict) -> list[str]:
-    """What an Orca item links, as `<kind> <ref>`."""
-    out = []
-    for x in raw["links"]:
-        if m := re.fullmatch(r"https://github\.com/(.+)/issues/(\d+)", x["ref"]):
-            out.append(f"github-issues {m[1]}#{m[2]}")
-        elif x["kind"] == "pr":
-            out.append(f"github {x['ref']}")
-        elif "/#/task/" in x["ref"]:
-            out.append("key " + x["ref"].rpartition("/")[2])
-    return out
+    """The GitHub issues an Orca item links, as `github-issues <owner/repo>#<n>`."""
+    return [f"github-issues {m[1]}#{m[2]}" for x in raw["links"] if (m := re.fullmatch(r"https://github\.com/(.+)/issues/(\d+)", x["ref"]))]
