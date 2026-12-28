@@ -24,8 +24,9 @@ function Why({ s }: { s: { by_reader?: boolean; reasons: string[] } }) {
   return s.by_reader && s.reasons.length > 0 ? <p className="meta sugg-why">{s.reasons.join(' · ')}</p> : null
 }
 
-const Score = ({ s }: { s: { score: number; reasons: string[] } }) => (
-  s.score > 0 ? <span className="sugg-score" title={s.reasons.join('\n')}>{pct(s.score)}</span> : null
+// How alike the words are. The reader's own number says nothing its sentence does not.
+const Score = ({ s }: { s: { score: number; reasons: string[]; by_reader?: boolean } }) => (
+  s.score > 0 && !s.by_reader ? <span className="sugg-score" title={s.reasons.join('\n')}>{pct(s.score)}</span> : null
 )
 
 const ITEM_WORDS: Record<FilingTarget, { label: string; button: (key: string) => string }> = {
@@ -47,7 +48,7 @@ export function ItemSuggestionLine({ rows, busy, act, onFiled, onDismissed }: It
         <span className="sugg-label">{words.label}</span>{' '}
         {(top.target_type ?? 'task') === 'task' ? <a href={taskHref(top.target_key)}>{top.target_key}</a> : top.target_key}
         {` · ${top.target_title}`}
-        {top.sure && <span className="pill sure">sure</span>}
+        {top.sure && !top.by_reader && <span className="pill sure">sure</span>}
         <Score s={top} />
       </p>
       <Why s={top} />
@@ -72,6 +73,7 @@ interface TaskProps {
   rows: TaskSuggestion[]
   busy: boolean
   act: Act
+  fitsNone: (taskKey: string) => Promise<boolean>
   onGone: (ids: number[]) => void
 }
 
@@ -83,7 +85,7 @@ const GROUPS: { type: FilingTarget; title: string; label: string; button: (key: 
 ]
 
 // What open tasks still miss, one group per kind. The best two choices are one tap each.
-export function TaskSuggestions({ rows, busy, act, onGone }: TaskProps) {
+export function TaskSuggestions({ rows, busy, act, fitsNone, onGone }: TaskProps) {
   return GROUPS.map((g) => {
     const byTask = new Map<string, TaskSuggestion[]>()
     for (const r of rows) if ((r.target_type ?? 'epic') === g.type) byTask.set(r.task_key, [...(byTask.get(r.task_key) ?? []), r])
@@ -93,7 +95,8 @@ export function TaskSuggestions({ rows, busy, act, onGone }: TaskProps) {
         <h2>{`${g.title} · ${byTask.size}`}</h2>
         <ul className="rows">
           {[...byTask.entries()].map(([key, list]) => {
-            const choices = list.slice(0, list[0].by_reader ? 2 : 1)
+            const none = g.type === 'epic' && !!list[0].by_reader && list[0].score === 0 // it found no epic that fits
+            const choices = list.slice(0, list[0].by_reader && !none ? 2 : 1)
             return (
               <li key={key} className="card urow">
                 <div className="h">
@@ -102,17 +105,24 @@ export function TaskSuggestions({ rows, busy, act, onGone }: TaskProps) {
                 </div>
                 {choices.map((s, n) => (
                   <p key={s.id} className="sugg-line">
-                    <span className="sugg-label">{n === 0 ? g.label : 'Or'}</span>{' '}
+                    <span className="sugg-label">{none ? 'Nearest epic' : n === 0 ? g.label : 'Or'}</span>{' '}
                     {g.type === 'note' ? s.target_title : g.type === 'task'
                       ? <><a href={taskHref(s.target_key)}>{s.target_key}</a>{` · ${s.target_title}`}</> : `${s.target_key} · ${s.target_title}`}
-                    {s.sure && <span className="pill sure">sure</span>}
+                    {s.sure && !s.by_reader && <span className="pill sure">sure</span>}
                     {n === 0 && <Score s={s} />}
                   </p>
                 ))}
                 <Why s={list[0]} />
+                {g.type === 'task' && <p className="meta sugg-why">{`Merging closes ${key} and moves its work to ${list[0].target_key}.`}</p>}
                 <div className="btns">
+                  {none && (
+                    <button type="button" className="btn" disabled={busy}
+                      onClick={() => void fitsNone(key).then((ok) => { if (ok) onGone(list.map((x) => x.id)) })}>
+                      Fits no epic
+                    </button>
+                  )}
                   {choices.map((s, n) => (
-                    <button key={s.id} type="button" className={n === 0 ? 'btn' : 'btn g'} disabled={busy}
+                    <button key={s.id} type="button" className={n === 0 && !none ? 'btn' : 'btn g'} disabled={busy}
                       onClick={() => void act(s.id, 'accept').then((ok) => { if (ok) onGone(list.map((x) => x.id)) })}>
                       {g.button(s.target_key)}
                     </button>
@@ -206,31 +216,42 @@ function Filed({ a }: { a: AutoFiling }) {
 export function AutoFilings({ rows, busy, act, onGone }: AutoProps) {
   const [all, setAll] = useState(false)
   if (rows.length === 0) return null
-  const shown = all ? rows : rows.slice(0, AUTO_SHOWN)
+  // One card per task: what was done to it stands together, each with its own Undo.
+  const cards = new Map<string, AutoFiling[]>()
+  for (const a of rows) {
+    const k = a.subject_type === 'task' && a.task_key ? a.task_key : `filing ${a.id}`
+    cards.set(k, [...(cards.get(k) ?? []), a])
+  }
+  const shown = [...cards.values()].slice(0, all ? undefined : AUTO_SHOWN)
+  const left = rows.length - shown.flat().length
   return (
     <section className="sugg-group" aria-label="Filed automatically">
       <h2>{`Filed automatically · ${rows.length}`}</h2>
       <ul className="rows">
-        {shown.map((a) => (
+        {shown.map((list) => [list[0], list] as const).map(([a, list]) => (
           <li key={a.id} className="card urow auto">
             <div className="h">
               {a.task_key && <a className="key" href={taskHref(a.task_key)}>{a.task_key}</a>}
               <span className="ti">{a.title}</span>
               {a.url && <a className="ext" href={a.url} target="_blank" rel="noreferrer">open ↗</a>}
             </div>
-            <Filed a={a} />
-            {a.reasons.length > 0 && <p className="meta">{`${a.reasons[0]} · ${ageSince(a.filed_at) ?? ''}`}</p>}
-            <div className="btns">
-              <button type="button" className="btn g" disabled={busy}
-                onClick={() => void act(a.id, 'undo').then((ok) => { if (ok) onGone(a.id) })}>
-                Undo
-              </button>
-            </div>
+            {list.map((x) => (
+              <div key={x.id} className="sugg-done">
+                <div>
+                  <Filed a={x} />
+                  {x.reasons.length > 0 && <p className="meta">{`${x.reasons[0]} · ${ageSince(x.filed_at) ?? ''}`}</p>}
+                </div>
+                <button type="button" className="btn g" disabled={busy}
+                  onClick={() => void act(x.id, 'undo').then((ok) => { if (ok) onGone(x.id) })}>
+                  Undo
+                </button>
+              </div>
+            ))}
           </li>
         ))}
       </ul>
-      {rows.length > shown.length && (
-        <button type="button" className="more" onClick={() => setAll(true)}>{`Show ${rows.length - shown.length} more`}</button>
+      {left > 0 && (
+        <button type="button" className="more" onClick={() => setAll(true)}>{`Show ${left} more`}</button>
       )}
     </section>
   )

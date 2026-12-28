@@ -75,6 +75,31 @@ for Unfiled only, `auto` also files sure matches (each with an Undo). Start with
 week, then switch to `auto`. Set `[github] filing_hints = true` in the connector config once the
 Worker that accepts `branch` and `closes` is live.
 
+## Filing reader
+
+It places new work by its meaning ([design](design-filing-reader.md)). Off until all of this is done:
+
+1. Set the Worker variable `FILING_READER` to `suggest`, or to `auto` to file sure matches. The Worker needs the `AI` binding.
+2. Make a token: `uv run python scripts/make_token.py --name filing-reader --scopes read,write`.
+3. On the machine where the connectors run and `claude` is signed in, write a config:
+
+   ```toml
+   [loopboard]
+   url = "https://board.example.com"
+   token_env = "LOOPBOARD_READER_TOKEN"
+
+   [reader]
+   notes = "~/notes"      # optional: the folder that holds designs/ and plans/
+   most = 60              # records per run
+   # claude = "claude"    # the command
+   # model = "sonnet"
+   # [reader.folders]     # folder = role, when yours are named otherwise
+   # designs = "design"
+   ```
+4. Run `loopboard read --config reader.toml`. Then let a timer run it, for example every hour. A run with nothing new asks Claude nothing.
+
+To stop it: `FILING_READER` = `off`, or stop the timer.
+
 ## Home-screen app
 
 The web app ships a manifest (`web/public/manifest.webmanifest`) and icons, so phones and tablets

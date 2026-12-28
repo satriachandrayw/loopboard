@@ -152,7 +152,7 @@ async def test_undo_puts_back_every_kind_of_filing(repo, kind):
     assert sum(out["filed"].values()) == 1 and await snapshot(repo) != before
     [rec] = await records(repo, "auto")
     assert (rec["subject_type"], rec["subject_id"], rec["by_reader"]) == (stype, sid, 1)
-    assert "both readers agree" in rec["reasons"]
+    assert "both checks agree" in rec["reasons"]
     listed = await autofile.suggestions(repo, now=NOW)
     assert [(a["id"], a["target_type"]) for a in listed["auto"]] == [(rec["id"], rec["target_type"])]
     await autofile.undo(repo, suggestion_id=rec["id"], actor="owner", now=NOW + 5)
@@ -264,6 +264,8 @@ async def test_two_best_epics_are_offered_even_when_it_said_none(repo):
     [row] = (await autofile.suggestions(repo, now=NOW))["tasks"]
     assert row["target_key"] == two and "it may fit no epic" in row["reasons"]
     assert (await repo.first("select no_epic from tasks where id = ?", (s["task"],)))["no_epic"] is None  # only a person says that
+    await writes.patch_task(repo, key=await key(repo, "tasks", s["task"]), changes=TaskPatch(no_epic=True), actor="owner", now=NOW)
+    assert not (await autofile.suggestions(repo, now=NOW))["tasks"]
 
 
 async def test_the_word_rules_leave_a_suggestion_of_the_reader_alone(repo):
@@ -422,6 +424,18 @@ async def test_the_undone_task_keeps_its_records_where_they_were_when_new_ones_c
     await autofile.undo(repo, suggestion_id=rec["id"], actor="owner", now=NOW)
     assert (await repo.first("select task_id from items where id = ?", (s["issue"],)))["task_id"] == sid
     assert (await repo.first("select task_id from items where id = ?", (s["pr"],)))["task_id"] == s["twin"]
+
+
+@pytest.mark.parametrize("undone", [False, True])
+async def test_a_note_the_reader_linked_does_not_keep_an_empty_task(repo, undone):
+    s = await world(repo)
+    (_, sid), said = await file_note(repo, s)
+    await take(repo, (f"task:{sid}", said))
+    [rec] = await records(repo, "auto")
+    if undone:
+        await autofile.undo(repo, suggestion_id=rec["id"], actor="owner", now=NOW)
+    await writes.link_item(repo, item_id=s["issue"], task_key=await key(repo, "tasks", s["twin"]), actor="owner", now=NOW)
+    assert (await repo.first("select status from tasks where id = ?", (sid,)))["status"] == "canceled"
 
 
 async def test_routes(make_app, client_for):

@@ -27,7 +27,8 @@ STRANGE = ("", "   ", "\u0000", "a\u0000b", "\ud800", "\U0001f600" * 80, "\u202e
            "[] ", "Epic:", "-", "%s {0} \\n")
 EMPTY = "task with no record"
 FAULTS = ("down", "cut", "error", "lost", "unheard", "killed")
-QUIET_STEPS = ("sync", "late", "cron", "wait")
+QUIET_STEPS = ("sync", "late", "cron", "wait", "read", "undo")  # not a change at a source, so the clean run leaves them out
+READS = (None, None, None, "down", "second", "lost", "twice")
 WAIT = 50 * 60  # past the 45 minutes an Orca item waits for the issue it links
 
 
@@ -149,13 +150,17 @@ def make(seed: int, plain: bool = False) -> list[dict]:
         m.change()
         while r.random() < .5:
             x = r.random()
-            if x < .8:
+            if x < .72:
                 fault = r.choice(FAULTS) if r.random() < .5 else None
                 m.add("sync", which=r.choice(SYNCS), fault=fault, at=r.choice([0, 0, 1, 2]) if fault else 0, chunk=r.choice([100, 100, 1, 2]))
-            elif x < .95:
+            elif x < .84:
                 m.add("late", source=r.choice(["orca", "orca", "github", "github-issues", "kanban"]), back=r.randint(0, 5))
-            else:
+            elif x < .89:
                 m.add("cron")
+            elif x < .97:
+                m.add("read", fault=r.choice(READS))
+            else:
+                m.add("undo", back=r.randint(0, 3))
     return m.steps
 
 
@@ -228,7 +233,7 @@ def play(b: stage.Stage, steps: list[dict], *, shaken: bool) -> tuple[dict, Worl
                         w.sync(**kw)
                         w.brought.append(any(json.loads(body)["items"] for _, body in w.sent[before:]))
                     elif shaken:
-                        w.late(**kw) if do == "late" else b.cron()
+                        b.cron() if do == "cron" else getattr(w, do)(**kw)
                 else:
                     getattr(w, do)(**kw)
                     if not shaken:
@@ -282,6 +287,12 @@ def look(b: stage.Stage) -> dict:
                                                             "task": name[i["task"]], "lines": lines.get(i["id"], [])} for i in live}, "tasks": tasks,
             "auto": {f"{r['source']} {r['external_id']}" for r in b.rows("select i.source, i.external_id from events e join items i on i.id = e.subject_id "
                                                                           "where e.subject_type = 'item' and e.actor = 'auto-file'")},
+            # Records the filing reader placed, and those on a task it placed.
+            "read": {f"{r['source']} {r['external_id']}" for r in b.rows(
+                "select i.source, i.external_id from filing_suggestions s join items i on (s.subject_type = 'item' and i.id = s.subject_id) or "
+                "(s.subject_type = 'task' and i.task_id = s.subject_id) where s.by_reader = 1 and s.state in ('auto', 'undone', 'moved')")}
+            | {r["key"] for r in b.rows("select t.key from filing_suggestions s join tasks t on t.id = s.subject_id where s.subject_type = 'task' "
+                                        "and s.by_reader = 1 and s.state in ('auto', 'undone', 'moved')")},
             "arrived": {f"{i['source']} {i['external_id']}": i["created_at"] for i in live}}
 
 
@@ -476,7 +487,7 @@ def run(b: stage.Stage, steps: list[dict]) -> tuple[list[dict], dict[str, int]]:
                 f["check"] = f["check"].replace("state.", "order.")
         out += diff
     facts = {"arrived": got["arrived"],
-             "auto": got["auto"],
+             "auto": got["auto"], "read": got["read"],
              "issues": {f"orca {x['bot']}#{n}": set(refs_of(x["raw"])) for n, x in w.items.items()},
              # A task made from a record that was then canceled is on no column at all.
              "closed": {k: t.get("column") in ("done", "canceled", None) for k, t in got["tasks"].items()}}

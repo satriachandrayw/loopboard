@@ -949,8 +949,11 @@ loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run] [--lines-since DAY [--on-board FILE]]
 loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
+loopboard read --config PATH [--most N]
 loopboard report <connector> --config PATH (--failed REASON | --unchanged | --off)
 ```
+
+`loopboard read` is the filing reader ([design-filing-reader.md](design-filing-reader.md)), no connector: its token has the scopes `read,write`.
 
 `loopboard report` sends the run report for a connector that did not start: a step before it failed (`--failed`), nothing changed
 since the last run (`--unchanged`), or it is switched off on purpose (`--off`, until the next run reports). Exit 3 when the report

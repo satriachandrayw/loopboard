@@ -412,6 +412,9 @@ input[type='checkbox'] { accent-color: var(--acc); margin: 0; }
 .sugg-score { color: var(--mute); font-size: 11px; font-variant-numeric: tabular-nums; }
 .pill.sure { color: var(--agent); border-color: var(--agent-line); font-size: 10.5px; padding: 0 6px; }
 .sugg-why { margin: 4px 0 0; overflow-wrap: anywhere; }
+.sugg-done { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.sugg-done + .sugg-done { margin-top: 8px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.sugg-done .btn { flex: none; }
 .sugg-goal { font-size: 13px; margin: 6px 0 0; overflow-wrap: anywhere; }
 .sugg-members { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; display: grid; gap: 3px; overflow-wrap: anywhere; }
 

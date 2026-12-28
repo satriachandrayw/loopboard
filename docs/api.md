@@ -1455,15 +1455,19 @@ never suggested again for it.
 ### GET /api/filing-suggestions
 
 Scope `read`. `?project=KEY` limits every list to one project. Returns `{"items": [...], "tasks":
-[...], "auto": [...]}`:
+[...], "auto": [...], "proposals": [...]}`:
 
 - `items`: open suggestions for items still `unfiled`, newest item first, then by `rank`:
-  `{id, item_id, project_key, target_key, target_title, target_epic_key, score, rank, sure, reasons}`.
-- `tasks`: open suggestions for tasks still without an epic: `{id, task_key, task_summary,
+  `{id, item_id, project_key, target_type, by_reader, target_key, target_title, target_epic_key, score, rank, sure, reasons}`.
+- `tasks`: open suggestions for open tasks: `{id, task_key, task_summary, target_type, by_reader,
   project_key, target_key, target_title, score, rank, sure, reasons}`.
 - `auto`: auto-filings of the last 14 days still in state `auto`, newest first: `{id, subject_type,
   score, reasons, filed_at, item_id, title, url, task_key, project_key, target_key, target_title}`
-  (`item_id`/`url` for items, `task_key` for tasks; `title` is the item title or the task summary).
+  (`item_id`/`url` for items, `task_key` for tasks; `title` is the item title or the task summary), with `target_type` and `by_reader`.
+- `proposals`: epics the [filing reader](design-filing-reader.md) proposes: `{id, project_key, project_name, new_project, title, goal, why,
+  members: [{key, summary}]}`. `new_project`: a yes makes the project too.
+
+`target_type` is `task`, `epic`, `project` or `note` (then `target_key` is the note's path). `by_reader`: it comes from the filing reader.
 
 `score` is 0..1, `rank` 1..3, `reasons` a list of short strings. 200.
 
@@ -1473,7 +1477,8 @@ Scope `write`, no body (`Content-Type: application/json`, else 415). Files the s
 of an open suggestion: the item is linked to the task as
 [POST /api/items/{item_id}/link](#post-apiitemsitem_idlink) does, or the task moves into the epic.
 The record becomes `accepted` (with `decided_by`) and the subject's other open suggestions are
-removed. Returns the record. 200, 404 unknown suggestion, 409 not open, or the subject is already
+removed. For the other targets: a task is merged into the task, a record gets a new task in the epic, a record or task goes to the
+project, and a note is linked. Returns the record. 200, 404 unknown suggestion, 409 not open, or the subject is already
 filed.
 
 ### POST /api/filing-suggestions/{suggestion_id}/dismiss
@@ -1484,8 +1489,39 @@ Returns the record. 200, 404, 409 not open.
 ### POST /api/filing-suggestions/{suggestion_id}/undo
 
 Scope `write`, no body. Undoes an auto-filing: the item goes back to Unfiled, or the task back to No
-epic; the record becomes `undone`. 409 when the record is not `auto`, or when the subject was moved
+epic; a note link is removed, and a task the filing reader made is canceled. The record becomes `undone`. 409 when the record is not `auto`, or when the subject was moved
 since (the record then reads `moved`). Returns the record. 200, 404.
+
+### POST /api/filing-proposals/{proposal_id}/accept
+
+Scope `write`, no body. Makes the proposed epic (and its project, when that is new) and moves the tasks that still have no epic into it.
+Returns `{id, state, epic_key}`. 200, 404, 409 already decided.
+
+### POST /api/filing-proposals/{proposal_id}/dismiss
+
+Scope `write`, no body. The proposal is `dismissed` and its tasks are in no later one. 200, 404, 409 already decided.
+
+## Filing reader
+
+For `loopboard read` ([design](design-filing-reader.md)). Everything is off until the Worker variable `FILING_READER` is `suggest` or `auto`.
+
+### GET /api/filing-reader
+
+Scope `read`. `?limit=` 1 to 40 (default 20). The records to read next: `{mode, left, records, loose, epics, projects}`. A record is `{ref,
+hash, asks, project, change, text, tasks: [{key, about}]}`; `asks` says which questions are open. `loose`: tasks that fit no epic, only
+when nothing is left to read. Off: `{"mode": "off", "records": [], "left": 0}`.
+
+### POST /api/filing-reader
+
+Scope `write`. `{"answers": [...]}`, at most 5: `{ref, hash, project, project_sure, epic, epic2, epic_sure, task, task2, task_sure, note,
+note_sure, notes: [{ref, title, about, role}], why, goal, done_when}`. `hash` is the one that was handed out and `notes` are the notes that were offered. A name that was not
+offered counts as no answer. Returns `{read, filed, suggested, later, dropped, filled}`: `later` are records that changed meanwhile or that
+the second model did not answer about. 200, 409 when it is off or has no `AI` binding, 422.
+
+### POST /api/filing-reader/proposals
+
+Scope `write`. `{"groups": [{project, new_name, title, goal, why, members}]}`, at most 10. Stores the groups that hold three or more loose
+tasks; makes no epic. Returns `{proposed}`. 200, 409 off, 422.
 
 ## Doc links (scope `docs`)
 

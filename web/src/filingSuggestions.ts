@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, apiGet, apiPost, AuthError } from './api'
+import { ApiError, apiGet, apiPatch, apiPost, AuthError } from './api'
 import { announceChange } from './format'
 import type { FilingSuggestions } from './types'
 
@@ -33,6 +33,22 @@ export function useFilingSuggestions(path: string, onAuth: () => void) {
 }
 
 export type Act = (id: number, action: 'accept' | 'dismiss' | 'undo', what?: 'suggestions' | 'proposals') => Promise<boolean>
+
+// The owner's word that a task fits no epic, which only a person says.
+export function useFitsNone(onAuth: () => void, onError: (msg: string | null) => void): (taskKey: string) => Promise<boolean> {
+  return useCallback(async (taskKey) => {
+    onError(null)
+    try {
+      await apiPatch(`/api/tasks/${taskKey}`, { no_epic: true })
+      announceChange()
+      return true
+    } catch (e) {
+      if (e instanceof AuthError) onAuth()
+      else onError(`Could not save that ${taskKey} fits no epic.`)
+      return false
+    }
+  }, [onAuth, onError])
+}
 
 // One POST; a refusal is reported through onError with the API's own words.
 export function useAct(onAuth: () => void, onError: (msg: string | null) => void): Act {

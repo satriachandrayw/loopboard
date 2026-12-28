@@ -24,7 +24,7 @@ from .source_text import same_words
 # Per question: how sure the first model must be, with Clef naming the same target, before anything is filed. None: that
 # answer only suggests. Measured on live tasks whose answer is known (docs/design-filing-reader.md, What was measured).
 # `task` is an unfiled record that joins a task, `change` a pull request that does, `same` a task that would go into another.
-SURE = {"epic": 70, "task": 70, "change": 70, "same": None, "note": 80, "project": 90}
+SURE = {"epic": 70, "task": 70, "change": 70, "same": None, "note": 90, "project": 90}
 MODES = ("suggest", "auto")
 # What is worth a tap when it is not filed. Two epics are always offered; anything else needs both models and this much.
 SUGGEST = {"epic": 0, "task": 60, "change": 60, "same": 80, "note": 60, "project": 80}
@@ -315,7 +315,7 @@ def _picks(b: Board, r: Record, a, notes: dict) -> tuple[list[Pick], dict]:
     def add(question, type_, first, second, sure, options):
         ids = [x for x in dict.fromkeys((first, second)) if x is not None]
         # "None of these" is an answer; only an epic, which most work has, is worth asking about all the same.
-        if question in r.asks and ids and (first is not None or question == "epic"):
+        if question in r.asks and ids and (first is not None or (question, r.type) == ("epic", "task")):
             kind = question if question != "task" else "change" if r.change else "task" if r.type == "item" else "same"
             picks.append(Pick(question, type_, ids, sure if first is not None else 0, kind=kind))
             if first is not None:
@@ -362,7 +362,7 @@ async def _ask_clef(ai, r: Record, a, picks, questions) -> bool:
 # --- writing it ---
 
 def _reasons(p: Pick, why: str) -> list:
-    said = "both readers agree" if p.agreed else "the readers do not agree" if p.sure else "it may fit no epic"
+    said = "both checks agree" if p.agreed else "the two checks disagree" if p.sure else "it may fit no epic"
     return [x for x in (redact(why or "")[:200], said) if x]
 
 
@@ -536,6 +536,7 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
             out[what][p.kind] += 1
         if goal or done:
             fill.append(r.id)
+    out["filled"] = 0
     if fill:
         out["filled"] = await task_fill.run(repo, actor=ACTOR, via=VIA, now=now, tasks=fill)
     await recompute_epics(repo, touched, actor=ACTOR, via=VIA, now=now)
@@ -712,7 +713,7 @@ async def undo(repo, row, *, actor, now) -> bool:
         n = await repo.first("select ref, role from filing_notes where id = ?", (tid,))
         changes = await repo.batch([
             ("delete from doc_links where subject_type = 'task' and subject_id = ? and ref = ? and added_by = ?", (sid, n["ref"], ACTOR)),
-            writes._ev(now, actor, "task", sid, "doc_links.replaced", {"writer": actor, "added": [], "removed": [n["ref"]]})])
+            writes._ev(now, actor, "task", sid, "doc_links.replaced", {"writer": actor, "added": [], "removed": [n["ref"]], "undo": True})])
         return changes[0] != 0
     a = await repo.first("select * from tasks where id = ?", (sid,))
     if a is None or a["merged_into"] != tid:

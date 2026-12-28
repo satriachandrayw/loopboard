@@ -349,7 +349,7 @@ ITEM_ROWS = (
 TASK_ROWS = (
     f"select s.id, t.key as task_key, t.summary as task_summary, s.score, s.rank, s.sure, s.reasons, s.by_reader, p.key as project_key, {TARGET} "
     f"from filing_suggestions s join tasks t on t.id = s.subject_id {TARGETS}join projects p on p.id = t.project_id "
-    "where s.subject_type = 'task' and s.state = 'open' and t.status != 'canceled' and (t.epic_id is null or s.target_type in ('task', 'note')) "
+    "where s.subject_type = 'task' and s.state = 'open' and t.status != 'canceled' and (t.epic_id is null and coalesce(t.no_epic, 0) = 0 or s.target_type in ('task', 'note')) "
     f"and {IS_THERE} and coalesce(tt.status, '') != 'canceled'")
 AUTO_ROWS = (
     f"select s.id, s.subject_type, s.score, s.reasons, s.by_reader, s.updated_at as filed_at, i.id as item_id, coalesce(i.title, t.summary) as title, "

@@ -75,7 +75,7 @@ def compose(origin: dict, links: list[dict]) -> tuple[dict, dict]:
     return out, giver
 
 
-def addsame_words(new: dict, rows: list[dict]) -> dict:
+def _said(new: dict, rows: list[dict]) -> dict:
     """What the rules find no words for, in the source's own words as the filing reader pointed at them (reader.py), while a
     record of the task still says so."""
     text = same_words("\n".join(f"{r['body'] or ''}\n{r['done_means'] or ''}" for r in rows))
@@ -108,7 +108,7 @@ async def run(repo, *, actor: str, via: str, now: int, source: str | None = None
         if origin is None:
             continue
         new, giver = compose(origin, rows)
-        new = addsame_words(new, rows)
+        new = _said(new, rows)
         if not new["text_from_source"] or all(new[k] == rows[0][k] for k in FIELDS):
             continue
         payload = {"from_source": f"{giver['source']}:{giver['external_id']}",

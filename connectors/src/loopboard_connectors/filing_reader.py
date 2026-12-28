@@ -188,7 +188,7 @@ class Claude:
 def run(call, claude, all_notes, *, most=RUN, batch=BATCH) -> dict:
     """`call(method, path, body)` talks to Loopboard. A question to Claude that fails ends the run: what was not answered is
     handed out again next time."""
-    out = {"read": 0, "filed": {}, "suggested": {}, "later": 0, "dropped": 0, "unanswered": 0, "proposed": 0}
+    out = {"read": 0, "filed": {}, "suggested": {}, "later": 0, "dropped": 0, "unanswered": 0, "filled": 0, "proposed": 0}
     done: set[str] = set()
     while out["read"] < most:
         work = call("GET", f"/api/filing-reader?limit={min(batch, most - out['read'])}", None)
@@ -210,6 +210,7 @@ def run(call, claude, all_notes, *, most=RUN, batch=BATCH) -> dict:
             read += got["read"]
             for k in ("read", "later", "dropped"):
                 out[k] += got[k]
+            out["filled"] += got.get("filled", 0)
             for k in ("filed", "suggested"):
                 for q, n in got[k].items():
                     out[k][q] = out[k].get(q, 0) + n

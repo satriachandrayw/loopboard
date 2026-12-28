@@ -23,6 +23,7 @@ Loopboard groups work from agent tools (Hermes Kanban cards, GitHub pull request
 - [Install and run](docs/install.md)
 - [API](docs/api.md)
 - [Connectors](docs/connectors.md)
+- [The filing reader](docs/design-filing-reader.md)
 - [Design](docs/design.md)
 
 ## License

@@ -128,7 +128,7 @@ it('test_no_suggestions_reads_cleanly', async () => {
 // The filing reader's kinds (docs/design-filing-reader.md).
 const read = (id: number, type: string, key: string, title: string, rank = 1) => ({
   id, task_key: 'DEMO-30', task_summary: 'Basket hides the size', project_key: 'DEMO', target_type: type, by_reader: true,
-  target_key: key, target_title: title, score: 0.6, rank, sure: false, reasons: ['It is about the basket.', 'the readers do not agree'],
+  target_key: key, target_title: title, score: 0.6, rank, sure: false, reasons: ['It is about the basket.', 'the two checks disagree'],
 })
 const only = (extra: object) => routes({ '/api/unfiled': [], '/api/filing-suggestions': { items: [], tasks: [], auto: [], proposals: [], ...extra } })
 
@@ -171,7 +171,7 @@ it('test_a_filing_of_each_kind_is_named_and_can_be_undone', async () => {
   render(<Unfiled />)
   const sec = await screen.findByRole('region', { name: 'Filed automatically' })
   for (const words of ['Merged into', 'Linked the design note', 'New task in epic']) expect(within(sec).getByText(words)).toBeTruthy()
-  await userEvent.click(within(within(sec).getByText('Basket - Design').closest('li')!).getByRole('button', { name: 'Undo' }))
+  await userEvent.click(within(within(sec).getByText('Basket - Design').closest<HTMLElement>('.sugg-done')!).getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(within(sec).queryByText('Basket - Design')).toBeNull())
   expect(posts(f).map((p) => p.url)).toEqual(['/api/filing-suggestions/2/undo'])
 })
@@ -187,4 +187,16 @@ it('test_a_new_epic_waits_for_the_owner', async () => {
   await userEvent.click(within(sec).getByRole('button', { name: 'No epic' }))
   await waitFor(() => expect(screen.queryByRole('region', { name: 'New epics to decide' })).toBeNull())
   expect(posts(f).map((x) => x.url)).toEqual(['/api/filing-proposals/4/dismiss'])
+})
+
+it('test_work_that_fits_no_epic_is_one_tap', async () => {
+  const f = stubApi({ ...only({ tasks: [{ ...read(1, 'epic', 'DEMO-E1', 'Basket'), score: 0, reasons: ['Upkeep.', 'it may fit no epic'] }] }),
+    'PATCH /api/tasks/DEMO-30': { key: 'DEMO-30' } })
+  render(<Unfiled />)
+  const sec = await screen.findByRole('region', { name: 'Tasks without an epic' })
+  expect(within(sec).getByRole('button', { name: 'File to DEMO-E1' })).toBeTruthy()
+  await userEvent.click(within(sec).getByRole('button', { name: 'Fits no epic' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Tasks without an epic' })).toBeNull())
+  const call = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')!
+  expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ no_epic: true })
 })

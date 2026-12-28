@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import stage  # noqa: F401 - puts the copy's own code on the path
-from loopboard_connectors import cli, client
+from loopboard_connectors import cli, client, filing_reader
 from loopboard_connectors import runs as connector_runs
 from loopboard_connectors.contract import IngestRejected, SourceError
 
@@ -22,6 +22,14 @@ REPOS = {"acme/app": "DEMO", "acme/site": "SITE"}
 SYNCS = ("orca:helper", "orca:second", "github", "github-issues", "kanban")
 ORCA_STATUS = ("planned", "in_progress", "waiting", "needs_you", "done", "canceled")
 CARD_STATUS = ("triage", "todo", "ready", "running", "review", "blocked", "done", "archived")
+
+
+def _notes() -> list[dict]:
+    """Made-up design notes for the filing reader, each named after three words the titles use."""
+    from syncing import WORDS
+    names = [" ".join(WORDS[i:i + 3]).capitalize() for i in range(0, 90, 3)]
+    return [{"ref": f"designs/{n}.md", "title": n, "about": f"How {n} work.", "role": "design", "words": filing_reader.words(n),
+             "more": frozenset()} for n in names]
 
 
 class Killed(BaseException):
@@ -48,6 +56,7 @@ class World:
         self.event = 0
         self.sent: list[tuple[str, bytes]] = []  # every request that reached the board, for one that comes late
         self.runs: list[tuple] = []
+        self.notes = _notes()
         self.brought: list[bool] = []  # per `sync` step: a request with records reached the board
         conn = f'[loopboard]\nurl = "{stage.BASE}"\ntoken_env = "T"\n[general]\nhuman = "owner"\n'
         repos = "[github.repos]\n" + "".join(f'"{r}" = "{p}"\n' for r, p in REPOS.items())
@@ -284,6 +293,52 @@ class World:
             client.CHUNK = before
         self.runs.append((which, fault, code, out.getvalue().strip()))
         return code
+
+    # --- the filing reader: its own code, with a stand-in for each model
+
+    def read(self, fault: str | None = None) -> None:
+        """down: the first model gives no answer      second: the second one does not
+        lost: the board took the answers, its reply got lost      twice: the same answers arrive again"""
+        got: dict = {}
+
+        def call(method, path, body):
+            status, out = self.board.send(method, stage.BASE + path, body, "reader")
+            if method == "GET":
+                got.update(out)
+            elif fault == "twice":
+                self.board.send(method, stage.BASE + path, body, "reader")
+            if status != 200 or method == "POST" and fault == "lost":
+                raise IngestRejected(status if status != 200 else 0, "request failed")
+            return out
+
+        def first(prompt):
+            if fault == "down":
+                raise SourceError("no answer")
+            rows = []
+            for r in got["records"]:
+                home = r["project"] or "DEMO"
+                pick = {"task": stage.one_of([t["key"] for t in r["tasks"]], r["text"]),
+                        "epic": stage.one_of([e["key"] for e in got["epics"] if e["project"] == home], r["text"]),
+                        "note": stage.one_of([n["ref"] for n in filing_reader.near(r["text"], self.notes)], r["text"])}
+                sure = 50 if len(r["text"]) % 4 == 0 else 95
+                rows.append({"ref": r["ref"], "project": home, "why": "Said so.", **pick, **{f"{k}_sure": sure for k in ("project", *pick)},
+                             "goal": r["text"][:60], "done_when": r["text"][-60:]})
+            return json.dumps(rows if got["records"] else [
+                {"project": got["loose"][0]["project"], "title": "Together", "goal": "One thing.", "members": [t["key"] for t in got["loose"]]}])
+        self.board.second_down = fault == "second"
+        try:
+            filing_reader.run(call, first, self.notes)
+        except (SourceError, IngestRejected) as e:
+            if isinstance(e, IngestRejected) and e.status:
+                raise
+        finally:
+            self.board.second_down = False
+
+    def undo(self, back: int) -> None:
+        """A person takes back one of the reader's filings."""
+        rows = [a for a in self.board.call("GET", "/api/filing-suggestions")["auto"] if a["by_reader"]]
+        if rows:
+            self.board.send("POST", f"{stage.BASE}/api/filing-suggestions/{rows[back % len(rows)]['id']}/undo", None, "ui")
 
     def late(self, source: str, back: int) -> None:
         """An old request of this source arrives (again), after newer ones."""

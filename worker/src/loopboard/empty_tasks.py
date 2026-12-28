@@ -3,7 +3,7 @@
 The board gives a new piece of work a task of its own. When the last work on such a task goes to another task, is ignored or
 goes back to Unfiled, the task has nothing left to follow, so it is canceled in the same transaction, and its history says
 where the work went. It stays open when it holds anything else: other work, a question, a message, a link, or a person's edit.
-Filing is no edit: a task that only changed epic is still the board's own.
+Filing is no edit: a task that only changed epic, or got a design note from the filing reader, is still the board's own.
 """
 
 # Who writes to a task without a person asking for that change on it.
@@ -16,11 +16,12 @@ EMPTY = (
     "and not exists (select 1 from items i where i.task_id = tasks.id) "
     "and not exists (select 1 from decisions d where d.task_id = tasks.id) "
     "and not exists (select 1 from runner_messages m where m.task_id = tasks.id) "
-    "and not exists (select 1 from doc_links l where l.subject_type = 'task' and l.subject_id = tasks.id) "
+    "and not exists (select 1 from doc_links l where l.subject_type = 'task' and l.subject_id = tasks.id and l.added_by != 'auto-file') "
     "and not exists (select 1 from relations r where (r.from_type = 'task' and r.from_id = tasks.id) "
     "or (r.to_type = 'task' and r.to_id = tasks.id)) "
     "and not exists (select 1 from events e where e.subject_type = 'task' and e.subject_id = tasks.id "
     f"and e.kind != 'task.created' and e.via not in ({', '.join(repr(v) for v in BOARD)}) "
+    "and not (e.kind = 'doc_links.replaced' and json_extract(e.payload, '$.undo') = 1) "
     "and not (e.kind = 'task.updated' and not exists (select 1 from json_each(e.payload) j where j.key not in ('epic_key', 'undo'))))")
 
 WENT, IGNORED, UNFILED = "its only work went to ", "its only work was ignored", "its only work went back to Unfiled"

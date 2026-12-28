@@ -24,6 +24,8 @@ and `npx`, and port 8796 free: one run at a time.
    and in order.
 3. One case in four is about messages: a note, a bump, a validate request and an answer are sent from the board, and the real
    delivery scripts carry them to stand-in agents that are slow, die, or reply twice. Each must arrive once, and the reply once.
+   In between the filing reader runs, with a stand-in for each of its models that names a random target of what is offered, and a person takes
+   some of its filings back ([design-filing-reader.md](design-filing-reader.md)). Whatever it does, a key, a person's filing, every status and every line must survive.
 4. A case that fails is run a second time from the same seed, then cut to the fewest changes that still fail.
 5. What is left runs on a real local Worker. Only what fails there too is a fault. The last part of the time goes to new cases
    straight on that Worker.

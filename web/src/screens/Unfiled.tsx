@@ -3,7 +3,7 @@ import { apiGet, apiPost, AuthError } from '../api'
 import { FormatChip } from '../components/ChangeType'
 import DecisionFile from '../components/DecisionFile'
 import { AutoFilings, EpicProposals, ItemSuggestionLine, TaskSuggestions } from '../components/FilingSuggestions'
-import { useAct, useFilingSuggestions } from '../filingSuggestions'
+import { useAct, useFilingSuggestions, useFitsNone } from '../filingSuggestions'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
 import TokenPrompt from '../components/TokenPrompt'
@@ -86,10 +86,11 @@ interface ActionsProps {
   projects: Project[] | null
   busy: boolean
   run: (rows: UnfiledRow[], body: (r: UnfiledRow) => Body) => void
+  second?: boolean // a suggestion stands above it and has the main button
 }
 
 // File to epic ▾ · Standalone task · Ignore, for one row or for the bulk selection.
-function Actions({ rows, epics, projects, busy, run }: ActionsProps) {
+function Actions({ rows, epics, projects, busy, run, second }: ActionsProps) {
   const keys = new Set(rows.map((r) => r.project_key ?? ALL))
   const scope = keys.size === 1 ? [...keys][0] : ALL
   const name = (key: string) => projects?.find((p) => p.key === key)?.name ?? key
@@ -101,7 +102,7 @@ function Actions({ rows, epics, projects, busy, run }: ActionsProps) {
   const homeless = rows.some((r) => !r.project_key)
   return (
     <div className="btns">
-      <Menu label="File to epic ▾" disabled={busy} items={epicItems} empty="No open epics." />
+      <Menu label="File to epic ▾" className={second ? 'btn g' : undefined} disabled={busy} items={epicItems} empty="No open epics." />
       {homeless ? (
         <Menu label="Standalone task" className="btn g" disabled={busy || !projects?.length}
           items={(projects ?? []).map((p) => ({
@@ -137,6 +138,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
   const decisionTotal = decisions.total
   const sugg = useFilingSuggestions(withProject('/api/filing-suggestions', project), onAuth)
   const act = useAct(onAuth, setError)
+  const fitsNone = useFitsNone(onAuth, setError)
   const byItem = useMemo(() => {
     const m = new Map<number, ItemSuggestion[]>()
     for (const s of [...sugg.data.items].sort((a, b) => a.rank - b.rank)) m.set(s.item_id, [...(m.get(s.item_id) ?? []), s])
@@ -254,14 +256,14 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
               </div>
               <ItemSuggestionLine rows={byItem.get(r.id) ?? []} busy={busy} act={act}
                 onFiled={() => dropItem(r.id)} onDismissed={(id) => dropSuggestions([id])} />
-              <Actions rows={[r]} {...actionProps} />
+              <Actions rows={[r]} {...actionProps} second={byItem.has(r.id)} />
             </li>
           ))}
         </ul>
         <EpicProposals rows={sugg.data.proposals} busy={busy} act={act}
           onGone={(id, made) => (made ? void sugg.load()
             : sugg.setData((d) => ({ ...d, proposals: d.proposals.filter((p) => p.id !== id) })))} />
-        <TaskSuggestions rows={sugg.data.tasks} busy={busy} act={act} onGone={dropSuggestions} />
+        <TaskSuggestions rows={sugg.data.tasks} busy={busy} act={act} fitsNone={fitsNone} onGone={dropSuggestions} />
         <AutoFilings rows={sugg.data.auto} busy={busy} act={act}
           onGone={(id) => sugg.setData((d) => ({ ...d, auto: d.auto.filter((a) => a.id !== id) }))} />
         {decisionTotal > 0 && (

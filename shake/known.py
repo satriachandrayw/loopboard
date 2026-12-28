@@ -2,6 +2,8 @@
 `(finding, steps, facts) -> bool`, where `facts` has the times at which each record reached the board (`arrived`),
 the records auto-filing placed (`auto`), the issues an item links (`issues`) and the closed tasks (`closed`)."""
 
+import re
+
 WAIT = 45 * 60
 # Where a record is filed, and what its task then says. A title, a status or a text of a record never depends on the order.
 FILED = ("order.tasks", *(f"order.item.{k}" for k in ("task", "epic", "project", "filing", "named_key")))
@@ -16,6 +18,15 @@ def _late_issue(f, steps, facts):
                if facts["arrived"].get(issue, 0) - facts["arrived"].get(item, 0) >= WAIT)
 
 
+def _read(f, steps, facts):
+    """Where the filing reader put a record, and what the task it is on says since. Never a status, a line, a written key or an
+    issue that is not with its Orca item."""
+    if not f["check"].startswith("filing.wrong_") and f["check"] not in (c.replace("order.", "state.") for c in FILED) \
+            and not f["check"].startswith("state.task."):
+        return False
+    return any(re.search(rf"(?<![\w-]){re.escape(me)}(?!\d)", f"{f['where']} {f['shows']} {f['should']}") for me in facts.get("read", ()))
+
+
 KNOWN = [
     ("first come", lambda f, s, x: f["check"] in FILED or f["check"].startswith("order.task."),
      "A record that has a task keeps it (docs/connectors.md, 'An existing filing always wins'), and an issue that several items link belongs to "
@@ -27,6 +38,9 @@ KNOWN = [
      "(docs/connectors.md, 'Its GitHub issue')."),
     ("alike titles", lambda f, s, x: f["check"].startswith("filing.wrong_") and f["where"] in x["auto"],
      "Auto-filing puts an unfiled record on the task whose title has the same words (docs/design-auto-filing.md). Its history says so and why."),
+    ("the filing reader", _read,
+     "The reader files by meaning, and here its two models name a random target (docs/design-filing-reader.md). Where that is, is not the "
+     "test: that a key, a person's filing, an issue with its Orca item, every status and every line survive it, is."),
     ("closed task", lambda f, s, x: f["check"].endswith("task.waiting_on") and x["closed"].get(f["where"]),
      "Nobody waits on a task that is done or canceled, so the waiter it was closed with has no meaning."),
 ]

@@ -26,6 +26,9 @@ sure. Loopboard stays records-only: the matcher writes filings and records, neve
 - **Filed automatically** (a section of Unfiled, last 14 days): each auto-filing with its score and
   why, and **Undo**.
 
+Records whose words don't match are read for their meaning by the [filing reader](design-filing-reader.md), when that is on. It uses the same
+suggestions, reasons and Undo, and the matcher leaves its suggestions alone.
+
 ## Matching (always within one project)
 
 An item is only compared with tasks of its own project, and a task only with epics of its own

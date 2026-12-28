@@ -26,18 +26,42 @@ PORT = 8796
 BASE = f"http://localhost:{PORT}"
 START = 1_796_000_000  # the case's clock at its first step
 # The local Worker runs from a copy whose entry file takes the time from the test (a header); nothing else differs.
-ENTRY = """NOW = [0]
-_board = build_app(clock=lambda: NOW[0])
+ENTRY = """NOW, DOWN = [0], [False]
+
+
+async def _second(body):
+    if DOWN[0]:
+        raise TimeoutError
+    return second_reader(body)
+
+
+_board = build_app(clock=lambda: NOW[0], reader=("auto", _second))
 
 
 async def app(scope, receive, send):
     for k, v in scope.get("headers") or ():
         if bytes(k).lower() == b"x-shake-now":
             NOW[0] = int(bytes(v))
+        if bytes(k).lower() == b"x-shake-second":
+            DOWN[0] = bytes(v) == b"down"
     await _board(scope, receive, send)
 """
+# The filing reader's two models, played by one rule: they name the same one of what is offered, right or wrong. The board has to
+# end well whatever they say. The local Worker gets this text too, so it stands on its own.
+SECOND = '''
+def one_of(options, text):
+    import zlib
+    options = sorted(options)
+    return options[zlib.crc32(text.encode("utf-8", "replace")) % len(options)] if options else None
+
+
+def second_reader(body):
+    return {"result": {"answers": {q: {"choice": one_of([k for k in v["criteria"] if k != "none"], body["state"])}
+                                   for q, v in body["questions"].items()}}}
+'''
+exec(SECOND)
 AGENTS = {"builder": "hermes", "carrier": "paperclip"}
-TOKENS = {"ui": ("read,write,human", None), "orca": ("ingest", "orca"), "github": ("ingest", "github"),
+TOKENS = {"ui": ("read,write,human", None), "reader": ("read,write", None), "orca": ("ingest", "orca"), "github": ("ingest", "github"),
           "github-issues": ("ingest", "github-issues"), "kanban": ("ingest", "kanban"), "paperclip": ("ingest", "paperclip"),
           "run-orca": ("runner:orca", None), "run-hermes": ("runner:hermes", None), "run-paperclip": ("runner:paperclip", None)}
 
@@ -67,6 +91,7 @@ class Stage:
     def __init__(self):
         from loopboard.auth import new_token
         self.now, self.keys = START, {who: new_token() for who in TOKENS}
+        self.second_down = False  # the filing reader's second model does not answer
 
     def send(self, method: str, url: str, body, who: str) -> tuple[int, object]:
         """(status, JSON). `body` is bytes or something to send as JSON."""
@@ -104,7 +129,12 @@ class InProcess(Stage):
         self.db._conn.backup(self.clean)
         self.repo, self.loop = Repo(self.db), asyncio.new_event_loop()
         self.app = build_app(db=self.db, clock=lambda: self.now, nudge_enabled=True, bump_agents=AGENTS, answer_enabled=True,
-                             paperclip_notes="DEMO", paperclip_answers="DEMO")
+                             paperclip_notes="DEMO", paperclip_answers="DEMO", reader=("auto", self._second))
+
+    async def _second(self, body):
+        if self.second_down:
+            raise TimeoutError
+        return second_reader(body)  # noqa: F821 - in SECOND
 
     def reset(self) -> None:
         self.now = START
@@ -170,7 +200,7 @@ class LocalWorker(Stage):
             entry = (here / "src" / "main.py").read_text()
             if entry.count("app = build_app()\n") != 1:
                 raise SystemExit("the Worker's entry file has changed: see ENTRY in shake/stage.py")
-            (here / "src" / "main.py").write_text(entry.replace("app = build_app()\n", ENTRY).replace("time.time()", "NOW[0]"))
+            (here / "src" / "main.py").write_text(entry.replace("app = build_app()\n", SECOND + "\n\n" + ENTRY).replace("time.time()", "NOW[0]"))
             r = subprocess.run(["npx", "--yes", "wrangler", "d1", "migrations", "apply", "loopboard", "--local", "--persist-to", str(self.dir / "d1")],
                                cwd=here, env=env, capture_output=True, text=True, timeout=600)
             if r.returncode:
@@ -230,7 +260,8 @@ class LocalWorker(Stage):
 
     def _send(self, method, path, raw, key):
         req = urllib.request.Request(BASE + path, data=raw, method=method, headers={
-            "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "loopboard-shake", "X-Shake-Now": str(self.now)})
+            "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "loopboard-shake", "X-Shake-Now": str(self.now),
+            "X-Shake-Second": "down" if self.second_down else "up"})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.status, json.loads(r.read() or b"null")
