@@ -67,10 +67,19 @@ def test_a_task_left_without_work_is_found(board):
 def test_only_filing_may_depend_on_who_came_first():
     def f(check):
         return {"check": check, "where": "orca helper#1", "shows": 1, "should": 2}
-    facts = {"arrived": {}, "pairs": {}, "closed": {}, "auto": set(), "issues": {}}
+    facts = {"arrived": {}, "closed": {}, "auto": set(), "issues": {}}
     faults, why = known.split([f("order.item.task"), f("order.item.title"), f("state.item.task")], [], facts)
     assert [x["check"] for x in faults] == ["order.item.title", "state.item.task"] and why == {"first come": 1}
     assert all(reason for _, _, reason in known.KNOWN)
+
+
+def test_an_issue_that_came_too_late_explains_only_where_things_are_filed():
+    def f(check):
+        return {"check": check, "where": "orca helper#1", "shows": 1, "should": 2}
+    facts = {"arrived": {"orca helper#1": 0, "github-issues acme/app#1": known.WAIT}, "issues": {"orca helper#1": {"github-issues acme/app#1"}},
+             "closed": {}, "auto": set()}
+    faults, why = known.split([f("state.item.task"), f("state.item.title"), f("lines.missing")], [], facts)
+    assert [x["check"] for x in faults] == ["state.item.title", "lines.missing"] and why == {"late issue": 1}
 
 
 def test_a_note_posted_twice_is_found(board, monkeypatch):

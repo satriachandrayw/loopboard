@@ -1,6 +1,6 @@
 """Behaviour that looks like a fault and is right. One list, each with its reason. An entry says which findings it explains:
 `(finding, steps, facts) -> bool`, where `facts` has the times at which each record reached the board (`arrived`),
-the records auto-filing placed (`auto`), the pairs of an item and its one issue (`pairs`), the issues an item links (`issues`) and the closed tasks (`closed`)."""
+the records auto-filing placed (`auto`), the issues an item links (`issues`) and the closed tasks (`closed`)."""
 
 WAIT = 45 * 60
 # Where a record is filed, and what its task then says. A title, a status or a text of a record never depends on the order.
@@ -8,10 +8,12 @@ FILED = ("order.tasks", *(f"order.item.{k}" for k in ("task", "epic", "project",
 
 
 def _late_issue(f, steps, facts):
-    """An Orca item whose one issue reached the board more than 45 minutes after it."""
-    late = {(item, f"github-issues {ref}") for item, ref in facts["pairs"].items()
-            if facts["arrived"].get(f"github-issues {ref}", 0) - facts["arrived"].get(item, 0) >= WAIT}
-    return any(item in f["where"] or issue in f["where"] or f["where"].startswith("orca ") and issue.partition(" ")[2] in f["where"] for item, issue in late)
+    """About an Orca item with an issue that reached the board more than 45 minutes after it."""
+    if f["check"] not in ("pair.split", *(c.replace("order.", "state.") for c in FILED)) and not f["check"].startswith("state.task."):
+        return False
+    return any(item in f["where"] or issue in f["where"] or issue.replace("github-issues", "its issue") in f["where"]
+               for item, issues in facts["issues"].items() for issue in issues
+               if facts["arrived"].get(issue, 0) - facts["arrived"].get(item, 0) >= WAIT)
 
 
 KNOWN = [

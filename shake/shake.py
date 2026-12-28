@@ -5,7 +5,7 @@
     uv run python shake.py replay found.json                every fault of a saved file again
     uv run python shake.py prove                            takes the fixes of #88, #89 and #90 out and finds each
 
-Exit code: 0 nothing found, 1 a fault, 2 it could not run."""
+Exit code: 0 nothing found, 1 a fault, 2 it could not run, or a case broke the test itself."""
 import argparse
 import json
 import re
@@ -57,7 +57,7 @@ def hunt(args) -> dict:
     """Random cases in process, then the shortened ones and a share of new ones on a real Worker."""
     b, start = stage.InProcess(), time.time()
     seconds = args.minutes * 60 if args.minutes else None
-    stats = {"seed": args.seed, "cases": Counter(), "bad": Counter(), "known": Counter(), "unsteady": 0, "requests": 0}
+    stats = {"seed": args.seed, "cases": Counter(), "bad": Counter(), "known": Counter(), "unsteady": 0, "broke": []}
     kept: dict[str, dict] = {}  # sign + shape -> what is saved
     seen: Counter = Counter()
 
@@ -68,8 +68,12 @@ def hunt(args) -> dict:
         kind, seed = ("talk" if n % 4 == 3 else "sync"), args.seed + n
         n += 1
         steps = KINDS[kind].make(seed)
-        found, why = KINDS[kind].run(b, steps)
         stats["cases"][kind] += 1
+        try:
+            found, why = KINDS[kind].run(b, steps)
+        except Exception as e:  # noqa: BLE001 - the test itself broke on this case: say so and go on
+            stats["broke"].append(f"{kind}:{seed} {type(e).__name__}: {str(e)[:150]}")
+            continue
         stats["known"].update(why)
         if not found:
             continue
@@ -104,7 +108,13 @@ def hunt(args) -> dict:
         while going(1, real, args.rounds // 20 if args.rounds else 0):  # new cases straight on it: what the stand-in database hides
             kind, seed = ("talk" if real % 4 == 3 else "sync"), args.seed + n + real
             real += 1
-            for sg, f in signs(w, kind, steps := KINDS[kind].make(seed)).items():
+            steps = KINDS[kind].make(seed)
+            try:
+                found = signs(w, kind, steps)
+            except Exception as e:  # noqa: BLE001
+                stats["broke"].append(f"{kind}:{seed} on the Worker, {type(e).__name__}: {str(e)[:150]}")
+                continue
+            for sg in found:
                 if not any(x["sign"] == sg for x in faults) and sg in signs(w, kind, steps):
                     short = shorten(steps, lambda s: sg in signs(w, kind, s), most=40)
                     faults.append({"sign": sg, "seed": f"{kind}:{seed}", "steps": short, **signs(w, kind, short)[sg]})
@@ -132,12 +142,14 @@ def run(args) -> int:
     c, bad = out["cases"], out["bad"]
     print(f"\n{sum(c.values())} cases in process ({c}), {sum(bad.values())} with a finding, then {out['on_worker']} new ones on a local Worker; {out['total_s']} s, seed {args.seed}")
     print(f"known behaviour: {out['known'] or 'none'}   failed once only: {out['unsteady']}")
+    if out["broke"]:
+        print(f"{len(out['broke'])} cases broke the test itself, so they say nothing about the board: " + "; ".join(out["broke"][:3]))
     if out["not_on_worker"]:
         print("not on the Worker, so not counted: " + ", ".join(f"{f['sign']} ({f['seed']})" for f in out["not_on_worker"]))
     if not out["delivery"]:
         print("SHAKE_DELIVERY is not set: only the Paperclip side of the messages was tested")
     print(f"{len(out['faults'])} faults, saved in {path}")
-    return 1 if out["faults"] else 0
+    return 1 if out["faults"] else 2 if out["broke"] else 0
 
 
 def cases_of(what: str) -> list[dict]:

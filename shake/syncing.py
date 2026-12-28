@@ -46,7 +46,8 @@ class Maker:
 
     def title(self):
         r = self.r.random()
-        plain = self.r.choice(self.strange) if self.r.random() < .06 else self.words()
+        # None of the sources makes a record without a title; the board says no to one, by name.
+        plain = self.r.choice([x for x in self.strange if x.strip()]) if self.r.random() < .06 else self.words()
         if r < .5:
             return plain
         key = self.r.choice([*TASKS, *EPICS, "DEMO-900", "DEMO-E90", "NOPE-1"])
@@ -420,7 +421,7 @@ def judge(steps, got: dict, w: World) -> list[dict]:
         a = items.get(f"orca {w.items[n]['bot']}#{n}") if n in w.items else None
         c = items.get(f"github-issues {ref}")
         if a and c and a["project"] and a["task"] and c["task"] and a["task"] != c["task"]:
-            out.append(fault("pair.split", f"orca {n} and its issue {ref}", [a["task"], c["task"]], "one task"))
+            out.append(fault("pair.split", f"orca {w.items[n]['bot']}#{n} and its issue {ref}", [a["task"], c["task"]], "one task"))
     return out
 
 
@@ -473,10 +474,9 @@ def run(b: stage.Stage, steps: list[dict]) -> tuple[list[dict], dict[str, int]]:
             if any(value(o, f) == f["shows"] for o in boards):
                 f["check"] = f["check"].replace("state.", "order.")
         out += diff
-    ties = related(steps, w)
-    facts = {"arrived": got["arrived"], "pairs": {f"orca {w.items[n]['bot']}#{n}": ref for n, ref in pairs(steps, ties).items() if n in w.items},
+    facts = {"arrived": got["arrived"],
              "auto": got["auto"],
-             "issues": {f"orca {x['bot']}#{n}": {r[14:] for r in refs_of(x["raw"]) if r.startswith("github-issues ")} for n, x in w.items.items()},
+             "issues": {f"orca {x['bot']}#{n}": set(refs_of(x["raw"])) for n, x in w.items.items()},
              # A task made from a record that was then canceled is on no column at all.
              "closed": {k: t.get("column") in ("done", "canceled", None) for k, t in got["tasks"].items()}}
     return known.split(out, steps, facts)

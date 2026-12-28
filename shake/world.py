@@ -32,6 +32,11 @@ def iso(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def whole(x):
+    """GitHub and a Kanban database hold no half of a character pair, as Orca's JSON can."""
+    return x.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(x, str) else x
+
+
 def card_id(n: int) -> str:
     return f"t_{n:08x}"
 
@@ -124,6 +129,7 @@ class World:
             x["bot"], x["raw"]["owner"] = bot, {"name": BOTS[bot]}
 
     def issue_new(self, ref, title="Issue", body="", labels=("ready-for-agent",), closed_by=(), **_):
+        title, body = whole(title), whole(body)
         self.issues.setdefault(ref, {
             "number": int(ref.partition("#")[2]), "title": title, "url": f"https://github.com/{ref.replace('#', '/issues/')}", "state": "OPEN",
             "stateReason": None, "updatedAt": iso(self.now), "closedAt": None, "body": body, "author": {"login": "owner"},
@@ -135,7 +141,7 @@ class World:
         if ref in self.issues:
             x = self.issues[ref]
             x["updatedAt"] = iso(self.now)
-            x.update({k: v for k, v in to.items() if k in ("title", "body")})
+            x.update({k: whole(v) for k, v in to.items() if k in ("title", "body")})
             if "labels" in to:
                 x["labels"] = {"nodes": [{"name": v} for v in to["labels"]]}
             if "state" in to:
@@ -143,6 +149,7 @@ class World:
                          closedAt=iso(self.now) if to["state"] == "CLOSED" else None)
 
     def pr_new(self, ref, title="Change", body="", branch="work", draft=False, **_):
+        title, body = whole(title), whole(body)
         self.prs.setdefault(ref, {
             "number": int(ref.partition("#")[2]), "title": title, "body": body, "state": "open", "draft": draft, "merged_at": None,
             "html_url": f"https://github.com/{ref.replace('#', '/pull/')}", "updated_at": iso(self.now), "user": {"login": "owner"},
@@ -152,7 +159,7 @@ class World:
         if ref in self.prs:
             x = self.prs[ref]
             x["updated_at"] = iso(self.now)
-            x.update({k: v for k, v in to.items() if k in ("title", "body", "draft")})
+            x.update({k: whole(v) for k, v in to.items() if k in ("title", "body", "draft")})
             if to.get("to") == "merged":
                 x.update(state="closed", merged_at=iso(self.now), merge_commit_sha="1" * 40)
             elif to.get("to") == "closed" and not x["merged_at"]:
@@ -161,6 +168,7 @@ class World:
                 x["state"] = "open"
 
     def card_new(self, n, title="Card", body="", status="todo", tenant="demo", **_):
+        title, body = whole(title), whole(body)
         if n not in self.cards:
             self.cards[n] = {"id": card_id(n), "title": title, "body": body, "status": status, "assignee": "builder", "tenant": tenant,
                              "created_at": self.now, "started_at": None, "completed_at": None}
@@ -175,7 +183,7 @@ class World:
             for k in range(count):
                 self.board.advance(gap if k else 0)
                 self.kanban.execute("insert into task_comments values (?, ?, 'builder', ?, ?)",
-                                    (self._next(), card_id(n), text if count == 1 else f"{k + 1} of {count}: {text}", self.now))
+                                    (self._next(), card_id(n), whole(text) if count == 1 else whole(f"{k + 1} of {count}: {text}"), self.now))
                 self._card_event(n, "commented")
 
     def card_status(self, n, status="done", **_):
@@ -185,7 +193,7 @@ class World:
 
     def card_title(self, n, title="Card", **_):
         if n in self.cards:
-            self.cards[n]["title"] = title
+            self.cards[n]["title"] = whole(title)
             self._card_event(n, "edited")
 
     # --- what the connectors read

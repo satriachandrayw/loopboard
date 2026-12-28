@@ -12,7 +12,7 @@ uv run --python 3.13 python shake.py replay runs/1.json             # every faul
 uv run --python 3.13 python shake.py prove                          # does it still find the three known faults?
 ```
 
-Exit code 0: nothing found. 1: a fault. 2 or another: it could not run. Take a new seed for each run. It needs uv 0.13.4 or newer
+Exit code 0: nothing found. 1: a fault. 2: it could not run, or a case broke the test itself. Take a new seed for each run. It needs uv 0.13.4 or newer
 and `npx`, and port 8796 free: one run at a time.
 
 ## What a run does
