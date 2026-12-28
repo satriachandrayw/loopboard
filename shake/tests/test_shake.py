@@ -1,0 +1,93 @@
+import json
+
+import pytest
+
+import known
+import shake
+import stage
+import syncing
+import talk
+from shorten import shorten
+
+
+@pytest.fixture(scope="module")
+def board():
+    b = stage.InProcess()
+    yield b
+    b.close()
+
+
+@pytest.mark.parametrize("url", ["https://board.example.com/api/ingest", "http://localhost:8787/api/ingest", "http://10.0.0.2:8796/api/ingest",
+                                 "http://localhost:8796@board.example.com/api/ingest", "http://x@localhost:8796/"])
+def test_it_refuses_any_address_but_its_own_worker(board, url):
+    with pytest.raises(stage.NotLocal):
+        board.send("GET", url, None, "ui")
+
+
+def test_a_seed_gives_the_same_case_and_the_same_result(board):
+    for kind in (syncing, talk):
+        assert kind.make(7) == kind.make(7) != kind.make(8)
+        assert kind.run(board, kind.make(7)) == kind.run(board, kind.make(7))
+
+
+CALM = [{"do": "orca_new", "n": 1, "title": "[DEMO-1] Amber work", "status": "in_progress"},
+        {"do": "orca_comment", "n": 1, "count": 7, "gap": 1},
+        {"do": "sync", "which": "orca:helper", "fault": "unheard", "at": 1},
+        {"do": "orca_move", "n": 1, "bot": "second"},
+        {"do": "late", "source": "orca", "back": 0},
+        {"do": "orca_status", "n": 1, "status": "done"}]
+
+
+def test_a_shaken_case_that_ends_right_has_no_finding(board):
+    assert syncing.run(board, CALM) == ([], {})
+
+
+def test_what_the_board_shows_wrong_is_found(board):
+    got, w = syncing.play(board, CALM, shaken=True)
+    item = got["items"]["orca second#1"]
+    assert item["task"] == "DEMO-1" and len(item["lines"]) == 7
+
+    def checks(**change):
+        return {f["check"] for f in syncing.judge(CALM, {**got, "items": {"orca second#1": {**item, **change}}}, w)}
+    assert checks() == set()
+    assert checks(lines=item["lines"][1:]) == {"lines.missing"}
+    assert checks(lines=item["lines"][::-1]) == {"lines.order"}
+    assert checks(status_category="todo") == {"record.status"}
+    assert checks(task="DEMO-2") == {"filing.wrong_task", "filing.not_by_key"}
+    assert checks(epic="SITE-E1") == {"filing.wrong_epic"}
+    assert {f["check"] for f in syncing.judge(CALM, {**got, "items": {}}, w)} == {"record.missing"}
+
+
+def test_only_filing_may_depend_on_who_came_first():
+    def f(check):
+        return {"check": check, "where": "orca helper#1", "shows": 1, "should": 2}
+    facts = {"arrived": {}, "pairs": {}, "closed": {}}
+    faults, why = known.split([f("order.item.task"), f("order.item.title"), f("state.item.task")], [], facts)
+    assert [x["check"] for x in faults] == ["order.item.title", "state.item.task"] and why == {"first come": 1}
+    assert all(reason for _, _, reason in known.KNOWN)
+
+
+def test_a_note_posted_twice_is_found(board, monkeypatch):
+    steps = [{"do": "send", "where": "issue 1", "kind": "comment", "text": "Amber please."}, {"do": "deliver", "which": "paper", "fault": None}]
+    assert talk.run(board, steps) == ([], {})
+    judge = talk.Room.judge
+
+    def doubled(room):
+        [note] = [c for c in room.paper.comments[talk.fake_paperclip.iid(1)] if c["clientRequestId"]]
+        room.paper.comments[talk.fake_paperclip.iid(1)].append(dict(note))
+        return judge(room)
+    monkeypatch.setattr(talk.Room, "judge", doubled)
+    assert [f["check"] for f in talk.run(board, steps)[0]] == ["message.doubled"]
+
+
+def test_a_case_is_cut_to_what_it_needs():
+    steps = [{"do": "a", "text": "long"}, {"do": "b"}, {"do": "c", "count": 9}, {"do": "d"}]
+    assert shorten(steps, lambda s: {"a", "c"} <= {x["do"] for x in s} and any(x.get("count") == 9 for x in s)) == [
+        {"do": "a", "text": "Done."}, {"do": "c", "count": 9}]
+
+
+def test_replay_says_whether_a_saved_case_fails(board, tmp_path, capsys):
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps([{"seed": "sync:1", "steps": CALM, "sign": "sync lines.missing orca"}]))
+    assert shake.main(["replay", str(path), "--in-process"]) == 0
+    assert "0 of 1 fail twice" in capsys.readouterr().out

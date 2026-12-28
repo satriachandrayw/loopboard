@@ -22,6 +22,7 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
   `scripts/deploy-gateway-ci.sh` deploys it, only through `.github/workflows/deploy-gateway.yml` started by hand on `main`.
 - `sources/<name>/` connectors for the gateway, each on its own (nothing shared, nothing from `connectors/`), installed with `sources/install.py`.
   `moving/` compares such a connector with the old script, switches and goes back (`docs/moving.md`).
+- `shake/` replays made-up changes in odd ways on a local copy and shows where the board ends wrong (`docs/shake.md`).
 - `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
 - `docs/contract.md` (the connector contract), `docs/contract.schema.json` (the source of its field tables) and
   `docs/contract-fields.md` (today's fields and their place in it). `contract-kit/` tests a connector or a gateway against it.
@@ -33,7 +34,7 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - Look at the board on this machine (made-up data, owner sign-in, pictures), and which test for which part: `.claude/skills/verify/SKILL.md`.
 - `bash scripts/acceptance-gateway.sh`: the gateway and the board as local Workers (ports 8797, 8798); must print `GATEWAY ACCEPTANCE PASS`.
 - `bash scripts/practice-move.sh`: a source's switch to the gateway and back on local Workers (same two ports); must print `PRACTICE PASS`.
-- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/`, `gateway/`, `sources/wiki/` and `moving/`).
+- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/`, `gateway/`, `sources/wiki/`, `moving/` and `shake/`).
 - `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`; it also writes the gateway's copy.
 - `cd web && npm ci`, then `npx vitest run`, `npm run lint`, `npm run build`, `npm run dev` (Vite only;
   the API runs in the Worker, see `scripts/acceptance-local.sh` for the local `pywrangler dev` call).

@@ -1,0 +1,20 @@
+[project]
+name = "loopboard-shake"
+version = "0"
+description = "Replays made-up changes in odd and random ways on a local copy and shows where the board ends wrong"
+requires-python = ">=3.13"
+dependencies = ["loopboard"]
+
+[dependency-groups]
+dev = ["pytest", "pyyaml"]  # yaml: only the agent host's delivery script (SHAKE_DELIVERY) reads it
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.uv]
+required-version = ">=0.13.4"
+package = false
+
+[tool.uv.sources]
+loopboard = { path = "../worker", editable = true }
