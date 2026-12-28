@@ -595,6 +595,7 @@ class TaskIn(BaseModel):
     type: Literal[TASK_TYPES] = "task"  # type: ignore[valid-type]
     priority: Literal[PRIORITIES] = "medium"  # type: ignore[valid-type]
     epic_key: str | None = Field(default=None, pattern=EPIC_KEY)
+    no_epic: bool = False  # it fits no epic
     refs: _Refs = Field(default_factory=list, max_length=10)
     item_id: int | None = None
     question: str | None = Field(default=None, max_length=300)
@@ -613,6 +614,8 @@ class TaskIn(BaseModel):
     def _kind(self):
         if self.question and not self.ask_kind:
             self.ask_kind = "decide"
+        if self.no_epic and self.epic_key:
+            raise ValueError("a task with an epic cannot be marked as fitting none")
         return self
 
 
@@ -631,6 +634,7 @@ class TaskPatch(BaseModel):
     type: Literal[TASK_TYPES] | None = None  # type: ignore[valid-type]
     priority: Literal[PRIORITIES] | None = None  # type: ignore[valid-type]
     epic_key: str | None = Field(default=None, pattern=EPIC_KEY)
+    no_epic: bool | None = None  # true: it fits no epic; false: it needs one; null: nobody has said
     refs: _Refs | None = Field(default=None, max_length=10)
     question: str | None = Field(default=None, max_length=300)
     answer_how: str | None = Field(default=None, max_length=200)

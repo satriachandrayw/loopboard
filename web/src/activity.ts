@@ -63,7 +63,7 @@ export function actorName(actor: string | null | undefined): string | null {
 
 const LABELS: Record<string, string> = {
   status: 'Status', status_category: 'Status', raw_status: 'Source status', waiting_on: 'Waiting on', owner: 'Owner',
-  epic_key: 'Epic', summary: 'Title', title: 'Title', description: 'Description', done_when: 'Done when',
+  epic_key: 'Epic', no_epic: 'Fits no epic', summary: 'Title', title: 'Title', description: 'Description', done_when: 'Done when',
   goal: 'Goal', type: 'Type', priority: 'Priority', refs: 'Refs', labels: 'Labels', question: 'Question',
   answer_how: 'How to answer', reply_code: 'Reply code', ask_kind: 'Ask kind', not_before: 'Not before',
   work_kind: 'Work kind', change_type: 'Change type', merged_at: 'Merged', live_at: 'Live', filing: 'Filing',

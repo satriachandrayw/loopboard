@@ -189,3 +189,6 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     }
   }
 }
+
+// A task with no epic: nobody has said why yet, or it was said to fit none, which is no gap in the filing format.
+export const noEpicText = (t: { no_epic?: boolean }) => (t.no_epic ? 'Fits no epic' : 'No epic')

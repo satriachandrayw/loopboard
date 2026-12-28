@@ -32,13 +32,14 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import ask_tasks, issue_links, kinds, new_ids
+from . import ask_tasks, issue_links, kinds, new_ids, task_fill
 from . import cards as question_cards
 from . import decisions as dec
 from .derive import NO_RELEASE, effective_category, live_links
 from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
+from .task_fill import ALONE, AT_DEFAULTS
 from .writes import auto_task_stmts, source_task_text
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
@@ -281,6 +282,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     moved: set[str] = set()
     guarded: list[int] = []  # indexes of conditional update statements in stmts
     current: list = []  # the items not older than their stored row: only these say which question cards are pending
+    told: set[str] = set()  # external_ids whose text or task changed: what their tasks say may change with it
     texts: dict[str, dict] = {}  # external_id -> its source text, for items that sent text and were not older
     for it in items:
         ts = parse_ts(it.last_activity_at)
@@ -450,6 +452,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                 *post,
             ]
             state[it.external_id] = {**{k: None for k in STORED}, **new}
+            if any(new.get(k) for k in TEXT_KEYS):
+                told.add(it.external_id)
             out["created"] += 1
             if new.get("epic_id"):
                 touched.add(new["epic_id"])
@@ -488,6 +492,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             for kind, payload in events]
         stmts += post
         state[it.external_id] = {**stored, **changed}
+        if changed.keys() & {*TEXT_KEYS, "task_id"} or "filing" in changed and any(state[it.external_id].get(k) for k in TEXT_KEYS):
+            told.add(it.external_id)
         out["updated"] += 1
         for eid in (stored["epic_id"], changed.get("epic_id")):
             if eid:
@@ -522,6 +528,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             if i < len(changes) and changes[i] == 0:
                 out["updated"] -= 1
                 out["skipped_older"] += 1
+    if told:
+        await task_fill.run(repo, source=source, sent=told, actor=actor, via=via, now=now)
     await recompute_epics(repo, touched, actor=actor, via=via, now=now)
     # Which of these pieces of work have a task, however they got it: a connector cannot see one that a person filed,
     # and what it keeps back until then (an item's comments, #89) it may send from now on.
@@ -757,10 +765,6 @@ def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
         ]
 
 
-# A task still at its defaults: no goal, the "Created from" description, the auto done when. Nothing a person or the
-# rewrite tool wrote, so a source's text may fill it even with `text_from_source = 0` (made before the text came).
-AT_DEFAULTS = ("(coalesce(trim(goal), '') = '' and description like 'Created from %' "
-               "and coalesce(trim(done_when), '') in ('', ?))")
 # The task made from a pull request that this issue is linked to, when this issue is its oldest linked issue with
 # text: one issue, so two linked issues never take turns.
 PR_TASK_OF_ISSUE = (
@@ -778,7 +782,8 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
     """The task made from an item that sent its text takes the goal, description and done when that text
     gives, while no person has edited them (`text_from_source = 1`, or every field still at its default);
     a request's text also goes to the task made from a pull request it is linked to (PR_TASK_OF_ISSUE),
-    before the pull request's own (NO_ISSUE_TEXT; docs/design-source-text.md). Idempotent SQL: the event and the
+    before the pull request's own (NO_ISSUE_TEXT; docs/design-source-text.md). A task whose records share the telling
+    (not ALONE) is left to task_fill. Idempotent SQL: the event and the
     update only fire when a value differs."""
     for ext, item in texts.items():
         t = source_task_text(item)
@@ -786,7 +791,7 @@ def _follow_source_text(texts, *, source, stmts, actor, via, now):
         if gone and not (item.get("record_kind") and item.get("text_gone")):
             continue
         vals = (t["goal"], t["description"], t["done_when"])
-        own = f"origin_item_id = {ITEM_ID}"
+        own = f"origin_item_id = {ITEM_ID} and {ALONE}"
         whom = [(f"{own} and {NO_ISSUE_TEXT}" if kinds.is_(item, "change") else own, (source, ext))]
         if kinds.is_(item, "request"):
             whom.append((PR_TASK_OF_ISSUE, (source, ext, source, ext)))

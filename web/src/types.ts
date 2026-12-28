@@ -649,6 +649,7 @@ export interface SourceStop {
 }
 
 export interface TaskDetailResponse extends TaskView {
+  no_epic?: boolean  // someone said it fits no epic; absent otherwise
   // Only on such a task.
   stopped_following_source?: SourceStop
   merged_into: string | null

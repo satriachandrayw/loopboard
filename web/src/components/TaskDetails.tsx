@@ -6,6 +6,7 @@ import EvidenceBlock from './EvidenceBlock'
 import EvidenceForm from './EvidenceForm'
 import NeedsInput from './NeedsInput'
 import NextUpLine from './NextUpLine'
+import NoEpic from './NoEpic'
 import Panel from './Panel'
 import Prop from './Prop'
 import SourceNote from './SourceNote'
@@ -148,7 +149,8 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, onChanged
                 : t.waiting_on ? <span className={kind ? `wait-${kind}` : undefined}>{who(t.waiting_on)}</span> : t.not_started ? 'Nobody yet' : '—'}
             </Prop>
             <Prop name="Project"><span className="pbadge" style={{ background: badge }} aria-hidden="true">{t.project_key.slice(0, 1)}</span>{` ${t.project_key}`}</Prop>
-            <Prop name="Epic">{t.epic_key ? epicChip : 'No epic'}</Prop>
+            <Prop name="Epic">{t.epic_key ? epicChip
+              : <NoEpic taskKey={t.key} noEpic={!!t.no_epic} onChanged={onChanged} onAuth={onAuth} />}</Prop>
             <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
             <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
             {t.status !== 'done' && t.status !== 'canceled' && !t.reply_code && (

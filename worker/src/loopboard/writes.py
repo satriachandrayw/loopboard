@@ -478,12 +478,14 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     labels = body.labels or []
     fields = {k: getattr(body, k) for k in TASK_FIELDS}
     fields["refs"] = json.dumps(body.refs)
+    if body.no_epic:
+        fields["no_epic"] = 1
     if fields["change_type"] is not None:
         _change_type(fields)
     cols = ["project_id", "epic_id", "seq", "key", *fields, "status", "reporter", "last_activity_at",
             "created_at", "updated_at"]
     vals = [project["id"], epic_id, seq, key, *fields.values(), "todo", actor, now, now, now]
-    payload = {"key": key, "epic_key": body.epic_key, **body.model_dump(exclude={"epic_key"})}
+    payload = {"key": key, "epic_key": body.epic_key, **body.model_dump(exclude={"epic_key"} | (set() if body.no_epic else {"no_epic"}))}
     stmts = [
         (f"insert into tasks({', '.join(cols)}) values ({', '.join('?' * len(cols))})", vals),
         (EVENT_BY_SQL.format(table="tasks", where="key = ?"),
@@ -506,7 +508,9 @@ async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
         if task["epic_id"] else None
     changed = {**(extra or {}), "epic_key": {"from": old_key, "to": epic_key}}
     stmts = [
-        ("update tasks set epic_id = ?, updated_at = ? where id = ?", (epic_id, now, task["id"])),
+        # In an epic, nothing is left of what was said about having none.
+        ("update tasks set epic_id = ?, no_epic = case when ? is null then no_epic end, updated_at = ? where id = ?",
+         (epic_id, epic_id, now, task["id"])),
         ("update items set epic_id = ?, filing = ?, updated_at = ? where task_id = ?",
          (epic_id, "epic" if epic_id else "standalone", now, task["id"])),
         _ev(now, actor, "task", task["id"], "task.updated", changed),
@@ -533,6 +537,10 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
         given["ask_kind"] = "decide"
     move = "epic_key" in given
     new_epic = await _resolve_epic(repo, given.pop("epic_key", None), task["project_id"]) if move else None
+    if given.get("no_epic") and (new_epic["id"] if new_epic else None if move else task["epic_id"]) is not None:
+        raise ValidationError("a task with an epic cannot be marked as fitting none")
+    if given.get("no_epic") is not None:
+        given["no_epic"] = int(given["no_epic"])
     if "refs" in given:
         given["refs"] = json.dumps(given["refs"])
     labels = given.pop("labels", None)
@@ -568,7 +576,9 @@ async def patch_task(repo, *, key, changes: TaskPatch, actor, now) -> dict:
 
 def _payload(changed, before):
     """Each changed field as `{"from": old, "to": new}`, so the task's activity can say what changed."""
-    val = lambda k, v: json.loads(v or "[]") if k == "refs" else v  # noqa: E731
+    def val(k, v):
+        return json.loads(v or "[]") if k == "refs" else bool(v) if k == "no_epic" and v is not None else v
+
     return {k: {"from": val(k, before[k]), "to": val(k, v)} for k, v in changed.items()}
 
 

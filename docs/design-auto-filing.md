@@ -84,6 +84,30 @@ Candidates: the project's epics that are not canceled and not done. Tasks consid
 at least 60% of their vote. **Suggested** otherwise: the best three epics by
 `(title-word share + neighbour share) / 2` when ≥ 0.30.
 
+### What the text says
+
+GitHub issue #91. Words that look alike rarely make a match sure. The text of a task's records often says more, and it
+decides before the words do (`epic_evidence.py`). The strongest kind that is there counts:
+
+| Evidence | Example | Sure |
+|---|---|---|
+| A record names the epic: a line of its text, or the key its source sent | `Epic: DEMO-E2` | yes, a closed epic too |
+| The work was made for a request, or its pull request closes one, and that request's task is in an epic | `GitHub issue: #12`, `Closes #12` | yes |
+| The request is part of another one, whose task is in an epic | `Part of #12` | only when that epic is also the best match by words, with a score of at least 0.50 |
+
+Two epics at the same level, or an epic of another project, are never sure. Words that point elsewhere stay suggestions.
+A number without a repository counts only when one request of the project has it.
+
+**Fits no epic.** Some work belongs to no epic. A record says so with the line `Epic: none`, or a person says so on the task
+page or through the API (`no_epic`). The task then reads "Fits no epic", misses nothing in the
+[filing format](design-filing-format.md) and gets no suggestions, except from a line that names an epic. The matcher never
+decides this itself. When a person says that the task does need an epic, a line in the source does not change that back.
+
+Measured on a live copy, 28 Dec 2026, by hiding the epic of every task that has one. A request or a closed one: right in
+5 of 5. Part of another, with the words agreeing: 26 of 26; the 0.50 was chosen on these same tasks, so expect some
+mistakes on new ones. Without that limit it was 33 of 34, and without the words 43 of 49. Named: 169 of 195; the other 26 name the epic they were
+made in, and later moved to a newer one.
+
 An item filed to a task follows the task's epic, so a sure item → task plus a sure task → epic files
 both in one run.
 
@@ -109,7 +133,7 @@ In the Worker's 15-minute cron, after the stall pass, under the `AUTO_FILING` va
 | `suggest` | suggestions only; sure matches are shown as suggestions marked *sure* (the shadow week) |
 | `auto` | sure matches are filed, the rest suggested |
 
-One run: four selects (tasks, items, epics, records), then write batches and one epic recompute.
+One run: seven selects (tasks, items, closing links, epics, records, the texts of tasks with no epic, old epic keys), then write batches and one epic recompute.
 At most 100 auto-filings per run. Suggestions are stored for open items and open epic-less tasks
 only (what Unfiled shows); auto-filing also covers done items, so the history lands on its task.
 
@@ -155,6 +179,8 @@ before the Worker that accepts them (an older Worker refuses unknown fields).
 
 `0008_auto_filing.sql`, expand-only: `items.branch`, `items.closes` (nullable) and the
 `filing_suggestions` table. The live code before it never reads them.
+
+`0036_no_epic.sql`, expand-only: `tasks.no_epic` (null: nobody has said, 1: fits none, 0: a person says it needs one).
 
 ## Release
 

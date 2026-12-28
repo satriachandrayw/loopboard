@@ -55,7 +55,7 @@ _SKIP_HEADING = re.compile(r"^(review|round|ruling|hermes ruling|why|context|bac
                            r"workspace|(measured )?baseline|deliverables|report|output|read (first|this)|never|"
                            r"not in (scope|this card)|out of scope|depends on)\b", re.I)
 _LABEL = r"^\s*(?:[-*]\s+)?(?:\*\*|__)?({names})(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*"
-_DONE_LABEL = re.compile(_LABEL.format(names="done when|done means|definition of done|acceptance criteria"), re.I)
+_DONE_LABEL = re.compile(_LABEL.format(names="done when|done means|definition of done|acceptance criteria|acceptance"), re.I)
 _GOAL_LABEL = re.compile(_LABEL.format(names="goal|summary"), re.I)
 _PROBLEM_LABEL = re.compile(_LABEL.format(names="problem"), re.I)
 _ATTRIBUTION = re.compile(r"^[^\n:]{0,80}\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b[^\n:]*:")
@@ -69,6 +69,9 @@ _PLACEMENT = re.compile(r"^((part|card|slice|step|phase) \S+ (of|for)\b|follow-u
 _META = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?[A-Z][\w /.()-]{0,30}:(?:\*\*)?(?:\s|$)")
 _BARE_URL = re.compile(r"^\s*<?https?://\S+$")
 _LIST = re.compile(r"^\s*(?:[-*+]|(?:\*\*)?\d+[.)](?:\*\*)?)\s+")
+# The line that says where the work belongs: `Epic: DEMO-E2`, `**Epic:** DEMO-E2 (Loading)`, `Epic: none`.
+_EPIC_LINE = re.compile(r"^[ \t>*_-]*epic[ \t*_]*:[ \t*_]*\[?([A-Z][A-Z0-9]{1,9}-E[0-9]{1,6}|none|no epic)(?![\w-])[^\n]{0,120}$",
+                        re.I | re.M)
 _CHECK = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s+(.+?)\s*$")
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
 _NOT_AN_END = ("e.g", "i.e", "vs", "cf", "approx")
@@ -89,6 +92,12 @@ def _clean(text: str | None) -> str:
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     text = "\n".join(line.rstrip() for line in text.split("\n"))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def epics_said(body: str | None) -> set[str]:
+    """The epic keys the text's `Epic:` lines name, and "none" for a line that says the work fits no epic."""
+    said = (v.upper() for v in _EPIC_LINE.findall(_clean(body)))
+    return {"none" if v in ("NONE", "NO EPIC") else v for v in said}
 
 
 def _cut_words(text: str, limit: int) -> str:
@@ -332,7 +341,7 @@ def task_text(body: str | None, done_means: str | None = None, *, checklist: boo
     """{"goal", "description", "done_when"} read from the source's text (a value is None when the text
     has none), or None when there is no usable text at all. `checklist` False: the body's checklist is not
     the done when (a pull request's lists its review steps)."""
-    body = _clean(body)
+    body = _clean(_EPIC_LINE.sub("", _clean(body)))  # the board shows the epic itself
     if _DEFAULT.match(body):
         body = ""
     explicit = _clean(done_means) or None

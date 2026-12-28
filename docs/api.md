@@ -578,7 +578,7 @@ A task card has `id, key, type, summary, description, done_when, acceptance_crit
 flags, reason, priority, owner, waiting_on, waiting_since, stalled, parked, in_backlog, waits_on_you, refs, reporter,
 links_summary, evidence_missing, change_type, change_class, change_type_source, change_type_confidence,
 format_missing, likely_duplicate_of, last_activity_at`. The change type fields and `format_missing` are
-described under [Filing format](#get-apiformat); `likely_duplicate_of` is the key of the standing task a
+described under [Filing format](#get-apiformat); `no_epic: true` is there only on a task that was said to fit no epic; `likely_duplicate_of` is the key of the standing task a
 per-revision task repeats, or null. `evidence_missing` lists the evidence rules the task
 fails at its stage, in rule order (see [GET /api/evidence](#get-apievidence)); `[]` when nothing is
 missing or the task is a decision, done or canceled. `parked` (boolean) is `true` when the task's epic is in Backlog
@@ -1349,7 +1349,7 @@ touches. A `task.updated` event (and an ingest's `item.updated`) records each ch
 Body: `{"summary" (1-300), "description" (max 2000), "done_when" (max 300), "goal"? (1-100, stripped), "labels"? (up to 10 lowercase slugs
 of `a-z 0-9 -`, 1-32 characters each; duplicates are merged), "owner" (max 100),
 "waiting_on", "type"? (task|bug, default task), "priority"? (high|medium|low, default medium),
-"epic_key"?, "refs"? (up to 10 keys like `OPS-8001`), "item_id"?, "question"? (max 300),
+"epic_key"?, "no_epic"? (true: it fits no epic; not together with `epic_key`), "refs"? (up to 10 keys like `OPS-8001`), "item_id"?, "question"? (max 300),
 "answer_how"? (max 200), "reply_code"? (max 80, the exact text the Copy button copies), "ask_kind"?
 (decide|review|release|confirm, default decide when a question is set), "not_before"? (epoch
 seconds; the ask shows under Later until then), "work_kind"? (code|other: what review needs, a pull
@@ -1373,7 +1373,8 @@ its last line, `Check: ...`. Text off the standard is stored as sent and flagged
 ### PATCH /api/tasks/{key}
 
 Body: any of `summary, description, done_when, goal, labels, owner, waiting_on, type, priority, refs, epic_key,
-work_kind` (`null` clears it), `change_type` (stored as `manual`; `null` clears it and hands it back to the
+no_epic` (`true`: it fits no epic, 422 while it has one; `false`: it needs one; `null`: nobody has said),
+`work_kind` (`null` clears it), `change_type` (stored as `manual`; `null` clears it and hands it back to the
 rules and the AI) and the ask fields (`epic_key: null` moves the task to No epic; its linked items follow). A patch
 that sets `waiting_on` to a human or touches `question`/`answer_how` must leave a human-waiting
 task with both (422 with the message above); other patches to older tasks still work. `goal: null`

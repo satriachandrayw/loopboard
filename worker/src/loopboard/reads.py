@@ -530,6 +530,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "acceptance_criteria": acceptance_criteria(task["done_when"]), "end_check": end_check(task["done_when"]),
         "goal": task["goal"], "labels": sorted(json.loads(task["label_names"] or "[]")),
         "project_key": project_key, "epic_key": epic_key,
+        **({"no_epic": True} if ff.fits_no_epic(task) else {}),
         "status": derived.status, "flags": derived.flags, "reason": derived.reason,
         "priority": task["priority"], "owner": None if task.get("not_started") else task["owner"],
         "waiting_on": task["waiting_on"], **({"not_started": True} if task.get("not_started") else {}),
@@ -1576,12 +1577,15 @@ def _epic_activity(activity: list[dict], rows: list[dict]) -> list[dict]:
 
 def text_source_item(t: dict, items: list[dict]) -> dict | None:
     """The item whose text a task follows: the item it was made from, or, for a task made from a pull request, its
-    oldest linked issue with text when it has one (ingest.PR_TASK_OF_ISSUE)."""
+    oldest linked issue with text when it has one (ingest.PR_TASK_OF_ISSUE); for work that says nothing itself, the
+    one issue on the task (task_fill.compose)."""
     origin = next((i for i in items if i["id"] == t.get("origin_item_id")), None)
-    if origin is None or not kinds.is_(origin, "change"):
+    if origin is None or kinds.is_(origin, "request"):
         return origin
     issues = sorted((i for i in items if kinds.is_(i, "request") and i["has_text"]),
                     key=lambda i: i["id"])
+    if not kinds.is_(origin, "change") and (origin["has_text"] or len(issues) > 1):
+        return origin
     return issues[0] if issues else origin
 
 

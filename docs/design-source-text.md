@@ -17,7 +17,7 @@ rewrite pass of docs/design-writing-standard.md stores a plain rewrite).
 | GitHub pull requests (`github`) | the pull request body | `body`, with `[github] send_body = true` (already in the listing; [below](#pull-request-bodies)) |
 | Paperclip issues | the issue description | `body`, with `[paperclip] send_body = true` (one more read-only route; [below](#paperclip-descriptions)) |
 | Hermes Kanban | the card body | `body`, with `[kanban] send_body = true` (already in `kanban list --json`, no extra read) |
-| Orca items | the item's description and done-means | `task_description` and `task_done_when`, as before (no change) |
+| Orca items | the item's description and done-means; without a description, the text of the issue it links ([below](#a-task-that-shares-an-issue)) | `task_description` and `task_done_when`, as before (no change) |
 
 A task made from a pull request takes the text of a linked issue before the pull request's own
 ([below](#a-task-made-from-a-pull-request)). Kanban results, summaries and comments, and Orca
@@ -72,7 +72,7 @@ Migration `0014_source_text.sql` (expand-only):
 Plain rules, no model:
 
 - **Done when**: Orca's done-means; else a `Done when` / `Done means` / `Acceptance criteria` /
-  `Definition of done` heading (the lines under it) or label (`Done when: ...`, the rest of its line and the
+  `Definition of done` / `Acceptance` heading (the lines under it) or label (`Done when: ...`, the rest of its line and the
   lines up to a blank one, so a list under it counts); else the body's checklist (`- [ ] x` becomes `- x`),
   except a pull request's.
 - **Goal**: the first usable prose sentence of, in this order:
@@ -111,6 +111,9 @@ Plain rules, no model:
 - Cuts match what a person's edit allows: goal 100 characters, description 2000, done when 300 (whole lines,
   then `- …`).
 
+- **An `Epic:` line** (`Epic: DEMO-E2`, `Epic: none`) says where the work belongs
+  ([design-auto-filing.md](design-auto-filing.md#what-the-text-says)). It is not shown as text.
+
 A part the text lacks keeps its default ("Created from <origin>", the automatic done when, no goal). A body
 that is only an older connector's `Created from <url>` counts as no text.
 
@@ -137,6 +140,25 @@ that holds text, by the same rules as a task made from that issue, and follows i
 until a person edits the task. Only the oldest linked issue counts, so two linked issues never take turns. While no
 linked issue holds text, the task takes and follows the pull request's own body; once one does, the pull request's
 no longer changes the task. The page's "no longer follows its source" note names that issue.
+
+## A task that shares an issue
+
+GitHub issue #91. An Orca item and the issue it links share one task. The task is often made from the item, and the
+item often has a title and a done-means but no description, so the task said nothing while its issue did. Now
+`task_fill.compose` takes each part from the first record that has it:
+
+| Part | Taken from |
+| --- | --- |
+| Description | the item the task was made from, else its issue |
+| Goal | the same record as the description; a description with no usable sentence takes the issue's goal |
+| Done when | the item, else the issue. A task made from an issue with no done when takes that of the item made for it |
+
+"Its issue" is the one the item links, or the only issue on the task. With several and no link, none is used. A task made
+from an issue never takes another issue's text. The rule for pull requests above is unchanged.
+
+Ingest does this when a record sends new text or gets its task. Every 15 minutes the cron does it for each open task that
+still misses a part, so tasks from before this rule, and records that were linked later, are filled without a script. Only
+a task that follows its source, or holds nothing but the defaults, is ever filled: what a person or the rewrite pass wrote stays.
 
 ## Backfill of older tasks
 

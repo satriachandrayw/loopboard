@@ -3,7 +3,7 @@ import { ChevronRight, CircleCheck, CircleHelp, FileText, Layers, type LucideIco
 import { actorName } from '../activity'
 import { codeName, DECISION_STATUS_TEXT } from '../decisionCopy'
 import { DOC_ROLE_NAME } from '../docRoles'
-import { epicHref } from '../format'
+import { epicHref, noEpicText } from '../format'
 import { type NoteConfig, obsidianHref } from '../noteLinks'
 import type { Decision, DocLink, EpicDetailResponse, TaskDetailResponse } from '../types'
 import Panel from './Panel'
@@ -87,7 +87,7 @@ export function DecisionsPanel({ decisions, list: only, moved = 0 }: { decisions
   )
 }
 
-function EpicPanel({ epicKey, epic }: { epicKey: string | null; epic: Epic }) {
+function EpicPanel({ epicKey, epic, none }: { epicKey: string | null; epic: Epic; none: string }) {
   const goal = epic?.goal?.trim()
   return (
     <Panel title="Epic" aside={epicKey ? shortEpicKey(epicKey) : undefined} className="side-epic">
@@ -98,7 +98,7 @@ function EpicPanel({ epicKey, epic }: { epicKey: string | null; epic: Epic }) {
           </p>
           {goal && <p className="side-goal">{goal}</p>}
         </div>
-      ) : <p className="panel-body td-none">No epic</p>}
+      ) : <p className="panel-body td-none">{none}</p>}
     </Panel>
   )
 }
@@ -147,7 +147,7 @@ export default function TaskSidebar({ task: t, epic, notes, layout }: {
   const docs = noteDocs(t)
   const panels: Record<Which, ReactNode> = {
     decisions: <DecisionsPanel decisions={decisions} />,
-    epic: <EpicPanel epicKey={t.epic_key} epic={epic} />,
+    epic: <EpicPanel epicKey={t.epic_key} epic={epic} none={noEpicText(t)} />,
     notes: <NotesPanel docs={docs} notes={notes} />,
   }
   if (layout === 'side') return <>{panels.decisions}{panels.epic}{panels.notes}</>
@@ -157,7 +157,7 @@ export default function TaskSidebar({ task: t, epic, notes, layout }: {
   const decValue = decisions.length === 0 ? 'No decisions'
     : [nOpen === 1 ? `${codeName(firstOpen.reply_code, firstOpen.answer_at)} open` : nOpen ? `${nOpen} open` : '', ans ? `${ans} answered` : '',
       !nOpen && !ans ? `${closed} closed` : ''].filter(Boolean).join(' · ')
-  const epicValue = t.epic_key ? [shortEpicKey(t.epic_key), epic?.title].filter(Boolean).join(' ') : 'No epic'
+  const epicValue = t.epic_key ? [shortEpicKey(t.epic_key), epic?.title].filter(Boolean).join(' ') : noEpicText(t)
   const roles = [...new Set(docs.map((d) => DOC_ROLE_NAME[d.role] ?? cap(d.role)))]
   const names: Record<Which, string> = { decisions: 'Decisions', epic: 'Epic', notes: 'Notes' }
   return (

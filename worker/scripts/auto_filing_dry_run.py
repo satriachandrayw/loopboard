@@ -73,7 +73,9 @@ async def main():
     epics = q(autofile.EPICS_SQL)
     t0 = time.time()
     p = autofile.plan(tasks, items, epics, [], mode="auto", max_auto=10 ** 6,
-                      waiting=issue_links.waiting_items(items, now=a.now))
+                      waiting=issue_links.waiting_items(items, now=a.now),
+                      texts={r["id"]: r["body"] for r in q(autofile.TEXTS_SQL)},
+                      old_keys={r["old_key"]: r["subject_id"] for r in q(autofile.OLD_KEYS_SQL)})
     plan_seconds = round(time.time() - t0, 2)
     from loopboard.autofile_match import task_candidate, linked_items
     links = linked_items(items)

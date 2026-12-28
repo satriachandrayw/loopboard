@@ -1,7 +1,7 @@
 """The filing format check (docs/design-filing-format.md): what a task, an epic or a pull request misses of
 the one template every new piece of work is filed in. Flags and counts only; nothing is refused.
 
-A task needs an epic, a summary (a description of its own, not the line the worker writes for a task made
+A task needs an epic (or the word that it fits none), a summary (a description of its own, not the line the worker writes for a task made
 from a linked item), a done-when, an owner and a change type. An epic needs a goal, a design and a plan
 link and a change type. A pull request carries a task or epic key ([KEY-n]) or a closes link. Recurring
 upkeep links to one standing task per routine: a new per-revision task (`... rev 14`, a bump) whose
@@ -60,13 +60,18 @@ def _unsure(row) -> bool:
             and (row.get("change_type_confidence") or 0) < DECISIVE)
 
 
+def fits_no_epic(task: dict) -> bool:
+    """Someone said that this task belongs to no epic, so a missing one is no gap (tasks.no_epic)."""
+    return task.get("epic_id") is None and task.get("no_epic") == 1
+
+
 def task_gaps(task: dict, *, since=None, items=()) -> list[str]:
     """The template parts an open task misses, in TASK_RULES order; [] for a decision task (a question for
     the owner, not work) and for a task created before `since`."""
     if task.get("reply_code") or not applies(task.get("created_at"), since):
         return []
     out = []
-    if task.get("epic_id") is None:
+    if task.get("epic_id") is None and not fits_no_epic(task):
         out.append("epic")
     if _blank(task.get("goal")):
         out.append("goal")

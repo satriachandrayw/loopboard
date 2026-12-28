@@ -20,7 +20,7 @@ in Inbox › Format; it never refuses a write, an ingest or a status move becaus
 
 | Part | Field | Written as |
 |---|---|---|
-| Epic | `epic_key` | the epic the task belongs to |
+| Epic | `epic_key`, or `no_epic` | the epic the task belongs to, or that it fits none. In an issue or an agent's item: a first line `Epic: DEMO-E2` or `Epic: none` |
 | Goal | `goal` | one short sentence on the outcome for the user or the business |
 | Summary | `summary` + `description` | a one-line title, and a description of the problem, who it is for and what changes, in 2 to 5 short sentences (not the auto `Created from <url>` line) |
 | Done when | `done_when` | 1 to 5 short outcomes that must be true, one per line, then one check at the end as the last line, `Check: ...` (not the auto `The linked work is live.`) |
@@ -104,7 +104,7 @@ the board for the epic cards):
 
 | Kind | Rule | Missing when |
 |---|---|---|
-| task | `epic` | no epic |
+| task | `epic` | no epic, and nobody said that it fits none |
 | task | `goal` | blank goal |
 | task | `summary` | the description is blank or the auto line |
 | task | `done_when` | blank or the auto line |

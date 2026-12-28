@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, source_answers, worktype
+from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, source_answers, task_fill, worktype
 from loopboard.app import build_app
 from loopboard.db import Repo
 
@@ -21,6 +21,8 @@ class Default(asgi.entrypoint(app)):
         await card_answers.expire(repo, now=int(time.time()))
         # What gateway records say they belong to, for what came or was filed since (docs/gateway.md).
         await record_links.settle(repo, actor="cron", via="cron", now=int(time.time()))
+        # Tasks that still miss a part another of their records has (docs/design-source-text.md).
+        await task_fill.run(repo, actor="cron", via="cron", now=int(time.time()))
         # Off unless AUTO_FILING is `suggest` or `auto` (docs/design-auto-filing.md).
         await autofile.run(repo, now=int(time.time()), mode=getattr(env, "AUTO_FILING", "") or "")
         # Change types (docs/design-filing-format.md): the label and commit-prefix rules every run; the AI

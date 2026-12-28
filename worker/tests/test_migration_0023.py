@@ -84,7 +84,8 @@ async def test_an_issues_text_finds_its_pr_task_by_id(client_for):
                    source="github-issues")
     assert r.status_code == 200, r.text
     to_pr = [(sql, args) for sql, args in db.seen if "l.source = 'github-issues'" in sql]
-    assert len(to_pr) == 2  # the event and the update
+    # The event and the update of the pull request's task, those of the issue's own task, and the shared text (task_fill).
+    assert len([sql for sql, _ in to_pr if "min(l.id)" in sql]) == 2 and len(to_pr) == 5
     for sql, args in to_pr:
         plan = [r["detail"] for r in db._conn.execute("explain query plan " + sql, args).fetchall()]
         assert not [d for d in plan if re.match(r"(SCAN|SEARCH) items\b.*\(source=\?\)$", d)], plan

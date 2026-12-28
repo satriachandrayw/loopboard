@@ -508,6 +508,9 @@ loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-ru
                     [--lines-since DAY [--on-board FILE]]
 ```
 
+An item says what it is about in its description, and what it belongs to in the description's first line: `Epic: DEMO-E2`, or
+`Epic: none` ([design-auto-filing.md](design-auto-filing.md#what-the-text-says)). The connector sends the first 2,000 characters of the description, so a line at the end of a long one is lost.
+
 Reads the items of one Orca bot and posts them as source `orca` (design:
 [design-lifecycle-connectors.md](design-lifecycle-connectors.md), Part 1). It runs four read-only
 Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all --json --limit 100

@@ -1,12 +1,12 @@
 """Auto-filing run, records, owner actions and the read (docs/design-auto-filing.md).
 
-`run` is called by the cron under AUTO_FILING (`off`, `suggest`, `auto`): four selects, then write
+`run` is called by the cron under AUTO_FILING (`off`, `suggest`, `auto`): seven selects, then write
 batches and one epic recompute. `plan` is its pure core, also used by the dry-run script.
 """
 import json
 from dataclasses import dataclass, field
 
-from . import issue_links, kinds, record_links, writes
+from . import epic_evidence, issue_links, kinds, record_links, writes
 from .autofile_match import TOP, Match, corpus, effective, item_candidate, match_items, match_tasks
 from .model import OPEN_CATEGORIES
 from .recompute import recompute_epics
@@ -20,12 +20,18 @@ RECENT_SECONDS = 14 * 86400
 NO_AUTO = ("auto", "undone", "moved")  # a subject with one of these is never filed automatically again
 NO_SUGGEST = ("dismissed", "undone", "moved")  # a pair with one of these is never suggested again
 
-TASKS_SQL = ("select id, project_id, epic_id, key, summary, refs, status, question, created_at from tasks "
+TASKS_SQL = ("select id, project_id, epic_id, key, summary, refs, status, question, created_at, no_epic from tasks "
              "where status != 'canceled'")
 ITEMS_SQL = ("select id, source, external_id, record_kind, project_id, task_id, filing, title, status_category, merged_at, "
-             "live_at, last_activity_at, branch, closes, issue_ref, created_at from items "
+             "live_at, last_activity_at, branch, closes, issue_ref, named_key, created_at from items "
              f"where filing != 'ignored' and {kinds.sql_filed_by_text('items')}")
 EPICS_SQL = "select id, project_id, key, title, goal, manual_column, board_column from epics"
+# The texts that may say something about the epic of a task without one (epic_evidence.py): a few KB, not every text.
+TEXTS_SQL = ("select i.id, i.body from tasks t join items i on i.task_id = t.id where t.epic_id is null "
+             "and t.status in ('todo', 'in_progress', 'review') and t.question is null and i.filing != 'ignored' "
+             "and i.status_category != 'canceled' and (i.body like '%epic%' "
+             f"or {kinds.sql_not('i', 'change')} and (i.body like '%part of%' or i.body like '%issue%'))")
+OLD_KEYS_SQL = "select old_key, subject_id from key_redirects where subject_type = 'epic'"
 RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state "
                "from filing_suggestions")
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
@@ -51,6 +57,7 @@ class Plan:
     task_matches: dict = field(default_factory=dict)
     sure_items: int = 0
     sure_tasks: int = 0
+    fits_none: list[int] = field(default_factory=list)  # tasks whose records say that they fit no epic
 
 
 def _visible(i) -> bool:
@@ -58,13 +65,18 @@ def _visible(i) -> bool:
     return effective(i) in OPEN_CATEGORIES and not i.get("live_at")
 
 
-def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None, waiting=frozenset()) -> Plan:
-    """`waiting`: ids of items left alone, because their own issue will name their task (issue_links.waiting_items)."""
+def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None, waiting=frozenset(),
+         texts=None, old_keys=None) -> Plan:
+    """`waiting`: ids of items left alone, because their own issue will name their task (issue_links.waiting_items).
+    `texts` and `old_keys`: what epic_evidence.find reads."""
     max_auto = MAX_AUTO if max_auto is None else max_auto
     idfs = corpus(tasks, items)
     im = match_items(items, tasks, idfs=idfs)
     tm = match_tasks(tasks, epics, items, idfs=idfs)
-    p = Plan(item_matches=im, task_matches=tm)
+    said = epic_evidence.find(tasks, epics, items, texts or {}, by_text=tm, old_keys=old_keys)
+    fits = {t["id"] for t in tasks if t.get("no_epic") == 1} | set(said.fits_none)
+    tm = {**{tid: ms for tid, ms in tm.items() if tid not in fits}, **said.matches}
+    p = Plan(item_matches=im, task_matches=tm, fits_none=said.fits_none if mode == "auto" else [])
     no_auto, blocked = set(), set()
     task_by_id = {t["id"]: t for t in tasks}
     item_by_id = {i["id"]: i for i in items}
@@ -159,6 +171,14 @@ def _auto_stmts(a: Auto, *, keys, now) -> list:
     ]
 
 
+def _fits_none_stmts(tid, now) -> list:
+    payload = {"no_epic": {"from": None, "to": True}, "why": "its source says `Epic: none`"}
+    return [
+        ("update tasks set no_epic = 1, updated_at = ? where id = ? and epic_id is null and no_epic is null", (now, tid)),
+        (EVENT + "select ?, ?, ?, 'task', ?, 'task.updated', ? where changes() > 0", (now, ACTOR, VIA, tid, json.dumps(payload))),
+    ]
+
+
 def _sync_open(p: Plan, records, now) -> list:
     """Statements that make the stored open rows equal the plan's (insert, update, delete)."""
     have = {(r["subject_type"], r["subject_id"], r["target_type"], r["target_id"]): r
@@ -195,13 +215,18 @@ async def run(repo, *, now: int, mode: str | None) -> dict:
     items = [{**i, "closes_refs": named[ref]} if (ref := f"{i['source']} {i['external_id']}") in named else i for i in items]
     epics = await repo.query(EPICS_SQL)
     records = await repo.query(RECORDS_SQL)
-    p = plan(tasks, items, epics, records, mode=mode, waiting=issue_links.waiting_items(items, now=now))
+    texts = {r["id"]: r["body"] for r in await repo.query(TEXTS_SQL)}
+    old_keys = {r["old_key"]: r["subject_id"] for r in await repo.query(OLD_KEYS_SQL)}
+    p = plan(tasks, items, epics, records, mode=mode, waiting=issue_links.waiting_items(items, now=now),
+             texts=texts, old_keys=old_keys)
     keys = {"task": {t["id"]: t["key"] for t in tasks}, "epic": {e["id"]: e["key"] for e in epics}}
     stmts = [("update filing_suggestions set state = 'moved', updated_at = ? where id = ? and state = 'auto'",
               (now, rid)) for rid in p.moved]
     # Task moves first, so the items filed to those tasks in this run already carry the new epic.
     for a in sorted(p.autos, key=lambda a: a.subject_type != "task"):
         stmts += _auto_stmts(a, keys=keys, now=now)
+    for tid in p.fits_none:
+        stmts += _fits_none_stmts(tid, now)
     stmts += _sync_open(p, records, now)
     for n in range(0, len(stmts), WRITE_CHUNK):
         await repo.batch(stmts[n:n + WRITE_CHUNK])
@@ -213,7 +238,8 @@ async def run(repo, *, now: int, mode: str | None) -> dict:
     return {"mode": mode, "items_filed": autos.count("item"), "tasks_filed": autos.count("task"),
             "items_sure": p.sure_items, "tasks_sure": p.sure_tasks,
             "item_suggestions": len({k[1] for k in p.open_rows if k[0] == "item"}),
-            "task_suggestions": len({k[1] for k in p.open_rows if k[0] == "task"}), "moved": len(p.moved)}
+            "task_suggestions": len({k[1] for k in p.open_rows if k[0] == "task"}), "moved": len(p.moved),
+            "fits_no_epic": len(p.fits_none)}
 
 
 # --- owner actions ---
