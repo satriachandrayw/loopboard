@@ -48,13 +48,14 @@ the first sentence kept (up to `. `, `! ` or `? `; a full stop after `e.g`, `i.e
 single capital letter, as in an initial, does not end it); cut to 140 characters at a word boundary with `…`. A line
 left empty is skipped. A runner that writes one plain sentence first passes through unchanged.
 
-Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`.
+Every sync re-sends the lines it holds; the Worker stores a line once per item and `ref`. The Orca connector sends every
+line written since its last run, not only the newest ones ([Every comment arrives](#every-comment-arrives)).
 
 #### The owner's own lines (`[orca] send_own_comments`)
 
 With `[orca] send_own_comments = true` as well (default `false`; it needs `send_progress`; GitHub issue #9), the
 owner's own comments and answers on an Orca item ride beside the bot's lines, as his lines: `by` is
-`human:<general.human>`, `kind` `comment`, newest 5 of his beside the bot's newest 5 (so an item sends at most 10).
+`human:<general.human>`, `kind` `comment`, newest 5 of his beside the bot's newest 5 (so a payload holds at most 10).
 A comment goes through the plain-line rule as written. An answer to a question (an owner comment whose event
 `answers` a bot question) reads as the answer he gave, not as Orca's `<question> (D-12) → <answer>` wrapper: one
 line per question it answers, his words through the plain-line rule, then the code it answers in brackets
@@ -504,13 +505,14 @@ the run exits 3 with ingest rejected (HTTP 422).
 
 ```
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
+                    [--lines-since DAY [--on-board FILE]]
 ```
 
 Reads the items of one Orca bot and posts them as source `orca` (design:
-[design-lifecycle-connectors.md](design-lifecycle-connectors.md), Part 1). It runs three read-only
+[design-lifecycle-connectors.md](design-lifecycle-connectors.md), Part 1). It runs four read-only
 Orca CLI commands and refuses any other: `orca bot item list --bot <bot> --all --json --limit 100
-[--cursor <c>]` (paged until `nextCursor` is empty), `orca repo list --json` and `orca orchestration
-worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
+[--cursor <c>]` (paged until `nextCursor` is empty), `orca bot list --json`, `orca repo list --json` and `orca
+orchestration worker-show --dispatch <ref> --json`. `--bot` makes it work from a plain cron shell with no bot chat.
 The child process gets only `HOME`, `PATH` and `LANG`, never a token, and 120 s. Worker reports, item
 comments, events and close notes are never read, except with `send_progress` (below; the owner's own comments
 only with `send_own_comments` too). With `send_beat`, the
@@ -519,14 +521,52 @@ only with `send_own_comments` too). With `send_beat`, the
 sent ([Scheduled waits](#scheduled-waits-send_wait)).
 
 With `[orca] send_progress = true`, the connector also runs `orca bot item show <n> --json [--after
-<event id>]` (paged with the returned `nextCursor`, at most 40 pages) for each item with a project that is
-open, or closed but read before (its closing comment), and only when its `lastActivityAt` moved since the
+<event id>]` (paged with the returned `nextCursor`, at most 40 pages a run; the next run reads on
+from there) for each item, open or closed, that has a project or is on a task, and only when its `lastActivityAt` moved since the
 last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`, `asked`), so a
 quiet sync reads nothing new and each item re-sends its newest 5 lines. Lines are the bot's own `commented`
 events (`ref` the event id, `by` the item owner's bot name, `kind` `comment`); each settled worker item
 sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the worker's agent, `kind`
 `report`, `at` its settle time; the subject is already in the item list, so no extra read). The owner's
 comments, report bodies, attachments and event data other than a comment's text are never read.
+
+#### Every comment arrives
+
+(GitHub issues #88 and #89.)
+- **After a gap of any length.** An item that got more lines than one payload holds is sent again in the same run, once
+  per payload, the oldest lines first. So all of them arrive, in order.
+- **After a failed run.** The cache moves on only once the board has taken the run. When a request fails, the next run
+  reads and sends the same comments again. A record that the board refuses holds back only its own comments. A dry run
+  writes no cache.
+- **An item first seen closed** is read like an open one, within `closed_days`.
+- **An item filed by hand.** The connector may not know its project, but the board answers every ingest with `on_task`, the
+  sent items that have a task. The cache keeps that list, and the run after the filing sends the item's comments. The
+  comments of an item with no project and no task are never read, so they stay in Orca until it is filed.
+- **Where it starts.** The cache keeps `since`: an item that is read for the first time sends its comments after that time.
+  It is 0 for a new bot. A cache made before this rule starts at the newest activity it had read, so an update brings
+  nothing old by itself.
+
+**Bringing back lost comments** is a step to run by hand, once per bot; no normal sync does it. `--lines-since DAY` (a day or
+a time with an offset, UTC without one) reads every item that may send comments once more from its first event and sends
+all that was written after DAY. The board stores only the lines it does not have. Count first: with `--dry-run` nothing is
+sent, and the summary has `lines_sent`, or `lines_to_add` with `--on-board FILE`, a JSON list of the lines the board has
+(`[{"external_id": "helper#2", "ref": "e12"}]`). Run a normal sync before the count, because the cache must know which items
+are on a task. The step also sends what always goes with an item's comments: the codes its bot asked and, with
+`send_answers`, the owner's answers. So an old question can move to its task or close.
+
+#### An item that changes bot
+
+(GitHub issue #90.) Item numbers are shared by all bots of a computer, so `second#12` was `helper#12` before it was handed
+over. Every record names the ids it would have under the other bots as `former_ids`, from `orca bot list`; the Worker goes on
+with the record it has under one of them ([api.md](api.md#post-apiingest)). This holds for a bot whose `id_prefix` is its name
+in lower case, the default. When the list of bots cannot be read, the names from the last run count. A bot whose items could
+not be read changes nothing on the board.
+
+`former_ids` goes only to a Worker that answers with `on_task`, because an older one refuses the field. A first run asks with
+an empty request. After a refused run (422) the connector asks again, so a Worker that is put back to an older version costs
+one failed run.
+
+#### What an item becomes
 
 Each Orca item is one item (`<prefix>#<number>`, `owner` `agent:<prefix>`) that asks for its own
 task (`own_task`), with the description and done-means as the task text, and claims its PRs
@@ -888,7 +928,7 @@ loopboard sync kanban --config PATH [--board SLUG] [--events-db PATH] [--cli-rep
 loopboard sync github --config PATH [--dry-run]
 loopboard sync github-issues --config PATH [--lookback-days N] [--dry-run]
 loopboard sync asks --config PATH [--dry-run]
-loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
+loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run] [--lines-since DAY [--on-board FILE]]
 loopboard sync paperclip --config PATH [--replay DIR] [--dry-run]
 loopboard report <connector> --config PATH (--failed REASON | --unchanged | --off)
 ```
@@ -901,7 +941,7 @@ source quiet after three missed runs, and at least 15 minutes. Without it the bo
 It prints one JSON summary line, for example
 `{"connector":"kanban","collected":8,"accepted":8,"created":8,"updated":0,"skipped_older":0,"unknown_epic":0,"linked_task":0,"auto_tasks":0,"unknown_task":0,"ask_tasks":0,"posts":1,"dry_run":false}`.
 `--cli-replay DIR` reads `list.json` and `show-<id>.json` from DIR instead of calling `hermes` (for
-`orca`: `list-1.json`, `list-<cursor>.json`, `repos.json` and `worker-<dispatch>.json`). The `orca`
+`orca`: `list-1.json`, `list-<cursor>.json`, `bots.json`, `repos.json` and `worker-<dispatch>.json`). The `orca`
 summary also has `items`, `workers` and `unfiled` (the Orca items with no project).
 `--dry-run` collects and maps but posts nothing and needs no token.
 `--events-db PATH` reads card events from the Hermes Kanban SQLite file (see `[kanban] events_db`);
@@ -978,7 +1018,8 @@ The line also has `skipped`, how many records were left out, when there were any
 - `[orca] bot`: the Orca bot whose items are read (required). `[orca] id_prefix`: the `external_id`
   prefix (default the bot name in lower case; pin it so a bot rename keeps the ids). `[orca] cli`:
   the Orca CLI binary (default `orca`). `[orca] closed_days`: default 30. `[orca] cache`: a JSON file
-  caching each worker's Orca repo id (rebuilt when missing or unreadable). `[orca] repos_from`: the
+  with each worker's Orca repo id and how far each item's comments were read. Without it, every comment of the listed items
+  is read and sent again (the board stores each once). `[orca] repos_from`: the
   GitHub connector's config, whose `[github.repos]` is the repo map (one map for both connectors).
 - `[orca.repos]`: extra `"owner/repo" = "KEY"` entries the GitHub connector does not watch.
 - `[orca.repo_aliases]`: a repo's name in Orca to its name in the repo map (`"acme/old" = "acme/app"`),

@@ -6,10 +6,12 @@ import os
 import re
 import sys
 import time
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import asks, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
-from .client import COUNTS, IngestClient, _urllib_post
+from .client import COUNTS, REFUSED, IngestClient, _urllib_post
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
 from .runs import Reporter
@@ -532,6 +534,34 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
             "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg)}
 
 
+def _moment(text: str | None, name: str) -> int | None:
+    """A day or a time as ms since 1970; without an offset it is UTC."""
+    if text is None:
+        return None
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError:
+        raise ConfigError(f"{name} must be a day or a time, such as 2026-12-21") from None
+    return int((at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp() * 1000)
+
+
+def _on_board(path: str | None) -> set | None:
+    """The lines the board has, as (external id, ref): a JSON list of {"external_id", "ref"}, from a read of its database."""
+    if path is None:
+        return None
+    try:
+        return {(r["external_id"], r["ref"]) for r in json.loads(Path(path).read_text())}
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ConfigError("--on-board must be a JSON list of {external_id, ref}") from None
+
+
+def _lines_to_add(got, have: set | None) -> dict:
+    """What `--lines-since` sends per item, or, with the lines the board has, what it would add."""
+    sent = {(it.external_id, ln["ref"]) for rows in [got.items, *got.later] for it in rows if it.own_task for ln in it.progress or ()}
+    count = Counter(ext for ext, _ in sent - (have or set()))
+    return {"lines_sent" if have is None else "lines_to_add": {"total": sum(count.values()), "items": dict(sorted(count.items()))}}
+
+
 def _sync_orca(rep, args, env, post, run_cli, now) -> int:
     try:
         cfg = load_config(args.config)
@@ -554,14 +584,30 @@ def _sync_orca(rep, args, env, post, run_cli, now) -> int:
             run_cli = lambda argv: orca.run_cli_subprocess(argv, exclude=exclude)  # noqa: E731
     human = cfg.get("general", {}).get("human", "owner")
     try:
-        items = orca.collect(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
+        lines_since = _moment(args.lines_since, "--lines-since")
+        if args.on_board and lines_since is None:
+            raise ConfigError("--on-board goes with --lines-since")
+        if lines_since is not None and not o["progress"]:
+            raise ConfigError("--lines-since needs [orca] send_progress = true")
+        have = _on_board(args.on_board)
+    except ConfigError as e:
+        _fail(rep, "orca", str(e))
+        return 2
+    client = None if args.dry_run else IngestClient(url, token, post=post)
+    try:
+        got = orca.read(run_cli, cli=o["cli"], bot=o["bot"], prefix=o["prefix"], human=human,
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url, skips=rep.skips)
+                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url, skips=rep.skips,
+                             lines_since=lines_since, ask_board=client and (lambda: client.ask("orca")))
+    except IngestRejected as e:
+        _fail(rep, "orca", f"ingest rejected (HTTP {e.status})")
+        return 3
     except SourceError as e:
         _fail(rep, "orca", _scrub(str(e), token))
         return 1
+    items = got.items
     own = [i for i in items if i.own_task]
     extra = {"items": len(own), "workers": len(items) - len(own),
              "unfiled": [i.external_id for i in own if i.project_key is None],
@@ -569,17 +615,22 @@ def _sync_orca(rep, args, env, post, run_cli, now) -> int:
              **({"beats": beat_count(items)} if o["beat"] else {}),
              **({"waits": wait_count(items)} if o["wait"] else {}),
              **({"own_lines": sum(1 for i in items for ln in i.progress or () if ln["by"].startswith("human:"))}
-                if o["own"] else {})}
+                if o["own"] else {}),
+             **({} if lines_since is None else _lines_to_add(got, have))}
     totals = {k: 0 for k in COUNTS}
     posts = 0
-    if items and not args.dry_run:
-        client = IngestClient(url, token, post=post)
+    if items and client:
         try:
-            totals = client.send("orca", items, skips=rep.skips)
+            totals = client.send("orca", items, skips=rep.skips, later=got.later)
         except IngestRejected as e:
+            # A request it refuses may name something an older Worker does not know: leave that out of the next run.
+            got.save(arrived=False, on_task=None if e.status == REFUSED else got.on_task)
             _fail(rep, "orca", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
+        got.save(refused=rep.skips.refused, on_task=client.on_task)
+    elif client:
+        got.save(on_task=got.on_task)
     _done(rep, {"connector": "orca", "collected": len(items), **extra, **totals, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
@@ -829,6 +880,10 @@ def main(argv=None, *, env=os.environ, post=None, run_cli=None, fetch_json=None,
     o.add_argument("--cli-replay", metavar="DIR")
     o.add_argument("--closed-days", type=int, metavar="N", help="0 sends every closed item (first import)")
     o.add_argument("--dry-run", action="store_true")
+    o.add_argument("--lines-since", metavar="DAY", help="bring back lost comments: read every item that gets its comments once "
+                   "more and send those written after DAY (2026-12-21). With --dry-run it only counts them")
+    o.add_argument("--on-board", metavar="FILE", help="with --lines-since: count only the lines that are not in FILE, a JSON list of "
+                   "{external_id, ref} read from the board")
     ht = sp.add_parser("hermes-threads")
     ht.add_argument("--config", required=True)
     ht.add_argument("--dry-run", action="store_true")

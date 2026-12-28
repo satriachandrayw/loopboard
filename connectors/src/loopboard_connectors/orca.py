@@ -1,7 +1,8 @@
 """Orca bot item connector (read-only; docs/design-lifecycle-connectors.md, Part 1).
 
-Runs five Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show`, with `send_progress`
-`bot item show`, and with `send_wait` `automations list` (once per run). Each Orca item becomes one item that asks for its own task; each of its worker
+Runs six Orca CLI reads only: `bot item list`, `repo list`, `orchestration worker-show`, `bot list` (the names of this
+computer's bots, for the ids an item had under another one), with `send_progress` `bot item show`, and with `send_wait`
+`automations list` (once per run). Each Orca item becomes one item that asks for its own task; each of its worker
 dispatches becomes one more item that the Orca item claims, as are its PRs and the one GitHub issue it links
 (`own_issues`). Free text read: title, description,
 done-means, the wait text, the question's first prompt and its decision codes, worker titles. With
@@ -28,11 +29,12 @@ import re
 import subprocess
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import BEAT_NOTE_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
+from .contract import BEAT_NOTE_MAX, PROGRESS_MAX, Item, SourceError, cut, newest_lines, progress_line, split_key_prefix
 from .plainline import MAX as PLAIN_MAX, plain_line
 from .runs import Skips
 
@@ -63,11 +65,13 @@ ALLOWED = (
     re.compile(r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json"),
     re.compile(r"bot\x00item\x00show\x00[0-9]{1,9}(\x00--after\x00e[0-9]{1,15})?\x00--json"),
     re.compile(r"automations\x00list\x00--json"),
+    re.compile(r"bot\x00list\x00--json"),
 )
-# The most `bot item show` pages (50 events each) one item read may take.
+# The most `bot item show` pages (50 events each) one run reads of one item; the next run reads on from there.
 MAX_SHOW_PAGES = 40
 MAX_CLAIMS = 50
 MAX_CODES = 20
+MAX_FORMER = 50  # the Worker's `former_ids` limit
 CHAT_MAX = 100  # the Worker's `own_chat` limit
 MAX_PAGES = 50
 
@@ -444,6 +448,26 @@ def _load_progress(path) -> dict:
     return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
 
 
+def _load_marks(path, progress: dict) -> tuple[int, set | None, list]:
+    """What else the cache file keeps: `since`, the ids of the items that have a task on the board (`on_task`; None: the
+    board never said, an older Worker), and the prefixes of this computer's bots.
+
+    `since` (ms) is the time from which every comment counts. An item that is read for the first time sends its comments
+    after it, so a new bot, with no cache yet, sends all of them. A cache of the version before this one has no `since`:
+    it starts at the newest activity that version has read, and what it lost before that is only brought back by
+    `lines_since`."""
+    try:
+        d = json.loads(Path(path).read_text()) if path else {}
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    since, known = d.get("since"), d.get("on_task")
+    if not isinstance(since, int) or isinstance(since, bool):
+        since = max((v["last_activity"] for v in progress.values() if isinstance(v.get("last_activity"), int)), default=0)
+    return (since, {k for k in known if isinstance(k, str)} if isinstance(known, list) else None,
+            [b for b in d.get("bots") or () if isinstance(b, str)])
+
+
 # An owner's answer names each question it answers: `<prompt> (D-12) → <his answer>`, one line per question.
 _ANSWER_LINE = re.compile(r"^(?P<q>.*?[(\[](?P<code>D-[0-9]{1,6})[)\]][^→]*?)\s*→\s*(?P<a>.*)$")
 QUESTIONS_KEPT = 20  # the newest questions whose codes the cache keeps, for an answer read on a later sync
@@ -557,13 +581,23 @@ def own_lines(events: list[dict], *, human: str, questions: dict) -> list[dict]:
     return out
 
 
+def _seq(ln: dict) -> int:
+    """The number of the event a line came from (`e12`, `answer:e12`, `answer:e12:D-3`)."""
+    m = re.match(r"(?:answer:)?e([0-9]+)(?::|$)", ln["ref"])
+    return int(m.group(1)) if m else 0
+
+
 def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, own: bool = False,
-               human: str = "owner", answers: bool = False) -> dict:
-    """The item's progress state after reading the events that came after `state`'s last event: the bot's own
-    comments, each cut to one plain line, merged with the lines kept so far (newest 5). With `own`, also the
-    owner's comments and answers (`own_lines`, newest 5 of their own) and the codes of the newest questions."""
+               human: str = "owner", answers: bool = False, since: int = 0) -> tuple[dict, list[dict]]:
+    """The item's progress state after reading the events that came after `state`'s last event, and every line in them,
+    oldest first: the bot's own comments, each cut to one plain line, merged in the state with the lines kept so far
+    (newest 5). With `own`, also the owner's comments and answers (`own_lines`, newest 5 of their own) and the codes of
+    the newest questions. Read from the first event, only comments after `since` (ms) become lines; the codes and
+    answers come from all of them."""
     state = dict(state or {})
-    cursor, events = state.get("last_event"), []
+    cursor, events, all_read = state.get("last_event"), [], True
+    # What comes after a cursor is new, whatever its time; `since` goes on only in a first read that is not finished yet.
+    since = state.get("since", 0) if cursor else since
     for _ in range(MAX_SHOW_PAGES):
         res = _envelope(run_cli([cli, "bot", "item", "show", str(raw["number"]),
                                  *(["--after", cursor] if cursor else []), "--json"]))
@@ -576,14 +610,15 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, ow
             break
         cursor = nxt
     else:
-        raise SourceError("too many item event pages")
+        all_read = False
     by = ((raw.get("owner") or {}).get("name") if isinstance(raw.get("owner"), dict) else None) or bot
     new, codes = [], []
     for e in events:
         actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         if e.get("kind") == "commented" and actor.get("kind") == "bot" and e.get("id") and e.get("at"):
-            new.append(progress_line(str(e["id"]), _iso(e["at"]), by, "comment", plain_line(data.get("text"))))
+            if e["at"] > since:
+                new.append(progress_line(str(e["id"]), _iso(e["at"]), by, "comment", plain_line(data.get("text"))))
             if isinstance(data.get("text"), str):
                 codes.append([[c, actor.get("chatId")] for c in DCODE.findall(data["text"])])
     last = events[-1]["id"] if events else state.get("last_event")
@@ -596,16 +631,17 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, ow
         if code not in seen:
             seen.add(code)
             asked.append([code, chat])
-    out = {"last_activity": raw.get("lastActivityAt"), "last_event": last,
+    out = {"last_activity": raw.get("lastActivityAt") if all_read else None, "last_event": last,
            "lines": newest_lines([*reversed(new), *(state.get("lines") or [])]),
-           "asked": asked[:MAX_CODES]}
+           "asked": asked[:MAX_CODES], **({} if all_read else {"since": since})}
     if own:
         qs = _questions(state, events)
-        mine = own_lines(events, human=human, questions=qs)
+        mine = own_lines([e for e in events if (e.get("at") or 0) > since], human=human, questions=qs)
+        new += mine
         out.update(own=newest_lines([*reversed(mine), *(state.get("own") or [])]), questions=qs)
         if answers:  # his answers to coded questions, whole, for the Worker to answer their decisions (#58)
             out["answers"] = kept_answers(own_answers(events, human=human, questions=qs), state.get("answers"))
-    return out
+    return out, sorted((ln for ln in new if ln), key=lambda ln: (ln["at"], _seq(ln)))
 
 
 def item_progress(st: dict, own: bool) -> list[dict] | None:
@@ -613,11 +649,17 @@ def item_progress(st: dict, own: bool) -> list[dict] | None:
     lines = list(st.get("lines") or [])
     if own:
         # Times are to the second; at a tie the later event (its id `e<n>`) comes first.
-        def seq(ln):
-            m = re.match(r"(?:answer:)?e([0-9]+)(?::|$)", ln["ref"])
-            return int(m.group(1)) if m else 0
-        lines = sorted(lines + list(st.get("own") or []), key=lambda ln: (ln["at"], seq(ln)), reverse=True)
+        lines = sorted(lines + list(st.get("own") or []), key=lambda ln: (ln["at"], _seq(ln)), reverse=True)
     return lines or None
+
+
+def earlier_lines(fresh: list[dict], newest: list[dict] | None, own: bool) -> list[list[dict]]:
+    """The lines just read that are not among the newest ones the item sends anyway, as payloads of the size one item may
+    carry: the oldest payload first, the newest line first in each."""
+    there = {ln["ref"] for ln in newest or ()}
+    left = [ln for ln in fresh if ln["ref"] not in there]
+    size = PROGRESS_MAX * (2 if own else 1)
+    return [left[i:i + size][::-1] for i in range(0, len(left), size)]
 
 
 def own_chats(raws) -> dict:
@@ -637,17 +679,67 @@ def asked_codes(asked, *, skip) -> list[dict] | None:
     return out or None
 
 
-def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
-            aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
-            route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
-            wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False,
-            board: str | None = None, skips: Skips | None = None) -> list[Item]:
+@dataclass
+class Read:
+    """What one run read. The cache file keeps how far each item was read, and that moves on only in `save`, once the board
+    has the comments: a run that is cut off, or whose request is refused, reads them again."""
+    items: list[Item] = field(default_factory=list)
+    # Rounds to send after `items`: the same items with their next lines, for one that has more than fit in a payload.
+    later: list[list[Item]] = field(default_factory=list)
+    cache: Path | None = None
+    repos: dict = field(default_factory=dict)  # worker dispatch -> its Orca repo id
+    before: dict = field(default_factory=dict)  # item number -> its progress state before this run
+    after: dict = field(default_factory=dict)  # and after it
+    since: tuple[int, int] = (0, 0)  # before and after
+    on_task: set | None = None
+    bots: list = field(default_factory=list)  # the prefixes of this computer's bots
+    prefix: str = ""
+    progress: bool = False
+
+    def save(self, *, arrived: bool = True, refused=(), on_task: set | None = None) -> None:
+        """Write the cache. `arrived`: the board took the run, except the items in `refused` (external ids). `on_task`:
+        the items that have a task there, as it answered. None (an older Worker, or a run it refused) means that
+        nothing it would have to know is sent on the next run."""
+        if not self.cache:
+            return
+        state = {n: self.before.get(n) if f"{self.prefix}#{n}" in refused else st for n, st in self.after.items()} if arrived else self.before
+        state = {n: st for n, st in state.items() if st}
+        since = self.since[1 if arrived else 0]
+        text = json.dumps({**self.repos, **({"progress": state} if state else {}), **({"since": since} if self.progress else {}),
+                           **({"on_task": sorted(on_task)} if on_task is not None else {}),
+                           **({"bots": self.bots} if self.bots else {})}, sort_keys=True)
+        path = Path(self.cache)
+        if text != "{}" and (not path.exists() or path.read_text(errors="replace") != text):
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, path)
+
+
+def collect(run_cli, *, cache=None, **options) -> list[Item]:
+    """Every payload of a run, in the order it is sent, counted as arrived (`read` for one that is really sent)."""
+    got = read(run_cli, cache=cache, **options)
+    got.save(on_task=got.on_task)
+    return got.items + [it for rows in got.later for it in rows]
+
+
+def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
+         aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
+         route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
+         wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False,
+         board: str | None = None, skips: Skips | None = None, lines_since: int | None = None,
+         ask_board: Callable[[], set | None] | None = None) -> Read:
     """Workers first, then Orca items (a claim is filed once both are stored).
 
-    With `progress`, an item with a project is read again with `bot item show` only when its `lastActivityAt`
-    moved since the last read (kept in the cache file's `progress` map): an open item, or a closed one already
-    read while open (its closing comment). Each item sends its newest 5 lines on every sync; ingest stores a
-    line once.
+    With `progress`, an item is read again with `bot item show` only when its `lastActivityAt` moved since the last read
+    (kept in the cache file's `progress` map), whether it is open or closed. Only an item that has a project, or one the
+    board said is on a task (a person filed it, GitHub issue #89): the comments of any other stay unread until then. Each
+    sends every comment it got since, in as many payloads as that takes (`Read.later`), and its newest 5 lines on every
+    sync; ingest stores a line once. `lines_since` (ms) reads each of them once more from its first event and sends what
+    was written after that time: the way to bring back lost comments, never part of a normal run.
+
+    Each record also names the ids it would have under the other bots of this computer (`former_ids`, GitHub issue #90):
+    item numbers are shared by all of them, so an item that changed bot is still the same record. An older Worker refuses
+    that field, so it goes only to a board that says what is on a task: `ask_board` asks when the cache does not hold it.
 
     With `beat`, each working dispatch (its newest follow-up) is read with `worker-show` on every sync, since its
     liveness is live state; a settled one is never read for it. One read per dispatch per run serves both its repo
@@ -695,10 +787,14 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     if closed_days:
         raws = [r for r in raws if not r.get("closedAt") or now - r["closedAt"] / 1000 <= closed_days * 86400]
     seen: dict = _load_cache(cache)
-    loaded = dict(seen)
-    prog: dict = _load_progress(cache) if progress else {}
-    prog_loaded = json.dumps(prog, sort_keys=True)
-    kept: dict = {}
+    prog: dict = _load_progress(cache)
+    since, on_task, bots = _load_marks(cache, prog)
+    if on_task is None and raws and ask_board:
+        on_task = ask_board()
+    out = Read(cache=cache, repos=seen, before=prog, since=(since, since if lines_since is None else min(since, lines_since)),
+               on_task=on_task, bots=bots, prefix=prefix, progress=progress)
+    kept: dict = out.after
+    more: dict[str, list] = {}  # item external id -> the payloads of lines that go before its newest ones
     records = None
     shown: dict = {}  # this run's worker-show answers, by dispatch
 
@@ -780,6 +876,17 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
         rec = records.get(seen[ref])
         return repo_name(rec, git_remote=git_remote) if rec else None
 
+    def other_bots() -> list[str]:
+        """The prefixes of the other bots of this computer; when they cannot be read, the ones known from before."""
+        try:
+            res = _envelope(run_cli([cli, "bot", "list", "--json"]))
+            out.bots = sorted({slug(b["name"]) for b in res["bots"]} - {""})
+        except (SourceError, *MALFORMED) as e:
+            read_failed("the list of bots", e)
+        return [n for n in out.bots if n != prefix][:MAX_FORMER]
+
+    others = other_bots() if on_task is not None and raws else []
+
     workers, items = [], []
     asked: dict[str, list] = {}  # item external id -> [code, chat] its bot asked (history, newest first)
     def read_item(r: dict) -> None:
@@ -818,24 +925,35 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
             running = [w for w in ws if w.raw_status == "working"]
             it.beat_idle = True if running and all(w.beat_idle for w in running) else None
         num = str(r["number"])
-        if progress and project and (num in prog or STATUS[r["status"]][0] not in ("done", "canceled")):
-            st = prog.get(num)
+        st = prog.get(num)
+        if st is not None:
+            kept[num] = st  # also of one that has no project now: it is read on from there once it has
+        if others:
+            for x in [it, *ws]:
+                x.former_ids = [other + x.external_id.removeprefix(prefix) for other in others]
+        if progress and (project or it.external_id in (on_task or ())):
+            if lines_since is not None:
+                st = None
             if st is not None and ("asked" not in st or (own and "own" not in st)
                                    or (own and answers and "answers" not in st)):
                 # Read before asked codes (or the owner's lines) were kept: read the whole history again once
                 # (lines dedupe).
                 st = {k: v for k, v in st.items() if k != "last_event"}
                 st["last_activity"] = None
-            if st is None or st.get("last_activity") != r.get("lastActivityAt"):
+            fresh: list[dict] = []
+            start = out.since[1]
+            # One never read whose last activity is before `since` has nothing to send.
+            if st is not None and st.get("last_activity") != r.get("lastActivityAt") or st is None and (r.get("lastActivityAt") or 0) > start:
                 try:
-                    st = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st, own=own, human=human,
-                                    answers=own and answers)
+                    st, fresh = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st, own=own, human=human,
+                                           answers=own and answers, since=start)
+                    kept[num] = st
                 except (SourceError, *MALFORMED) as e:  # its comments wait for the next run; the item still goes
                     read_failed(f"{prefix}#{num} (its comments)", e)
-                    st = prog.get(num) or {}
-            if st:
-                kept[num] = st
+                    st = prog.get(num)
+            st = st or {}
             it.progress = item_progress(st, own)
+            more[it.external_id] = earlier_lines(fresh, it.progress, own)
             if own and answers and st.get("answers"):
                 it.decision_answers = [dict(a) for a in st["answers"]]
             asked[it.external_id] = st.get("asked") or []
@@ -854,15 +972,22 @@ def collect(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: 
     skips.require(len(items))
     # A code an item's open question or description names now goes with that item only, never from another
     # item's history: the item being answered on gets the decision.
-    open_now = {c for it in items if it.project_key for c in it.decision_codes or ()}
+    open_now = {c for it in items if it.project_key or it.external_id in asked for c in it.decision_codes or ()}
     for it in items:
         if it.external_id in asked:
             it.asked_codes = asked_codes(asked[it.external_id], skip=open_now)
-    if cache and (seen != loaded or (progress and json.dumps(kept, sort_keys=True) != prog_loaded)):
-        # The progress map rides in the same file; with progress off, a map kept earlier is left as it was.
-        rest = kept if progress else _load_progress(cache)
-        Path(cache).write_text(json.dumps({**seen, **({"progress": rest} if rest else {})}, sort_keys=True))
-    return workers + items
+    # Oldest lines first: an item with more than one payload of them goes out with the first, and again in later rounds.
+    out.items = workers + items
+    for n, it in enumerate(out.items):
+        if chunks := more.get(it.external_id):
+            for at, lines in enumerate([*chunks[1:], it.progress]):
+                if at == len(out.later):
+                    out.later.append([])
+                out.later[at].append(replace(it, progress=lines))
+            out.items[n] = replace(it, progress=chunks[0])
+    if not progress:
+        out.after = prog  # a map kept earlier is left as it was
+    return out
 
 
 def check_argv(args: list[str]) -> None:
@@ -892,7 +1017,7 @@ def run_cli_subprocess(argv: list[str], *, exclude=()) -> str:
 
 
 def replay_runner(directory) -> Callable[[list[str]], str]:
-    """Answers from recorded files: list-1.json (then list-<cursor>.json), repos.json, worker-<dispatch>.json and
+    """Answers from recorded files: list-1.json (then list-<cursor>.json), repos.json, bots.json, worker-<dispatch>.json and
     show-<n>.json (show-<n>-after-<event>.json for `--after`)."""
     d = Path(directory)
 
@@ -903,6 +1028,8 @@ def replay_runner(directory) -> Callable[[list[str]], str]:
             name = f"list-{args[-1]}.json" if "--cursor" in args else "list-1.json"
         elif args[:2] == ["repo", "list"]:
             name = "repos.json"
+        elif args[:2] == ["bot", "list"]:
+            name = "bots.json"
         elif args[:3] == ["bot", "item", "show"]:
             name = f"show-{args[3]}-after-{args[5]}.json" if "--after" in args else f"show-{args[3]}.json"
         else:

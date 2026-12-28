@@ -671,9 +671,9 @@ def test_orca_reads_item_again_only_when_it_moved(tmp_path):
     shown = [c for c in calls if c[:3] == ["bot", "item", "show"]]
     # Paged through every event once (2 per page: no cursor, then --after the last id of each full page).
     assert shown == [["bot", "item", "show", "21", "--json"], ["bot", "item", "show", "21", "--after", "e2", "--json"],
-                     ["bot", "item", "show", "21", "--after", "e4", "--json"]]
-    # A closed item never seen open is not read on first contact.
-    assert "progress" not in first["helper#22"].to_payload()
+                     ["bot", "item", "show", "21", "--after", "e4", "--json"], ["bot", "item", "show", "22", "--json"]]
+    # A closed item never seen open is read too (issue #88).
+    assert [ln["ref"] for ln in first["helper#22"].to_payload()["progress"]] == ["e9"]
     state = json.loads((tmp_path / "cache.json").read_text())["progress"]
     assert state["21"]["last_event"] == "e5" and state["21"]["last_activity"] == 1799990000000
 

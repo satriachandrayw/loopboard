@@ -159,6 +159,9 @@ class Item:
     project_key: str | None
     epic_key: str | None
     last_activity_at: str
+    # Other ids the same record may have had (an Orca item that changed bot, GitHub issue #90): the Worker goes on with
+    # what it has under one of them.
+    former_ids: list[str] | None = None
     merged_at: str | None = None
     live_at: str | None = None
     task_key: str | None = None
@@ -224,7 +227,7 @@ class Item:
     def to_payload(self) -> dict:
         d = asdict(self)
         d.pop("source")
-        for k in ("epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
+        for k in ("former_ids", "epic_key", "task_key", "question", "answer_how", "reply_code", "decision", "own_task",
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
                   "own_chat", "decision_answers", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",

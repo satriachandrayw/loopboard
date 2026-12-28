@@ -17,7 +17,7 @@ REFUSED_MAX = 20  # records one run may leave out this way; more means the sourc
 COUNTS = ("accepted", "created", "updated", "skipped_older", "unknown_epic", "linked_task", "auto_tasks",
           "unknown_task", "ask_tasks", "own_tasks", "claims_filed", "claims_elsewhere", "decisions_linked",
           "decision_link_refused", "title_key_links", "follow_ups_placed", "follow_ups_unplaced", "closed_gone",
-          "cards_created", "cards_closed")
+          "cards_created", "cards_closed", "records_moved")
 # A real User-Agent: Cloudflare's Browser Integrity Check rejects the default Python-urllib one (error 1010).
 USER_AGENT = f"loopboard-connectors/{__version__} (+https://github.com/satriachandrayw/loopboard)"
 
@@ -61,6 +61,18 @@ class IngestClient:
         self._post = post or _urllib_post
         self._sleep = sleep
         self.posts = 0
+        # The ids of the pieces of work sent that have a task on the board, as it said; None: it did not say (an older Worker).
+        self.on_task: set[str] | None = None
+
+    def ask(self, source: str) -> set[str] | None:
+        """What the board says of tasks before anything is sent (`on_task`): an empty set, or None from an older Worker."""
+        res = self._post_with_retry(json.dumps({"source": source, "items": []}).encode(), self._headers())
+        if isinstance(res.get("on_task"), list):
+            self.on_task = set(res["on_task"])
+        return self.on_task
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
 
     def _post_with_retry(self, body: bytes, headers: dict) -> dict:
         for attempt in range(1, INGEST_ATTEMPTS + 1):
@@ -89,18 +101,20 @@ class IngestClient:
             self._each(rows[:half], post, name, skips)
             self._each(rows[half:], post, name, skips)
 
-    def send(self, source: str, items, *, lead=None, still_open: list[str] | None = None, skips=None) -> dict:
+    def send(self, source: str, items, *, lead=None, still_open: list[str] | None = None, skips=None, later=()) -> dict:
         """Post items in chunks. `lead` (the hermes-threads standing row, #43) leads every chunk, so each request
         can place its follow-ups; `still_open` (a full listing) rides on the last chunk only, after every item of
         the run is stored. With a lead, a run with no other item still posts it.
 
         With `skips` (runs.Skips), a record the Worker refuses (422) is noted there and the rest arrive; when none
         arrives, the refusal is raised. A run that skipped anything never sends `still_open`: a skipped record would
-        be closed as missing."""
+        be closed as missing.
+
+        `later` holds rounds of items sent once more after the rest, each with its next lines. A round never carries
+        a record that was refused before it."""
         totals = {k: 0 for k in COUNTS}
         items = list(items)
-        headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
-                   "User-Agent": USER_AGENT}
+        headers = self._headers()
         size = CHUNK - 1 if lead is not None else CHUNK
         starts = list(range(0, len(items), size)) or ([0] if lead is not None else [])
 
@@ -116,6 +130,8 @@ class IngestClient:
             self.posts += 1
             for k in COUNTS:
                 totals[k] += int(res.get(k, 0))
+            if isinstance(res.get("on_task"), list):
+                self.on_task = (self.on_task or set()) | set(res["on_task"])
 
         for n, i in enumerate(starts):
             rows = items[i:i + size]
@@ -130,6 +146,10 @@ class IngestClient:
                 self._each(rows, post, name, skips)
                 if not skips:  # every record arrived: the list goes on its own, or the run fails
                     post([], still_open)
+        for rows in later:
+            for i in range(0, len(rows), size):
+                if chunk := [r for r in rows[i:i + size] if skips is None or name(r) not in skips.refused]:
+                    self._each(chunk, post, name, skips)
         self._some_arrived(items, skips)
         return totals
 
@@ -143,8 +163,7 @@ class IngestClient:
         Worker stored."""
         stored = 0
         contexts = list(contexts)
-        headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
-                   "User-Agent": USER_AGENT}
+        headers = self._headers()
 
         def post(rows) -> None:
             nonlocal stored

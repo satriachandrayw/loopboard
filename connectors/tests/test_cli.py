@@ -345,7 +345,8 @@ def test_orca_happy_path(tmp_path, capsys):
     s = summary(out)
     assert (s["connector"], s["collected"], s["posts"], s["dry_run"]) == ("orca", 12, 1, False)
     assert s["own_tasks"] == 0 and s["claims_filed"] == 0  # counters default to 0
-    _, payload, headers = post.calls[0]
+    assert post.calls[0][1] == {"source": "orca", "items": []}  # a first run asks what the board knows
+    _, payload, headers = post.calls[1]
     assert payload["source"] == "orca" and headers["User-Agent"].startswith("loopboard-connectors/")
     ids = [i["external_id"] for i in payload["items"]]
     assert ids.index("helper#2/ctx_aaa1") < ids.index("helper#1")  # workers come first
@@ -360,7 +361,7 @@ def test_orca_reads_task_pages_under_the_configured_url(tmp_path, capsys):
     post = Poster()
     code, _, _ = run_orca(tmp_path, capsys, post=post, replay=None,
                           run_cli=lambda argv: json.dumps({"ok": True, "result": {"items": [raw]}}))
-    assert code == 0 and post.calls[0][1]["items"][0]["task_key"] == "DEMO-7"
+    assert code == 0 and post.calls[-1][1]["items"][0]["task_key"] == "DEMO-7"
 
 
 def test_pages_follow_next_cursor(tmp_path, capsys):
@@ -452,14 +453,14 @@ def test_example_config_parses_for_orca(tmp_path, capsys):
 def test_orca_send_progress_switch(tmp_path, capsys):
     post = Poster()
     code, out, _ = run_orca(tmp_path, capsys, "--closed-days", "0", post=post)
-    assert code == 0 and not any("progress" in i for i in post.calls[0][1]["items"])
+    assert code == 0 and not any("progress" in i for i in post.calls[-1][1]["items"])
     assert "progress_lines" not in summary(out)
     post = Poster()
     code, out, _ = run_orca(tmp_path, capsys, "--closed-days", "0", post=post, cfg_extra="send_progress = true\n")
     assert code == 0
-    two = next(i for i in post.calls[0][1]["items"] if i["external_id"] == "helper#2")
+    two = next(i for i in post.calls[-1][1]["items"] if i["external_id"] == "helper#2")
     assert [ln["ref"] for ln in two["progress"]] == ["e14", "e11"]
-    five = next(i for i in post.calls[0][1]["items"] if i["external_id"] == "helper#5/ctx_bbb2")
+    five = next(i for i in post.calls[-1][1]["items"] if i["external_id"] == "helper#5/ctx_bbb2")
     assert five["progress"][0]["kind"] == "report" and five["progress"][0]["text"] == "x"
     assert summary(out)["progress_lines"] == 3
     code, out, _ = run_orca(tmp_path, capsys, "--dry-run", cfg_extra='send_progress = "yes"\n')
