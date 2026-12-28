@@ -27,6 +27,8 @@ async def ingest(body: IngestIn, p: Principal = require("ingest"),
     if body.contexts:
         out["contexts"] = await contexts.store(repo, source=body.source, contexts=body.contexts,
                                                projects=projects, now=now)
+    elif not body.items and body.still_open is None:  # a connector that lost its place asks how far it got (#92)
+        out["last_good_at"] = await source_runs.last_good(repo, body.source)
     return out
 
 

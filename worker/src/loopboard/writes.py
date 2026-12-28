@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import kinds
+from . import empty_tasks, kinds
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
 from .derive import derive_task
@@ -234,6 +234,7 @@ async def set_filing(repo, *, item_id, body: FilingIn, actor, now):
     stmts = auto_task_stmts(item, project_id=project_id, epic_id=epic_id, seq=seq, key=key, actor=actor, now=now)
     stmts += _link_stmts(item, task_sql=TASK_BY_KEY, task_args=(key,), epic_id=epic_id, project_id=project_id,
                          actor=actor, now=now, payload={"task_key": key, "filing": body.filing})
+    stmts += empty_tasks.cancel_stmts(item["task_id"], to=key, item=item, actor=actor, via="api", now=now)
     await _batch(repo, stmts, f"task {key} exists")
     await recompute_epics(repo, {item["epic_id"], epic_id} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)
@@ -496,6 +497,7 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
     if item is not None:
         stmts += _link_stmts(item, task_sql=TASK_BY_KEY, task_args=(key,), epic_id=epic_id,
                              project_id=project["id"], actor=actor, now=now, payload={"task_key": key})
+        stmts += empty_tasks.cancel_stmts(item["task_id"], to=key, item=item, actor=actor, via="api", now=now)
     await _batch(repo, stmts, f"task {key} exists")
     await recompute_epics(repo, {epic_id, item and item["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, key)
@@ -692,6 +694,7 @@ async def link_item(repo, *, item_id, task_key, actor, now) -> dict:
                         project_id=task["project_id"], actor=actor, now=now, payload={"task_key": task_key})
     if item["task_id"]:
         stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
+        stmts += empty_tasks.cancel_stmts(item["task_id"], to=task["key"], item=item, actor=actor, via="api", now=now)
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"], task["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)
@@ -712,6 +715,8 @@ async def unlink_item(repo, *, item_id, actor, now, filing="unfiled") -> dict:
     if item["task_id"]:
         stmts += _edited_task(item["task_id"], now)
         stmts.append(filed_away_stmt("item", item_id, "task", item["task_id"], actor=actor, now=now))
+        stmts += empty_tasks.cancel_stmts(item["task_id"], item=item, actor=actor, via="api", now=now,
+                                          reason=empty_tasks.IGNORED if filing == "ignored" else empty_tasks.UNFILED)
     await repo.batch(stmts)
     await recompute_epics(repo, {item["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _item(repo, item_id)

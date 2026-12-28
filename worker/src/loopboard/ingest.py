@@ -32,7 +32,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import ask_tasks, issue_links, kinds, new_ids, task_fill
+from . import ask_tasks, empty_tasks, issue_links, kinds, new_ids, task_fill
 from . import cards as question_cards
 from . import decisions as dec
 from .derive import NO_RELEASE, effective_category, live_links
@@ -491,6 +491,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
              (now, actor, via, json.dumps(payload), source, it.external_id))
             for kind, payload in events]
         stmts += post
+        if follow and task is not None and stored["task_id"] not in (None, task["id"]):
+            stmts += empty_tasks.cancel_stmts(stored["task_id"], to=task_key, item=stored, actor=actor, via=via, now=now)
         state[it.external_id] = {**stored, **changed}
         if changed.keys() & {*TEXT_KEYS, "task_id"} or "filing" in changed and any(state[it.external_id].get(k) for k in TEXT_KEYS):
             told.add(it.external_id)

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import kinds
-from .model import parse_ts
+from .model import parse_ts, whole
 from .redact import redact
 
 MINUTE = 60
@@ -57,6 +57,8 @@ class Run(_Open):
 
 
 class MessageIn(_Open):
+    _whole = model_validator(mode="before")(whole)
+
     contract: Literal[1]
     id: str = Field(min_length=1, max_length=64)
     type: Literal["run.report"]
@@ -87,6 +89,12 @@ async def store(repo, *, source: str, run: Run, now: int, newest_with: tuple | N
               _started(run, now), int(newest_with is not None))
     await repo.batch([(_UNCHANGED if run.unchanged and run.outcome == "good" else _REPLACE, values),
                       *([newest_with] if newest_with else [])])
+
+
+async def last_good(repo, source: str) -> int | None:
+    """When the source's last good run was, as its report said; None when there was none."""
+    row = await repo.first("select last_good_at from source_runs where source = ?", (source,))
+    return row["last_good_at"] if row else None
 
 
 def _started(run: Run, now: int) -> int | None:

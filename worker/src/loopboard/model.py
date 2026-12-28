@@ -440,8 +440,24 @@ class ProjectContextIn(BaseModel):
         return _ask_text(v)
 
 
+def whole(v):
+    """The same JSON value with every broken character replaced (GitHub issue #93). JSON can carry half of a surrogate pair,
+    which a tool leaves when it cuts text by length; no UTF-8 text can hold it, so storing it failed the whole request."""
+    if isinstance(v, str):
+        try:
+            v.encode()
+        except UnicodeEncodeError:
+            return v.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+        return v
+    if isinstance(v, dict):
+        return {whole(k): whole(x) for k, x in v.items()}
+    return [whole(x) for x in v] if isinstance(v, list) else v
+
+
 class IngestIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    _whole = model_validator(mode="before")(whole)
 
     source: str = Field(pattern=r"^[a-z][a-z0-9_-]{1,31}$")
     items: list[ItemIn] = Field(max_length=100)

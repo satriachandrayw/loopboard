@@ -95,6 +95,13 @@ response counts `records_moved`. A Worker older than this field refuses it (422)
 **Which items have a task.** The response's `on_task` lists the sent `own_task` items that are on a task, however they got
 there (not the ignored ones). It is always there, also for a request with no items.
 
+**How far a source got.** A request with no items, no `contexts` and no `still_open` also gets `last_good_at`: when the
+source's last good or partly good run was (epoch seconds, from its [run reports](contract.md)), or null when it never
+reported one. A connector that has lost its place starts from there.
+
+**Broken characters.** JSON can hold half of a surrogate pair, which a tool leaves when it cuts a text by length. No database
+text can, so in every text of the request each such half is stored as `�` (GitHub issue #93). A run report's texts too.
+
 An item with a `question` is an ask (for example from the [asks connector](connectors.md#asks-file))
 and skips the linking above: its text often names another tracker's key, and it must not be linked
 to that task.
@@ -1314,6 +1321,15 @@ task live, in any project; see `claims` under [POST /api/ingest](#post-apiingest
 already links issue acme/app#3 and is on task DEMO-2: link the issue to DEMO-2, or take the link off the Orca item
 first`. Creating a task with that issue as its `item_id`, and linking the issue to any other task, are refused the
 same way.
+
+**The task it leaves** (GitHub issue #96). When an item leaves a task that the board made for a piece of work, and that
+leaves the task with nothing, the task is `canceled` in the same transaction. It gets a `task.status_changed` event with
+`from`, `to`, `item` and a `reason`: `its only work went to DEMO-2`, `its only work was ignored` or `its only work went back
+to Unfiled`. This holds for filing, link, unlink, a task made with the item's `item_id`, a follow-up that moves on, and the
+second record of an item that changed its id. The task stays open when it was made by a person, or holds other work, a
+question, a message, a doc link, a relation or an edit made through the write API. A move to another epic alone is filing, not
+an edit. Filing the item back makes a new task for it; the canceled one stays canceled.
+`worker/scripts/cancel_empty_tasks.py` does the same for tasks left empty before this rule (a dry run without `--apply`).
 
 ### POST /api/items/{item_id}/deployed
 

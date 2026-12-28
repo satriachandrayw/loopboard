@@ -8,6 +8,7 @@ Where both ids are stored already, the record with the task stays and the other 
 its row and the lines the first one has too, but no task, so nothing waits on it."""
 import json
 
+from . import empty_tasks
 from .model import parse_ts
 
 GONE = "moved"  # `raw_status` of a row that is only what is left of a record that goes on in another one
@@ -54,6 +55,9 @@ async def take_over(repo, items, *, source: str, touched: set, actor: str, via: 
                 ("update tasks set origin_item_id = ? where origin_item_id = ? and id = ?", (keep["id"], spare["id"], keep["task_id"])),
                 (EVENT, (now, actor, via, spare["id"], json.dumps({**said, "goes_on_as": keep["id"]}))),
             ]
+            if spare["task_id"] != keep["task_id"]:
+                stmts += empty_tasks.cancel_stmts(spare["task_id"], to_id=keep["task_id"], item={**spare, "external_id": ext},
+                                                  actor=actor, via=via, now=now)
         else:
             stmts.append(_rename(keep, ext))
         stmts.append((EVENT, (now, actor, via, keep["id"], json.dumps({"record": {"from": was, "to": ext}}))))

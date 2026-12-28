@@ -11,7 +11,7 @@ A record of a source that sends no addresses is found by its page (`items.url`),
 import json
 from datetime import UTC, datetime
 
-from . import ask_tasks, kinds
+from . import ask_tasks, empty_tasks, kinds
 from .ingest import EVENT, Sent, answer_stmts, ingest_items, link_stmts
 from .model import ItemIn, parse_ts
 from .recompute import recompute_epics
@@ -205,6 +205,7 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
         placed.add(k["me"])
         if r["filed_to"] != t["id"]:
             stmts += _file(r, t, actor=actor, via=via, now=now)
+            stmts += empty_tasks.cancel_stmts(r["filed_to"], to=t["key"], item=r, actor=actor, via=via, now=now)
             epics |= {t["epic_id"], r["task_epic_id"]}
             n += 1
     # 3. A question without a place: what it is about, where it was asked, who says it was asked for them.
