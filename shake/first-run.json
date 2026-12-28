@@ -1,0 +1,367 @@
+[
+ {
+  "sign": "sync task.empty task",
+  "seed": "sync:870028",
+  "steps": [
+   {
+    "do": "orca_new",
+    "dt": 0,
+    "n": 1,
+    "bot": "second",
+    "title": "Oak",
+    "description": "",
+    "status": "needs_you",
+    "links": [
+     [
+      "pr",
+      "acme/site#13"
+     ]
+    ]
+   },
+   {
+    "do": "file",
+    "dt": 0,
+    "source": "orca",
+    "n": 1,
+    "how": "task",
+    "to": "DEMO-2"
+   }
+  ],
+  "check": "task.empty",
+  "where": "task the board made for a record that was filed elsewhere since",
+  "shows": "in todo, waiting on human:owner, with no work on it",
+  "should": "not on the board"
+ },
+ {
+  "sign": "sync sync.refused orca",
+  "seed": "sync:870060",
+  "steps": [
+   {
+    "do": "orca_new",
+    "dt": 0,
+    "n": 1,
+    "bot": "helper",
+    "title": "Oak",
+    "description": "\ud800",
+    "status": "planned",
+    "links": []
+   }
+  ],
+  "check": "sync.refused",
+  "where": "orca:helper",
+  "shows": "{\"connector\": \"orca\", \"error\": \"ingest rejected (HTTP 500)\"}",
+  "should": "a run that goes well"
+ },
+ {
+  "sign": "sync lines.missing kanban",
+  "seed": "sync:870284",
+  "steps": [
+   {
+    "do": "card_new",
+    "dt": 0,
+    "n": 2,
+    "title": "Ivory acorn lagoon for DEMO-2",
+    "body": "",
+    "status": "review"
+   },
+   {
+    "do": "card_comment",
+    "dt": 0,
+    "n": 2,
+    "text": "Done.",
+    "count": 8,
+    "gap": 1
+   }
+  ],
+  "check": "lines.missing",
+  "where": "kanban t_00000002",
+  "shows": [
+   [
+    "comment:8",
+    "4 of 8: Done."
+   ],
+   [
+    "comment:10",
+    "5 of 8: Done."
+   ],
+   [
+    "comment:12",
+    "6 of 8: Done."
+   ],
+   [
+    "comment:14",
+    "7 of 8: Done."
+   ],
+   [
+    "comment:16",
+    "8 of 8: Done."
+   ]
+  ],
+  "should": [
+   [
+    "comment:2",
+    "1 of 8: Done."
+   ],
+   [
+    "comment:4",
+    "2 of 8: Done."
+   ],
+   [
+    "comment:6",
+    "3 of 8: Done."
+   ],
+   [
+    "comment:8",
+    "4 of 8: Done."
+   ],
+   [
+    "comment:10",
+    "5 of 8: Done."
+   ],
+   [
+    "comment:12",
+    "6 of 8: Done."
+   ],
+   [
+    "comment:14",
+    "7 of 8: Done."
+   ],
+   [
+    "comment:16",
+    "8 of 8: Done."
+   ]
+  ]
+ },
+ {
+  "sign": "sync filing.not_by_key orca",
+  "seed": "sync:870653",
+  "steps": [
+   {
+    "do": "orca_new",
+    "dt": 0,
+    "n": 2,
+    "bot": "helper",
+    "title": "[SITE-1] line one\n\nline two",
+    "description": "",
+    "status": "in_progress",
+    "links": []
+   }
+  ],
+  "check": "filing.not_by_key",
+  "where": "orca helper#2",
+  "shows": [
+   null,
+   null
+  ],
+  "should": "SITE-1"
+ },
+ {
+  "sign": "sync lines.order kanban",
+  "seed": "sync:870865",
+  "steps": [
+   {
+    "do": "card_new",
+    "dt": 0,
+    "n": 1,
+    "title": "[DEMO-3] Kettle sable otter",
+    "body": "",
+    "status": "blocked"
+   },
+   {
+    "do": "card_comment",
+    "dt": 0,
+    "n": 1,
+    "text": "Done.",
+    "count": 3,
+    "gap": 0
+   }
+  ],
+  "check": "lines.order",
+  "where": "kanban t_00000001",
+  "shows": [
+   [
+    "comment:6",
+    "3 of 3: Done."
+   ],
+   [
+    "comment:4",
+    "2 of 3: Done."
+   ],
+   [
+    "comment:2",
+    "1 of 3: Done."
+   ]
+  ],
+  "should": [
+   [
+    "comment:2",
+    "1 of 3: Done."
+   ],
+   [
+    "comment:4",
+    "2 of 3: Done."
+   ],
+   [
+    "comment:6",
+    "3 of 3: Done."
+   ]
+  ]
+ },
+ {
+  "sign": "sync lines.order orca",
+  "seed": "sync:872142",
+  "steps": [
+   {
+    "do": "orca_new",
+    "dt": 0,
+    "n": 1,
+    "bot": "helper",
+    "title": "Oak",
+    "description": "",
+    "status": "waiting",
+    "links": [
+     [
+      "task",
+      "DEMO-900"
+     ]
+    ]
+   },
+   {
+    "do": "orca_comment",
+    "dt": 0,
+    "n": 1,
+    "text": "Done.",
+    "by": "bot",
+    "count": 1,
+    "gap": 1
+   },
+   {
+    "do": "orca_comment",
+    "dt": 0,
+    "n": 1,
+    "text": "Done.",
+    "by": "owner",
+    "count": 13,
+    "gap": 1
+   }
+  ],
+  "check": "lines.order",
+  "where": "orca helper#1",
+  "shows": [
+   [
+    "e2",
+    "1 of 13: Done."
+   ],
+   [
+    "e1",
+    "Done."
+   ],
+   [
+    "e3",
+    "2 of 13: Done."
+   ],
+   [
+    "e4",
+    "3 of 13: Done."
+   ],
+   [
+    "e5",
+    "4 of 13: Done."
+   ],
+   [
+    "e6",
+    "5 of 13: Done."
+   ],
+   [
+    "e7",
+    "6 of 13: Done."
+   ],
+   [
+    "e8",
+    "7 of 13: Done."
+   ],
+   [
+    "e9",
+    "8 of 13: Done."
+   ],
+   [
+    "e10",
+    "9 of 13: Done."
+   ],
+   [
+    "e11",
+    "10 of 13: Done."
+   ],
+   [
+    "e12",
+    "11 of 13: Done."
+   ],
+   [
+    "e13",
+    "12 of 13: Done."
+   ],
+   [
+    "e14",
+    "13 of 13: Done."
+   ]
+  ],
+  "should": [
+   [
+    "e1",
+    "Done."
+   ],
+   [
+    "e2",
+    "1 of 13: Done."
+   ],
+   [
+    "e3",
+    "2 of 13: Done."
+   ],
+   [
+    "e4",
+    "3 of 13: Done."
+   ],
+   [
+    "e5",
+    "4 of 13: Done."
+   ],
+   [
+    "e6",
+    "5 of 13: Done."
+   ],
+   [
+    "e7",
+    "6 of 13: Done."
+   ],
+   [
+    "e8",
+    "7 of 13: Done."
+   ],
+   [
+    "e9",
+    "8 of 13: Done."
+   ],
+   [
+    "e10",
+    "9 of 13: Done."
+   ],
+   [
+    "e11",
+    "10 of 13: Done."
+   ],
+   [
+    "e12",
+    "11 of 13: Done."
+   ],
+   [
+    "e13",
+    "12 of 13: Done."
+   ],
+   [
+    "e14",
+    "13 of 13: Done."
+   ]
+  ]
+ }
+]

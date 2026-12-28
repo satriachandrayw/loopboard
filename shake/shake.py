@@ -164,7 +164,7 @@ def cases_of(what: str) -> list[dict]:
 
 def replay(args) -> int:
     """Each case twice, from an empty board."""
-    cases, there = cases_of(args.what), 0
+    cases, there = [c for what in args.what for c in cases_of(what)], 0
     b = stage.InProcess() if args.in_process else stage.LocalWorker()
     try:
         for f in cases:
@@ -211,7 +211,7 @@ def main(argv=None) -> int:
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--out")
     e = sub.add_parser("replay")
-    e.add_argument("what")
+    e.add_argument("what", nargs="+", help="seeds (sync:366) or saved files")
     e.add_argument("--in-process", action="store_true", help="fast, without a Worker")
     v = sub.add_parser("prove")
     v.add_argument("--seed", type=int, default=1)

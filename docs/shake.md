@@ -28,7 +28,11 @@ and `npx`, and port 8796 free: one run at a time.
 5. What is left runs on a real local Worker. Only what fails there too is a fault. The last part of the time goes to new cases
    straight on that Worker.
 
-Most of the time the Worker's own code runs in one process on a database in memory, which is much faster than the real one. Both use the real connectors and the Worker's own ingest; there is no copy of their rules in `shake/`.
+Most of the time the Worker's own code runs in one process on a database in memory, which is much faster than the real one.
+Both use the real connectors and the Worker's own ingest; there is no copy of their rules in `shake/`.
+
+The first run of 30 minutes (seed 870000) did 2,092 cases in process and 51 on the Worker. `shake/first-run.json` holds one case for
+each of the six faults it found, cut short: `python shake.py replay first-run.json`.
 
 ## Known behaviour
 
