@@ -12,10 +12,11 @@ import stage
 
 HERE = Path(__file__).resolve().parent
 ORCA, NEW_IDS = "connectors/src/loopboard_connectors/orca.py", "worker/src/loopboard/new_ids.py"
+CONTRACT = "connectors/src/loopboard_connectors/contract.py"
 # issue -> (what it was, the finding to expect, file, the fix's line, the line without the fix)
 FIXES = {
-    "#88": ("only the newest 5 comments of a gap arrived", "sync lines.missing orca", ORCA,
-            "    return [left[i:i + size][::-1] for i in range(0, len(left), size)]\n", "    return []\n"),
+    "#88": ("only the newest 5 comments of a gap arrived", "sync lines.missing orca", CONTRACT,
+            "    return [fresh[i:min(i + size, upto)][::-1] for i in range(0, upto, size)]\n", "    return []\n"),
     "#89": ("an item filed by hand got no comments", "sync lines.missing orca", ORCA,
             "        if progress and (project or it.external_id in (on_task or ())):\n", "        if progress and project:\n"),
     "#90": ("an item that changed bot stayed twice", "sync record.extra orca", NEW_IDS, "    if not former:\n", "    if True:\n"),

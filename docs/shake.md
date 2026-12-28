@@ -32,7 +32,8 @@ Most of the time the Worker's own code runs in one process on a database in memo
 Both use the real connectors and the Worker's own ingest; there is no copy of their rules in `shake/`.
 
 The first run of 30 minutes (seed 870000) did 2,092 cases in process and 51 on the Worker. `shake/first-run.json` holds one case for
-each of the six faults it found, cut short: `python shake.py replay first-run.json`.
+each of the six faults it found, cut short: `python shake.py replay first-run.json`. They are fixed (GitHub issues #92 to #96), so
+none of them may fail again.
 
 ## Known behaviour
 
