@@ -1,15 +1,17 @@
 // Hash routes and the filters kept in them.
 // `projects`: the project picker, before any project was opened on the device (navigation D2, issue #41).
-export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources'
-export type InboxTab = 'needs' | 'unfiled' | 'evidence' | 'format'
-const TABS: InboxTab[] = ['needs', 'unfiled', 'evidence', 'format']
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources' | 'gaps'
+export type InboxTab = 'needs' | 'unfiled'
+// The lists for agents (loopboard#107), a page of their own: nothing on them waits for the owner.
+export type GapsTab = 'evidence' | 'format'
+const TABS: Partial<Record<Screen, (InboxTab | GapsTab)[]>> = { inbox: ['needs', 'unfiled'], gaps: ['evidence', 'format'] }
 
 export interface Route {
   screen: Screen
   key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>
   project: string // '' = all projects; the project of #/status?project=<KEY>
   epic: string // '' unless screen is 'board'
-  tab: InboxTab
+  tab: InboxTab | GapsTab
   sel: string | null
 }
 
@@ -50,7 +52,7 @@ function split(hash: string): Split | null {
   }
 }
 
-const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources']
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources', 'gaps']
 
 const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
 
@@ -70,7 +72,7 @@ export function parseRoute(hash: string, stored: string): Route {
     key,
     project,
     epic: screen === 'board' ? (q.epic ?? '') : '',
-    tab: screen === 'inbox' && TABS.includes(q.tab as InboxTab) ? (q.tab as InboxTab) : 'needs',
+    tab: TABS[screen]?.find((t) => t === q.tab) ?? TABS[screen]?.[0] ?? 'needs',
     sel: screen === 'inbox' ? q.sel || null : null,
   }
 }
@@ -82,6 +84,7 @@ export function navHref(r: Partial<Route> & { screen: Screen }): string {
     r.screen === 'board' ? { project: r.project, epic: r.epic }
     : r.screen === 'projects' || r.screen === 'sources' ? {}
     : r.screen === 'stalled' || r.screen === 'status' ? { project: r.project }
+    : r.screen === 'gaps' ? { project: r.project, tab: r.tab }
     : { project: r.project, tab: r.tab, sel: r.sel }
   const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
   return `#/${r.screen}${qs ? `?${qs}` : ''}`
@@ -96,6 +99,9 @@ export function redirectFor(hash: string): string | null {
   if (head === 'unfiled') return navHref({ screen: 'inbox', tab: 'unfiled' })
   if (head === 'tasks') return navHref({ screen: 'board', project: s.query.project, epic: s.query.epic })
   if (head === 'epic' || head === 'task') return arg ? null : BOARD
-  if (head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects' || head === 'sources') return null
+  if (head === 'inbox' && (s.query.tab === 'evidence' || s.query.tab === 'format')) { // where they were until loopboard#107
+    return navHref({ screen: 'gaps', tab: s.query.tab, project: s.query.project })
+  }
+  if (head === 'gaps' || head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects' || head === 'sources') return null
   return BOARD
 }

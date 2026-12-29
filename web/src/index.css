@@ -588,8 +588,8 @@ table.t a { color: var(--text); }
 .drawer-close { position: absolute; top: 8px; right: 8px; font-size: 20px; line-height: 1; background: transparent; border: 0; cursor: pointer; padding: 2px 8px; color: var(--mute); }
 
 /* Inbox: title, tabs and lists share the left edge (the desktop split starts at the left). */
-.inbox > .top, .inbox > .filters { max-width: none; margin-left: 0; margin-right: 0; }
-.inbox .list .top, .inbox .list .filters, .inbox .list .body { margin-left: 0; margin-right: 0; }
+.inbox > .top, .inbox > .filters, .gaps > .top, .gaps > .filters { max-width: none; margin-left: 0; margin-right: 0; }
+.inbox .list .top, .inbox .list .filters, .inbox .list .body, .gaps .list .top, .gaps .list .filters, .gaps .list .body { margin-left: 0; margin-right: 0; }
 
 /* Desktop sizes (>= 768 px), Paperclip's sizing system. Phone (<= 640 px) keeps its rules above. */
 @media (min-width: 768px) {
@@ -721,7 +721,9 @@ table.t a { color: var(--text); }
 .fmt-gaps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px;
   line-height: 1.4; overflow-wrap: anywhere; }
 .fmt-gaps li::before { content: "○ "; color: var(--mute); }
-.fmt-ok { font-size: 12px; color: var(--mute); }
+.fmt-ok, .fmt-notes { font-size: 12px; color: var(--mute); }
+.fmt-notes { margin: 6px 0 0; line-height: 1.45; }
+.ev-note { border-style: dashed; }
 .ct-edit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ct-edit select { min-height: 32px; max-width: 200px; font: inherit; font-size: 13px; padding: 0 6px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--panel); color: var(--text); }
@@ -874,8 +876,8 @@ table.t a { color: var(--text); }
 .task-card .quiet-mark, .blist-main > .quiet-mark { margin-top: 4px; }
 .quiet-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; color: var(--mute); }
 .quiet-note svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--red); }
-.sources-link { display: inline-flex; align-items: center; gap: 5px; }
-.sources-link svg { width: 13px; height: 13px; }
+.sources-link, .gaps-link { display: inline-flex; align-items: center; gap: 5px; }
+.sources-link svg, .gaps-link svg { width: 13px; height: 13px; }
 .src-row .ti { font-size: 14px; margin: 0; }
 .src-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .src-route { font-size: 12px; color: var(--mute); }

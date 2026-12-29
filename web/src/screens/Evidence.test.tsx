@@ -17,7 +17,7 @@ const BODY = {
   rows: [
     row('DEMO-1', 'backlog', ['tracker'], ['No tracker issue linked']),
     row('DEMO-3', 'in_progress', ['agent'], ['No agent linked to the running work']),
-    row('DEMO-4', 'review', ['plan', 'pr'], ['No plan note linked', 'No pull request linked']),
+    row('DEMO-4', 'review', ['design_or_plan', 'pr'], ['No design or plan note linked', 'No pull request linked']),
   ],
 }
 
@@ -28,7 +28,7 @@ it('test_evidence_rows_grouped_by_stage', async () => {
   expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Backlog', 'In progress', 'Review'])
   const review = within(groups[2])
   expect(review.getByRole('link', { name: /DEMO-4/ }).getAttribute('href')).toBe('#/task/DEMO-4')
-  expect(review.getByText('No plan note linked')).toBeTruthy()
+  expect(review.getByText('No design or plan note linked')).toBeTruthy()
   expect(review.getByText('No pull request linked')).toBeTruthy()
   expect(within(groups[0]).getByText('No tracker issue linked')).toBeTruthy()
   expect(groups[2].textContent).toContain('3d')
@@ -39,11 +39,11 @@ it('test_evidence_fixer_filter_refetches', async () => {
   render(<Evidence embedded />)
   await screen.findAllByRole('region')
   const filter = screen.getByRole('group', { name: 'Who fixes it' })
-  expect(within(filter).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Agent', 'Owner'])
+  expect(within(filter).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', "Agents' tasks", 'Your own tasks'])
   expect(within(filter).getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
-  await userEvent.click(within(filter).getByRole('button', { name: 'Owner' }))
+  await userEvent.click(within(filter).getByRole('button', { name: 'Your own tasks' }))
   await vi.waitFor(() => expect(urls(f).some((u) => u.includes('fixer=human'))).toBe(true))
-  await userEvent.click(within(filter).getByRole('button', { name: 'Agent' }))
+  await userEvent.click(within(filter).getByRole('button', { name: "Agents' tasks" }))
   await vi.waitFor(() => expect(urls(f).some((u) => u.includes('fixer=agent'))).toBe(true))
   expect(urls(f)[0]).toBe('/api/evidence')
 })
@@ -56,7 +56,7 @@ it('test_evidence_empty_state', async () => {
 })
 
 it('test_evidence_follows_the_project_filter', async () => {
-  window.location.hash = '#/inbox?tab=evidence&project=DEMO'
+  window.location.hash = '#/gaps?tab=evidence&project=DEMO'
   const f = stubApi({ '/api/evidence': BODY })
   render(<Evidence embedded />)
   await screen.findAllByRole('region')
@@ -68,7 +68,7 @@ it('test_evidence_row_says_how_long_in_its_stage', async () => {
     counts: { backlog: 1, ready: 1, in_progress: 1, review: 1 },
     rows: [
       row('DEMO-1', 'backlog', ['tracker'], ['No tracker issue linked']),
-      row('DEMO-2', 'ready', ['plan'], ['No plan note linked']),
+      row('DEMO-2', 'ready', ['design_or_plan'], ['No design or plan note linked']),
       row('DEMO-3', 'in_progress', ['agent'], ['No agent linked to the running work']),
       row('DEMO-4', 'review', ['pr'], ['No pull request linked']),
     ],

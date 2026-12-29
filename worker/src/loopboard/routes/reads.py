@@ -130,6 +130,6 @@ async def evidence(project: str | None = None, stage: Stage | None = None, fixer
 
 
 @router.get("/api/format")
-async def format_gaps(project: str | None = None, kind: FormatKind | None = None, p: Principal = require("read"),
+async def format_gaps(project: str | None = None, kind: FormatKind | None = None, notes: bool = False, p: Principal = require("read"),
                       repo=Depends(get_repo), now: int = Depends(get_now), fsince: int | None = FSince):
-    return await reads.format_gaps(repo, now=now, fsince=fsince, project_key=project, kind=kind)
+    return await reads.format_gaps(repo, now=now, fsince=fsince, project_key=project, kind=kind, notes=notes)

@@ -7,11 +7,10 @@ afterEach(cleanup)
 
 // The review evidence GET /api/tasks/{key} returns (docs/api.md).
 const REVIEW: TaskEvidence = {
-  stage: 'review', missing: ['plan', 'pr'],
+  stage: 'review', missing: ['pr'],
   checks: [
     { rule: 'tracker', ok: true, ref: 'github-issues:acme/app#12' },
-    { rule: 'design', ok: true, ref: 'designs/Checkout - Design.md', from: 'epic' },
-    { rule: 'plan', ok: false },
+    { rule: 'design_or_plan', ok: true, ref: 'designs/Checkout - Design.md', from: 'epic' },
     { rule: 'pr', ok: false },
   ],
   exempt: [],
@@ -21,28 +20,28 @@ it('test_evidence_block_rows_in_rule_order', () => {
   render(<EvidenceBlock evidence={REVIEW} />)
   const block = screen.getByRole('list', { name: 'Evidence' })
   const rows = within(block).getAllByRole('listitem')
-  expect(rows).toHaveLength(4)
-  expect(rows.map((r) => r.getAttribute('data-rule'))).toEqual(['tracker', 'design', 'plan', 'pr'])
+  expect(rows).toHaveLength(3)
+  expect(rows.map((r) => r.getAttribute('data-rule'))).toEqual(['tracker', 'design_or_plan', 'pr'])
   expect(rows[0].textContent).toContain('github-issues:acme/app#12')
   expect(rows[0].className).toContain('ok')
   expect(rows[1].textContent).toContain('designs/Checkout - Design.md')
   expect(rows[1].textContent).toContain('from the epic')
-  expect(rows[2].textContent).toContain('No plan note linked')
+  expect(rows[1].textContent).toContain('Design or plan')
+  expect(rows[2].textContent).toContain('No pull request linked')
   expect(rows[2].className).toContain('missing')
-  expect(rows[3].textContent).toContain('No pull request linked')
 })
 
 it('test_evidence_block_exempt_rows_say_why', () => {
   render(<EvidenceBlock evidence={{
     stage: 'in_progress', missing: [],
-    checks: [{ rule: 'tracker', ok: true, ref: 'github-issues:acme/app#2' }, { rule: 'design', ok: true, ref: 'd.md', from: 'task' },
-      { rule: 'plan', ok: true, ref: 'p.md', from: 'task' }],
-    exempt: [{ rule: 'agent', why: 'owner_work' }],
+    checks: [{ rule: 'tracker', ok: true, ref: 'github-issues:acme/app#2' }, { rule: 'pr', ok: true, ref: 'github:1' }],
+    exempt: [{ rule: 'design_or_plan', why: 'collection' }, { rule: 'agent', why: 'tracker_blocked' }],
   }} />)
   const rows = within(screen.getByRole('list', { name: 'Evidence' })).getAllByRole('listitem')
-  expect(rows.map((r) => r.getAttribute('data-rule'))).toEqual(['tracker', 'design', 'plan', 'agent'])
-  expect(rows[3].textContent).toContain('Done by the owner: no agent needed')
-  expect(rows[3].className).toContain('exempt')
+  expect(rows.map((r) => r.getAttribute('data-rule'))).toEqual(['tracker', 'design_or_plan', 'agent', 'pr'])
+  expect(rows[1].textContent).toContain('Its epic is a collection of small fixes: no design or plan needed')
+  expect(rows[2].textContent).toContain('Its tracker issue is blocked: no agent needed')
+  expect(rows[2].className).toContain('exempt')
 })
 
 it('test_evidence_block_unknown_kind_and_empty', () => {

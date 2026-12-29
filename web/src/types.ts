@@ -47,6 +47,10 @@ export interface Card {
   change_type_confidence?: number | null
   // The filing template parts it misses (GET /api/format rules).
   format_missing?: string[]
+  // What only agents need to know: writing style, owner, an unsure type (loopboard#107).
+  format_notes?: string[]
+  // A collection of small fixes: it and its tasks need no design or plan. Absent on other epics.
+  collection?: boolean
   // What its "needs you" label stands for; absent when nothing is asked.
   needs_input?: NeedsInputAsk[]
 }
@@ -352,6 +356,8 @@ export interface TaskView {
   change_type_confidence?: number | null
   // The filing template parts it misses (GET /api/format rules).
   format_missing?: string[]
+  // What only agents need to know: writing style, owner, an unsure type (loopboard#107).
+  format_notes?: string[]
   // The standing task this per-revision task repeats (key), or null.
   likely_duplicate_of?: string | null
   last_activity_at: number
@@ -449,11 +455,14 @@ export interface FormatRow {
   url: string | null
   missing: string[]
   labels: string[]
+  notes?: string[] // for agents: writing style, owner, an unsure type
+  note_labels?: string[]
   created_at: number | null
 }
 
 export interface FormatResponse {
   counts: Record<FormatRow['kind'], number>
+  note_counts?: Record<FormatRow['kind'], number>
   rows: FormatRow[]
 }
 

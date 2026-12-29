@@ -35,11 +35,16 @@ it('test_malformed_escape_falls_back_to_board', () => {
   expect(redirectFor('#/board?project=%E0%A4%A')).toBe('#/board')
 })
 
-it('test_inbox_evidence_tab_route', () => {
-  expect(parseRoute('#/inbox?tab=evidence', '').tab).toBe('evidence')
+it('test_gaps_routes_and_the_old_inbox_links', () => {
+  expect(parseRoute('#/gaps', '').tab).toBe('evidence')
+  expect(parseRoute('#/gaps?tab=format', '')).toMatchObject({ screen: 'gaps', tab: 'format' })
   expect(parseRoute('#/inbox?tab=nope', '').tab).toBe('needs')
-  expect(navHref({ screen: 'inbox', tab: 'evidence', project: 'DEMO' })).toBe('#/inbox?project=DEMO&tab=evidence')
-  expect(redirectFor('#/inbox?tab=evidence')).toBeNull()
+  expect(parseRoute('#/inbox?tab=format', '').tab).toBe('needs')
+  expect(navHref({ screen: 'gaps', tab: 'evidence', project: 'DEMO' })).toBe('#/gaps?project=DEMO&tab=evidence')
+  expect(redirectFor('#/gaps?tab=format')).toBeNull()
+  expect(redirectFor('#/inbox?tab=evidence')).toBe('#/gaps?tab=evidence')
+  expect(redirectFor('#/inbox?tab=format&project=DEMO')).toBe('#/gaps?project=DEMO&tab=format')
+  expect(redirectFor('#/inbox?tab=unfiled')).toBeNull()
 })
 
 it('test_status_route_parses_and_builds', () => {

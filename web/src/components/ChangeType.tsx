@@ -27,14 +27,15 @@ export function FormatChip({ missing, v }: { missing: string[] | undefined; v?: 
   )
 }
 
-// The gaps as text lines (task and epic pages).
-export function FormatGaps({ missing, v }: { missing: string[] | undefined; v?: FormatContext }) {
+// The missing parts as text lines (task and epic pages), then what only agents need to know (loopboard#107).
+export function FormatGaps({ missing, notes, v }: { missing: string[] | undefined; notes?: string[]; v?: FormatContext }) {
   const gaps = missing ?? []
-  if (!gaps.length) return <span className="fmt-ok">In the format</span>
   return (
-    <ul className="fmt-gaps">
-      {gaps.map((g) => <li key={g}>{formatLabel(g, v)}</li>)}
-    </ul>
+    <>
+      {gaps.length ? <ul className="fmt-gaps">{gaps.map((g) => <li key={g}>{formatLabel(g, v)}</li>)}</ul>
+        : <span className="fmt-ok">No part is missing</span>}
+      {!!notes?.length && <p className="fmt-notes">{`For agents: ${notes.map((g) => formatLabel(g, v)).join(' · ')}`}</p>}
+    </>
   )
 }
 

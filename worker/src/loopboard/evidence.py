@@ -7,12 +7,11 @@ from dataclasses import dataclass, field
 from . import kinds
 from .derive import TaskDerived
 
-RULES = ("tracker", "design", "plan", "agent", "pr", "artifact")
+RULES = ("tracker", "design_or_plan", "agent", "pr", "artifact")
 STAGES = ("backlog", "ready", "in_progress", "review")
 LABELS = {
     "tracker": "No tracker issue linked",
-    "design": "No design note linked",
-    "plan": "No plan note linked",
+    "design_or_plan": "No design or plan note linked",
     "agent": "No agent linked to the running work",
     "pr": "No pull request linked",
     "artifact": "No artifact linked",
@@ -20,12 +19,14 @@ LABELS = {
     "owner_work": "Done by the owner: no agent needed",
     "no_repo": "This project has no repo: no tracker issue needed",
     "before_rules": "Created before the evidence rules",
+    "no_epic": "Fits no epic: no design or plan needed",
+    "collection": "Its epic is a collection of small fixes: no design or plan needed",
+    "tracker_blocked": "Its tracker issue is blocked: no agent needed",
 }
 OPEN = ("backlog", "todo", "in_progress", "blocked", "review")
 # Q2 (b): any open record of work is the agent, a parked item and a blocked card included (kinds.agent_work).
-# Q3 (b): the epic's design and plan count for its tasks, and a bug needs only a plan.
-BUG_NEEDS_DESIGN = False
-_DURABLE = ("tracker", "design", "plan")
+# Q3 (b): the epic's design and plan count for its tasks. One of the two is enough, for every type (loopboard#107).
+_DURABLE = ("tracker", "design_or_plan")
 
 
 @dataclass
@@ -61,6 +62,12 @@ def _tracker(items):
     return next((i for i in _counted(items) if kinds.is_(i, "request")), None)
 
 
+def _tracker_blocked(items) -> bool:
+    """Its open tracker issue is blocked; with several open ones, all of them."""
+    open_ = [i for i in _counted(items) if kinds.is_(i, "request") and i["status_category"] in OPEN]
+    return bool(open_) and all(i["status_category"] == "blocked" for i in open_)
+
+
 def _is_agent(i: dict) -> bool:
     return kinds.agent_work(i) and i["status_category"] in OPEN
 
@@ -81,6 +88,13 @@ def _doc(role, docs, epic_docs, *, epic_counts=True):
     return None, None
 
 
+def _needs_no_doc(task: dict) -> str | None:
+    """Why a task needs no design or plan: someone said that it fits no epic, or its epic says that it is a collection."""
+    if task.get("epic_id") is None:
+        return "no_epic" if task.get("no_epic") == 1 else None
+    return "collection" if task.get("epic_collection") == 1 else None
+
+
 def work_kind(task: dict, items: list[dict]) -> str | None:
     """`code`, `other`, or None (unknown): the stored kind, else `code` when the task has a pull request link."""
     if task.get("work_kind"):
@@ -91,7 +105,7 @@ def work_kind(task: dict, items: list[dict]) -> str | None:
 def task_evidence(task: dict, items: list[dict], derived: TaskDerived, *, parked: bool, docs: list[dict],
                   epic_docs: list[dict], has_repo: bool, since: int | None) -> Evidence | None:
     """The evidence of an open task at its stage, or None for a decision task (a question for the owner) and
-    a done or canceled one. Durable rules (tracker, design, plan) carry forward to later stages; live rules
+    a done or canceled one. Durable rules (tracker, design_or_plan) carry forward to later stages; live rules
     (agent; pr or artifact) apply only at their own stage."""
     if task.get("reply_code"):
         return None
@@ -102,9 +116,7 @@ def task_evidence(task: dict, items: list[dict], derived: TaskDerived, *, parked
     epic_docs = epic_docs if task.get("epic_id") is not None else []
     wanted = ["tracker"]
     if stage != "backlog":
-        if task.get("type") != "bug" or BUG_NEEDS_DESIGN:
-            wanted.append("design")
-        wanted.append("plan")
+        wanted.append("design_or_plan")
     if stage == "in_progress":
         wanted.append("agent")
     if stage == "review":
@@ -132,12 +144,20 @@ def task_evidence(task: dict, items: list[dict], derived: TaskDerived, *, parked
         elif rule == "tracker":
             i = _tracker(items)
             check(rule, i is not None, i and _ref(i))
-        elif rule in ("design", "plan"):
-            d, src = _doc(rule, docs, epic_docs)
-            check(rule, d is not None, d and d["ref"], src)
+        elif rule == "design_or_plan":
+            d, src = _doc("design", docs, epic_docs)
+            if d is None:
+                d, src = _doc("plan", docs, epic_docs)
+            if d is None and (why := _needs_no_doc(task)):
+                ev.exempt.append({"rule": rule, "why": why})
+            else:
+                check(rule, d is not None, d and d["ref"], src)
         elif rule == "agent":
             i = next((i for i in _counted(items) if _is_agent(i)), None)
-            check(rule, i is not None, i and _ref(i))
+            if i is None and _tracker_blocked(items):
+                ev.exempt.append({"rule": rule, "why": "tracker_blocked"})
+            else:
+                check(rule, i is not None, i and _ref(i))
         elif rule == "pr":
             i = _pr(items)
             check(rule, i is not None, i and _ref(i))

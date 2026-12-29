@@ -154,7 +154,7 @@ export default function TaskDetails({ task: t, badge, epicChip, notes, onChanged
             <Prop name="Labels">{labels.length ? <LabelPills labels={labels} /> : '—'}</Prop>
             <Prop name="Refs">{t.refs.length ? t.refs.join(', ') : '—'}</Prop>
             {t.status !== 'done' && t.status !== 'canceled' && !t.reply_code && (
-              <Prop name="Format"><FormatGaps missing={t.format_missing} v={t} /></Prop>
+              <Prop name="Format"><FormatGaps missing={t.format_missing} notes={t.format_notes} v={t} /></Prop>
             )}
             {t.evidence && (
               <Prop name="Evidence">

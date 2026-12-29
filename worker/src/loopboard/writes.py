@@ -51,6 +51,13 @@ def _check_ask(before, given, message):
         raise ValidationError(message)
 
 
+def _collection(given: dict) -> dict:
+    """Stored as 1, or null for an ordinary epic."""
+    if "collection" in given:
+        given["collection"] = 1 if given["collection"] else None
+    return given
+
+
 def _change_type(given: dict) -> dict:
     """A change type a person sets is `manual` (never overwritten by the rules or the AI); null clears it,
     handing it back to them (docs/design-filing-format.md)."""
@@ -147,6 +154,8 @@ async def create_epic(repo, *, project_key, body: EpicIn, actor, now):
     fields = body.model_dump()
     if fields["change_type"] is not None:
         _change_type(fields)
+    if not _collection(fields)["collection"]:
+        del fields["collection"]
     payload = {"key": key, "project_id": project["id"], **fields}
     cols = ["project_id", "seq", "key", *fields, "board_column", "last_activity_at", "created_at", "updated_at"]
     vals = [project["id"], seq, key, *fields.values(), fields["manual_column"], now, now, now]
@@ -173,7 +182,7 @@ async def patch_epic(repo, *, key, changes: EpicPatch, actor, now):
             "waiting_on" in given or epic["manual_column"] == "canceled"):
         raise ValidationError("waiting_on is required unless the epic is canceled")
     _check_ask(epic, given, EPIC_ASK_RULE)
-    _change_type(given)
+    _collection(_change_type(given))
     changed = {k: v for k, v in given.items() if epic[k] != v}
     if changed:
         sets = ", ".join(f"{k} = ?" for k in changed)

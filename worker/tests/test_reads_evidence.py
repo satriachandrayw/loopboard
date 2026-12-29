@@ -66,13 +66,13 @@ async def test_evidence_route_counts(make_app, client_for):
     assert out["counts"] == {"backlog": 1, "ready": 0, "in_progress": 1, "review": 1}
     assert [(r["key"], r["stage"], r["missing"]) for r in out["rows"]] == [
         (k["A"], "backlog", ["tracker"]),
-        (k["C"], "in_progress", ["tracker", "design", "plan", "agent"]),
-        (k["D"], "review", ["tracker", "design", "plan", "pr_or_artifact"]),
+        (k["C"], "in_progress", ["tracker", "design_or_plan", "agent"]),
+        (k["D"], "review", ["tracker", "design_or_plan", "pr_or_artifact"]),
     ]
     c = by_key(out["rows"])[k["C"]]
     assert c == {"key": k["C"], "summary": "C", "project_key": "DEMO", "epic_key": None, "stage": "in_progress",
-                 "owner": "owner", "waiting_on": "agent:a", "missing": ["tracker", "design", "plan", "agent"],
-                 "labels": [evidence.LABELS[r] for r in ("tracker", "design", "plan", "agent")], "since": NOW - 20}
+                 "owner": "owner", "waiting_on": "agent:a", "missing": ["tracker", "design_or_plan", "agent"],
+                 "labels": [evidence.LABELS[r] for r in ("tracker", "design_or_plan", "agent")], "since": NOW - 20}
     assert by_key(out["rows"])[k["A"]]["epic_key"] == "DEMO-E1"
 
 
@@ -99,7 +99,7 @@ async def test_evidence_route_filters(make_app, client_for):
     await repo.execute("update tasks set owner = 'human:owner' where key = ?", (k["C"],))
     assert await keys("fixer=human") == [k["C"]]
     assert (await get(client_for, app, h, "/api/evidence?fixer=human"))["rows"][0]["missing"] == [
-        "tracker", "design", "plan"]
+        "tracker", "design_or_plan"]
 
 
 async def test_evidence_route_needs_read(make_app, client_for):
@@ -143,9 +143,9 @@ async def test_evidence_since_from_env(make_app, client_for):
 async def test_task_detail_evidence(make_app, client_for):
     app, repo, h, k = await world(make_app)
     d = await get(client_for, app, h, f"/api/tasks/{k['D']}")
-    assert d["evidence"] == {"stage": "review", "missing": ["tracker", "design", "plan", "pr_or_artifact"],
+    assert d["evidence"] == {"stage": "review", "missing": ["tracker", "design_or_plan", "pr_or_artifact"],
                              "checks": [{"rule": r, "ok": False}
-                                        for r in ("tracker", "design", "plan", "pr_or_artifact")],
+                                        for r in ("tracker", "design_or_plan", "pr_or_artifact")],
                              "exempt": []}
     assert d["evidence_missing"] == d["evidence"]["missing"]
     assert (d["docs"], d["epic_docs"], d["work_kind"]) == ([], [], None)
@@ -154,7 +154,7 @@ async def test_task_detail_evidence(make_app, client_for):
         ("design", "designs/Checkout - Design.md", "note", "design", "hermes"),
         ("plan", "plans/Checkout - Plan.md", "note", "plan", "hermes")]
     assert b["docs"] == [] and b["work_kind"] is None
-    assert b["evidence"]["checks"][1] == {"rule": "design", "ok": True, "ref": "designs/Checkout - Design.md",
+    assert b["evidence"]["checks"][1] == {"rule": "design_or_plan", "ok": True, "ref": "designs/Checkout - Design.md",
                                           "from": "epic"}
     f = await get(client_for, app, h, f"/api/tasks/{k['F']}")
     assert f["evidence"]["exempt"] == [{"rule": "agent", "why": "owner_work"}] and f["evidence"]["missing"] == []
@@ -180,21 +180,21 @@ async def test_task_docs_are_the_tasks_own(make_app, client_for):
     await doc(repo, "task", tid + 100, "plan")  # another task's link
     d = await get(client_for, app, h, f"/api/tasks/{k['D']}")
     assert [x["ref"] for x in d["docs"]] == ["https://acme.test/render"]
-    assert d["evidence"]["missing"] == ["tracker", "design", "plan"]
+    assert d["evidence"]["missing"] == ["tracker", "design_or_plan"]
 
 
 async def test_board_card_evidence_missing(make_app, client_for):
     app, repo, h, k = await world(make_app)
     board = await get(client_for, app, h, "/api/projects/DEMO/tasks")
     cards = {t["key"]: t for lane in board["lanes"] for col in lane["tasks"].values() for t in col}
-    assert cards[k["C"]]["evidence_missing"] == ["tracker", "design", "plan", "agent"]
+    assert cards[k["C"]]["evidence_missing"] == ["tracker", "design_or_plan", "agent"]
     assert cards[k["B"]]["evidence_missing"] == [] and cards[k["F"]]["evidence_missing"] == []
     assert cards[k["A"]]["evidence_missing"] == ["tracker"]
     assert list(cards[k["C"]])[list(cards[k["C"]]).index("links_summary") + 1] == "evidence_missing"
     # a write returns the same card
     w = bearer(await add_token(repo, name="w", scopes="read,write"))
     r = await req(client_for, app, w, "PATCH", f"/api/tasks/{k['C']}", {"priority": "high"})
-    assert r.status_code == 200 and r.json()["evidence_missing"] == ["tracker", "design", "plan", "agent"]
+    assert r.status_code == 200 and r.json()["evidence_missing"] == ["tracker", "design_or_plan", "agent"]
 
 
 async def test_work_kind_other_needs_artifact(make_app, client_for):
@@ -202,3 +202,32 @@ async def test_work_kind_other_needs_artifact(make_app, client_for):
     await repo.execute("update tasks set work_kind = 'other' where key = ?", (k["D"],))
     d = await get(client_for, app, h, f"/api/tasks/{k['D']}")
     assert d["work_kind"] == "other" and d["evidence"]["missing"][-1] == "artifact"
+
+
+async def test_an_epic_says_itself_that_it_is_a_collection(make_app, client_for):
+    app, repo, h, k = await world(make_app)
+    w = bearer(await add_token(repo, name="w", scopes="read,write"))
+    e = await mk_epic(repo, key="DEMO-E3", waiting_on="agent:a")
+    t = await key_of(repo, await mk_task(repo, epic_id=e, summary="Small fix"))
+
+    async def gaps():
+        rows = by_key((await get(client_for, app, h, "/api/evidence"))["rows"])
+        epics = {r["ref"]: r["missing"] for r in (await get(client_for, app, h, "/api/format?kind=epic"))["rows"]}
+        return rows[t]["missing"], "design_or_plan" in epics.get("DEMO-E3", [])
+
+    assert await gaps() == (["tracker", "design_or_plan"], True)
+    assert "collection" not in (await get(client_for, app, h, "/api/epics/DEMO-E3"))["epic"]
+    r = await req(client_for, app, w, "PATCH", "/api/epics/DEMO-E3", {"collection": True})
+    assert r.status_code == 200, r.text
+    assert await gaps() == (["tracker"], False)
+    d = await get(client_for, app, h, f"/api/tasks/{t}")
+    assert d["evidence_missing"] == ["tracker"] and d["evidence"]["exempt"] == [{"rule": "design_or_plan", "why": "collection"}]
+    page = await get(client_for, app, h, "/api/epics/DEMO-E3")
+    assert page["epic"]["collection"] is True and "design_or_plan" not in page["epic"]["format_missing"]
+    for off in (False, None):
+        await req(client_for, app, w, "PATCH", "/api/epics/DEMO-E3", {"collection": True})
+        assert (await req(client_for, app, w, "PATCH", "/api/epics/DEMO-E3", {"collection": off})).status_code == 200
+        assert await gaps() == (["tracker", "design_or_plan"], True)
+    body = {"title": "Fixes", "goal": "Small things work.", "waiting_on": "agent:a", "collection": True}
+    made = (await req(client_for, app, w, "POST", "/api/projects/DEMO/epics", body)).json()
+    assert (await repo.first("select collection from epics where key = ?", (made["key"],)))["collection"] == 1

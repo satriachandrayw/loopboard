@@ -77,8 +77,9 @@ DOCS = [{"role": "design", "ref": "designs/X.md"}, {"role": "plan", "ref": "plan
 def test_epic_gaps():
     assert ff.epic_gaps(epic(), DOCS) == []
     assert ff.epic_gaps(epic(goal=" ", change_type=None, change_type_source=None), []) == [
-        "goal", "design", "plan", "type"]
-    assert ff.epic_gaps(epic(), DOCS[:1]) == ["plan"]
+        "goal", "design_or_plan", "type"]
+    assert ff.epic_gaps(epic(), DOCS[:1]) == [] == ff.epic_gaps(epic(), DOCS[1:])  # one of the two is enough
+    assert ff.epic_gaps(epic(), []) == ["design_or_plan"] and ff.epic_gaps(epic(collection=1), []) == []
     assert ff.epic_gaps(epic(), [], since=101) == []
 
 
@@ -163,7 +164,8 @@ def test_epic_spec_and_plan_urls_count_as_design_and_plan():
     e = {"goal": "Pay in one step.", "change_type": "enhancement", "change_type_source": "manual",
          "spec_url": "https://example.com/design", "plan_url": "https://example.com/plan"}
     assert ff.epic_gaps(e, []) == []
-    assert ff.epic_gaps({**e, "plan_url": "  "}, []) == ["plan"]
+    assert ff.epic_gaps({**e, "plan_url": "  "}, []) == []
+    assert ff.epic_gaps({**e, "spec_url": None, "plan_url": "  "}, []) == ["design_or_plan"]
     assert ff.epic_gaps({**e, "spec_url": None}, [{"role": "design"}]) == []
 
 

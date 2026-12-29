@@ -4,14 +4,11 @@ import { navHref } from '../nav'
 import type { InboxTab } from '../nav'
 import { useRoute } from '../project'
 import type { Nav } from '../useNav'
-import Evidence from './Evidence'
-import Format from './Format'
 import NeedsYou from './NeedsYou'
 import Unfiled from './Unfiled'
 
-// Everything waiting on the owner: answers to give (Needs you), items to file (Unfiled) and open tasks
-// missing their evidence (Evidence), and open work missing part of the filing template (Format). The Evidence
-// and Format counts are their own: they are not in the Inbox count.
+// Everything waiting on the owner: answers to give (Needs you) and items to file (Unfiled). What agents have to fill in
+// is on a page of its own (Gaps.tsx, loopboard#107).
 export default function Inbox({ nav }: { nav: Nav }) {
   const route = useRoute()
   const go = (tab: string) => {
@@ -29,14 +26,10 @@ export default function Inbox({ nav }: { nav: Nav }) {
           <TabsList role="tablist" variant="line">
             <TabsTrigger value="needs">Needs you{count(nav.needs)}</TabsTrigger>
             <TabsTrigger value="unfiled">Unfiled{count(nav.unfiled)}</TabsTrigger>
-            <TabsTrigger value="evidence">Evidence{count(nav.evidence)}</TabsTrigger>
-            <TabsTrigger value="format">Format{count(nav.format)}</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
-      {route.tab === 'needs' ? <NeedsYou embedded selected={route.sel} />
-        : route.tab === 'evidence' ? <Evidence embedded />
-        : route.tab === 'format' ? <Format embedded /> : <Unfiled embedded />}
+      {route.tab === 'unfiled' ? <Unfiled embedded /> : <NeedsYou embedded selected={route.sel} />}
     </main>
   )
 }

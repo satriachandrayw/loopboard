@@ -7,7 +7,7 @@ import { useApi } from '../useApi'
 import type { EvidenceResponse } from '../types'
 
 type Fixer = '' | 'agent' | 'human'
-const FIXERS: [Fixer, string][] = [['', 'All'], ['agent', 'Agent'], ['human', 'Owner']]
+const FIXERS: [Fixer, string][] = [['', 'All'], ['agent', "Agents' tasks"], ['human', 'Your own tasks']]
 
 function path(project: string, fixer: Fixer): string {
   const q = [project && `project=${encodeURIComponent(project)}`, fixer && `fixer=${fixer}`].filter(Boolean).join('&')
@@ -27,7 +27,7 @@ export default function Evidence({ embedded = false }: { embedded?: boolean }) {
     <Wrap className="screen list evidence-list">
       <div className="top">
         {!embedded && <h1 className="t">Evidence</h1>}
-        <p className="s">Open tasks missing what their stage needs: a tracker issue, design and plan notes, the agent, a pull request or artifact.</p>
+        <p className="s">Open tasks missing what their stage needs: a tracker issue, a design or plan note, the agent, a pull request or artifact.</p>
       </div>
       <div className="filters">
         <div className="chips" role="group" aria-label="Who fixes it">

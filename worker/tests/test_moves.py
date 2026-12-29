@@ -74,7 +74,7 @@ async def test_migration_0013_adds_an_empty_redirect_table_and_leaves_rows_alone
                        "'idea', ?, ?, ?)", (NOW, NOW, NOW))
     before = await repo.query("select * from epics")
     db.apply_migrations()
-    assert await repo.query("select * from epics") == before
+    assert await repo.query("select * from epics") == [{**e, "collection": None} for e in before]  # added by 0039
     assert await repo.query("select * from key_redirects") == []
 
 

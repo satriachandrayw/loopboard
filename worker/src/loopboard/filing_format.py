@@ -1,9 +1,12 @@
 """The filing format check (docs/design-filing-format.md): what a task, an epic or a pull request misses of
 the one template every new piece of work is filed in. Flags and counts only; nothing is refused.
 
+What is missing (`missing`) is listed and counted. How it is written, an unnamed owner and an unsure type (NOTES) are kept
+apart for agents: readable next to it, never counted (loopboard#107, `split`).
+
 A task needs an epic (or the word that it fits none), a summary (a description of its own, not the line the worker writes for a task made
-from a linked item), a done-when, an owner and a change type. An epic needs a goal, a design and a plan
-link and a change type. A pull request carries a task or epic key ([KEY-n]) or a closes link. Recurring
+from a linked item), a done-when, an owner and a change type. An epic needs a goal, a design or a plan
+link (none when it is a collection of small fixes) and a change type. A pull request carries a task or epic key ([KEY-n]) or a closes link. Recurring
 upkeep links to one standing task per routine: a new per-revision task (`... rev 14`, a bump) whose
 summary repeats an older task's is flagged as a likely duplicate (`find_duplicates`, kept by the cron in
 tasks.likely_duplicate_of). A task also needs a goal, and its goal, description and done when (with its one check at the end) are checked
@@ -21,8 +24,10 @@ from . import writing_standard as ws
 
 TASK_RULES = ("epic", "goal", "summary", "done_when", "owner", "type", "type_unsure", "duplicate", "goal_plain",
               "description_plain", "done_plain", "check")
-EPIC_RULES = ("goal", "design", "plan", "type", "type_unsure", "goal_plain")
+EPIC_RULES = ("goal", "design_or_plan", "type", "type_unsure", "goal_plain")
 PR_RULES = ("key",)
+# For agents: an owner, an unsure type and the writing standard, its closing check included. The rest is a missing part.
+NOTES = ("owner", "type_unsure", "goal_plain", "description_plain", "done_plain", "check")
 LABELS = {
     "epic": "No epic",
     "summary": "No summary: the description is the auto line",
@@ -30,8 +35,7 @@ LABELS = {
     "owner": "No owner",
     "type": "No type",
     "goal": "No goal",
-    "design": "No design link",
-    "plan": "No plan link",
+    "design_or_plan": "No design or plan link",
     "key": "No [KEY-n] or closes link",
     "goal_plain": "Goal is not one short sentence",
     "description_plain": "Description is not 2-5 short plain sentences",
@@ -58,6 +62,11 @@ def _blank(v) -> bool:
 def _unsure(row) -> bool:
     return (row.get("change_type_source") == "ai" and row.get("change_type") is not None
             and (row.get("change_type_confidence") or 0) < DECISIVE)
+
+
+def split(gaps) -> tuple[list[str], list[str]]:
+    """(the missing parts, the notes for agents) of a list of gaps, each in rule order."""
+    return [g for g in gaps if g not in NOTES], [g for g in gaps if g in NOTES]
 
 
 def fits_no_epic(task: dict) -> bool:
@@ -113,9 +122,8 @@ def epic_gaps(epic: dict, docs, *, since=None) -> list[str]:
     out = []
     if _blank(epic.get("goal")):
         out.append("goal")
-    for role in ("design", "plan"):
-        if role not in roles:
-            out.append(role)
+    if not roles & {"design", "plan"} and epic.get("collection") != 1:
+        out.append("design_or_plan")
     if epic.get("change_type") is None:
         out.append("type")
     elif _unsure(epic):

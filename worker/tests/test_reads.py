@@ -87,7 +87,7 @@ async def test_board_card_has_contract_fields(repo):
                     "waiting_on": "agent:a", "waiting_since": NOW - 10, "stalled": False,
                     "flags": [], "review_owner": None, "change_type": None, "change_class": None,
                     "change_type_source": None, "change_type_confidence": None,
-                    "format_missing": ["goal", "design", "plan", "type"]}
+                    "format_missing": ["goal", "design_or_plan", "type"], "format_notes": []}
     assert col(b, "in_progress")["count"] == 1
 
 

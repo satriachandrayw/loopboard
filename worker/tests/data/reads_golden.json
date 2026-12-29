@@ -3534,10 +3534,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-16",
@@ -3581,10 +3581,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "waiting_on_set": "human:owner"
      },
      {
@@ -3611,10 +3611,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
-      ]
+      ],
+      "format_notes": []
      }
     ]
    },
@@ -3651,10 +3651,10 @@
       "change_type_source": null,
       "change_type_confidence": null,
       "format_missing": [
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-2",
@@ -3715,10 +3715,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "waiting_on_set": "human:owner"
      },
      {
@@ -3748,10 +3748,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-9",
@@ -3798,10 +3798,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "decisions_open": 1
      }
     ]
@@ -3841,7 +3841,8 @@
       "change_class": null,
       "change_type_source": null,
       "change_type_confidence": null,
-      "format_missing": []
+      "format_missing": [],
+      "format_notes": []
      }
     ]
    }
@@ -3881,10 +3882,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-16",
@@ -3928,10 +3929,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
-      ]
+      ],
+      "format_notes": []
      }
     ]
    },
@@ -3968,10 +3969,10 @@
       "change_type_source": null,
       "change_type_confidence": null,
       "format_missing": [
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-2",
@@ -4035,10 +4036,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "needs_input": [
        {
         "task_key": "DEMO-9",
@@ -4085,10 +4086,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "decisions_open": 1
      }
     ]
@@ -4128,7 +4129,8 @@
       "change_class": null,
       "change_type_source": null,
       "change_type_confidence": null,
-      "format_missing": []
+      "format_missing": [],
+      "format_notes": []
      }
     ]
    }
@@ -4182,10 +4184,10 @@
       "change_type_confidence": null,
       "format_missing": [
        "goal",
-       "design",
-       "plan",
+       "design_or_plan",
        "type"
       ],
+      "format_notes": [],
       "decisions_open": 1
      }
     ]

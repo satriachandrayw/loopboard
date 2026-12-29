@@ -16,14 +16,14 @@ const MY_DESIGN = { kind: 'note', ref: 'designs/Checkout - Design.md', title: 'C
 const THEIR_RESEARCH = { kind: 'url', ref: 'https://example.com/notes', title: 'Field notes', role: 'research', added_by: 'hermes', added_at: 2 }
 
 const READY = {
-  stage: 'ready', missing: ['plan'],
-  checks: [{ rule: 'design', ok: true, ref: MY_DESIGN.ref, from: 'task' }, { rule: 'plan', ok: false }],
+  stage: 'ready', missing: ['design_or_plan'],
+  checks: [{ rule: 'design_or_plan', ok: false }],
   exempt: [{ rule: 'tracker', why: 'no_repo' }],
 }
-const READY_DONE = { ...READY, missing: [], checks: [READY.checks[0], { rule: 'plan', ok: true, ref: 'plans/Checkout - Plan.md', from: 'task' }] }
+const READY_DONE = { ...READY, missing: [], checks: [{ rule: 'design_or_plan', ok: true, ref: 'plans/Checkout - Plan.md', from: 'task' }] }
 const RUNNING = {
   stage: 'in_progress', missing: ['agent'],
-  checks: [{ rule: 'design', ok: true, ref: 'd.md', from: 'task' }, { rule: 'plan', ok: true, ref: 'p.md', from: 'task' },
+  checks: [{ rule: 'design_or_plan', ok: true, ref: 'd.md', from: 'task' },
     { rule: 'agent', ok: false }],
   exempt: [{ rule: 'tracker', why: 'no_repo' }],
 }
@@ -64,8 +64,8 @@ it('test_add_link_sends_my_links_plus_the_new_one_and_refreshes', async () => {
   window.addEventListener(REFRESH_EVENT, changed)
   render(<TaskDetail taskKey="DEMO-41" />)
   const form = await openForm()
-  // The first missing doc rule is the default role.
-  expect((within(form).getByLabelText('Role') as HTMLSelectElement).value).toBe('plan')
+  // A missing design or plan starts at Design; a path under plans/ makes it a plan.
+  expect((within(form).getByLabelText('Role') as HTMLSelectElement).value).toBe('design')
   expect((within(form).getByLabelText('Kind') as HTMLSelectElement).value).toBe('note')
   await userEvent.type(within(form).getByLabelText('Note path'), 'plans/Checkout - Plan.md')
   await userEvent.click(within(form).getByRole('button', { name: 'Save link' }))
@@ -76,13 +76,13 @@ it('test_add_link_sends_my_links_plus_the_new_one_and_refreshes', async () => {
   ] } })
   // The Evidence rows reload from the task, and the rest of the app (board chip, counts) is told.
   await waitFor(() => expect(taskGets(f)).toBe(2))
-  await waitFor(() => expect(panel().querySelector('[data-rule="plan"]')!.className).toContain('ok'))
+  await waitFor(() => expect(panel().querySelector('[data-rule="design_or_plan"]')!.className).toContain('ok'))
   expect(changed).toHaveBeenCalled()
   window.removeEventListener(REFRESH_EVENT, changed)
 })
 
 it('test_a_designs_or_plans_path_picks_its_role_unless_chosen_by_hand', async () => {
-  stubApi({ '/api/health': { principal: ME }, 'GET /api/tasks/DEMO-41': detail({ evidence: { ...READY, missing: ['design', 'plan'] } }) })
+  stubApi({ '/api/health': { principal: ME }, 'GET /api/tasks/DEMO-41': detail() })
   render(<TaskDetail taskKey="DEMO-41" />)
   const form = await openForm()
   const role = within(form).getByLabelText('Role') as HTMLSelectElement
@@ -167,7 +167,7 @@ it('test_this_is_mine_sets_the_human_owner_and_undo_restores_it', async () => {
   const f = stubApi({
     '/api/health': { principal: ME },
     'GET /api/tasks/DEMO-41': () => detail({ owner, evidence: owner.startsWith('human:')
-      ? { ...RUNNING, missing: [], checks: RUNNING.checks.slice(0, 2), exempt: [...RUNNING.exempt, { rule: 'agent', why: 'owner_work' }] }
+      ? { ...RUNNING, missing: [], checks: RUNNING.checks.slice(0, 1), exempt: [...RUNNING.exempt, { rule: 'agent', why: 'owner_work' }] }
       : RUNNING }),
     'PATCH /api/tasks/DEMO-41': (_u: string, init?: RequestInit) => { owner = JSON.parse(String(init!.body)).owner; return {} },
   })
@@ -203,7 +203,7 @@ it('test_note_links_open_in_obsidian_when_a_vault_is_set', async () => {
   const quoted = { ...MY_DESIGN, ref: "designs/Ann's Board - Design.md", title: "Ann's Board - Design" }
   stubApi({ '/api/health': VAULT, 'GET /api/tasks/DEMO-41': detail({
     docs: [quoted, THEIR_RESEARCH],
-    evidence: { ...READY, checks: [{ rule: 'design', ok: true, ref: quoted.ref, from: 'task' }, { rule: 'plan', ok: false }] },
+    evidence: { ...READY, checks: [{ rule: 'design_or_plan', ok: true, ref: quoted.ref, from: 'task' }] },
   }) })
   render(<TaskDetail taskKey="DEMO-41" />)
   await loaded()
@@ -239,4 +239,4 @@ it('test_without_a_vault_note_links_stay_plain_text', async () => {
   expect(document.querySelector('a[href^="obsidian:"]')).toBeNull()
 })
 
-const READY_DONE_FROM_EPIC = { ...READY, missing: [], checks: [READY.checks[0], { rule: 'plan', ok: true, ref: 'plans/Checkout - Plan.md', from: 'epic' }] }
+const READY_DONE_FROM_EPIC = { ...READY, missing: [], checks: [{ rule: 'design_or_plan', ok: true, ref: 'plans/Checkout - Plan.md', from: 'epic' }] }

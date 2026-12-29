@@ -526,6 +526,7 @@ class EpicIn(BaseModel):
     answer_how: str | None = Field(default=None, max_length=200)
     reply_code: str | None = Field(default=None, max_length=80)
     change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
+    collection: bool = False  # a collection of small fixes: it and its tasks need no design or plan (loopboard#107)
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)
@@ -556,6 +557,7 @@ class EpicPatch(BaseModel):
     reply_code: str | None = Field(default=None, max_length=80)
     # A person's choice: stored as `manual` and never overwritten; null hands it back to the rules and the AI.
     change_type: Literal[CHANGE_TYPES] | None = None  # type: ignore[valid-type]
+    collection: bool | None = None  # true: a collection of small fixes; false or null: an ordinary epic
 
     _urls = field_validator("home_url", "spec_url", "plan_url")(_http_url)
     _goal = field_validator("goal")(_description)

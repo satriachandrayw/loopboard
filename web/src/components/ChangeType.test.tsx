@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ChangeTypeSelect, ChangeTypeTag, FormatChip } from './ChangeType'
+import { ChangeTypeSelect, ChangeTypeTag, FormatChip, FormatGaps } from './ChangeType'
 import { stubApi } from '../test/api'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -46,4 +46,12 @@ it('test_select_patches_a_manual_type_and_auto_clears', async () => {
   await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
   const last = f.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH').at(-1)!
   expect(JSON.parse((last[1] as RequestInit).body as string)).toEqual({ change_type: null })
+})
+
+it('test_format_gaps_keep_the_notes_for_agents_apart', () => {
+  const { container } = render(<FormatGaps missing={['epic']} notes={['owner', 'check']} />)
+  expect([...container.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['No epic'])
+  expect(container.querySelector('.fmt-notes')!.textContent).toBe('For agents: No owner · No one check at the end')
+  cleanup()
+  expect(render(<FormatGaps missing={[]} />).container.textContent).toBe('No part is missing')
 })

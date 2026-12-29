@@ -14,7 +14,7 @@ work (new capability) from operational work (bugs, debt, chores, security), so n
 ## The template
 
 Every new piece of work is filed in this shape. Loopboard flags a missing part on the row and counts it
-in Inbox › Format; it never refuses a write, an ingest or a status move because of one.
+in For agents › Format (`#/gaps?tab=format`); it never refuses a write, an ingest or a status move because of one.
 
 **Task**
 
@@ -31,8 +31,11 @@ Goal, description and done when follow the writing standard (docs/design-writing
 English written like a product manager's note, for the person who reads the board; the agent's specifics go
 under a `Details:` line after the description.
 
-**Epic:** a goal (`goal`, its first paragraph one short sentence), a design and a plan link (`spec_url` and `plan_url`, or `PUT /api/doc-links` roles `design` and `plan`)
-and a type (`change_type`).
+**Epic:** a goal (`goal`, its first paragraph one short sentence), a design or a plan link (`spec_url` or `plan_url`, or `PUT /api/doc-links` role `design` or `plan`)
+and a type (`change_type`). An epic that is a collection of small fixes says so (`collection: true`): it and its tasks need no design or plan.
+
+**What is counted (GitHub issue #107).** Missing parts are listed and counted. Writing style (the writing standard, its closing check
+included), an unnamed owner and an unsure type are notes for agents: beside the row, on the task and epic pages and in the API, never counted.
 
 **Pull request:** its title carries the task key (`[DEMO-12] fix: …`, or `fix(DEMO-12): …`) or its body
 closes the tracker issue (`Closes #12`). The commit prefix (`feat`, `fix`, `refactor`, `perf`, `chore`,
@@ -43,7 +46,7 @@ routine, and every revision links to it (its PR names the standing task's key). 
 is flagged as a likely duplicate of the oldest task with the same summary.
 
 The one-line rule agents carry: *File every Loopboard epic and task in the filing format (epic, goal, summary,
-done-when, owner, type; epics add goal, design and plan links; PRs carry [KEY-n] or a closes link;
+done-when, owner, type; epics add goal and a design or plan link; PRs carry [KEY-n] or a closes link;
 recurring upkeep links to its standing task), with the text in plain PRD style (one-sentence goal, 2-5
 sentence description, done when as 1-5 short outcomes, a `Check: ...` last line with the one check at the end,
 specifics under `Details:`):
@@ -138,7 +141,7 @@ clears by itself when the task is merged into the standing task or closed.
   the gaps. Unfiled pull requests and pull request links on a task carry the chip too.
 - **Task and epic pages:** a **Change type** picker with where the value came from, and a **Format**
   row listing the gaps.
-- **Inbox › Format:** open tasks, epics and pull requests with gaps, newest first per kind, with their
+- **For agents › Format:** open tasks, epics and pull requests with gaps, newest first per kind, with their
   own tab count (not in the Inbox headline count). `GET /api/format` returns the same rows.
 
 ## Release

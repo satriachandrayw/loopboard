@@ -120,7 +120,7 @@ TOOLS = [
                    "q": {"type": "string", "description": "Text to find in the question or answer."},
                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50."}})),
     _tool("get_evidence_gaps",
-          "Open tasks missing the evidence their stage needs (tracker issue, design and plan notes, the agent, "
+          "Open tasks missing the evidence their stage needs (tracker issue, a design or plan note, the agent, "
           "a pull request or artifact), by stage.",
           _schema({"project": _PROJECT,
                    "stage": {"type": "string", "enum": ["backlog", "ready", "in_progress", "review"],

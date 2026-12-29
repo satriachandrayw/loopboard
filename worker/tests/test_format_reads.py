@@ -46,7 +46,7 @@ async def test_format_endpoint_lists_tasks_epics_and_prs(make_app, client_for):
     rows = {(x["kind"], x["ref"]): x for x in body["rows"]}
     assert rows[("task", "DEMO-2")]["missing"] == ["epic", "type"]
     assert rows[("task", "DEMO-2")]["labels"] == ["No epic", "No type"]
-    assert rows[("epic", "DEMO-E1")]["missing"] == ["design", "plan", "type"]
+    assert rows[("epic", "DEMO-E1")]["missing"] == ["design_or_plan", "type"]
     assert rows[("pr", "acme/app#5")]["labels"] == ["No [KEY-n] or closes link"]
     assert [x["kind"] for x in body["rows"]] == ["task", "epic", "epic", "pr"]
     r = await req(client_for, app, h, "GET", "/api/format?project=SAMPLE&kind=epic")
@@ -91,17 +91,29 @@ async def test_board_epic_card_shows_its_type_and_gaps(make_app, client_for):
     b = (await req(client_for, app, h, "GET", "/api/board?project=DEMO")).json()
     card = next(c for col in b["columns"] for c in col["cards"] if c["key"] == "DEMO-E1")
     assert (card["change_type"], card["change_class"], card["format_missing"]) == (
-        "enhancement", "initiative", ["design", "plan"])
+        "enhancement", "initiative", ["design_or_plan"])
 
 
-async def test_text_that_breaks_the_writing_standard_lists_with_its_labels(make_app, client_for):
+async def test_style_owner_and_an_unsure_type_are_notes_for_agents_and_not_counted(make_app, client_for):
     app, repo, h, _, _, _ = await env(make_app, client_for)
     await mk_task(client_for, app, h, epic_key="DEMO-E1", change_type="chore", goal="Ship it. Then report.",
                   description="## Review round 2\nFixed the tests and ran the gate.", done_when="It is live.")
-    rows = {x["ref"]: x for x in (await req(client_for, app, h, "GET", "/api/format")).json()["rows"]}
-    assert rows["DEMO-1"]["missing"] == ["goal_plain", "description_plain", "done_plain", "check"]
-    assert rows["DEMO-1"]["labels"] == ["Goal is not one short sentence", "Description is not 2-5 short plain sentences",
-                                        "Done when is not 1-5 short outcomes", "No one check at the end"]
+    await mk_task(client_for, app, h, change_type="chore", **{**PLAIN, "goal": "Ship it. Then report."})  # and no epic
+    await repo.execute("update tasks set owner = '', change_type_source = 'ai', change_type_confidence = 0.4 where key = 'DEMO-1'")
+    body = (await req(client_for, app, h, "GET", "/api/format")).json()
+    rows = {x["ref"]: x for x in body["rows"]}
+    assert "DEMO-1" not in rows and body["counts"]["task"] == 1 and body["note_counts"]["task"] == 2
+    assert (rows["DEMO-2"]["missing"], rows["DEMO-2"]["notes"]) == (["epic"], ["goal_plain"])
+    every = (await req(client_for, app, h, "GET", "/api/format?notes=true")).json()
+    assert every["counts"] == body["counts"] and every["note_counts"] == body["note_counts"]
+    row = {x["ref"]: x for x in every["rows"]}["DEMO-1"]
+    assert (row["missing"], row["labels"]) == ([], [])
+    assert row["notes"] == ["owner", "type_unsure", "goal_plain", "description_plain", "done_plain", "check"]
+    assert row["note_labels"] == ["No owner", "Type unsure: AI says chore (40%)", "Goal is not one short sentence",
+                                  "Description is not 2-5 short plain sentences", "Done when is not 1-5 short outcomes",
+                                  "No one check at the end"]
+    d = (await req(client_for, app, h, "GET", "/api/tasks/DEMO-1")).json()
+    assert (d["format_missing"], d["format_notes"]) == ([], row["notes"])
     # flagged, never refused: the task was written as sent
     t = await repo.first("select goal, done_when from tasks where key = 'DEMO-1'")
     assert (t["goal"], t["done_when"]) == ("Ship it. Then report.", "It is live.")

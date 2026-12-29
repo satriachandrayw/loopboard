@@ -5,6 +5,11 @@ nudge, nothing refused) and the code-vs-other split for Review are the owner's r
 questions at the end are not decided yet. Public copy of a private design: examples use the
 project key `DEMO`, the owner login `owner` and repos `acme/*`.
 
+> **Changed on 30 Dec 2026 (GitHub issue #107).** `design` and `plan` are one rule, `design_or_plan`: a design is enough, and a plan
+> when there is no design. A task that fits no epic, or whose epic says that it is a collection of small fixes (`epics.collection`), needs
+> neither. A task whose tracker issue is blocked needs no agent. The list left the owner's Inbox for a page of its own, For agents
+> (`#/gaps`), because agents fill these gaps. docs/api.md has the rules as they are; the text below is the first design.
+
 ## Why
 
 A task on the board says what stage it is in, but not what proves it. A task can sit in Todo with
@@ -170,7 +175,7 @@ Loopboard sends nothing. The owner's assistant reads `GET /api/evidence` once a 
 token and:
 
 - adds one line to the daily digest it already posts to the owner (counts per stage and a link to
-  Inbox › Evidence), plus the gaps on tasks the owner does himself, by key;
+  For agents › Evidence), plus the gaps on tasks the owner does himself, by key;
 - fixes the gaps on agent-owned tasks itself in its daily triage, as a proposal the owner approves
   like other board writes: link the design and plan the task was filed from, file or link the tracker
   issue, link the card or worker that runs it.

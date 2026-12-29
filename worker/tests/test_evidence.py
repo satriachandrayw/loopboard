@@ -62,27 +62,54 @@ def test_backlog_needs_tracker():
     assert e.checks == [{"rule": "tracker", "ok": True, "ref": "github-issues:acme/app#12"}]
 
 
-def test_ready_needs_design_and_plan():
-    assert missing(task(), [TRACKER]) == ["design", "plan"]
+def test_ready_needs_a_design_or_a_plan():
+    assert missing(task(), [TRACKER]) == ["design_or_plan"]
+    assert missing(task(), [TRACKER], docs=[doc("design")]) == [] == missing(task(), [TRACKER], docs=[doc("plan")])
     e = ev(task(), [TRACKER], docs=DESIGN_PLAN)
     assert e.missing == []
-    assert e.checks[1:] == [{"rule": "design", "ok": True, "ref": "notes/design.md", "from": "task"},
-                            {"rule": "plan", "ok": True, "ref": "notes/plan.md", "from": "task"}]
+    assert e.checks[1:] == [{"rule": "design_or_plan", "ok": True, "ref": "notes/design.md", "from": "task"}]
 
 
 def test_epic_docs_count_for_its_tasks():
     e = ev(task(epic_id=7), [TRACKER], docs=[], epic_docs=DESIGN_PLAN)
     assert e.missing == []
-    assert e.checks[1] == {"rule": "design", "ok": True, "ref": "notes/design.md", "from": "epic"}
+    assert e.checks[1] == {"rule": "design_or_plan", "ok": True, "ref": "notes/design.md", "from": "epic"}
     # the task's own link wins over the epic's
     e = ev(task(epic_id=7), [TRACKER], docs=[doc("design", "own.md")], epic_docs=DESIGN_PLAN)
-    assert e.checks[1] == {"rule": "design", "ok": True, "ref": "own.md", "from": "task"}
+    assert e.checks[1] == {"rule": "design_or_plan", "ok": True, "ref": "own.md", "from": "task"}
 
 
-def test_bug_needs_only_plan():
-    assert missing(task(type="bug"), [TRACKER], docs=[doc("plan")]) == []
-    assert missing(task(type="bug"), [TRACKER]) == ["plan"]
-    assert rules(ev(task(type="bug"), [TRACKER])) == ["tracker", "plan"]
+def test_a_bug_needs_the_same():
+    assert missing(task(type="bug"), [TRACKER], docs=[doc("design")]) == []
+    assert rules(ev(task(type="bug"), [TRACKER])) == ["tracker", "design_or_plan"]
+
+
+def test_a_task_that_fits_no_epic_needs_no_design_or_plan():
+    e = ev(task(no_epic=1), [TRACKER])
+    assert (e.missing, e.exempt) == ([], [{"rule": "design_or_plan", "why": "no_epic"}])
+    for no_epic in (None, 0):  # nobody said so: it is still asked
+        assert missing(task(no_epic=no_epic), [TRACKER]) == ["design_or_plan"]
+    assert missing(task(no_epic=1, epic_id=7), [TRACKER]) == ["design_or_plan"]  # it has one after all
+    # a note it does have still shows
+    assert ev(task(no_epic=1), [TRACKER], docs=[doc("plan")]).checks[1]["ref"] == "notes/plan.md"
+
+
+def test_a_task_of_a_collection_needs_no_design_or_plan():
+    e = ev(task(epic_id=7, epic_collection=1), [TRACKER])
+    assert (e.missing, e.exempt) == ([], [{"rule": "design_or_plan", "why": "collection"}])
+    assert missing(task(epic_id=7, epic_collection=None), [TRACKER]) == ["design_or_plan"]
+
+
+def test_a_blocked_tracker_issue_needs_no_agent():
+    gh, blocked = item("github", "in_progress"), item("github-issues", "blocked")
+    e = ev(task(), [blocked, gh], docs=DESIGN_PLAN)
+    assert e.stage == "in_progress" and e.missing == []
+    assert e.exempt == [{"rule": "agent", "why": "tracker_blocked"}]
+    # an agent on it still shows, a second open issue still needs one, and a closed or ignored one says nothing
+    assert ev(task(), [blocked, gh, item("kanban", "in_progress")], docs=DESIGN_PLAN).exempt == []
+    assert missing(task(), [blocked, TRACKER, gh], docs=DESIGN_PLAN) == ["agent"]
+    assert missing(task(), [blocked, item("github-issues", "done"), gh], docs=DESIGN_PLAN) == []
+    assert missing(task(), [TRACKER, item("github-issues", "blocked", filing="ignored"), gh], docs=DESIGN_PLAN) == ["agent"]
 
 
 def test_in_progress_needs_agent():
@@ -140,8 +167,7 @@ def test_live_rules_only_at_their_stage():
 
 
 def test_durable_rules_carry_forward():
-    e = ev(task(), [TRACKER, item("github", "review")], docs=[doc("design")])
-    assert e.missing == ["plan"]
+    assert missing(task(), [TRACKER, item("github", "review")]) == ["design_or_plan"]
     assert missing(task(), [item("github", "review")], docs=DESIGN_PLAN) == ["tracker"]
 
 
@@ -167,9 +193,9 @@ def test_before_rules():
     links = [item("github", "review")]
     e = ev(t, links, since=200)
     assert e.missing == []
-    assert e.exempt == [{"rule": r, "why": "before_rules"} for r in ("tracker", "design", "plan")]
-    assert ev(t, links, since=None).missing == ["tracker", "design", "plan"]
-    assert ev(t, links, since=100).missing == ["tracker", "design", "plan"]
+    assert e.exempt == [{"rule": r, "why": "before_rules"} for r in ("tracker", "design_or_plan")]
+    assert ev(t, links, since=None).missing == ["tracker", "design_or_plan"]
+    assert ev(t, links, since=100).missing == ["tracker", "design_or_plan"]
     # the live rules still apply
     assert ev(task(created_at=100, status="in_progress"), [], since=200).missing == ["agent"]
 
@@ -181,15 +207,14 @@ def test_decision_task_has_no_evidence():
 
 
 def test_missing_order():
-    assert missing(task(**AWAITING), []) == ["tracker", "design", "plan", "pr_or_artifact"]
-    assert evidence.RULES == ("tracker", "design", "plan", "agent", "pr", "artifact")
+    assert missing(task(**AWAITING), []) == ["tracker", "design_or_plan", "pr_or_artifact"]
+    assert evidence.RULES == ("tracker", "design_or_plan", "agent", "pr", "artifact")
 
 
 def test_labels():
     assert evidence.LABELS == {
         "tracker": "No tracker issue linked",
-        "design": "No design note linked",
-        "plan": "No plan note linked",
+        "design_or_plan": "No design or plan note linked",
         "agent": "No agent linked to the running work",
         "pr": "No pull request linked",
         "artifact": "No artifact linked",
@@ -197,4 +222,16 @@ def test_labels():
         "owner_work": "Done by the owner: no agent needed",
         "no_repo": "This project has no repo: no tracker issue needed",
         "before_rules": "Created before the evidence rules",
+        "no_epic": "Fits no epic: no design or plan needed",
+        "collection": "Its epic is a collection of small fixes: no design or plan needed",
+        "tracker_blocked": "Its tracker issue is blocked: no agent needed",
     }
+
+
+def test_web_labels_mirror_the_worker_labels():
+    """web/src/evidence.ts EVIDENCE_LABELS says what evidence.LABELS says, code by code."""
+    import re
+    from pathlib import Path
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "evidence.ts").read_text()
+    block = ts.split("export const EVIDENCE_LABELS", 1)[1].split("\n}", 1)[0]
+    assert dict(re.findall(r"^\s*(\w+): '([^']*)',", block, re.M)) == evidence.LABELS

@@ -11,7 +11,7 @@ type Kind = 'note' | 'url'
 type Link = Pick<DocLink, 'kind' | 'ref' | 'title' | 'role'>
 
 // The missing doc rule this task most needs, as the form's starting role.
-const NEEDS: Record<string, string> = { design: 'design', plan: 'plan', artifact: 'artifact', pr_or_artifact: 'artifact' }
+const NEEDS: Record<string, string> = { design_or_plan: 'design', artifact: 'artifact', pr_or_artifact: 'artifact' }
 const firstNeed = (missing: string[]) => missing.map((m) => NEEDS[m]).find(Boolean) ?? 'design'
 
 // A note under `designs/` or `plans/` names its role, unless the role was picked by hand.

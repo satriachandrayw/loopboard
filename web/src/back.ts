@@ -55,6 +55,7 @@ export function goUp(hash: string): void {
 export function screenName(hash: string): string {
   const r = parseRoute(redirectFor(hash) ?? hash, getProject())
   if (r.screen === 'inbox') return 'Inbox'
+  if (r.screen === 'gaps') return 'For agents'
   if (r.screen === 'stalled') return 'Stalled'
   if ((r.screen === 'epic' || r.screen === 'task') && r.key) return r.key
   if (r.epic) return `${r.epic} tasks`

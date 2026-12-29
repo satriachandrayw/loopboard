@@ -55,8 +55,9 @@ export default function EpicDetails({ epic, relations, badge, onAuth, onChanged 
             <ChangeTypeSelect path={`/api/epics/${encodeURIComponent(epic.key)}`} v={epic} onAuth={onAuth} onChanged={onChanged} />
           </Prop>
           {epic.column !== 'done' && epic.column !== 'canceled' && (
-            <Prop name="Format"><FormatGaps missing={epic.format_missing} v={epic} /></Prop>
+            <Prop name="Format"><FormatGaps missing={epic.format_missing} notes={epic.format_notes} v={epic} /></Prop>
           )}
+          {epic.collection && <Prop name="Kind of epic">A collection of small fixes: no design or plan needed</Prop>}
           <Prop name="Owner">{owner}</Prop>
           <Prop name="Waiting on">{waiting}</Prop>
           <Prop name="Project">

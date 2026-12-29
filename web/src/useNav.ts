@@ -3,7 +3,7 @@ import { apiGet } from './api'
 import { isOpenItem, nowSeconds, REFRESH_EVENT, UNFILED_WINDOW } from './format'
 import { useLiveRefresh } from './liveRefresh'
 import { SOURCES_REFRESH_MS } from './sources'
-import type { BoardResponse, EvidenceResponse, FormatResponse, NeedsYouPage, NeedsYouRow, Project, Source, StalledRow, UnfiledRow } from './types'
+import type { BoardResponse, NeedsYouPage, NeedsYouRow, Project, Source, StalledRow, UnfiledRow } from './types'
 
 export interface NavEpic { key: string; title: string; column: string }
 export interface NavProject {
@@ -18,15 +18,13 @@ export interface Nav {
   needs: number | null // /api/needs-you rows with ask_kind !== 'later'
   unfiled: number | null // /api/unfiled rows that are open and active within 14 days
   inbox: number | null // needs + unfiled; null when either is null
-  evidence: number | null // /api/evidence rows (its own Inbox tab count; not in `inbox`)
-  format: number | null // /api/format rows (its own Inbox tab count; not in `inbox`)
   stalled: number | null // /api/stalled rows, without the untouched ones
   projects: NavProject[] | null
   sources: Source[] // /api/sources; empty until read, and when the read failed
 }
 
 const OPEN = ['todo', 'in_progress', 'review']
-const EMPTY: Omit<Nav, 'sources'> = { needs: null, unfiled: null, inbox: null, evidence: null, format: null, stalled: null, projects: null }
+const EMPTY: Omit<Nav, 'sources'> = { needs: null, unfiled: null, inbox: null, stalled: null, projects: null }
 
 // One read; any failure (auth, network, a non-list body) is null, so only what it feeds is hidden.
 async function read<T>(path: string): Promise<T | null> {
@@ -60,13 +58,6 @@ function buildProjects(projects: Project[] | null, board: BoardResponse | null):
   return [...by.values()]
 }
 
-// The rows of every stage; null when the read failed or the body is not the counts envelope.
-function evidenceCount(body: EvidenceResponse | FormatResponse | null): number | null {
-  const c = body && typeof body === 'object' && !Array.isArray(body) ? body.counts : null
-  if (!c || typeof c !== 'object') return null
-  return Object.values(c).reduce((a: number, n) => a + (typeof n === 'number' ? n : 0), 0)
-}
-
 export function useNav(): Nav {
   const [nav, setNav] = useState(EMPTY)
   const [sources, setSources] = useState<Source[]>([])
@@ -92,9 +83,7 @@ export function useNav(): Nav {
       read<NeedsYouPage | NeedsYouRow[]>('/api/needs-you?limit=1'),
       read<UnfiledRow[]>('/api/unfiled'),
       read<StalledRow[]>('/api/stalled'),
-      read<EvidenceResponse>('/api/evidence'),
-      read<FormatResponse>('/api/format'),
-    ]).then(([projects, board, needsRows, unfiledRows, stalledRows, evidenceBody, formatBody]) => {
+    ]).then(([projects, board, needsRows, unfiledRows, stalledRows]) => {
       if (!live) return
       const now = nowSeconds()
       const ur = rows(unfiledRows)
@@ -108,8 +97,6 @@ export function useNav(): Nav {
         needs,
         unfiled,
         inbox: needs === null || unfiled === null ? null : needs + unfiled,
-        evidence: evidenceCount(evidenceBody),
-        format: evidenceCount(formatBody),
         stalled: sr ? sr.filter((r) => !r.untouched).length : null, // the fold's quiet issues are no alarm (loopboard#64)
         projects: buildProjects(rows(projects), board),
       })

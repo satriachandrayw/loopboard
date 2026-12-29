@@ -8,6 +8,7 @@ import { projectOfKey, rememberProject } from './projectNav'
 import { useHash, useRoute } from './project'
 import Board from './screens/Board'
 import EpicDetail from './screens/EpicDetail'
+import Gaps from './screens/Gaps'
 import Inbox from './screens/Inbox'
 import ChooseProject from './screens/ChooseProject'
 import ProjectStatus from './screens/ProjectStatus'
@@ -43,6 +44,7 @@ export default function App() {
   if (route.screen === 'inbox') screen = <Inbox nav={nav} />
   else if (route.screen === 'stalled') screen = <Stalled />
   else if (route.screen === 'sources') screen = <Sources />
+  else if (route.screen === 'gaps') screen = <Gaps />
   else if (route.screen === 'status' && route.project) screen = <ProjectStatus key={route.project} />
   else if (route.screen === 'projects') screen = <ChooseProject />
   else if (route.screen === 'epic' && route.key) screen = <EpicDetail key={route.key} epicKey={route.key} />

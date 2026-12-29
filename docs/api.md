@@ -391,7 +391,7 @@ Query: `project` (key), `waiting_on` (`agent|human|source`). Response 200:
 `{"columns": [{column, label, count, warn, cards: [...]}]}` for backlog, todo, in_progress,
 review, done. A card has `id, key, title, goal, project_key, column, stage, progress, owner,
 waiting_on, waiting_since, stalled, flags, review_owner, change_type, change_class, change_type_source,
-change_type_confidence, format_missing` (see [Filing format](#get-apiformat); `format_missing` is `[]`
+change_type_confidence, format_missing, format_notes` (see [Filing format](#get-apiformat); `format_missing` is `[]`
 for a done or canceled epic). Canceled epics and Done epics older than 7 days are hidden. `goal` (the description) is null on epics created before it was required.
 
 `stage` and `waiting_on` are worked out from the epic's tasks and their linked work (issue #47; the rule is in
@@ -867,10 +867,10 @@ longer counts in its epic, which lists it under `closed_tasks`.
 `{"stage", "missing", "checks", "exempt"}`: `checks` has one `{rule, ok}` per rule that applies at the
 stage, with `ref` (the linked item as `source:external_id`, or the doc link's ref) and, for doc rules,
 `from` (`task` or `epic`) when ok; `exempt` lists `{rule, why}` for rules skipped (`owner_work`,
-`no_repo`, `before_rules`). Example:
-`{"stage": "review", "missing": ["plan"], "checks": [{"rule": "tracker", "ok": true, "ref":
-"github-issues:acme/app#12"}, {"rule": "design", "ok": true, "ref": "designs/Checkout - Design.md",
-"from": "epic"}, {"rule": "plan", "ok": false}, {"rule": "pr", "ok": true, "ref": "github:acme/app#14"}],
+`no_repo`, `before_rules`, `no_epic`, `collection`, `tracker_blocked`). Example:
+`{"stage": "review", "missing": ["pr"], "checks": [{"rule": "tracker", "ok": true, "ref":
+"github-issues:acme/app#12"}, {"rule": "design_or_plan", "ok": true, "ref": "designs/Checkout - Design.md",
+"from": "epic"}, {"rule": "pr", "ok": false}],
 "exempt": []}`.
 
 ### GET /api/evidence
@@ -890,8 +890,7 @@ and tasks of canceled epics never list.
 | Rule | Applies | Satisfied by | Label |
 |---|---|---|---|
 | `tracker` | every stage | a linked `github-issues` item (not ignored) | No tracker issue linked |
-| `design` | ready and later (not a `bug`) | a `design` doc link on the task or its epic | No design note linked |
-| `plan` | ready and later | a `plan` doc link on the task or its epic | No plan note linked |
+| `design_or_plan` | ready and later | a `design` doc link on the task or its epic, else a `plan` one | No design or plan note linked |
 | `agent` | in_progress only | an open (`backlog, todo, in_progress, blocked, review`) linked item of `kanban`, `orca` or `paperclip` (not an `approval:` item) | No agent linked to the running work |
 | `pr` | review, code work | a linked `github` item, not canceled | No pull request linked |
 | `artifact` | review, other work | an `artifact` doc link on the task | No artifact linked |
@@ -901,17 +900,24 @@ Work kind: the task's `work_kind`; unset, a task with any `github` link is `code
 Exemptions: the owner's own task (`human:<login>`) skips `agent` (`owner_work`, "Done by the owner: no
 agent needed"); a project with no `github` or `github-issues` item skips `tracker` (`no_repo`, "This
 project has no repo: no tracker issue needed"); with the Worker variable `EVIDENCE_SINCE` (epoch
-seconds) set, a task created before it skips `tracker`, `design` and `plan` (`before_rules`,
-"Created before the evidence rules"); unset, no task skips them.
+seconds) set, a task created before it skips `tracker` and `design_or_plan` (`before_rules`,
+"Created before the evidence rules"); unset, no task skips them. Since GitHub issue #107: a task without a design or plan that was said to
+fit no epic (`no_epic`), or whose epic is a `collection` (`collection`), skips `design_or_plan`; a task without an agent whose open
+tracker issue is blocked skips `agent` (`tracker_blocked`; with several open issues, all of them).
 
 ### GET /api/format
 
-Query: `project`?, `kind`? (`task|epic|pr`); another value is 422. Open work that misses part of the
-filing template (docs/design-filing-format.md): `{"counts": {"task", "epic", "pr"}, "rows": [...]}`.
+Query: `project`?, `kind`? (`task|epic|pr`; another value is 422), `notes`? (`true`). Open work that misses part of the
+filing template (docs/design-filing-format.md): `{"counts": {"task", "epic", "pr"}, "note_counts": {...}, "rows": [...]}`.
 Rows are grouped by kind (tasks, epics, pull requests), newest first inside each; each has `kind, ref,
-title, project_key, epic_key, task_key, owner, url, missing, labels, created_at` (`ref` is the task or
+title, project_key, epic_key, task_key, owner, url, missing, labels, notes, note_labels, created_at` (`ref` is the task or
 epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missing`). The counts follow
 `project`, not `kind`. Loopboard only flags: no write or ingest is refused because of a gap.
+
+`missing` holds the missing parts. `notes` holds what only agents need to know (GitHub issue #107): `owner`, `type_unsure` and the
+writing standard's `goal_plain`, `description_plain`, `done_plain` and `check`. A row with notes and no missing part lists only with
+`notes=true` and is never in `counts`; `note_counts` says how many rows have a note. Task and epic views carry the same two lists as
+`format_missing` and `format_notes`.
 
 | Kind | Rule | Missing when | Label |
 |---|---|---|---|
@@ -923,7 +929,8 @@ epic key, or the pull request's `owner/repo#n`; `labels` are the texts of `missi
 | task, epic | `type` | `change_type` is null | No type |
 | task, epic | `type_unsure` | set by the AI below 0.5 confidence | Type unsure: AI says chore (42%) |
 | task | `duplicate` | `likely_duplicate_of` is set | Likely duplicate of DEMO-7: link recurring upkeep to its standing task |
-| epic | `goal`, `design`, `plan` | blank goal; no `design` / `plan` doc link and no `spec_url` / `plan_url` | No goal / No design link / No plan link |
+| epic | `goal` | blank goal | No goal |
+| epic | `design_or_plan` | no `design` or `plan` doc link, no `spec_url` and no `plan_url`, unless the epic is a `collection` | No design or plan link |
 | task, epic | `goal_plain` | the goal (an epic's first paragraph) is more than one sentence, over 20 words, cut off, a list or heading, or a note to the agent; an epic's goal is also flagged over 95 characters (it no longer fits the board card's 3 lines) when the epic was created since the writing standard started (16 Dec 2026) | Goal is not one short sentence |
 | task | `description_plain` | the description before a `Details:` line has fewer than 2 or more than 5 sentences, a sentence over 25 words, headings, lists, tables or code, or is cut off | Description is not 2-5 short plain sentences |
 | task | `done_plain` | the done when (before its `Check:` line) has a line that is not a bullet, no outcome or more than 5, an outcome over 25 words, or a check over 25 words | Done when is not 1-5 short outcomes |
@@ -1302,7 +1309,8 @@ Body: `{"title", "goal", "stage"? (idea|spec|plan|build|review|ship), "owner"?, 
 "waiting_on", "home_url"?, "spec_url"?, "plan_url"?, "manual_column"? (backlog|todo|canceled; default todo, backlog parks the epic),
 "question"? (max 300), "answer_how"? (max 200), "reply_code"? (max 80), "change_type"?
 (enhancement|bug|tech-debt|chore|security, stored as `manual`; `null` in a PATCH clears it and hands it back to the
-AI pass; see [Filing format](#get-apiformat))}`. URL fields accept only `http://` or `https://` (else 422).
+AI pass; see [Filing format](#get-apiformat)), "collection"? (true: a collection of small fixes, so it and its tasks need no
+design or plan; the epic's reads carry `collection: true` only then)}`. URL fields accept only `http://` or `https://` (else 422).
 Ask fields are stripped and blank counts as missing. An epic whose `waiting_on` is `human:…` needs
 `question` and `answer_how`: 422 `An epic waiting on a human needs a question and how to answer.`
 `goal` is the epic's description (shown as "Description" in the UI): required, at most 2000

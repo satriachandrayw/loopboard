@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Inbox, LayoutGrid, Monitor, Moon, Plug, Sun } from 'lucide-react'
+import { Bot, Clock, Inbox, LayoutGrid, Monitor, Moon, Plug, Sun } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -97,6 +97,7 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
           route.screen === 'board' && !route.project && !route.epic, () => setProject(''))}
         {link('stalled', navHref({ screen: 'stalled' }), 'Stalled', Clock, nav.stalled, route.screen === 'stalled')}
         {anyReported(nav.sources) && link('sources', navHref({ screen: 'sources' }), 'Sources', Plug, quietSources(nav.sources).length || null, route.screen === 'sources')}
+        {link('gaps', navHref({ screen: 'gaps' }), 'For agents', Bot, null, route.screen === 'gaps')}
       </nav>
       <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
         <h2 className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Projects</h2>

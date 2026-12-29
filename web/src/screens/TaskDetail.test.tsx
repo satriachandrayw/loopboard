@@ -221,16 +221,16 @@ it('test_paperclip_link_is_named_paperclip', async () => {
 
 it('test_task_detail_evidence_above_links', async () => {
   stubApi({ '/api/tasks/DEMO-41': detail({
-    evidence_missing: ['plan'],
-    evidence: { stage: 'review', missing: ['plan'], checks: [
-      { rule: 'tracker', ok: true, ref: 'github-issues:acme/app#12' }, { rule: 'design', ok: true, ref: 'designs/Pin - Design.md', from: 'epic' },
-      { rule: 'plan', ok: false }, { rule: 'pr', ok: true, ref: 'github:2' }], exempt: [] },
+    evidence_missing: ['pr'],
+    evidence: { stage: 'review', missing: ['pr'], checks: [
+      { rule: 'tracker', ok: true, ref: 'github-issues:acme/app#12' }, { rule: 'design_or_plan', ok: true, ref: 'designs/Pin - Design.md', from: 'epic' },
+      { rule: 'pr', ok: false }], exempt: [] },
   }) })
   render(<TaskDetail taskKey="DEMO-41" />)
   await openDetails()
   const side = screen.getByRole('complementary', { name: 'Properties' })
   const block = within(side).getByRole('list', { name: 'Evidence' })
-  expect(within(block).getByText('No plan note linked')).toBeTruthy()
+  expect(within(block).getByText('No pull request linked')).toBeTruthy()
   expect(within(block).getByText('designs/Pin - Design.md')).toBeTruthy()
   const names = [...side.querySelectorAll('dt')].map((d) => d.textContent)
   expect(names.indexOf('Evidence')).toBe(names.indexOf('Links') - 1)

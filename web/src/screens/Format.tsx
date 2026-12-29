@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import TokenPrompt from '../components/TokenPrompt'
 import { FORMAT_EMPTY, FORMAT_KINDS } from '../filingFormat'
 import { ageSince, epicHref, taskHref, who } from '../format'
@@ -5,8 +6,9 @@ import { useRoute } from '../project'
 import { useApi } from '../useApi'
 import type { FormatResponse, FormatRow } from '../types'
 
-function path(project: string): string {
-  return `/api/format${project ? `?project=${encodeURIComponent(project)}` : ''}`
+function path(project: string, notes: boolean): string {
+  const q = [project && `project=${encodeURIComponent(project)}`, notes && 'notes=true'].filter(Boolean).join('&')
+  return `/api/format${q ? `?${q}` : ''}`
 }
 
 function Title({ r }: { r: FormatRow }) {
@@ -21,7 +23,8 @@ function Title({ r }: { r: FormatRow }) {
 // Loopboard only flags them; nothing is refused. Fixing a gap is filling the field or linking the work.
 export default function Format({ embedded = false }: { embedded?: boolean }) {
   const { project } = useRoute()
-  const { data, needsAuth, error, load } = useApi<FormatResponse>(path(project), 'Could not load.')
+  const [notes, setNotes] = useState(false)
+  const { data, needsAuth, error, load } = useApi<FormatResponse>(path(project, notes), 'Could not load.')
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
   const rows = Array.isArray(data?.rows) ? data.rows : []
   const Wrap = embedded ? 'div' : 'main'
@@ -29,7 +32,13 @@ export default function Format({ embedded = false }: { embedded?: boolean }) {
     <Wrap className="screen list format-list">
       <div className="top">
         {!embedded && <h1 className="t">Format</h1>}
-        <p className="s">Open work missing part of the filing template: a task needs an epic, a goal, a summary, a done-when, an owner and a type; an epic a goal, design and plan links and a type; a pull request a [KEY-n] or a closes link. Text is written plainly: a one-sentence goal, a description of 2-5 short sentences, a done-when of 1-5 short outcomes and one check at the end.</p>
+        <p className="s">Open work missing part of the filing template: a task needs an epic, a goal, a summary, a done-when and a type; an epic a goal, a design or plan link and a type; a pull request a [KEY-n] or a closes link.</p>
+      </div>
+      <div className="filters">
+        <div className="chips" role="group" aria-label="What to list">
+          <button type="button" className={`chip${notes ? '' : ' on'}`} aria-pressed={!notes} onClick={() => setNotes(false)}>Missing parts</button>
+          <button type="button" className={`chip${notes ? ' on' : ''}`} aria-pressed={notes} onClick={() => setNotes(true)}>Also style, owner and unsure type</button>
+        </div>
       </div>
       <div className="body">
         {error && <p className="error" role="alert">{error}</p>}
@@ -50,6 +59,7 @@ export default function Format({ embedded = false }: { embedded?: boolean }) {
                     </div>
                     <div className="ev-missing">
                       {r.labels.map((l) => <span key={l} className="ev-gap">{l}</span>)}
+                      {notes && (r.note_labels ?? []).map((l) => <span key={l} className="ev-gap ev-note">{l}</span>)}
                     </div>
                   </li>
                 ))}

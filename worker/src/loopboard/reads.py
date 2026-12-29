@@ -41,7 +41,7 @@ LINK_STATES = ("todo", "blocked", "open", "waiting", "running", "review", "merge
 # the owner) is only a word of the line, never a `state`: it leads, as the one thing on the card that is his turn.
 READ_ORDER = ("needs_you", "running", "waiting", "review", "open", "blocked", "todo", "merged", "live", "done")
 
-TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, "
+TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step as epic_next_step, e.collection as epic_collection, "
              "m.key as merged_into_key, "
              "dup.key as likely_duplicate_key, "
              # the status of the decision behind the task's question (derive.task_asks), null without one
@@ -401,6 +401,12 @@ def _needs_input(asks) -> dict:
     return {"needs_input": list(asks)} if asks else {}
 
 
+def format_fields(gaps) -> dict:
+    """`format_missing`, the missing parts, and `format_notes`, what only agents need to know (ff.split)."""
+    missing, notes = ff.split(gaps or [])
+    return {"format_missing": missing, "format_notes": notes}
+
+
 def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
     """An epic card; `docs` are its doc links (None: the format check is not read, `format_missing` is [])."""
     shut = d.board_column in ("done", "canceled") or e["manual_column"] == "canceled"
@@ -415,7 +421,8 @@ def _card(e, items, tasks, d, now, th, dc=None, docs=None, fsince=None) -> dict:
         "stalled": epic_stalled(e, items, tasks, d, now, th),
         "flags": d.flags, "review_owner": d.review_owner,
         **change_type_fields(e),
-        "format_missing": ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else [],
+        **format_fields(ff.epic_gaps(e, docs, since=fsince) if docs is not None and not shut else []),
+        **({"collection": True} if e.get("collection") == 1 else {}),
         **_needs_input(d.needs_input),
         **_set_fields(e, s),
     }, (dc or {}).get("epics", {}).get(e["id"]))
@@ -549,7 +556,7 @@ def task_waiting_since(task, items) -> int:
 
 
 def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=False, decisions_open=0,
-              evidence_missing=None, format_missing=None, asked=None) -> dict:
+              evidence_missing=None, format_gaps=None, asked=None) -> dict:
     """`asked`: the open decision the task waits on the owner for (decision_ask); it makes the task wait on him
     (`waits_on_you`) and shows as `decision_ask`, absent without one, so other tasks read as before."""
     return _marker({
@@ -571,7 +578,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         "links_summary": links_summary(items),
         "evidence_missing": list(evidence_missing or []),
         **change_type_fields(task),
-        "format_missing": list(format_missing or []),
+        **format_fields(format_gaps),
         "likely_duplicate_of": task.get("likely_duplicate_key"),
         "last_activity_at": task_activity(task, items),
         **_needs_input(derived.asks),
@@ -645,7 +652,7 @@ def _view(row, now, th, dc=None, since=None, fsince=None) -> dict:
     e = row_evidence(row, since) if "docs" in row else None
     return task_view(t, row["items"], row["derived"], project_key=t["project_key"], epic_key=t["epic_key"],
                      now=now, th=th, parked=row["parked"], decisions_open=(dc or {}).get("tasks", {}).get(t["id"], 0),
-                     evidence_missing=e.missing if e else [], format_missing=row_format(row, fsince),
+                     evidence_missing=e.missing if e else [], format_gaps=row_format(row, fsince),
                      asked=decision_ask(dc, t["id"], row["derived"]))
 
 
@@ -2002,17 +2009,21 @@ async def evidence(repo, *, now, since=None, project_key=None, stage=None, fixer
 FORMAT_KINDS = ("task", "epic", "pr")
 
 
-def _format_row(kind, *, ref, title, project_key, epic_key, owner, missing, row, created_at, url=None,
+def _format_row(kind, *, ref, title, project_key, epic_key, owner, gaps, row, created_at, url=None,
                 task_key=None) -> dict:
+    missing, notes = ff.split(gaps)
     return {"kind": kind, "ref": ref, "title": title, "project_key": project_key, "epic_key": epic_key,
             "task_key": task_key, "owner": owner, "url": url, "missing": missing,
-            "labels": [ff.label(m, row) for m in missing], "created_at": created_at}
+            "labels": [ff.label(m, row) for m in missing],
+            "notes": notes, "note_labels": [ff.label(m, row) for m in notes], "created_at": created_at}
 
 
-async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) -> dict:
+async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None, notes=False) -> dict:
     """Open tasks, open epics and open pull requests that miss part of the filing template: `rows`, newest
     first inside each kind (tasks, epics, pull requests), and `counts` per kind. Decision tasks, done and
-    canceled work and tasks of canceled epics never list; `kind` narrows only the rows. Flags only."""
+    canceled work and tasks of canceled epics never list; `kind` narrows only the rows. Flags only.
+    A row also carries its `notes` for agents (writing style, owner, unsure type). `notes` true adds the rows that have
+    nothing else; the counts never include those, `note_counts` says how many rows of each kind have a note."""
     pid = await _project_id(repo, project_key)
     epics = await _epics(repo, project_key)
     canceled = {e["id"] for e in epics if e["manual_column"] == "canceled"}
@@ -2024,7 +2035,7 @@ async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) ->
         gaps = row_format(row, fsince)
         if gaps:
             rows.append(_format_row("task", ref=t["key"], title=t["summary"], project_key=t["project_key"],
-                                    epic_key=t["epic_key"], owner=t["owner"], missing=gaps, row=t,
+                                    epic_key=t["epic_key"], owner=t["owner"], gaps=gaps, row=t,
                                     created_at=t["created_at"]))
     live = []
     for row in _epic_rows(epics, await load_tasks(repo, project_id=pid, with_epic=True, with_parked=False)
@@ -2037,7 +2048,7 @@ async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) ->
         gaps = ff.epic_gaps(e, docs[e["id"]], since=fsince)
         if gaps:
             rows.append(_format_row("epic", ref=e["key"], title=e["title"], project_key=e["project_key"],
-                                    epic_key=e["key"], owner=e["owner"], missing=gaps, row=e,
+                                    epic_key=e["key"], owner=e["owner"], gaps=gaps, row=e,
                                     created_at=e["created_at"]))
     sql = ("select i.*, p.key as project_key, t.key as task_key, e.key as epic_key from items i "
            "left join projects p on p.id = i.project_id left join tasks t on t.id = i.task_id "
@@ -2052,13 +2063,12 @@ async def format_gaps(repo, *, now, fsince=None, project_key=None, kind=None) ->
         gaps = ff.pr_gaps(i, since=fsince) if _open_pr(i) else []
         if gaps:
             rows.append(_format_row("pr", ref=i["external_id"], title=i["title"], project_key=i["project_key"],
-                                    epic_key=i["epic_key"], owner=i["owner"], missing=gaps, row=i,
+                                    epic_key=i["epic_key"], owner=i["owner"], gaps=gaps, row=i,
                                     created_at=i["created_at"], url=i["url"], task_key=i["task_key"]))
     rows.sort(key=lambda r: (FORMAT_KINDS.index(r["kind"]), -(r["created_at"] or 0), r["ref"]))
-    counts = {k: sum(1 for r in rows if r["kind"] == k) for k in FORMAT_KINDS}
-    if kind:
-        rows = [r for r in rows if r["kind"] == kind]
-    return {"counts": counts, "rows": rows}
+    counts, note_counts = ({k: sum(1 for r in rows if r["kind"] == k and r[f]) for k in FORMAT_KINDS} for f in ("missing", "notes"))
+    rows = [r for r in rows if (notes or r["missing"]) and kind in (None, r["kind"])]
+    return {"counts": counts, "note_counts": note_counts, "rows": rows}
 
 
 STATUS_GROUPS = {"decided": ("answered", "done", "failed"), "unanswered": ("open", "expired", "dropped")}
