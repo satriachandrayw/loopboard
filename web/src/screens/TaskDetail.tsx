@@ -189,7 +189,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
     ? oneAsk : null
   const askTitle = (a: Ask, i: number, n: number) => (
-    <><User aria-hidden="true" />{[answeredNow(a) ? 'Answered here' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
+    <><User aria-hidden="true" />{[answeredNow(a) ? 'Answered here' : a.waits_for ? 'For later' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
       a.decision?.asked_at ? shortTime(a.decision.asked_at) : null, n > 1 ? `${i + 1} of ${n}` : null]
       .filter(Boolean).join(' · ')}</>
   )
@@ -232,7 +232,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
-                <><User aria-hidden="true" />{['Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
+                <><User aria-hidden="true" />{[shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
@@ -250,7 +250,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             {plan && (
               <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={nudge?.note ? noteHint : plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}
-                busy={busy} act={act} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
+                busy={busy} act={act} proof={!embedded} onSent={sent} onAuth={() => queue.setNeedsAuth(true)} />
             )}
             {cardAnswers.map((m) => (
               <PaperNote key={m.command ?? m.id} note={m} issueUrl={(m.source ? askedBy(t.decisions, m.decision_code)?.answer_at?.url : q?.source_url) ?? null}

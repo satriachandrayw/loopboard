@@ -240,3 +240,38 @@ it('test_a_row_with_a_source_url_links_out_to_answer_there', async () => {
   const other = openRow(screen.getByText('Title DEMO-8').closest('li')!)
   expect(within(other).queryByRole('link', { name: 'Open at the source ↗' })).toBeNull()
 })
+
+// loopboard#105: a "done" row says what was done and what proves it, or that nothing does.
+const done = (proof: unknown) => needsRow('DEMO-4', 'confirm', { question: 'The agent says this is done. Is it?', reply_code: null, auto: true,
+  reasons: ['awaiting your confirmation'], answer_how: 'Press Confirm done.', proof })
+
+it('test_a_done_row_without_proof_says_so', async () => {
+  stubApi({ '/api/needs-you': [done({ criteria: ['One', 'Two', 'Three', 'Four', 'Five'], note: null, links: [] })] })
+  render(<NeedsYou />)
+  const li = (await screen.findByText('Title DEMO-4')).closest('li')!
+  expect(within(li).getByText('No proof is linked')).toBeTruthy()
+  expect(within(li).getByText('Nothing written here')).toBeTruthy()
+  expect(within(li).getByText('Four')).toBeTruthy()
+  expect(within(li).queryByText('Five')).toBeNull()
+  expect(within(li).getByText('and 1 more on the task')).toBeTruthy()
+  expect(within(li).getByRole('button', { name: 'Confirm done' })).toBeTruthy()
+})
+
+it('test_a_done_row_links_its_proof', async () => {
+  stubApi({ '/api/needs-you': [done({ criteria: [], check: 'Count the list.', note: { text: 'Counted: 12 left.', at: 1 },
+    links: [{ kind: 'url', title: 'Report', ref: 'https://example.test/r' }, { kind: 'note', title: 'Vault note', ref: 'Notes/x' }] })] })
+  render(<NeedsYou />)
+  expect((await screen.findByRole('link', { name: 'Report ↗' })).getAttribute('href')).toBe('https://example.test/r')
+  expect(screen.getByText('Vault note').closest('a')).toBeNull()
+  expect(screen.getByText(/^Counted: 12 left\. \(/)).toBeTruthy()
+  expect(screen.getByText('Count the list.')).toBeTruthy()
+  expect(screen.queryByText('No proof is linked')).toBeNull()
+})
+
+it('test_a_later_row_names_the_task_it_waits_for', async () => {
+  stubApi({ '/api/needs-you': [needsRow('DEMO-5', 'later', { waits_for: [{ key: 'DEMO-1', summary: 'Playtest' }] })] })
+  render(<NeedsYou />)
+  fireEvent.click(await screen.findByRole('button', { name: /DEMO-5 Title DEMO-5, after DEMO-1$/ }))
+  expect(screen.getByRole('link', { name: 'DEMO-1' }).getAttribute('href')).toBe('#/task/DEMO-1')
+  expect(document.querySelector('.nr-after')!.textContent).toBe('Waits for DEMO-1 Playtest')
+})

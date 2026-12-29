@@ -29,6 +29,9 @@ export const PR_TONES: PrTone[] = ['live', 'merged', 'you', 'checks', 'agent', '
 export const nothingToRelease = (l: { change_scope?: string | null }) =>
   l.change_scope === 'docs' || l.change_scope === 'tests' || l.change_scope === 'docs_tests'
 
+// What keeps an open PR from a merge (loopboard#105), as its tag.
+const NEEDS: Record<string, string> = { conflict: 'Conflict', checks_failed: 'Checks failed', changes_requested: 'Changes requested' }
+
 // A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge. `sent`: his
 // Merge, Close or Send back still with the agent (loopboard#57); an open PR one is about reads `Merge sent` (neutral)
 // in place of "Your review", whatever was asked since: the question shows on the Merge panel, not on the PR.
@@ -42,9 +45,10 @@ export function prTag(l: TaskLink, sent: TaskPending[] = []): PrTag | null {
   const w = l.waiting_on ?? ''
   if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }
   if (w === 'source:CI') return { word: 'Checks', tone: 'checks' }
-  if (w.startsWith('agent:')) return { word: 'Agent fixing', tone: 'agent' }
+  const need = NEEDS[l.merge_state ?? '']
+  if (w.startsWith('agent:')) return { word: need ?? 'Agent fixing', tone: 'agent' }
   // An open PR the source names no waiter for: a plain word, never a guessed owner.
-  return { word: 'Open', tone: 'draft' }
+  return { word: need ?? 'Open', tone: 'draft' }
 }
 
 export interface PrBar { segments: PrTone[]; label: string }
@@ -92,7 +96,7 @@ export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: Ta
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started'>,
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started' | 'pr_need' | 'waits_for'>,
   links: TaskLink[], pending: TaskPending | null = null): Next {
   const ask = t.ask
   // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
@@ -110,6 +114,10 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
     if (asked) return { who: 'you', name: 'You', text: `answer ${codes} in Actions below` }
     return { who: 'agent', name: runnerName(pending.runner), text: pendingNext(pending) }
   }
+  // His question comes after other work (loopboard#105): nothing for him until that is done.
+  if (t.waits_for?.length) {
+    return { who: 'source', name: 'Later', text: `Your question waits for ${t.waits_for.map((w) => `${w.key} (${w.summary})`).join(', ')}` }
+  }
   if (ask && ask.ask_kind !== 'release') {
     if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below` }
     return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
@@ -125,6 +133,7 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
     const text = said ? said.next_step!.trim() : runs.length ? 'is working on it' : 'holds the next step'
     return { who: 'agent', name: afterColon(w), text }
   }
+  if (w.startsWith('source:') && t.pr_need) return { who: 'source', name: afterColon(w), text: t.pr_need }
   if (w.startsWith('source:')) return { who: 'source', name: afterColon(w), text: `Waiting on ${afterColon(w)}` }
   // A stored human waiter with no question of its own: grey, the board's own words (format.ts quietWait).
   if (w.startsWith('human:')) return { who: 'owner', name: 'You', text: 'nothing to answer' }

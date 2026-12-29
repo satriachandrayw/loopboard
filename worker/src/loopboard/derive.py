@@ -137,6 +137,53 @@ def worked_by(task: dict, items: list[dict]) -> str | None:
     return max(runs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))["waiting_on"] if runs else None
 
 
+# What an open pull request needs before it can be merged, as a page says it after its number.
+MERGE_NEEDS = {"draft": "is still a draft", "conflict": "has a conflict with its base branch", "checks_failed": "has a failed check",
+               "checks_running": "has checks still running", "changes_requested": "has changes requested in its review",
+               "agent": "is with its agent"}
+
+
+def merge_need(i: dict) -> str | None:
+    """What this open pull request needs before anyone can merge it (MERGE_NEEDS), else None: it is ready, or nobody could
+    read it (`merge_unread`). A question to the owner only when None (loopboard#105)."""
+    if effective_category(i) == "in_progress":
+        return "draft"
+    if i.get("merge_state") in MERGE_NEEDS:
+        return i["merge_state"]
+    w = i.get("waiting_on") or ""
+    return "checks_running" if w == "source:CI" else "agent" if w.startswith("agent:") else None
+
+
+def merge_unread(i: dict) -> bool:
+    return merge_need(i) is None and i.get("merge_state") != "ready"
+
+
+def waits_with_change(task: dict, items: list[dict]) -> str | None:
+    """Who an open task waits on when only pull requests that cannot be merged yet made it wait on the owner: whoever the
+    newest of them waits on. A task made from a pull request keeps the waiter it was made with (loopboard#105). None: as
+    stored, also when he has a question on it or another open record names him."""
+    if task.get("status") == "canceled" or not _human(task.get("waiting_on")) or task.get("question") or task.get("asked_elsewhere") \
+            or task.get("card_ask"):
+        return None
+    links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled") and not _merged_not_live(i)]
+    prs = [i for i in links if _open_pr(i)]
+    if not prs or any(merge_need(i) is None for i in prs) or any(_human(i.get("waiting_on")) for i in links if not _open_pr(i)):
+        return None
+    p = max(prs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))
+    return f"source:{p['source']}" if _human(p.get("waiting_on")) or not p.get("waiting_on") else p["waiting_on"]
+
+
+def change_need(task: dict, items: list[dict]) -> str | None:
+    """`PR #12 has a failed check`: what the pull request the task waits with needs; None when it waits on anything else."""
+    w = task.get("waiting_on") or ""
+    prs = [i for i in live_links(items) if _open_pr(i) and merge_need(i)
+           and (i.get("waiting_on") == w or _human(i.get("waiting_on")) and w == f"source:{i['source']}")]
+    if not w.startswith("source:") or not prs:
+        return None
+    p = max(prs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))
+    return f"PR {kinds.number(p)} {MERGE_NEEDS[merge_need(p)]}"
+
+
 def link_at(i: dict) -> int:
     """When a link last moved: its own activity, or that of work that names it in its title (an open issue's `named_at`,
     reads.NAMED_AT_SQL, loopboard#68)."""
@@ -256,13 +303,14 @@ def task_asks(task: dict, items: list[dict]) -> list[dict]:
     needs = [i for i in links if effective_category(i) == "blocked" and _on_his_input(i)]
     # A question whose decision was answered here (or moved on) waits on the agent now, as in Needs you.
     asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
-    if asked and (human or needs):
+    # One that waits for another task is not his to answer yet (loopboard#105).
+    if asked and (human or needs) and not task.get("held_by"):
         return [_ask(task, "question", task["question"])]
     if (c := card_ask(task)) is not None:
         return [{**_ask(task, "card", c["question"]), "source": c["source"], "url": c["url"]}]
     if needs:
         return [_ask(task, "input", _input_text(needs[0]), needs[0])]
-    prs = [i for i in links if _open_pr(i) and (human or _human(i.get("waiting_on")))]
+    prs = [i for i in links if _open_pr(i) and merge_need(i) is None and (human or _human(i.get("waiting_on")))]
     if prs:
         prs.sort(key=lambda i: not _human(i.get("waiting_on")))
         return [_ask(task, "pr", f"PR {kinds.number(prs[0])} waiting for your review", prs[0])]

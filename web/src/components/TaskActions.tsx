@@ -12,6 +12,7 @@ import FollowUpAsk from './FollowUpAsk'
 import Menu from './Menu'
 import NudgeForm from './NudgeForm'
 import Panel from './Panel'
+import Proof from './Proof'
 
 const ICON: Record<ActionId, LucideIcon> = {
   nudge: Send, validate: ListChecks, send_back: Undo2, revise: Pencil, merge: GitMerge, close: GitPullRequestClosed,
@@ -69,7 +70,7 @@ function NoteForm({ taskKey, kind, onSent, onAuth, onClose }: {
 // floating menu (Move keeps its short column menu). An action that cannot be used now stays, disabled, with its
 // reason in plain words under the row. `plan` comes from taskActions.ts.
 export default function TaskActions({ taskKey, task: t, plan, question, q, agent, nudgeHint, offerContinue, missing, busy, act,
-  onSent, onAuth }: {
+  onSent, onAuth, proof = true }: {
   taskKey: string
   task: TaskDetailResponse
   plan: ActionPlan
@@ -83,6 +84,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
   act: (path: string, body: unknown, failure: string) => Promise<void>
   onSent: () => Promise<void>
   onAuth: () => void
+  proof?: boolean // false beside the Needs you list, whose row already shows it
 }) {
   const k = encodeURIComponent(taskKey)
   const [more, setMore] = useState(false)
@@ -220,6 +222,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
             ))}
           </div>
         )}
+        {proof && plan.you && t.ask?.proof && <Proof proof={t.ask.proof} all />}
         <div className="ta-line ta-row" role="group" aria-label="Main actions">
           {/* Under a question the panel asks, its recommended answer is the one main button. */}
           {plan.row.map((a, i) => button(a, i === 0 && !plan.follow.length))}

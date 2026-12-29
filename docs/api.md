@@ -39,6 +39,10 @@ required on open items), `blocked_reason` (`needs_input|other`), `next_step`, `p
 (1–300 chars), `answer_how` (≤ 200) and `reply_code` (≤ 40). Absent keys leave the item's filing
 unchanged. An item with a `question` must have a `project_key`, otherwise the request is 422, unless it is a closed ask (its `decision` status is not `open` and its category is `done` or `canceled`; see [Decisions](#decisions)).
 
+Can it be merged (GitHub issue #105): `merge_state` (`ready|draft|conflict|checks_failed|checks_running|changes_requested|unknown`)
+says whether an open pull request can be merged now, or what it needs first. A payload without it keeps the stored one; null reads
+as unknown. An open pull request's link carries it. A change of it alone counts as a sync change in the activity.
+
 Nothing to release (GitHub issue #46): `change_scope` is stored on the item (a payload without it keeps the
 stored one). A merged item (`merged_at`) in `review` with no `live_at`, whose scope is `docs`, `tests` or
 `docs_tests`, gets `live_at` = `merged_at` in the same write. So it counts as done, like any live pull request,
@@ -449,18 +453,28 @@ its `not_before`.
 
 Task rows: open tasks waiting on a human, awaiting confirmation, blocked on input, or merged but
 not live (the last only with an own ask, e.g. a stored question). The task's own ask ignores its merged-not-live links and flag; first match wins:
-1. `not_before` in the future → `later` (question as below; only the task's own row moves);
+1. `not_before` in the future → `later` (question as below; only the task's own row moves); so does a stored `question`
+   while a task that `blocks` this one ([relations](#post-apirelations)) is open, and the row then has
+   `waits_for: [{key, summary}]`, those tasks. A task that an agent called done but nobody confirmed is still open; one that
+   is done or canceled holds nothing. Such a row does not count in `to_answer`, and its task is not `waits_on_you`;
 2. a stored `question` → its `ask_kind` (default `decide`), `answer_how`, `reply_code`; without one, the oldest open
    question card on its Paperclip issue ([Cards](#post-apiingest)) → `decide`, the card's question, `url` the card,
    and `more_questions` when others wait on the same issue. No card row while another open decision (a D-code) is
    linked to the task: that one has its own row, and the task page shows both;
 3. awaiting confirmation → `confirm`, `The agent says this is done. Is it?`,
-   `Press Confirm done, or tell your agent what is missing.`, no reply code;
+   `Press Confirm done, or tell your agent what is missing.`, no reply code. The row (and the task page's `ask`) has
+   `proof: {criteria, check, note, links}`: what should be true now (`acceptance_criteria`), its one check at the end (`end_check`), what its agent last wrote back about the
+   task (`{text, at}`, at most 280 characters, or null) and the documents linked to the task except its design and plan
+   (`[{kind, title, ref}]`, `[]` when no proof is linked). Nothing confirms it but the owner;
 4. (merged-not-live work: never the task's own ask; it folds into the Release row, above);
 5. blocked on input with a linked Kanban card `<id>` → `decide`, `What should card <id> do next?`,
    `Read the block reason on the card, then reply to your agent:`, reply `<id>: <answer>`;
-6. a linked open GitHub PR `<owner>/<repo>#<n>` and the task waits on a human → `review`,
-   `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`;
+6. a linked open GitHub PR `<owner>/<repo>#<n>` that can be merged and the task waits on a human → `review`,
+   `Merge PR <repo>#<n>?`, `Reply to your agent:`, reply `merge <repo>#<n>`. When its `merge_state` is unknown the question is
+   `Look at PR <repo>#<n>: the board could not read whether it can be merged.` One that cannot be merged yet is no
+   question: a task that waits on the owner for nothing else reads `waiting_on` as the pull request's (its agent, `source:CI`
+   or `source:github`; the stored waiter stays), and with a source as waiter its view has `pr_need`, such as
+   `PR #7 has a failed check`;
 7. a linked Kanban card in review and the task waits on a human → `review`, `Approve card <id>?`,
    `Reply to your agent:`, reply `push <id>`; then an open Paperclip issue assigned to the human → `decide`,
    `<id> is assigned to you. What happens next?`, no reply code, `url` the issue (the task page's `ask` carries it too);
@@ -1350,7 +1364,7 @@ Body: `{"live_at": "<ISO 8601 with offset>"}`. Records deploy evidence on a merg
 ### POST /api/relations
 
 Body: `{"from_type": "epic|item|task", "from_id", "to_type": "epic|item|task", "to_id"}`; creates a
-`blocks` relation. 201, 404 unknown subject, 409 if it exists, 422 if it points at itself.
+`blocks` relation. A task's stored question waits in Later while a task that blocks it is open (GitHub issue #105). 201, 404 unknown subject, 409 if it exists, 422 if it points at itself.
 
 ### DELETE /api/relations/{relation_id}
 

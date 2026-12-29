@@ -38,7 +38,7 @@
       "kind": "task",
       "missing_question": false,
       "project_key": "DEMO",
-      "question": "Merge PR app#7?",
+      "question": "Look at PR app#7: the board could not read whether it can be merged.",
       "reasons": [
        "waiting on you"
       ],
@@ -245,7 +245,7 @@
      "auto": true,
      "decision": null,
      "missing_question": false,
-     "question": "Merge PR app#7?",
+     "question": "Look at PR app#7: the board could not read whether it can be merged.",
      "reply_code": "merge app#7"
     },
     "ask_kind": null,
@@ -539,7 +539,7 @@
       "kind": "task",
       "missing_question": false,
       "project_key": "DEMO",
-      "question": "Merge PR app#7?",
+      "question": "Look at PR app#7: the board could not read whether it can be merged.",
       "reasons": [
        "waiting on you"
       ],
@@ -738,7 +738,7 @@
      "auto": true,
      "decision": null,
      "missing_question": false,
-     "question": "Merge PR app#7?",
+     "question": "Look at PR app#7: the board could not read whether it can be merged.",
      "reply_code": "merge app#7"
     },
     "ask_kind": null,

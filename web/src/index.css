@@ -845,11 +845,22 @@ table.t a { color: var(--text); }
 .card.ask .q::before { content: none; }
 .nr-btn { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--you); border-radius: 8px; background: var(--tint-you);
   color: var(--you); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.nr-btn[aria-expanded='true'] { border-color: var(--line); background: var(--panel); color: var(--mute); }
+.nr-btn.quiet, .nr-btn[aria-expanded='true'] { border-color: var(--line); background: var(--panel); color: var(--mute); }
 .nr-btn:disabled { opacity: .5; cursor: default; }
 .nr-panel { padding: 8px 12px 12px; border-top: 1px solid var(--line); }
 .nr-panel .meta { margin: 0; }
 .nr-ask { margin: 0; font-size: 14px; font-weight: 600; }
+.nr-after { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--mute); overflow-wrap: anywhere; }
+/* What he needs to judge a Confirm done (Proof.tsx), in the row and in the task page's Actions panel. */
+.proof { margin: 10px 0 0; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.proof dt { font-size: 12.5px; font-weight: 600; color: var(--mute); }
+.proof dd { margin: 0; }
+.proof ul { margin: 0; padding-left: 18px; list-style: disc; }
+.proof a { color: var(--acc); font-weight: 600; }
+.proof-none { color: var(--mute); }
+.nr-proof { padding: 0 12px 12px; }
+.nr-proof .proof { margin: 0 0 12px; }
+.td-acts .proof { margin: 0 0 12px; }
 .card.ask > .confirm-tell { margin: 0 12px 12px; }
 
 /* A source with no good update (sources.ts): the bar on the board, the mark on its open tasks, the Sources page. */

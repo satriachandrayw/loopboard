@@ -248,6 +248,8 @@ class Item:
     # What a merged GitHub pull request changes, from its file list (with `change_scope = true`; GitHub issue #46):
     # `docs`, `tests`, `docs_tests` or `code`. Omitted when None (unknown), so the Worker keeps today's rule.
     change_scope: str | None = None
+    # Whether an open GitHub pull request can be merged now, or what it needs first (github.py, MERGE STATE).
+    merge_state: str | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
@@ -256,7 +258,7 @@ class Item:
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
                   "own_chat", "decision_answers", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
-                  "follow_up", "about", "standing", "change_scope", "cards", "settled_cards"):
+                  "follow_up", "about", "standing", "change_scope", "merge_state", "cards", "settled_cards"):
             if d[k] is None:
                 del d[k]
         return d

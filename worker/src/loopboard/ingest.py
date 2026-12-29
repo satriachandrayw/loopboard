@@ -43,7 +43,7 @@ from .task_fill import ALONE, AT_DEFAULTS
 from .writes import auto_task_stmts, source_task_text
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
-         "blocked_reason", "next_step", "branch", "change_scope")
+         "blocked_reason", "next_step", "branch", "change_scope", "merge_state")
 # The source state that moves an own task's waiter: its status (for GitHub issues the winning triage
 # label), its assignee and its waiter. Anything else (title, activity time, a label that maps to the
 # same status) leaves a waiter set on Loopboard alone.

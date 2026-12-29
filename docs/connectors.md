@@ -271,10 +271,12 @@ Lists the pull requests of each repo in `[github.repos]`, most recently updated 
 
 | PR state | Column | waiting_on |
 |---|---|---|
-| draft | In progress | `agent:<mapped author>` (unmapped: `human:<human>`) |
-| open, any completed check-run failed (failure, timed_out, cancelled, action_required, startup_failure) | Review | `agent:<author>` (unmapped: `human:<human>`) |
+| draft | In progress | `agent:<mapped author>` (unmapped: `source:github`) |
+| open, any completed check-run failed (failure, timed_out, cancelled, action_required, startup_failure) | Review | `agent:<author>` (unmapped: `source:github`) |
 | open, any check-run not completed | Review | `source:CI` |
-| open, latest review of any reviewer is CHANGES_REQUESTED | Review | `agent:<author>` (unmapped: `human:<human>`) |
+| open, latest review of any reviewer is CHANGES_REQUESTED | Review | `agent:<author>` (unmapped: `source:github`) |
+| open, a conflict with its base branch, or a failed commit status | Review | `agent:<author>` (unmapped: `source:github`) |
+| open, a commit status still running | Review | `source:CI` |
 | open, otherwise | Review | `human:<human>` |
 | merged | Review (merged, not live) | `human:<human>` |
 | merged into a `live_branches` base | Done (`live_at` = `merged_at`) | `human:<human>` |
@@ -312,6 +314,14 @@ Labels: with `[github] labels = true` each PR (from the pulls listing, no extra 
 stripped, at most 20 of at most 50 characters; a PR with none sends `[]`). The Worker's change type
 rules read them ([design-filing-format.md](design-filing-format.md)). Default off: turn it on only once
 the Worker that accepts `labels` is live (an older Worker refuses it, 422).
+
+Can it be merged (GitHub issue #105): each open PR sends `merge_state`: `draft`, `checks_failed`, `checks_running` and
+`changes_requested` as in the table, `conflict`, `ready`, or `unknown`. The check-runs and reviews do not show a conflict, nor a
+check that reports as a commit status (Woodpecker, Jenkins). So for the PRs that pass the rows above, one GraphQL query per repo
+reads both. GitHub works out a conflict only when asked, so a PR it has no answer for yet is asked once more, 3 seconds later, at
+the end. A PR that still has no answer, or whose query failed, is `unknown` and waits on the human: the board then says that it
+could not read it, and never guesses. A refused login or a rate limit fails the run, like every other call. A Worker from before
+#105 refuses the field (422): deploy the Worker first, and go back with the connector first.
 
 Failing checks win over pending, pending over changes requested. Reviews decide only the changes-requested rule, using each reviewer's latest non-comment review. A merge into a branch not listed stays in Review until a live branch contains it or the item is marked deployed.
 
@@ -355,7 +365,7 @@ code):
 
 Releases (D23a): for each repo with `live_branches`, the connector takes the merged PRs whose base `B` is not a live branch, that have a `merge_commit_sha` and were merged within `lookback_days`. For each such `B` and each live branch `L` it asks `GET /repos/{repo}/compare/{L}...{B}?per_page=250&page=N`, paging until a page has fewer than 250 commits; more than 20 pages fails the run. The commits listed are those `B` has and `L` lacks, so a PR into `B` is live in `L` when its `merge_commit_sha` is not among them. A PR without a `merge_commit_sha` stays merged-not-live. A live PR's `live_at` is the `merged_at` of the earliest PR in the same listing merged into that `L` at or after the PR's own `merged_at` (the release PR, for example `development → main`), or the run time if the listing has none; with several live branches the earliest such time wins, and `merged_at` is kept. A 404 or 422 from compare (for example a deleted `B`) means no PR into that `B` is live in that `L`. Any other compare error fails the run, which posts nothing. The connector keeps no state, so every run checks every PR in the window.
 
-API budget: per repo, one listing call per page, plus check-runs and reviews (each paged at 100) only for open, non-draft PRs; drafts, merged and closed PRs need neither, since their column and `waiting_on` do not depend on checks or reviews. Releases add one compare call per (non-live base, live branch) pair, more only when that base is over 250 commits ahead. A repo with 164 PRs in the window, 8 of them open and ready and the merged ones going into `development` with `main` live, takes 2 + 8 + 8 + 1 = 19 calls; ten such repos take about 190 per 15-minute run.
+API budget: per repo, one listing call per page, plus check-runs and reviews (each paged at 100) only for open, non-draft PRs; drafts, merged and closed PRs need neither, since their column and `waiting_on` do not depend on checks or reviews. Releases add one compare call per (non-live base, live branch) pair, more only when that base is over 250 commits ahead. A repo with 164 PRs in the window, 8 of them open and ready and the merged ones going into `development` with `main` live, takes 2 + 8 + 8 + 1 = 19 calls; ten such repos take about 190 per 15-minute run. The merge state adds one GraphQL query per repo that has an open PR passing every check and review, at most two; GraphQL has a budget of its own (5,000 points an hour, one point a query), shared with the `github-issues` leg.
 
 Requests send `User-Agent: loopboard-connectors/<version>`, since Cloudflare's Browser Integrity Check rejects the default `Python-urllib` agent (error 1010). Titles are cut at 300 characters.
 

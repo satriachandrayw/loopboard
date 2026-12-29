@@ -279,3 +279,19 @@ it('test_a_paperclip_card_goes_by_its_issue_not_its_internal_code', () => {
   expect(next({ open_asks: [card('pc:0a1b2c3d'), card('pc:9f8e7d6c')] })).toBe('answer Paperclip OPS-1 below')
   expect(next({ open_asks: [{ reply_code: 'D-5' }, card('pc:9f8e7d6c')] })).toBe('answer D-5, Paperclip OPS-1 below')
 })
+
+// loopboard#105: a pull request nobody can merge yet says what it needs, in the same colours as the card's bar.
+it('test_pr_tag_names_what_keeps_it_from_a_merge', () => {
+  const words = (w: string, m: TaskLink['merge_state']) => prTag(link(1, 'github', { waiting_on: w, merge_state: m }))
+  expect(words('source:github', 'conflict')).toEqual({ word: 'Conflict', tone: 'draft' })
+  expect(words('source:github', 'checks_failed')).toEqual({ word: 'Checks failed', tone: 'draft' })
+  expect(words('agent:coder', 'changes_requested')).toEqual({ word: 'Changes requested', tone: 'agent' })
+  expect(words('human:owner', 'ready')).toEqual({ word: 'Your review', tone: 'you' })
+})
+
+it('test_next_names_what_the_pull_request_needs_and_what_a_question_waits_for', () => {
+  expect(nextOf(task({ waiting_on: 'source:github', pr_need: 'PR #7 has a failed check' }), []))
+    .toEqual({ who: 'source', name: 'github', text: 'PR #7 has a failed check' })
+  const held = task({ waiting_on: 'human:owner', waits_for: [{ key: 'DEMO-1', summary: 'Playtest' }] })
+  expect(nextOf(held, [])).toEqual({ who: 'source', name: 'Later', text: 'Your question waits for DEMO-1 (Playtest)' })
+})

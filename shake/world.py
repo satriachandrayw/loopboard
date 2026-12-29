@@ -237,6 +237,9 @@ class World:
         return {"total_count": 0, "check_runs": []} if "check-runs" in url else []
 
     def _graphql(self, query, v):
+        if "pullRequest(number:" in query:  # can they be merged (loopboard#105)? Here they all can
+            ready = {"mergeable": "MERGEABLE", "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}
+            return {"data": {"repository": {f"p{n}": ready for n in re.findall(r"p(\d+): pullRequest", query)}}}
         rows = [x for r, x in self.issues.items() if r.startswith(f"{v['owner']}/{v['name']}#") and x["state"] in v["states"]]
         return {"data": {"repository": {"issues": {"nodes": rows, "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}
 

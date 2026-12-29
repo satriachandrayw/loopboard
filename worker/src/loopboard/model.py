@@ -283,6 +283,8 @@ class ItemIn(BaseModel):
     # What a pull request changes, from its file list (GitHub issue #46): a merged one that changes only docs or
     # tests has nothing to release, so it reads live once merged (NO_RELEASE). None: unknown, today's rule.
     change_scope: Literal["docs", "tests", "docs_tests", "code"] | None = None
+    # Whether an open pull request can be merged now, or what it needs first (loopboard#105). None: not reported.
+    merge_state: Literal["ready", "draft", "conflict", "checks_failed", "checks_running", "changes_requested", "unknown"] | None = None
     # An item that is itself a question for the human (asks connector): ingest gives a new open one
     # its own standalone task carrying these (docs/api.md).
     question: str | None = Field(default=None, min_length=1, max_length=300)

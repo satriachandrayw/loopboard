@@ -104,7 +104,7 @@ async def seed(repo):
     t = await mk_task(repo, epic_id=e_agent, summary="merged and open", waiting_on="human:owner")
     await mk_item(repo, "owner/sample#2", None, "review", source="github", merged=NOW - 100, last=NOW - 100,
                   task_id=t, filing="epic", project_id=demo, title="second change")
-    await mk_item(repo, "owner/sample#3", None, "review", source="github", waiting_on="agent:a", task_id=t,
+    await mk_item(repo, "owner/sample#3", None, "review", source="github", waiting_on="human:owner", task_id=t,
                   filing="epic", project_id=demo, last=NOW - 90)
     await mk_item(repo, "owner/sample#4", e_agent, "review", source="github", merged=NOW - 50, live=NOW - 40,
                   project_id=demo)
@@ -153,6 +153,7 @@ async def seed(repo):
                   task_id=t, filing="epic", project_id=sample, title="sample change")
     await mk_item(repo, "t_unfiled", None, "review", project_id=sample, last=NOW - 2 * DAY)
 
+    await repo.execute("update items set merge_state = 'ready' where source = 'github' and merged_at is null")
     # Decisions: open with events (one with more than 20), answered (drops its row), and one for a done task.
     d = await mk_decision(repo, "D-1", epic_id=e_ask, project_id=demo, question="Approve the plan?")
     for n in range(23):
@@ -202,6 +203,9 @@ async def test_reads_match_the_output_before_the_cost_cut(make_app, client_for):
             for r in out[url]["rows"] if "limit=" in url else out[url]:
                 assert ("card" in r) == (r["kind"] == "task")
                 r.pop("card", None)
+                # So did a Confirm done row's `proof` (loopboard#105, tests/test_actionable_needs_you.py).
+                assert ("proof" in r) == (r["ask_kind"] == "confirm")
+                r.pop("proof", None)
         # key order too: json.dumps without sort_keys
         assert json.dumps(as_before(out[url])) == json.dumps(golden[url]), url
 

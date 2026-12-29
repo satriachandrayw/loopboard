@@ -76,6 +76,10 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
     agent = agent_logins.get(login)
     agent_tag = f"agent:{agent}" if agent else None
     human_tag = f"human:{human}"
+    # A pull request nobody can merge yet is its author's to finish. With no agent known for the author, it waits on
+    # GitHub, not on the owner: he has nothing to answer (loopboard#105).
+    author = agent_tag or NOT_READY
+    state = None
     merged_at = pr.get("merged_at")
     live_at = None
     if pr.get("state") == "closed" and merged_at:
@@ -85,18 +89,18 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
     elif pr.get("state") == "closed":
         raw, cat, waiting = "closed", "canceled", None
     elif pr.get("draft"):
-        raw, cat, waiting = "draft", "in_progress", agent_tag or human_tag
+        raw, cat, waiting, state = "draft", "in_progress", author, "draft"
     else:
         raw, cat = "open", "review"
         runs = _runs(checks)
         if any(r.get("status") == "completed" and r.get("conclusion") in FAILING for r in runs):
-            waiting = agent_tag or human_tag
+            waiting, state = author, "checks_failed"
         elif any(r.get("status") != "completed" for r in runs):
-            waiting = "source:CI"
+            waiting, state = "source:CI", "checks_running"
         elif _changes_requested(reviews):
-            waiting = agent_tag or human_tag
+            waiting, state = author, "changes_requested"
         else:
-            waiting = human_tag
+            waiting, state = human_tag, "unknown"  # _mark_mergeable reads the rest
     html = pr.get("html_url") or ""
     repo = pr.get("_repo") or _repo_from_url(html)
     epic_key, task_key, title = split_key_prefix(pr.get("title") or "")
@@ -112,10 +116,86 @@ def map_pr(pr: dict, *, checks, reviews, project_key, human, agent_logins: dict[
                 blocked_reason=None, next_step=None, project_key=project_key, epic_key=epic_key,
                 task_key=task_key,
                 last_activity_at=pr["updated_at"], merged_at=merged_at, live_at=live_at,
-                claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes,
+                merge_state=state, claims=[f"kanban:{card.group(1)}"] if card else None, branch=branch, closes=closes,
                 labels=clean_labels(x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict))
                 if send_labels else None,
                 body=pr_body(pr.get("body")) if send_body else None)
+
+
+# --- MERGE STATE: can an open pull request be merged now (loopboard#105; docs/connectors.md, GitHub) ---
+# The checks and reviews above leave two things unread: a conflict, and a check that reports as a commit status
+# (Woodpecker, Jenkins). One GraphQL call per repo reads both, for its pull requests that pass everything else.
+NOT_READY = "source:github"
+MERGE_WAIT_SECONDS = 3
+MERGE_FIELDS = "mergeable commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+
+
+def _merge_query(numbers: list[int]) -> str:
+    prs = " ".join(f"p{n}: pullRequest(number: {n}) {{ {MERGE_FIELDS} }}" for n in numbers)
+    return f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {prs} }} }}"
+
+
+def _merge_state(pr: dict) -> str:
+    rollup = (pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"] or {}).get("state")  # None: it has no checks
+    if pr["mergeable"] == "CONFLICTING":
+        return "conflict"
+    if rollup in ("FAILURE", "ERROR"):
+        return "checks_failed"
+    if rollup in ("PENDING", "EXPECTED"):
+        return "checks_running"
+    return "ready" if pr["mergeable"] == "MERGEABLE" and rollup in (None, "SUCCESS") else "unknown"
+
+
+def _read_merge_states(graphql, repo: str, numbers: list[int]) -> dict[int, str]:
+    """The state of each pull request GitHub gave a whole answer for; one it did not is left out, never guessed."""
+    owner, name = repo.split("/", 1)
+    try:
+        resp = graphql(_merge_query(numbers), {"owner": owner, "name": name})
+        errors = resp.get("errors") or []
+        if any(len(e.get("path") or []) < 2 for e in errors):  # not about one pull request
+            return {}
+        bad = {e["path"][1] for e in errors}
+        found = resp["data"]["repository"]
+    except GitHubHTTPError as e:
+        if e.status in (401, 403, 429):
+            raise
+        return {}
+    except GitHubUnreachable:
+        raise
+    except (SourceError, KeyError, TypeError, AttributeError):
+        return {}
+    out = {}
+    for n in numbers:
+        try:
+            if f"p{n}" not in bad:
+                out[n] = _merge_state(found[f"p{n}"])
+        except (KeyError, TypeError, IndexError, AttributeError):
+            continue
+    return out
+
+
+def _mark_mergeable(graphql, items: list[Item], *, listings: dict[str, list[dict]],
+                    sleep: Callable[[float], None]) -> list[Item]:
+    """Each open pull request still `unknown` gets its state, and its waiter when that is not `ready`. GitHub works out a
+    conflict only when asked, so those it had no answer for are asked once more at the end."""
+    at = {i.external_id: k for k, i in enumerate(items) if i.merge_state == "unknown"}
+    left = {repo: ns for repo, prs in listings.items()
+            if (ns := [pr["number"] for pr in prs if f"{repo}#{pr['number']}" in at])}
+    for again in (False, True):
+        if again and left:
+            sleep(MERGE_WAIT_SECONDS)
+        for repo, numbers in list(left.items()):
+            for n, state in _read_merge_states(graphql, repo, numbers).items():
+                if state == "unknown":
+                    continue
+                k = at[f"{repo}#{n}"]
+                waits = items[k].waiting_on if state == "ready" else "source:CI" if state == "checks_running" \
+                    else items[k].owner or NOT_READY
+                items[k] = replace(items[k], merge_state=state, waiting_on=waits)
+            left[repo] = [n for n in numbers if items[at[f"{repo}#{n}"]].merge_state == "unknown"]
+            if not left[repo]:
+                del left[repo]
+    return items
 
 
 # --- What a merged pull request changes (GitHub issue #46; docs/connectors.md, GitHub) ---
@@ -219,8 +299,10 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
             live_branches: dict[str, list[str]], lookback_days: int, now: int,
             filing_hints: bool = False, send_labels: bool = False,
             route: routing.Route = routing.identity, scope_cache: dict | None = None,
-            send_body: bool = False, skips: Skips | None = None) -> list[Item]:
-    """`route` may move a PR to another project by its title, head branch and labels (routing rules). With
+            send_body: bool = False, skips: Skips | None = None,
+            graphql: Callable[[str, dict], Any] | None = None, sleep: Callable[[float], None] = time.sleep) -> list[Item]:
+    """`graphql` reads which open PRs can be merged (_mark_mergeable); without it those are sent as `unknown`.
+    `route` may move a PR to another project by its title, head branch and labels (routing rules). With
     `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`.
     `send_body` sends each PR's body, and also every open PR older than the window: its task is still open, and
     would otherwise never get its text. A PR that cannot be read is noted in `skips` and the others are returned;
@@ -254,6 +336,8 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
             except (SourceError, KeyError, TypeError, ValueError, AttributeError) as e:
                 _skip_pr(skips, f"{repo}#{pr['number']}", e)
     skips.require(len(items))
+    if graphql is not None:
+        items = _mark_mergeable(graphql, items, listings=listings, sleep=sleep)
     try:
         items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now,
                                skips=skips)

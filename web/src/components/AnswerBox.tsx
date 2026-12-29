@@ -76,7 +76,7 @@ export default function AnswerBox({ ask, action, controls = true, title, compact
   return (
     <ControlsHere.Provider value={controls && live}>
       {title ? (
-        <Panel title={title} tone="you" label="Your answer" className="td-q"><div className="panel-body">{body}</div></Panel>
+        <Panel title={title} tone={ask.waits_for ? undefined : 'you'} label="Your answer" className="td-q"><div className="panel-body">{body}</div></Panel>
       ) : (
         <section className="box ans" aria-label="Your answer">
           <h2 className="bh">Your answer</h2>

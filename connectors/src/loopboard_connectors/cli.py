@@ -117,7 +117,7 @@ def _scrub(msg: str, *secrets) -> str:
     return msg
 
 
-def _sync_github(rep, args, env, post, fetch_json, now) -> int:
+def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
     try:
         cfg = load_config(args.config)
         url = cfg.get("loopboard", {}).get("url")
@@ -161,13 +161,14 @@ def _sync_github(rep, args, env, post, fetch_json, now) -> int:
     scope_cache = _read_scope_cache(scope_path) if scope_path else None
     if fetch_json is None:
         fetch_json = github.default_fetch_json(gtoken)
+        graphql = graphql or github.default_graphql(gtoken)
     human = cfg.get("general", {}).get("human", "owner")
     try:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
                                send_labels=send_labels, route=route, scope_cache=scope_cache, send_body=send_body,
-                               skips=rep.skips)
+                               skips=rep.skips, graphql=graphql)
     except SourceError as e:
         _fail(rep, "github", _scrub(str(e), token, gtoken))
         return 1
@@ -983,7 +984,7 @@ def _sync(rep, args, env, post, run_cli, fetch_json, graphql, now, paperclip_get
     if args.connector == "wiki":
         return _sync_wiki(rep, args, env, post)
     if args.connector == "github":
-        return _sync_github(rep, args, env, post, fetch_json, now)
+        return _sync_github(rep, args, env, post, fetch_json, graphql, now)
     if args.connector == "github-issues":
         return _sync_github_issues(rep, args, env, post, graphql, now)
     return _sync_kanban(rep, args, env, post, run_cli)

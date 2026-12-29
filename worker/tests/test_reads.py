@@ -214,7 +214,7 @@ async def test_rule_open_pr_asks_merge(repo):
     t = await mk_task(repo, summary="pr", waiting_on="human:owner")
     await mk_item(repo, "owner/sample#7", None, "review", source="github", waiting_on="human:owner", task_id=t,
                   filing="standalone", project_id=1)
-    await repo.execute("update items set url = 'https://example.test/pr/7'")
+    await repo.execute("update items set url = 'https://example.test/pr/7', merge_state = 'ready'")
     [r] = await reads.needs_you(repo, now=NOW)
     assert pick(r, *ASK) == ("review", "Merge PR sample#7?", "Reply to your agent:", "merge sample#7", True, False)
     assert r["url"] == "https://example.test/pr/7"
@@ -371,6 +371,7 @@ async def test_merged_and_open_pr_gives_review_row_and_release_item(repo):
     await _merged_pr(repo, "owner/sample#1", t)
     await mk_item(repo, "owner/sample#2", None, "review", source="github", waiting_on="human:owner", task_id=t,
                   filing="standalone", project_id=1)
+    await repo.execute("update items set merge_state = 'ready' where merged_at is null")
     rows = await reads.needs_you(repo, now=NOW)
     assert [(r["kind"], r["ref"], r["ask_kind"]) for r in rows] == [
         ("task", "DEMO-1", "review"), ("release", "release:DEMO", "release")]

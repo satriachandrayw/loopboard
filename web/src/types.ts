@@ -77,7 +77,18 @@ export interface Ask {
   decision?: Decision | null
   // Where it is answered. On the task page only for a Paperclip issue assigned to you.
   url?: string | null
+  // A stored question that waits for these open tasks (loopboard#105): it is `later` until they are done.
+  waits_for?: WaitsFor[]
+  // A standard Confirm done only: what should be true, the agent's last words and the linked documents.
+  proof?: {
+    criteria: string[]
+    check?: string | null // the one check at the end
+    note: { text: string; at: number } | null
+    links: { kind: string; title: string | null; ref: string }[]
+  }
 }
+
+export interface WaitsFor { key: string; summary: string }
 
 export interface ReleaseItem {
   ref: string
@@ -351,6 +362,10 @@ export interface TaskView {
   // Needs you; a stored human waiter without one is not "on you". Both absent from older servers.
   in_backlog?: boolean
   waits_on_you?: boolean
+  // What the pull request it waits with needs before a merge, as a sentence, and the open tasks its question waits for
+  // (loopboard#105); each absent without one.
+  pr_need?: string
+  waits_for?: WaitsFor[]
   // An open decision for the owner linked to the open task (GitHub issue #35): the newest one and how many are open.
   // It makes the task wait on him (`waits_on_you`) whatever its stored waiter; absent without one.
   decision_ask?: DecisionAsk
@@ -615,6 +630,8 @@ export interface TaskLink {
   live_at: number | null
   // What a merged PR changes (#46): docs, tests or both have nothing to release. Absent from older servers.
   change_scope?: 'docs' | 'tests' | 'docs_tests' | 'code' | null
+  // Whether an open PR can be merged now, or what it needs first (loopboard#105). Absent when never reported.
+  merge_state?: 'ready' | 'draft' | 'conflict' | 'checks_failed' | 'checks_running' | 'changes_requested' | 'unknown'
   stalled: boolean
   format_missing?: string[]
   // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.

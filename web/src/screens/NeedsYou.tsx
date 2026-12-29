@@ -8,6 +8,7 @@ import AnswerBox, { ControlsHere, KIND_LABEL, Question } from '../components/Ans
 import AnswerControls from '../components/AnswerControls'
 import AskedIn from '../components/AskedIn'
 import MiniPrBar from '../components/MiniPrBar'
+import Proof from '../components/Proof'
 import TokenPrompt from '../components/TokenPrompt'
 import { useAnswerOn } from '../answerFlag'
 import { CARD, placeWords, plainQuestion } from '../cardAnswer'
@@ -147,6 +148,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const plain = plainQuestion(r.decision)
   const source = r.decision?.answer_at?.gateway ? r.decision.answer_at.source : undefined
   const back = r.decision?.card_form?.not_sent ?? r.decision?.not_sent
+  const confirmBtn = <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
   const rest = { ...ask, question: null, missing_question: false }
   return (
     <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
@@ -155,16 +157,23 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
         <div className="nr-main">
           <p className="nr-by">{by.filter(Boolean).join(' · ')}</p>
           <Question ask={{ ...ask, question: release ? `${n} merged, waiting for the release` : ask.question }} how={confirmRow} />
+          {r.waits_for && (
+            <p className="nr-after">{'Waits for '}{r.waits_for.map((w, i) => (
+              <span key={w.key}>{i > 0 && ', '}<a href={taskHref(w.key)}>{w.key}</a>{` ${w.summary}`}</span>
+            ))}</p>
+          )}
           {back && !open && <p className="nr-back">{source ? CARD.rowBackAt(placeWords(source).short(back.reason)) : CARD.rowBack(back.reason)}</p>}
         </div>
         {confirmRow
-          ? <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
+          ? !r.proof && confirmBtn
           : (
-            <button type="button" className="nr-btn" aria-expanded={open} aria-controls={panelId} onClick={toggle}>
+            <button type="button" className={`nr-btn${r.ask_kind === 'later' ? ' quiet' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={toggle}>
               {open ? 'Close' : release ? 'Review' : 'Answer'}
             </button>
           )}
       </div>
+      {/* The button comes after what he judges by, so the text has the whole width. */}
+      {confirmRow && r.proof && <div className="nr-proof"><Proof proof={r.proof} />{confirmBtn}</div>}
       {confirmRow && tell && !noAgent && href && <a className="more confirm-tell" href={href}>{NUDGE.confirmRow} ›</a>}
       {!confirmRow && (
         <div id={panelId} className="nr-panel" hidden={!open}>
@@ -388,7 +397,8 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
               {g === 'later' ? (
                 <>
                   <button type="button" className="collapsed" aria-expanded={laterOpen} onClick={() => setLaterOpen(!laterOpen)}>
-                    {`${laterOpen ? '▾' : '▸'} ${wide ? `${group.length} not due yet` : group.map((r) => `${r.ref} ${r.title}`).join(' · ')}`}
+                    {`${laterOpen ? '▾' : '▸'} ${wide ? `${group.length} ${group.some((r) => r.waits_for) ? 'waiting for a date or for other work' : 'not due yet'}`
+                      : group.map((r) => `${r.ref} ${r.title}${r.waits_for ? `, after ${r.waits_for.map((w) => w.key).join(', ')}` : ''}`).join(' · ')}`}
                   </button>
                   {laterOpen && <ul className="rows">{group.map(row)}</ul>}
                 </>

@@ -14,7 +14,8 @@ from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
 from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
-                     moved_at, not_taken, open_items, untouched, untriaged, worked_by)
+                     moved_at, not_taken, open_items, untouched, untriaged, worked_by, change_need,
+                     merge_need, merge_unread, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
@@ -57,7 +58,10 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              # when he last answered a question card of the task here (loopboard#73); far ahead while it is on its way
              "(select max(case d.status when 'answered' then 9000000000000 else d.status_at end) from decisions d "
              "where d.task_id = t.id and d.card is not null and d.answered_via = 'loopboard' "
-             "and d.status in ('answered', 'done')) as card_answered_at "
+             "and d.status in ('answered', 'done')) as card_answered_at, "
+             # the tasks that block this one, by key (loopboard#105): its question waits for the open ones (_hold)
+             "(select json_group_array(b.key) from relations r join tasks b on b.id = r.from_id where r.kind = 'blocks' "
+             "and r.from_type = 'task' and r.to_type = 'task' and r.to_id = t.id) as blocker_keys "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
@@ -145,7 +149,7 @@ NAMED_AT_SQL = (
 UNREAD = ("body", "done_means", "issue_ref", "catch_all")
 LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing", "title", "url", "status_category", "raw_status", "owner", "waiting_on",
                 "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
-                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "record_kind")
+                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind")
 HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
 # Whether the source of a gateway record ever sent a sign of life (kinds.for_screen).
 LIFE_SQL = "case when i.record_kind is not null then i.source in (select source from items where beat_at is not null) end as life"
@@ -177,7 +181,7 @@ async def thresholds(repo) -> dict:
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
                      with_epic=False, with_docs=False, with_notes=False, with_line_at=False,
-                     with_pending=False) -> list[dict]:
+                     with_pending=False, with_holds=True) -> list[dict]:
     """Tasks with their linked items and derived state: one tasks select and one items select
     (per 99 epic ids or keys), never one query per task. Each row also has `parked`: its epic's
     derived board column is backlog (one epics select per 99 epic ids). The filters combine: `project_id`
@@ -187,7 +191,8 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     that have a repo (_attach_docs). `with_notes` (the epic page and the tasks board, issue #37) adds each task's
     note in flight as a column of the same tasks select (NOTE_SQL), so no read costs one more call; `with_line_at`
     (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL). `with_notes`
-    also adds the review action in flight (PENDING_SQL, loopboard#57); `with_pending` (Needs you) adds only that."""
+    also adds the review action in flight (PENDING_SQL, loopboard#57); `with_pending` (Needs you) adds only that. A question
+    that waits for another task (loopboard#105) costs two more selects, and only when there is one (_hold)."""
     cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes or with_pending), (LINE_AT_SQL, with_line_at))
             if on]
     tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
@@ -215,9 +220,13 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     # Nobody has taken it (loopboard#64): every read sees no waiter. The stored one, the triage default, stays, so a
     # nudge (runner_queue, which reads the table) still knows which agent would open the card.
     tasks = [{**t, "waiting_on": None, "not_started": True} if not_taken(t, by_task.get(t["id"], [])) else t for t in tasks]
-    # While a worker runs, its bot has the next step, whatever agent the task was filed with (loopboard#103). Only shown:
-    # the stored waiter is back when the worker ends, and a note goes by the task's records, never by this name.
-    tasks = [{**t, "waiting_on": w} if (w := worked_by(t, by_task.get(t["id"], []))) else t for t in tasks]
+    # While a worker runs, its bot has the next step, whatever agent the task was filed with (loopboard#103); a task that
+    # only has a pull request nobody can merge yet waits with it, not on the owner (loopboard#105). Only shown: the stored
+    # waiter is back when that ends, and a note goes by the task's records, never by this name.
+    tasks = [{**t, "waiting_on": w} if (w := worked_by(t, by_task.get(t["id"], [])) or waits_with_change(t, by_task.get(t["id"], [])))
+             else t for t in tasks]
+    if with_holds:
+        tasks = await _hold(repo, tasks)
     rows = [{"task": t, "items": by_task.get(t["id"], []),
              "derived": derive_task(t, by_task.get(t["id"], []), t.get("merged_into_key"))} for t in tasks]
     parked_epics = await _parked_epics(repo, rows, partial=keys is not None) if with_parked else set()
@@ -264,6 +273,19 @@ def row_evidence(row, since):
     """The row's evidence.Evidence (None for a decision, done or canceled task); needs a with_docs row."""
     return ev.task_evidence(row["task"], row["items"], row["derived"], parked=row["parked"], docs=row["docs"],
                             epic_docs=row["epic_docs"], has_repo=row["has_repo"], since=since)
+
+
+async def _hold(repo, tasks: list[dict]) -> list[dict]:
+    """The tasks, each with a question that waits for another open task carrying those as `held_by` (`[{key, summary}]`). One
+    that is done or canceled holds nothing, so a question is never lost behind work that will not finish."""
+    asked = {t["id"]: json.loads(t["blocker_keys"]) for t in tasks if t.get("question") and t.get("blocker_keys")}
+    keys = {k for ks in asked.values() for k in ks}
+    if not keys:
+        return tasks
+    live = {r["task"]["key"]: r["task"]["summary"] for r in await load_tasks(repo, keys=keys, with_parked=False, with_holds=False)
+            if r["derived"].status in OPEN_TASK}
+    return [{**t, "held_by": held} if (held := [{"key": k, "summary": live[k]} for k in asked.get(t["id"], []) if k in live])
+            else t for t in tasks]
 
 
 async def _parked_epics(repo, rows, *, partial) -> set:
@@ -554,6 +576,8 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         **_wait(items, now),
         **_note(task, derived),
         **card_facts(items),
+        **({"pr_need": need} if (need := change_need(task, items)) else {}),
+        **({"waits_for": task["held_by"]} if task.get("held_by") else {}),
     }, decisions_open)
 
 
@@ -942,7 +966,8 @@ def _sync_change(r: dict, items: dict) -> bool:
     if r["kind"] == "task.updated" and r["subject_type"] == "task":
         return keys == {"waiting_on"} or _source_task_text(p) or _filing_clean_up(r, p)
     if r["kind"] == "item.updated" and r["subject_type"] == "item":
-        if keys == {"last_activity_at"}:  # an item's activity time moved, nothing else (issue #29)
+        # An item's activity time moved, or whether its pull request can be merged, nothing else (issue #29, loopboard#105).
+        if keys <= {"last_activity_at", "merge_state"}:
             return True
         if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
             return True
@@ -1092,11 +1117,14 @@ def _computed(task, items, flags):
             return _ask("decide", *card_words(card), url=card.get("url"))
     human = _human(task.get("waiting_on"))
     if human:
-        prs = [i for i in links if kinds.is_(i, "change") and link_state(i) == "open"]
+        # Only one he can act on: the others say what they need on the task (loopboard#105).
+        prs = [i for i in links if kinds.is_(i, "change") and link_state(i) == "open" and merge_need(i) is None]
         prs.sort(key=lambda i: not _human(i.get("waiting_on")))
         if prs:
             name = _pr_name(prs[0]["external_id"])
-            return _ask("review", f"Merge PR {name}?", REPLY, f"merge {name}", url=prs[0].get("url"))
+            said = (f"Look at PR {name}: the board could not read whether it can be merged."
+                    if merge_unread(prs[0]) else f"Merge PR {name}?")
+            return _ask("review", said, REPLY, f"merge {name}", url=prs[0].get("url"))
         card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "review"), None)
         if card:
             return _ask("review", *card_words(card), url=card.get("url"))
@@ -1126,7 +1154,8 @@ def resolve_ask(task: dict, items: list[dict], flags: list[str], now: int):
     """The task's own ask (rules 1-3, 5-8), or None when it gets no row of its own. Merged-not-live
     links are left out: they always fold into the project's Release row (rule 4). The "no question
     recorded" fallback is dropped when merged-not-live links are the task's only open work, since
-    the Release row covers it. `not_before` in the future only moves the own row to Later."""
+    the Release row covers it. `not_before` in the future only moves the own row to Later; so does an open task the
+    stored question waits for, named as `waits_for` (loopboard#105)."""
     rest = [i for i in items if not _merged(i)]
     a = _computed(task, rest, [f for f in flags if f != "merged_not_live"])
     if a is not None and a["missing_question"] and _merged_links(items):
@@ -1135,6 +1164,8 @@ def resolve_ask(task: dict, items: list[dict], flags: list[str], now: int):
     nb = task.get("not_before")
     if a is not None and nb is not None and nb > now:
         a = {**a, "ask_kind": "later"}
+    if a is not None and task.get("held_by") and task.get("question"):
+        a = {**a, "ask_kind": "later", "waits_for": task["held_by"]}
     return a
 
 
@@ -1148,7 +1179,7 @@ def waits_on_you(task: dict, items: list[dict], derived, now: int) -> bool:
     if derived.status not in OPEN_TASK or not _task_reasons(task, derived):
         return False
     a = resolve_ask(task, items, derived.flags, now)
-    if a is None or a["missing_question"]:
+    if a is None or a["missing_question"] or a.get("waits_for"):
         return False
     return a["reply_code"] != task.get("reply_code") or task.get("reply_status") in (None, "open")
 
@@ -1261,6 +1292,40 @@ async def _attach_decisions(repo, rows, known: dict[str, dict]) -> None:
         r["decision"] = views.get(r.get("reply_code"))
 
 
+PLAN_ROLES = ("design", "plan")  # what was going to be done, so no proof that it was
+NOTE_MAX = 280
+
+
+async def _attach_proof(repo, asks: list[tuple[dict, dict]]) -> None:
+    """Give each standard Confirm done ask (with its task) what he needs to judge it, as `proof` (loopboard#105):
+    `criteria`, what should be true now; `note` `{text, at}`, what its agent last wrote about the task, or null; `links`
+    `[{kind, title, ref}]`, the documents linked to it except its design and plan, `[]` when no proof is linked. Two
+    reads, only when the list has such an ask."""
+    of = {t["id"]: (a, t) for a, t in asks if a["auto"] and a["ask_kind"] == "confirm"}
+    if not of:
+        return
+    ids = (json.dumps(sorted(of)),)
+    notes = {r["task_id"]: r for r in await repo.query(
+        "select task_id, reply, acted_at from runner_messages where task_id in (select value from json_each(?)) "
+        "and coalesce(reply, '') != '' order by acted_at, id", ids)}
+    links: dict[int, list[dict]] = {}
+    for r in await repo.query("select subject_id, kind, title, ref, role from doc_links where subject_type = 'task' "
+                              "and subject_id in (select value from json_each(?)) order by id", ids):
+        if r["role"] not in PLAN_ROLES:
+            links.setdefault(r["subject_id"], []).append({k: r[k] for k in ("kind", "title", "ref")})
+    for i, (a, t) in of.items():
+        n = notes.get(i)
+        # A card's brief may follow the outcomes as a fenced block: no outcome.
+        said = (t["done_when"] or "").split("```")[0]
+        a["proof"] = redact({"criteria": acceptance_criteria(said), "check": end_check(said), "note": n and {"text": _clip(n["reply"], NOTE_MAX), "at": n["acted_at"]},
+                             "links": links.get(i, [])})
+
+
+def _clip(text: str, most: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def _attach_cards(rows, tasks: dict[str, dict], now: int) -> None:
     """Set each task row's `card`: the task its strip names (design F), with its pull requests, its links and its
     agent. That is the card its decision is linked to while that task is open and in the list's project, else the
@@ -1356,6 +1421,7 @@ async def needs_you(repo, *, now, project_key=None, sort: str = "asc") -> list[d
     human wait."""
     rows, known, tasks = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
     await _attach_decisions(repo, rows, known)
+    await _attach_proof(repo, [(r, tasks[r["ref"]]["task"]) for r in rows if r["kind"] == "task"])
     _attach_cards(rows, tasks, now)
     return rows
 
@@ -1367,6 +1433,7 @@ async def needs_you_page(repo, *, now, project_key=None, limit: int, offset: int
     rows, known, tasks = await _needs_you_rows(repo, now=now, project_key=project_key, sort=sort)
     page = rows[offset:offset + limit]
     await _attach_decisions(repo, page, known)
+    await _attach_proof(repo, [(r, tasks[r["ref"]]["task"]) for r in page if r["kind"] == "task"])
     _attach_cards(page, tasks, now)
     return {"rows": page, "total": len(rows), "to_answer": sum(1 for r in rows if r["ask_kind"] != "later")}
 
@@ -1466,6 +1533,8 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
         "stalled": item_stalled(i, now, th, parked), "format_missing": fmt}
     if i.get("change_scope"):  # only when known (#46), so a link without one reads as before
         entry["change_scope"] = i["change_scope"]
+    if i.get("merge_state") and _open_pr(i, cat):
+        entry["merge_state"] = i["merge_state"]
     return entry
 
 
@@ -1665,6 +1734,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     if out["ask"] and out["ask"].get("reply_code"):
         # The ask's own decision view (its context above the answer controls), as Needs you rows carry it.
         await _attach_decisions(repo, [out["ask"]], await _decision_states(repo, [out["ask"]["reply_code"]]))
+    if out["ask"]:
+        await _attach_proof(repo, [(out["ask"], t)])
     out["links"] = [_link_entry(i, now, th, row["parked"], fsince) for i in row["items"]]
     events = await repo.query(
         "select * from events where (subject_type='task' and subject_id=?) "

@@ -24,10 +24,10 @@ The Needs you list shows only a reason ("waiting on you", "review · you", "merg
 1. **Answer kinds:** Decide, Review, Release, Confirm, Later. The list groups rows by kind in that order (Later collapsed), oldest first inside each group.
 2. **Where the human answers:** outside Loopboard (chat reply code shown with a Copy button), except Confirm done, which stays a Loopboard button.
 3. **Synced rows get a standard question** computed at read time, so PR and card rows never show without one:
-   - an agent says done, no link proves it → Confirm: "The agent says this is done. Is it?" (Confirm done button);
+   - an agent says done, no link proves it → Confirm: "The agent says this is done. Is it?" (Confirm done button), with what should be true, what the agent said and the linked proof, or that none is linked (GitHub issue #105);
    - merged into a non-live branch → folded into the project's Release row: "Release <project> to its live branch?", reply `release <project>`;
    - a linked card blocked for input → Decide: "What should card <id> do next?", reply `<id>: <answer>`;
-   - a linked open PR waiting on the human → Review: "Merge PR <repo>#<n>?", reply `merge <repo>#<n>`;
+   - a linked open PR waiting on the human → Review: "Merge PR <repo>#<n>?", reply `merge <repo>#<n>`. Only one that can be merged now; any other says on its task what it needs (GitHub issue #105);
    - a linked card in review waiting on the human → Review: "Approve card <id>?", reply `push <id>`;
    - anything else waiting on the human with no stored question → Decide, flagged "no question recorded", reply `<KEY>?`.
    A question stored on the task always wins over the computed one.

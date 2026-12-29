@@ -36,6 +36,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | `merged_at` | `record.change.merged_at` |
 | `live_at` | `record.change.live_at` |
 | `change_scope` | `record.change.scope` |
+| `merge_state` | none yet. A pull request from the gateway reads as one whose state could not be read, unless it is a draft or waits on an agent or on CI |
 | `question` | `record.question.text` |
 | `answer_how` | `record.question.how_to_answer` |
 | `reply_code` | `record.question.code` |

@@ -294,6 +294,7 @@ async def world(repo):
 
 async def test_status_read_groups_a_project(repo):
     await world(repo)
+    await repo.execute("update items set merge_state = 'ready' where merged_at is null")
     out = await reads.project_status(repo, project_key="DEMO", now=NOW)
     assert out["project"] == {"key": "DEMO", "name": "Demo app"}
     assert out["forget_days"] == 7
@@ -329,6 +330,7 @@ async def test_mirror_tasks_and_canceled_epics_left_out(repo):
     assert not any("dropped" in t["summary"].lower() for g in out["forgotten"] for t in g["tasks"])
     assert not any("Parked" in t["summary"] for g in out["forgotten"] for t in g["tasks"])
     # A task with a question that is not a decision's mirror still waits on you.
+    await repo.execute("update items set merge_state = 'ready' where merged_at is null")
     t = await mk_task(repo, project_id=1, summary="Own question", waiting_on="human:owner")
     await ask(repo, t, question="Ship on Friday?", answer_how="Reply:", reply_code="D-50")
     out = await reads.project_status(repo, project_key="DEMO", now=NOW)

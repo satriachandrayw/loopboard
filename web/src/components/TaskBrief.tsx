@@ -53,7 +53,8 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)
   // A scheduled wait (#7): the source pill reads Waiting, and the text says when the next check is.
-  const waitText = next.who === 'source' && t.wait ? waitNext(t.wait, nowText, now) : null
+  const waitText = next.who === 'source' && t.wait ? waitNext(t.wait, nowText, now)
+    : next.who === 'source' && (t.waits_for?.length || t.pr_need) ? next.text : null
   const last = lastOf(t.last, t.created_at, prRepos(links), agentName(marker), now)
   const note = markerNote(marker, now)
   return (

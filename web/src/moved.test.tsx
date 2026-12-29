@@ -74,8 +74,8 @@ const cant = (name: string, what = 'Nudge') => ['Actions on this task', `Not ava
 const ASK = 'Nudge, Ask to validate'
 const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
   // The question keeps its place and its answer; the buttons wait. The heading is an ask's, as the panel can't answer it.
-  github: [['DEMO-1', ['Waiting on you · Merge PR app#7?', 'Merge, Send back and Close go to Hermes. Loopboard never merges.'],
-    ['Waiting on you · merge app#7', 'Merge PR app#7?', ...cant('GitHub', 'Merge, Send back, Close, Nudge, Ask to validate'), 'Open in GitHub ↗']]],
+  github: [['DEMO-1', ['Waiting on you · Look at PR app#7: the board could not read whether it can be merged.', 'Merge, Send back and Close go to Hermes. Loopboard never merges.'],
+    ['Waiting on you · merge app#7', 'Look at PR app#7: the board could not read whether it can be merged.', ...cant('GitHub', 'Merge, Send back, Close, Nudge, Ask to validate'), 'Open in GitHub ↗']]],
   'hermes-asks': [['DEMO-1', ['Send to Hermes', 'Ask to validate', 'Goes to Hermes. Shows Delivered, then Acted.'],
     ['Actions on this task', 'Confirm done', cant('Hermes', ASK)[1]]]],
   kanban: [['DEMO-1', ['Send to Maker', 'Goes to Hermes. Shows Delivered, then Acted.'], cant('Kanban', ASK)]],
