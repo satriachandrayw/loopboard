@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import empty_tasks, kinds
+from . import empty_tasks, kinds, merged_questions
 from .model import (AUTO_DONE_WHEN, EPIC_KEY, MERGE_DEPTH, DocLinksPut, EpicIn, EpicPatch, FilingIn, RelationIn,
                     TaskIn, TaskPatch, ValidationError)
 from .derive import derive_task
@@ -657,7 +657,7 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
         raise ValidationError("tasks can only be merged within one project")
     if "canceled" in (a["status"], b["status"]):
         raise ValidationError("cannot merge from or into a canceled task")
-    await repo.batch(merge_stmts(a, b, actor=actor, via="api", now=now))
+    await repo.batch(merge_stmts(a, b, actor=actor, via="api", now=now) + await merged_questions.carry(repo, a, b, actor=actor, via="api", now=now))
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, into)
 
@@ -690,6 +690,9 @@ async def unmerge_tasks(repo, a, into_id, *, items, status, actor, now) -> None:
     """Undo a merge the filing reader made: `a` is open again with the records it had, those that are still where the merge
     put them."""
     b = await _one(repo, "select * from tasks where id = ?", (into_id,), "task not found")
+    from .ask_tasks import task_stmts  # it needs moves, which needs this file
+
+    questions = await merged_questions.bring_back(repo, a, b, actor=actor, now=now)
     refs = [r for r in json.loads(b["refs"] or "[]") if r != a["key"]]
     filing = "epic" if a["epic_id"] else "standalone"
     here = "task_id = ? and id in (select value from json_each(?))"
@@ -703,6 +706,9 @@ async def unmerge_tasks(repo, a, into_id, *, items, status, actor, now) -> None:
         ("update tasks set refs = ?, updated_at = ? where id = ?", (json.dumps(refs), now, into_id)),
         _ev(now, actor, "task", a["id"], "task.status_changed", {"from": "canceled", "to": status, "reason": f"Not the same work as {b['key']}"}),
         _ev(now, actor, "task", into_id, "task.updated", {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}}),
+        *questions,
+        # Its question may have been answered meanwhile: then it closes, as it would have.
+        *(task_stmts(a["reply_code"], actor=actor, via="api", now=now) if a["reply_code"] else ()),
         *_edited_epic(a["epic_id"], now), *_edited_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
     ])
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)

@@ -18,6 +18,7 @@ from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, 
                      merge_need, merge_unread, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
+from .merged_questions import ORPHAN
 from .waits import link_waits, task_wait
 from .model import AUTO_DONE_WHEN, DONE_HIDE_SECONDS, OPEN_CATEGORIES, REVIEW_WARN_AT
 from .next_step import epic_next
@@ -49,12 +50,14 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              "where tl.task_id = t.id) as label_names, "
              # the oldest question card pending on the task's issue (loopboard#5) and how many are; null without one
              "(select json_object('reply_code', d.reply_code, 'question', d.question, 'answer_how', d.answer_how, "
-             "'url', json_extract(d.card, '$.url'), 'source', d.source, 'open', count(*) over ()) from decisions d where d.task_id = t.id "
-             "and d.status = 'open' and d.card is not null order by d.created_at, d.id limit 1) as card_ask, "
+             "'url', json_extract(d.card, '$.url'), 'source', d.source, 'open', count(*) over (), 'own', d.card is null) "
+             # a card, or an ask whose own task was merged away (loopboard#106), which goes first: it has no other row
+             f"from decisions d where d.task_id = t.id and d.status = 'open' and (d.card is not null or {ORPHAN}) "
+             "order by d.card is not null, d.created_at, d.id limit 1) as card_ask, "
              # an open question to the owner about the task from anywhere else (a D-code): it has its own row, so the
              # issue's card and its assignment get none
              "exists (select 1 from decisions d where d.task_id = t.id and d.status = 'open' and d.card is null "
-             "and d.reply_code != coalesce(t.reply_code, '')) as asked_elsewhere, "
+             f"and d.reply_code != coalesce(t.reply_code, '') and not {ORPHAN}) as asked_elsewhere, "
              # when he last answered a question card of the task here (loopboard#73); far ahead while it is on its way
              "(select max(case d.status when 'answered' then 9000000000000 else d.status_at end) from decisions d "
              "where d.task_id = t.id and d.card is not null and d.answered_via = 'loopboard' "
@@ -1100,7 +1103,8 @@ def _computed(task, items, flags):
     """Rules 2-3, 5-8 for one task over its links other than merged-not-live ones (those always fold
     into the Release row): a stored question, else the standard question; None when nothing here
     waits on the human."""
-    if task.get("question"):
+    settled = task.get("reply_status") not in (None, "open") and card_ask(task) is not None  # answered, and another is open
+    if task.get("question") and not settled:
         return _ask(task.get("ask_kind") or "decide", task["question"], task.get("answer_how"),
                     task.get("reply_code"), auto=False)
     if "awaiting_confirmation" in flags:

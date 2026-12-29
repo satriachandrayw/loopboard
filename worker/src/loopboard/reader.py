@@ -12,11 +12,11 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from . import autofile, issue_links, kinds, moves, task_fill, writes
+from . import autofile, issue_links, kinds, merged_questions, moves, task_fill, writes
 from .autofile import ACTOR, EVENT, VIA, Auto, _auto_stmts
 from .autofile_match import GATE_SECONDS, Idf, Match, effective, words
 from .empty_tasks import BOARD
-from .model import AUTO_DONE_WHEN, OPEN_CATEGORIES
+from .model import AUTO_DONE_WHEN, OPEN_CATEGORIES, ValidationError
 from .recompute import chunks, recompute_epics
 from .redact import redact
 from .source_text import same_words
@@ -447,6 +447,7 @@ async def _merge(repo, b, r, p, reasons, now) -> tuple[list, set]:
     detail = {"items": [i["id"] for i in await repo.query("select id from items where task_id = ? order by id", (a["id"],))],
               "status": a["status"], "refs": json.loads(c["refs"] or "[]")}
     stmts = writes.merge_stmts(a, c, actor=ACTOR, via=VIA, now=now, extra={"auto": True, "score": p.sure / 100, "reasons": reasons})
+    stmts += await merged_questions.carry(repo, a, c, actor=ACTOR, via=VIA, now=now)
     stmts += [
         ("delete from filing_suggestions where subject_type = 'task' and subject_id = ? and state = 'open'", (r.id,)),
         _record_stmt(r, p, c["id"], state="auto", rank=1, reasons=reasons, now=now, detail=detail),
@@ -500,8 +501,14 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
             reasons = _reasons(p, a.why)
             # Undone, dismissed or moved by a person: from then on it only suggests.
             sure = p.files(mode) and not blocked and not (r.type == "task" and p.type == "project")
+            filed = None
             if sure and not (r.project_id is None and p.type == "epic") and not (r.change and p.type == "epic"):
-                more, near = await _file(repo, b, r, p, reasons, notes, now)
+                try:
+                    filed = await _file(repo, b, r, p, reasons, notes, now)
+                except ValidationError:  # a merge that would hide a question, say: it stays a suggestion
+                    pass
+            if filed is not None:
+                more, near = filed
                 stmts += more
                 epics |= near
                 mine.append(("filed", p))

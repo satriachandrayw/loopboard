@@ -255,9 +255,10 @@ def card_ask(task: dict) -> dict | None:
     answer_how, url, open}; None without one, or while a question about the same task is open elsewhere (one row, not
     two: the task page still shows both)."""
     raw = task.get("card_ask")
-    if not raw or task.get("asked_elsewhere"):
+    c = json.loads(raw) if isinstance(raw, str) else raw
+    if not c or task.get("asked_elsewhere") and not c.get("own"):
         return None
-    return json.loads(raw) if isinstance(raw, str) else raw
+    return c
 
 
 def card_answer_out(task: dict, item: dict) -> bool:

@@ -1448,6 +1448,13 @@ linking to the survivor. Returns the survivor. 200, 404 unknown task, 422 across
 itself, from or into a canceled task, or when the survivor's refs would exceed 10 (`merged refs
 would exceed 10; trim the survivor's refs first`).
 
+The open questions come along (GitHub issue #106): each open decision linked to the task is linked to the survivor, and so
+is the decision behind the task's own question. A question written on the task by hand moves with its waiter and with the
+tasks it waits for. Where a question was asked never changes, so its answer goes where it always did. The undo of a "same
+work" filing brings them back. 422 when both tasks ask an open question of their own (`answer one of them first`) or when the
+survivor is closed: one question would hide the other. The filing reader then only suggests the merge. The 15-minute cron
+links an open question it finds on a merged-away task to the survivor.
+
 ### POST /api/items/{item_id}/link
 
 Body: `{"task_key": "<KEY>"}`. Links the item to the task; the item takes the task's project and
