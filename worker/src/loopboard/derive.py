@@ -126,6 +126,17 @@ def not_taken(task: dict, items: list[dict]) -> bool:
             and task.get("waiting_on") in {None, *(i.get("waiting_on") for i in links)})
 
 
+def worked_by(task: dict, items: list[dict]) -> str | None:
+    """Who an open task waits on while a run works on it: the run's own agent, when the stored waiter is another agent.
+    A task made from a request keeps the agent that would have opened its card as its waiter, though the bot whose worker
+    runs has the work now (loopboard#103). A task that waits on a person or a source goes on waiting on it. None: as stored."""
+    if task.get("status") == "canceled" or not (task.get("waiting_on") or "").startswith("agent:"):
+        return None
+    runs = [i for i in live_links(items) if kinds.is_(i, "run") and i["status_category"] == "in_progress"
+            and (i.get("waiting_on") or "").startswith("agent:")]
+    return max(runs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))["waiting_on"] if runs else None
+
+
 def link_at(i: dict) -> int:
     """When a link last moved: its own activity, or that of work that names it in its title (an open issue's `named_at`,
     reads.NAMED_AT_SQL, loopboard#68)."""

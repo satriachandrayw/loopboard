@@ -56,6 +56,7 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `ingest.py:314`, `:597`-`:613`, `:659`; `issue_links.py:9`, `:20` | an item shares the task of the one issue it was made for | `one_request` |
 | `ingest.py:725`-`:746`; `reads.py:1548`, `:1550`; `writes.py:383` | a pull request's task takes the text of its issue | kinds `change`, `request` |
 | `task_fill.py` (new) | a task made from silent work takes the text of its issue | kinds `change`, `request`; the issue the item links |
+| `derive.py`, `worked_by` (new); `reads.py`, `_sync_change` | who a task waits on while a worker runs; a worker's owner is its item's | kind `run` |
 | `epic_evidence.py` (new) | a task takes the epic of the request it was made for, closes or is part of | kinds `change`, `request` |
 | `ingest.py:768`-`:821` | a question finds its task by the chat or session it was asked in | `one_request`, `kinds.CHAT`, `kinds.RUN` |
 | `ingest.py:862`-`:881` | an answer found on an item closes the question | `one_request`, `kinds.ANSWERS` |

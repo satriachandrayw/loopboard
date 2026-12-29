@@ -14,7 +14,7 @@ from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
 from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
-                     moved_at, not_taken, open_items, untouched, untriaged)
+                     moved_at, not_taken, open_items, untouched, untriaged, worked_by)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .waits import link_waits, task_wait
@@ -215,6 +215,9 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     # Nobody has taken it (loopboard#64): every read sees no waiter. The stored one, the triage default, stays, so a
     # nudge (runner_queue, which reads the table) still knows which agent would open the card.
     tasks = [{**t, "waiting_on": None, "not_started": True} if not_taken(t, by_task.get(t["id"], [])) else t for t in tasks]
+    # While a worker runs, its bot has the next step, whatever agent the task was filed with (loopboard#103). Only shown:
+    # the stored waiter is back when the worker ends, and a note goes by the task's records, never by this name.
+    tasks = [{**t, "waiting_on": w} if (w := worked_by(t, by_task.get(t["id"], []))) else t for t in tasks]
     rows = [{"task": t, "items": by_task.get(t["id"], []),
              "derived": derive_task(t, by_task.get(t["id"], []), t.get("merged_into_key"))} for t in tasks]
     parked_epics = await _parked_epics(repo, rows, partial=keys is not None) if with_parked else set()
@@ -883,6 +886,8 @@ DCODE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
 # waiter, block reason, next step, title, activity time or text. The task page folds these by default.
 SYNC_ITEM_KEYS = frozenset(("status_category", "raw_status", "waiting_on", "blocked_reason", "next_step", "title",
                             "last_activity_at", "text_changed", "record"))
+# A run has no owner of its own: it is the one of the work it belongs to, whose own change of owner shows (loopboard#103).
+SYNC_RUN_KEYS = SYNC_ITEM_KEYS | {"owner"}
 # A text change at the source (issue #24): an item of any source whose only changes are its text and activity time,
 # and the task text that follows it (`from_source`, or the one-off script that put the source's text back).
 SOURCE_TEXT_ITEM_KEYS = frozenset(("text_changed", "last_activity_at"))
@@ -928,7 +933,7 @@ def _filing_clean_up(r: dict, p: dict) -> bool:
 def _sync_change(r: dict, items: dict) -> bool:
     """A `task.updated` that changes only `waiting_on`, only takes the source's text or is filing clean-up (the
     work-type pass, or no value changed); an `item.updated` of an item whose source shows its agents working and whose every change is in
-    SYNC_ITEM_KEYS, or one of any item whose only change is its text at the source. Every other row shows, including
+    SYNC_ITEM_KEYS (for a run, its owner too), or one of any item whose only change is its text at the source. Every other row shows, including
     any other change of a pull request or an issue, a person's edit of the task's text and a change type a person sets."""
     if r["type"] != "event" or not isinstance(r.get("payload"), dict) or not r["payload"]:
         return False
@@ -941,7 +946,8 @@ def _sync_change(r: dict, items: dict) -> bool:
             return True
         if p.get("text_changed") is True and keys <= SOURCE_TEXT_ITEM_KEYS:
             return True
-        return r["subject_id"] in items and kinds.seen_working(items[r["subject_id"]]) and keys <= SYNC_ITEM_KEYS
+        it = items.get(r["subject_id"])
+        return it is not None and kinds.seen_working(it) and keys <= (SYNC_RUN_KEYS if kinds.is_(it, "run") else SYNC_ITEM_KEYS)
     return False
 
 

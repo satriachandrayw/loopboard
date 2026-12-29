@@ -38,7 +38,8 @@ from .contract import BEAT_NOTE_MAX, PROGRESS_MAX, Item, SourceError, cut, earli
 from .plainline import MAX as PLAIN_MAX, plain_line
 from .runs import Skips
 
-# Orca status -> (status_category, who it waits on)
+# Orca status -> (status_category, who it waits on). An item and its workers are always the bot's (`agent:<prefix>`): the
+# program a worker runs in (the dispatch's `agent`) is no one the owner can talk to, so it is never sent (loopboard#103).
 STATUS = {
     "planned": ("todo", "bot"),
     "in_progress": ("in_progress", "worker"),
@@ -204,13 +205,10 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
     category, waits = STATUS[status]
     running = [d for d in _dispatches(raw) if d.get("state") == "working"]
     next_step = None
-    if waits == "bot":
+    if waits in ("bot", "worker"):
         waiting = f"agent:{prefix}"
-    elif waits == "worker":
-        agent = slug(running[0].get("agent") or "") if running else ""
-        waiting = f"agent:{agent or prefix}"
-        if running:
-            next_step = f"Worker {running[0].get('agent') or prefix} running: {running[0].get('title') or ''}".strip()
+        if waits == "worker" and running:
+            next_step = f"Worker running: {running[0].get('title') or ''}".strip()
     elif waits == "source":
         waiting = "source:orca"
         next_step = (raw.get("wait") or {}).get("text")
@@ -309,13 +307,12 @@ def item_wait(raw: dict, automations: dict, now: int) -> dict:
 
 
 def report_line(d: dict, *, prefix: str) -> dict | None:
-    """A settled worker's report subject as one plain line (the body is never read)."""
+    """A settled worker's report subject as one plain line of its bot (the body is never read)."""
     report = d.get("report") if isinstance(d.get("report"), dict) else {}
     at = d.get("settledAt") or d.get("startedAt")
     if not at or not isinstance(report.get("subject"), str):
         return None
-    return progress_line(f"report:{d['ref']}", _iso(at), slug(d.get("agent") or "") or prefix, "report",
-                         plain_line(report["subject"]))
+    return progress_line(f"report:{d['ref']}", _iso(at), prefix, "report", plain_line(report["subject"]))
 
 
 # `worker-show`'s `lastActivity`: `just now`, `<n>m ago`, `<n>h ago`, `<n>d ago` (the Orca CLI's relative time).
@@ -358,7 +355,7 @@ def map_worker(d: dict, *, item: dict, prefix: str, project: str | None, progres
                beat: int | None = None, idle: bool = False) -> Item:
     state = d.get("state") or "completed"
     category = WORKER.get(state, "done")
-    agent = f"agent:{slug(d.get('agent') or '') or prefix}"
+    agent = f"agent:{prefix}"
     stamps = [s for s in (d.get("settledAt"), d.get("startedAt"), item.get("createdAt")) if s]
     line = report_line(d, prefix=prefix) if progress else None
     return Item(

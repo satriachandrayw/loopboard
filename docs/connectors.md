@@ -545,7 +545,7 @@ from there) for each item, open or closed, that has a project or is on a task, a
 last read. The cache file keeps a `progress` map (item number → `last_activity`, `last_event`, `lines`, `asked`), so a
 quiet sync reads nothing new and each item re-sends its newest 5 lines. Lines are the bot's own `commented`
 events (`ref` the event id, `by` the item owner's bot name, `kind` `comment`); each settled worker item
-sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the worker's agent, `kind`
+sends its report's `subject` as one line (`ref` `report:<dispatch ref>`, `by` the bot's `<prefix>`, `kind`
 `report`, `at` its settle time; the subject is already in the item list, so no extra read). The owner's
 comments, report bodies, attachments and event data other than a comment's text are never read.
 
@@ -611,11 +611,17 @@ by none of them.
 | Orca status | Column | waiting_on | next_step |
 |---|---|---|---|
 | `planned` | To do | `agent:<prefix>` | |
-| `in_progress` | In progress | `agent:<running worker's agent>`, else `agent:<prefix>` | `Worker <agent> running: <title>` |
+| `in_progress` | In progress | `agent:<prefix>` | `Worker running: <title>` while one of its workers runs |
 | `waiting` | In progress | `source:orca` | the wait text |
 | `needs_you` | Blocked (needs input) | `human:<human>` | the question's first prompt |
 | `done` | Done | none | |
 | `canceled` | Canceled | none | |
+
+**The bot is named, never the program.** Orca also says which program a worker runs in (`hermes`, `claude`, `codex`). That
+is no one the owner can talk to, so it is never sent: the item, its workers (`owner`, and `waiting_on` while one runs) and
+their reports (`by`) all name the bot that owns the item, `<prefix>` (GitHub issue #103). Work Hermes does itself comes from
+the Kanban and thread connectors and still says Hermes. The first sync after this rule renames every record it sends. A
+worker that Orca no longer has is not sent again, so it keeps the name it was stored with.
 
 A record with any other status is skipped. A worker that is `working` is In progress, `completed` is
 Done, `failed` or `stopped` is Canceled, any other state is Done with its raw state kept. The item

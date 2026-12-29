@@ -591,13 +591,16 @@ PROGRESS_SQL = (
     # With a plain join SQLite put every item of the source outside and read all the lines for each one.
     "from json_each(?) j cross join items i on i.source = ? and i.external_id = json_extract(j.value, '$.ext') "
     # A payload has the newest line first: stored from its end, the later of two lines of one second has the higher id.
-    "order by j.key desc")
+    "order by j.key desc "
+    # A report's writer is the owner of its run, which the connector knows better now than when it was stored
+    # (loopboard#103). A comment keeps the name it came with: its item may have changed hands since.
+    "on conflict (item_id, ref) do update set by = excluded.by where excluded.kind = 'report' and progress.by != excluded.by")
 
 
 def _store_progress(items, *, source, stmts, now):
     """The runner's progress lines (docs/design-task-page-f.md, Part A) as one statement at the end of the
     batch, so an item made in this request is found. `insert or ignore` on (item, ref): a line re-sent by
-    every sync is stored once, and its first text stands. No event rows: the line is the record. A
+    every sync is stored once, and its first text stands (only a report's writer follows). No event rows: the line is the record. A
     payload with no lines adds no statement."""
     rows = [{"ext": it.external_id, "ref": p.ref, "at": parse_ts(p.at), "by": p.by, "kind": p.kind,
              "text": p.text} for it in items for p in it.progress or ()]

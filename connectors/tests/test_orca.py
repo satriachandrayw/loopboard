@@ -47,7 +47,7 @@ def by_id(items):
 # --- mapping ---
 
 @pytest.mark.parametrize("status,cat,waiting,reason", [
-    ("planned", "todo", "agent:helper", None), ("in_progress", "in_progress", "agent:claude", None),
+    ("planned", "todo", "agent:helper", None), ("in_progress", "in_progress", "agent:helper", None),
     ("waiting", "in_progress", "source:orca", None), ("needs_you", "blocked", "human:owner", "needs_input"),
     ("done", "done", None, None), ("canceled", "canceled", None, None)])
 def test_status_mapping(status, cat, waiting, reason):
@@ -72,7 +72,7 @@ def test_next_step_texts():
     assert mapped(raw(status="needs_you", question=q)).next_step == "First prompt?"
     assert mapped(raw(status="needs_you", question={"text": "T", "gist": "Gist"})).next_step == "Gist"
     it = mapped(raw(status="in_progress", links=[dispatch(agent="claude", title="Build it")]))
-    assert it.next_step == "Worker claude running: Build it"
+    assert it.next_step == "Worker running: Build it"
 
 
 def test_no_question_fields_are_sent():
@@ -112,13 +112,28 @@ def test_worker_states():
     def w(state, agent="claude"):
         return orca.map_worker(dispatch(state=state, agent=agent, settledAt=1799992000000), item=raw(),
                                prefix="helper", project="DEMO")
-    assert (w("working").status_category, w("working").waiting_on) == ("in_progress", "agent:claude")
+    assert (w("working").status_category, w("working").waiting_on) == ("in_progress", "agent:helper")
     assert (w("completed").status_category, w("completed").waiting_on) == ("done", None)
     assert w("failed").status_category == w("stopped").status_category == "canceled"
     odd = w("handed_off", agent="")
     assert (odd.status_category, odd.raw_status, odd.owner) == ("done", "handed_off", "agent:helper")
     assert (odd.external_id, odd.project_key, odd.title) == ("helper#9/ctx_a", "DEMO", "Build it")
     assert orca.map_worker(dispatch(title=None), item=raw(), prefix="helper", project="DEMO").title == "ctx_a"
+
+
+@pytest.mark.parametrize("program", ["hermes", "claude", "codex", "", None])
+def test_the_program_a_worker_runs_in_is_never_sent(program):
+    """The bot that owns the item is named, whatever its workers run in (loopboard#103)."""
+    done = dispatch("ctx_old", state="completed", agent=program, settledAt=1799992000000, report={"subject": "Built."})
+    r = raw(status="in_progress", links=[url("acme/app/issues/3"), done, dispatch(agent=program)])
+    items = by_id(collect(run_cli=fake_cli([r]), progress=False))
+    item, worker, old = items["helper#9"], items["helper#9/ctx_a"], items["helper#9/ctx_old"]
+    assert (item.owner, item.waiting_on, item.next_step) == ("agent:helper", "agent:helper", "Worker running: Build it")
+    assert (worker.owner, worker.waiting_on) == ("agent:helper", "agent:helper")
+    assert (old.owner, old.waiting_on) == ("agent:helper", None)
+    assert orca.report_line(done, prefix="helper")["by"] == "helper"
+    sent = json.dumps([i.to_payload() for i in items.values()])
+    assert not program or program not in sent
 
 
 # --- project ---
@@ -653,7 +668,7 @@ def test_orca_report_subject_only():
     r = open_item(links=[{"kind": "pr", "ref": "acme/app#7"}, d])
     items = by_id(pcollect(progress_cli([r], {21: []})))
     w = items["helper#21/ctx_w"].to_payload()
-    assert w["progress"] == [{"ref": "report:ctx_w", "at": orca._iso(1799995000000), "by": "claude-code",
+    assert w["progress"] == [{"ref": "report:ctx_w", "at": orca._iso(1799995000000), "by": "helper",
                               "kind": "report", "text": "PR #7 ready to merge: head, checks green."}]
     assert "SECRET" not in json.dumps([i.to_payload() for i in items.values()])
     # A worker with no report (still working) sends no line.

@@ -77,7 +77,7 @@ and `updatedAt`.
 | Orca status | `status_category` | `waiting_on` | `blocked_reason` | `next_step` (≤ 200) |
 |---|---|---|---|---|
 | `planned` | `todo` | `agent:<prefix>` | | |
-| `in_progress` | `in_progress` | `agent:<running worker's agent>`, else `agent:<prefix>` | | `Worker <agent> running: <title>` |
+| `in_progress` | `in_progress` | `agent:<prefix>` | | `Worker running: <title>` while one of its workers runs |
 | `waiting` | `in_progress` | `source:orca` | | the wait text |
 | `needs_you` | `blocked` | `human:<owner>` | `needs_input` | the question's first decision prompt |
 | `done` | `done` | | | |
@@ -89,10 +89,15 @@ another PR, so a red blocked flag would be wrong. `needs_you` uses Loopboard's e
 needs your input" flag. The question text is never sent as a Loopboard `question` (1.6).
 
 **Workers as links.** Each worker dispatch of an item is one more item in source `orca`:
-`external_id` `<prefix>#<number>/<dispatch ref>`, title = the worker's title, `owner` `agent:<agent>`;
+`external_id` `<prefix>#<number>/<dispatch ref>`, title = the worker's title, `owner` `agent:<prefix>`;
 `working` → `in_progress`, `completed` → `done`, `failed`/`stopped` → `canceled` (out of the live
 links). A running worker makes the task In progress, and stall detection sees worker activity.
 Workers of an item with no project are not sent. Workers are posted before items.
+
+**Who is named.** Until GitHub issue #103 a running worker's agent type, which is the program it runs in, stood as the name of
+who does the work, so a bot's task read "Hermes is working on it". A worker belongs to its item's bot: the item, its workers
+and their reports name `<prefix>` and nothing else. A task that was made from the item's GitHub issue keeps the issue's
+waiter, so while a worker runs the board shows the worker's bot instead (`derive.worked_by`; [api.md](api.md)). A note goes to the item (`orca:<prefix>#<number>`), as before.
 
 ## 1.4 Project
 

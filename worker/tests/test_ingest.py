@@ -874,6 +874,18 @@ async def test_ingest_stores_a_line_once(make_app, client_for):
         ("e1", "Reel scheduled for Thursday."), ("e2", "Second."), ("e3", "Third.")]
 
 
+async def test_a_reports_writer_follows_the_source_and_a_comments_stays(make_app, client_for):
+    """A report stored under another name gets the one its source sends now (loopboard#103); its text and every other line stay."""
+    app, repo, t = await setup(make_app, client_for)
+    await post(client_for, app, t, [item(progress=[line("e1", by="one"), line("report:1", "Built.", kind="report", by="one")])])
+    again = [item(progress=[line("e1", by="two"), line("report:1", "Edited.", kind="report", by="two")])]
+    for _ in range(2):
+        r = await post(client_for, app, t, again)
+        assert r.status_code == 200, r.text
+        assert [(x["ref"], x["by"], x["text"]) for x in await lines(repo)] == [
+            ("e1", "one", "Reel scheduled for Thursday."), ("report:1", "two", "Built.")]
+
+
 async def test_ingest_stores_lines_of_an_item_skipped_as_older(make_app, client_for):
     app, repo, t = await setup(make_app, client_for)
     await post(client_for, app, t, [item(last_activity_at=T2)])

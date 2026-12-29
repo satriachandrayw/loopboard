@@ -247,7 +247,7 @@ record (its newest 5; with the Orca connector's `send_own_comments`, also the ow
 (an Orca event id, `report:<dispatch>`, `comment:<id>` or `event:<id>` for Kanban), `at` (ISO 8601 with an
 offset, at most 1 hour ahead, else 422 for the request) when it was written, `by` (1–64) who wrote it, `kind`
 `comment|report|result|blocked`, and `text` (1–300 chars after stripping) plain text. Each line is stored once
-per item and `ref` (`insert or ignore`: a re-sent line keeps its first text), on every ingest that sends it,
+per item and `ref` (a re-sent line keeps its first text; only a `report` takes the `by` it is sent with now, GitHub issue #103), on every ingest that sends it,
 whatever `skipped_older` says; no event row is written for it. A payload without `progress` is unchanged.
 Deploy the Worker before a connector sends `progress`: an older one refuses the key (422).
 An older Worker refuses more than 5 lines per item (422): deploy this one before switching `send_own_comments` on.
@@ -596,6 +596,10 @@ a task nobody has taken (loopboard#64): only untriaged GitHub issues stand behin
 reads `owner` and `waiting_on` null everywhere; the stored waiter stays, so a nudge still reaches the agent that would
 open its card. An untriaged issue's own `waiting_on` (a link, an Unfiled row) reads null too.
 
+While a run works on a task (an Orca worker, `in_progress`), a task that waits on an agent reads `waiting_on` as that run's:
+the bot whose worker it is (GitHub issue #103). A task made from a GitHub issue otherwise goes on naming the agent the issue
+was filed with. The stored waiter stays and shows again when the run ends; one that is a person or a source is never replaced.
+
 Quiet board (docs/design-quiet-board.md): `waits_on_you` (boolean) is `true` when the open task has a
 [Needs you](#get-apineeds-you) row of its own with a real question (a stored question whose decision, if any,
 is still open, Confirm done, a blocked card, a PR to merge, a card to approve), or an open decision linked to it
@@ -779,7 +783,7 @@ issue #9); an answer of his (`ref` `answer:<id>`) whose decision codes all have 
 is left out, since its decision rows show that answer.
 By default the activity leaves out **sync changes**: a `task.updated` whose only change is `waiting_on`, and
 an `item.updated` of an `orca` or `kanban` item whose every change is in `status_category, raw_status,
-waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed`. A text change at the source is a
+waiting_on, blocked_reason, next_step, title, last_activity_at, text_changed` (for an Orca worker, also `owner`: it is its item's). A text change at the source is a
 sync change too: an `item.updated` of any item whose only changes are `text_changed` (and `last_activity_at`), and
 a `task.updated` that only records the task's `goal`, `description` or `done_when` taking its source's text
 (`from_source`, or `text_from_source` set to 1 by a script other than the rewrite tool, whose undo shows). Filing clean-up is a sync change as well: a
