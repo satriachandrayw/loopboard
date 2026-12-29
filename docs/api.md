@@ -195,7 +195,14 @@ and while one Orca item names the issue. An item and an issue that already have 
 While an `own_task` item is open and is its task's origin, the task's `waiting_on` follows the
 item's (a `task.updated` event when it changes) on the post that creates the item or changes its
 `status_category`, `raw_status`, `owner` or `waiting_on`. A post that re-sends the same values leaves
-the task alone, so a waiter set on Loopboard stands until the source changes; a closed item leaves it.
+the task alone, so a waiter set on Loopboard stands until the source changes.
+
+A closed item names nobody, so an open task never waits on the owner because of one (GitHub issue #104). When the record a
+task was made from is closed and another of its records is open, a waiter that is a person moves to whoever the open
+records name: a running worker first, then the newest. An untriaged issue names nobody, so the closed record's own agent
+comes before the issue's triage waiter. It stays the owner while an open record names him, while a question of the task or
+a decision linked to it is open, and when the waiter was set by hand (the newest event that names it is `via` `api`). The
+ingest checks the items it closes and the 15-minute cron every task, so an answer that comes after the close counts too. It writes a `task.updated` event and moves no clock.
 
 `decision_codes` (at most 20 reply codes) names decisions to link to the item's task, on every ingest
 of an item that has a task. A decision with no task and no epic is linked (`link_how` `task`, a

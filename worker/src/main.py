@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, cron, filing_format, gateway, record_links, source_answers, task_fill, worktype
+from loopboard import autofile, card_answers, closed_waits, cron, filing_format, gateway, record_links, source_answers, task_fill, worktype
 from loopboard.app import build_app, clef
 from loopboard.db import Repo
 
@@ -16,6 +16,8 @@ class Default(asgi.entrypoint(app)):
     async def scheduled(self, controller=None, env=None, ctx=None):
         env = env if env is not None else self.env
         repo = Repo(env.DB)
+        # Tasks that wait on the owner because of a closed record alone (loopboard#104).
+        await closed_waits.settle(repo, now=int(time.time()))
         await cron.run_stall_transitions(repo, now=int(time.time()))
         # An answer to a question card that waited over a day: not sent, and its question is open again (loopboard#73).
         await card_answers.expire(repo, now=int(time.time()))

@@ -141,7 +141,8 @@ Needs you and Stalled group it under the right waiter. It follows changes, not e
 takes the item's waiter when the item is new or its status, owner or waiter changed, and a waiter set
 on Loopboard (by hand or by a housekeeping job) stands until then. The same holds for every source that
 sends `own_task` (GitHub issues, Paperclip); without it a 15-minute sync undid each move (owner
-ruling, 13 Dec 2026).
+ruling, 13 Dec 2026). When the item closes and the task stays open, a task that waited on the owner moves on to whoever its
+open records name, once nothing on it is his to answer (GitHub issue #104; the rule is in [api.md](api.md)).
 
 ## 1.6 Questions and decision codes
 

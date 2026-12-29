@@ -32,7 +32,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import ask_tasks, empty_tasks, issue_links, kinds, new_ids, task_fill
+from . import ask_tasks, closed_waits, empty_tasks, issue_links, kinds, new_ids, task_fill
 from . import cards as question_cards
 from . import decisions as dec
 from .derive import NO_RELEASE, effective_category, live_links
@@ -524,6 +524,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     _store_progress(items, source=source, stmts=stmts, now=now)
     if sent is not None:
         stmts += sent.stmts
+    # Last: it reads the items, links and decisions as this request leaves them.
+    if closed := {it.external_id for it in current if it.external_id in moved and it.status_category not in OPEN_CATEGORIES}:
+        stmts += closed_waits.closed_stmts(closed, source=source, actor=actor, via=via, now=now)
     if stmts:
         changes = await repo.batch(stmts)
         for i in guarded:
