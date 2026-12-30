@@ -10,6 +10,8 @@ const NAMED = /(['"`])(orca|kanban|github|github-issues|paperclip|hermes|hermes-
 const STAYS: Record<string, RegExp> = {
   './decisionCopy.ts': /via === 'telegram'/,
   './types.ts': /^\s+(kind|answered_via|runner|no_runner)\??: '/,
+  // A part of the Sandboxes report, as its script sends it.
+  './plugins/sandboxes/words.ts': /^(export type Part|const PARTS: Part\[\]) = /,
 }
 
 const found = (path: string, text: string) => text.split('\n').flatMap((line, i) =>
