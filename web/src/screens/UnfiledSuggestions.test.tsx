@@ -217,6 +217,13 @@ it('test_an_unsure_question_offers_its_task_before_its_epic', async () => {
   expect(f.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => c[0])).toEqual(['/api/filing-suggestions/22/accept'])
 })
 
+it('test_a_question_to_place_is_not_nothing_to_file', async () => {
+  stubApi(routes({ '/api/unfiled': [], '/api/filing-suggestions': { ...SUGGESTIONS, questions: [about(22, 'task', 'DEMO-3', 'Sizes')] } }))
+  render(<Unfiled />)
+  await screen.findByRole('region', { name: 'What is this question about?' })
+  expect(screen.queryByText('Nothing to file.')).toBeNull()
+})
+
 it('test_a_merge_by_hand_has_its_own_list_with_undo', async () => {
   const merged = { id: 30, subject_type: 'task', target_type: 'task', by_hand: true, score: 1, reasons: [], filed_at: ago(1), item_id: null,
     title: 'Sizes', url: null, task_key: 'DEMO-4', project_key: 'DEMO', target_key: 'DEMO-3', target_title: 'Sizes again' }

@@ -193,7 +193,8 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
                   {r.decision?.card_form && !plain ? r.decision.context && <p className="ctx whole">{r.decision.context}</p>
                     : r.context && !release && <p className="ctx">{r.context}</p>}
                   {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
-                  {r.decision && <QuestionLink decision={r.decision} className="s src-line" />}
+                  {/* Only what he may want to change: a question on its own record, or linked by hand, already sits under its task. */}
+                  {r.decision && (r.decision.link?.undo || !r.decision.task_key) && <QuestionLink decision={r.decision} className="s src-line" />}
                   {isDecision(r) && (
                     <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
                       onAnswered={() => onAnswered(r)} onLive={setLive} />

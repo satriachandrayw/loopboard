@@ -29,7 +29,7 @@ export default function QuestionLink({ decision, here, className = 'dctx-src' }:
   return (
     <p className={`${className} qlink`}>
       <span>{where}{`: ${d.link.why}`}</span>
-      {d.link.undo && <button type="button" className="qlink-undo" disabled={busy} onClick={() => void undo()} aria-label={`Undo the link of ${d.reply_code}`}>Undo</button>}
+      {d.link.undo && <button type="button" className="qlink-undo" disabled={busy} onClick={() => void undo()} aria-label={`Undo the link of ${d.reply_code}`}>Undo link</button>}
       {error && <span role="alert">{error}</span>}
     </p>
   )

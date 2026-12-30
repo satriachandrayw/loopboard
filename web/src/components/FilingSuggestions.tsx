@@ -151,7 +151,7 @@ export function QuestionSuggestions({ rows, busy, act, onGone }: { rows: Questio
   if (byCode.size === 0) return null
   const list = [...byCode.entries()].slice(0, all ? undefined : AUTO_SHOWN)
   return (
-    <section className="sugg-group" aria-label="What is this question about?">
+    <section className="sugg-group sugg-ask" aria-label="What is this question about?">
       <h2>{`What is this question about? · ${byCode.size}`}</h2>
       <ul className="rows">
         {list.map(([code, mine]) => {
