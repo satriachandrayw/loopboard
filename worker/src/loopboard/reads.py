@@ -14,7 +14,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links,
+from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
                      moved_at, not_taken, open_items, untouched, untriaged, worked_by, change_need,
                      merge_need, merge_unread, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
@@ -1611,6 +1611,8 @@ def _link_entry(i, now, th, parked=False, fsince=None) -> dict:
         entry["change_scope"] = i["change_scope"]
     if i.get("merge_state") and _open_pr(i, cat):
         entry["merge_state"] = i["merge_state"]
+    if _open_pr(i, cat) and not i.get("merged_at") and on_hold(i):
+        entry["merge_state"] = "on_hold"
     return entry
 
 

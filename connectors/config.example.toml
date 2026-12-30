@@ -48,6 +48,12 @@ default_project = "DEMO"     # project key for open asks whose project is empty 
 [asks.projects]              # project name -> Loopboard project key; names match ignoring case, spaces, - and _
 "demo app" = "DEMO"
 
+# A chat topic or a scheduled job whose questions carry no project (docs/connectors.md, Places). Its names stay in your config.
+# [[asks.places]]
+# names = ["Example chat", "Example triage job"]   # as `asked_in.name` says them
+# project = "OPS"                                    # what is about the agents or their setup
+# products = { "demo app" = "DEMO", "web shop" = "SHOP" }   # a product the question names wins
+
 [orca]
 bot = "helper"                 # the Orca bot whose items are read
 # id_prefix = "helper"         # external_id prefix; defaults to the bot name in lower case

@@ -62,7 +62,7 @@ def test_pr_counts_match_web_tags():
     assert order and tuple(re.findall(r"'(\w+)'", order.group(1))) == PR_TONES
     body = ts[ts.index("export function prTag("):]
     body = body[:body.index("\n}\n")]
-    assert re.findall(r"tone: '(\w+)'", body) == ["live", "merged", "draft", "draft", "you", "checks", "agent", "draft"]
+    assert re.findall(r"tone: '(\w+)'", body) == ["live", "merged", "draft", "draft", "draft", "you", "checks", "agent", "draft"]
 
 
 async def test_board_task_view_carries_the_facts(repo):

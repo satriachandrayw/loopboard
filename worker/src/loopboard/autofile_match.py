@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from . import issue_links, kinds
+from .title_keys import other_work
 
 # --- thresholds (calibrated on a live copy, see the design) ---
 ITEM_SURE = 0.60  # text score of the best task
@@ -274,6 +275,8 @@ class _Tasks:
             if tid and self.by_id[tid]["project_id"] == pid:
                 out[tid].append(f"closes {ext.rpartition(' ')[2]}")
         for k in sorted(_keys(qids)):
+            if kinds.is_(it, "change") and other_work(it, k):
+                continue  # "after OPS-3" is about other work (loopboard#110)
             for tid in sorted(self.named[pid].get(k, ())):
                 out[tid].append(f"both name {k}")
         return out

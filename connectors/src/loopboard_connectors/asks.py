@@ -13,11 +13,12 @@ import json
 import math
 import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import routing
-from .contract import Item, SourceError
+from .contract import ConfigError, Item, SourceError
 from .runs import Skips
 
 STATUSES = ("open", "answered", "resolved", "expired", "dropped")
@@ -27,6 +28,7 @@ DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer
                  "answered_via", "answered_at", "outcome_evidence", "context", "context_source",
                  "context_drafted", "asked_in")
 TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
+PROJECT_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
 PICK_LETTER = re.compile(r"^[a-z]{1,2}$")
 ANSWERED_BY = re.compile(r"^(human|agent)(:.+)?$")
@@ -49,6 +51,52 @@ _STRIP = re.compile(r"[\s_-]+")
 def normalise(name: str) -> str:
     """Project name match key: lowercase, without spaces, '-' and '_' ("Cek Mitra" = "cekmitra")."""
     return _STRIP.sub("", name).lower()
+
+
+@dataclass(frozen=True)
+class Place:
+    """A chat topic or job whose questions carry no project the board knows (`[[asks.places]]`): where they go instead of the
+    default. A product a question names wins; else `project`, for what is about the agents themselves."""
+    names: frozenset  # normalised
+    project: str
+    products: tuple[tuple[str, str], ...]  # (normalised name, project key)
+
+    def key(self, *texts) -> str:
+        """The project of the one product named, looked for in the question first and in its context only when that names none."""
+        for text in texts:
+            flat = normalise(text) if isinstance(text, str) else ""
+            hit = {to for word, to in self.products if word in flat}
+            if hit:
+                return hit.pop() if len(hit) == 1 else self.project
+        return self.project
+
+
+def parse_places(raw) -> tuple[Place, ...]:
+    where, out, seen = "[[asks.places]]", [], set()
+    if not isinstance(raw, list):
+        raise ConfigError(f"{where} must be a list of tables")
+    for p in raw:
+        if not isinstance(p, dict) or set(p) - {"names", "project", "products"}:
+            raise ConfigError(f"{where} takes only names, project and products")
+        names, products = p.get("names"), p.get("products", {})
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) and normalise(n) for n in names):
+            raise ConfigError(f"{where} names must list the names of chats or jobs")
+        if not isinstance(p.get("project"), str) or not PROJECT_KEY.match(p["project"]):
+            raise ConfigError(f"{where} project must be a project key")
+        if not isinstance(products, dict) or not all(normalise(w) and isinstance(k, str) and PROJECT_KEY.match(k) for w, k in products.items()):
+            raise ConfigError(f"{where} products must map product names to project keys")
+        mine = frozenset(map(normalise, names))
+        if mine & seen:
+            raise ConfigError(f"{where} names one place twice")
+        seen |= mine
+        out.append(Place(mine, p["project"], tuple((normalise(w), k) for w, k in products.items())))
+    return tuple(out)
+
+
+def place_of(ask: dict, places) -> Place | None:
+    at = ask.get("asked_in")
+    name = at.get("name") if isinstance(at, dict) else None
+    return next((p for p in places if normalise(name) in p.names), None) if isinstance(name, str) else None
 
 
 def _iso(epoch) -> str:
@@ -208,7 +256,7 @@ def _asked_in(raw, drop) -> dict | None:
 
 
 def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_project: str,
-            stats: dict | None = None, route: routing.Route = routing.identity) -> Item:
+            stats: dict | None = None, route: routing.Route = routing.identity, places: tuple[Place, ...] = ()) -> Item:
     if not isinstance(ask, dict):
         raise SourceError("ask must be an object")
     code = _text(ask, "code")
@@ -235,7 +283,10 @@ def map_ask(ask, *, source: str, human: str, projects: dict[str, str], default_p
     # A closed ask (ask and decision both closed) whose project is unmapped goes with no project: the Worker
     # files its decision Unsorted. An open ask keeps the default project, because its Needs you task needs one.
     closed = not is_open and decision is not None and decision["status"] != "open"
-    key = names.get(normalise(project or "")) or (None if closed else default_project)
+    key = names.get(normalise(project or ""))
+    if key is None and (place := place_of(ask, places)) is not None:
+        key = place.key(question, ask.get("context"))
+    key = key or (None if closed else default_project)
     # Routing rules read the question, its context and its task key (one project name, two products).
     key = route(key, texts=[question, ask.get("context") if isinstance(ask.get("context"), str) else None],
                 keys=[ask.get("task") if isinstance(ask.get("task"), str) else None])
@@ -263,14 +314,14 @@ def load(path) -> list:
 
 def collect(path, *, source: str, human: str, projects: dict[str, str], default_project: str,
             stats: dict | None = None, route: routing.Route = routing.identity,
-            skips: Skips | None = None) -> list[Item]:
+            skips: Skips | None = None, places: tuple[Place, ...] = ()) -> list[Item]:
     stats = {} if stats is None else stats
     skips = Skips() if skips is None else skips
     items = []
     for n, a in enumerate(load(path), 1):
         try:
             items.append(map_ask(a, source=source, human=human, projects=projects, default_project=default_project,
-                                 stats=stats, route=route))
+                                 stats=stats, route=route, places=places))
         except (SourceError, KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError) as e:
             code = a.get("code") if isinstance(a, dict) else None
             skips.add(code if isinstance(code, str) and code.strip() else f"ask {n} in the file", e)

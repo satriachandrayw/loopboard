@@ -306,3 +306,16 @@ async def test_the_suggested_project_move_can_be_undone(repo):
     assert (await key(repo, "tasks", s["t"])).startswith("SITE-")
     await autofile.undo(repo, suggestion_id=1, actor="me", now=NOW + 1)
     assert await snapshot(repo) == before
+
+
+@pytest.mark.parametrize("question, key", [("Merge shop#7 now?", "SHOP-1"), ("Merge acme/shop#7 (shop#7)?", "SHOP-1"), ("Merge shop#7 or app#9?", None), ("Merge shop#8?", None)])
+async def test_a_pull_request_named_with_its_repo_links_in_any_project(repo, question, key):
+    """A question from a chat whose project is only a guess (loopboard#111)."""
+    from collections import Counter
+    ops = await mk_epic(repo, "OPS-E1", project="OPS")
+    e = await mk_epic(repo, "SHOP-E1", project="SHOP")
+    t = await mk_task(repo, epic_id=e, summary="Prices")
+    await mk_item(repo, "acme/shop#7", t, source="github", title="feat: prices")
+    guess = (await repo.first("select project_id from epics where id = ?", (ops,)))["project_id"]
+    *_, keys, _ = await link_rule(repo, {"D-1": rule_input(question, [], None, project_id=guess)}, out=Counter())
+    assert keys.get("D-1", (None,))[0] == key

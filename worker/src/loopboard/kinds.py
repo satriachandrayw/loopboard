@@ -151,6 +151,11 @@ def tracked(i: dict) -> bool:
     return kind(i) in WORKING and of(i).agents and queue(i) is None
 
 
+def tracked_by_key(i: dict) -> bool:
+    """An issue people name by its key (`OPS-1`), whichever way it came in."""
+    return words(i).ids_are_keys and kind(i) == "work" and not str(i.get("external_id")).startswith("approval:")
+
+
 def takes_notes(i: dict) -> bool:
     return tracked(i) and not approval(i) and "note" in of(i).takes and of(i).queue is not None
 
@@ -278,6 +283,13 @@ def opens_with(text: str | None) -> str | None:
         return "#" + m[1]
     m = _OPENS_REF.match(text or "")
     return m[1] if m else None
+
+
+def sole_ref(text: str | None) -> str | None:
+    """The one pull request or issue a question names with its repo (`app#7`, `acme/app#7`); None when it names several. The
+    question itself is about it, unlike its context."""
+    found = list(dict.fromkeys(_ANY_REF.findall(text or "")))
+    return found[0] if len({(f.rpartition("/")[2]).lower() for f in found}) == 1 else None
 
 
 def mentions(text: str | None) -> list[str]:

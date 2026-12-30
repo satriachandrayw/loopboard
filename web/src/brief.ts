@@ -30,7 +30,7 @@ export const nothingToRelease = (l: { change_scope?: string | null }) =>
   l.change_scope === 'docs' || l.change_scope === 'tests' || l.change_scope === 'docs_tests'
 
 // What keeps an open PR from a merge (loopboard#105), as its tag.
-const NEEDS: Record<string, string> = { conflict: 'Conflict', checks_failed: 'Checks failed', changes_requested: 'Changes requested' }
+const NEEDS: Record<string, string> = { conflict: 'Conflict', checks_failed: 'Checks failed', changes_requested: 'Changes requested', on_hold: 'On hold' }
 
 // A PR's tag, first match wins; null for anything that is not a PR, and for a PR closed without a merge. `sent`: his
 // Merge, Close or Send back still with the agent (loopboard#57); an open PR one is about reads `Merge sent` (neutral)
@@ -41,6 +41,7 @@ export function prTag(l: TaskLink, sent: TaskPending[] = []): PrTag | null {
   if (l.merged_at) return { word: 'Merged, not live', tone: 'merged' }
   const p = sent.find((s) => s.pr === l.ref)
   if (p) return { word: SENT_TAG[p.kind], tone: 'draft' }
+  if (l.merge_state === 'on_hold') return { word: NEEDS.on_hold, tone: 'draft' } // he put it on hold: not his review
   if (l.category === 'in_progress') return { word: 'Draft', tone: 'draft' }
   const w = l.waiting_on ?? ''
   if (w.startsWith('human:')) return { word: 'Your review', tone: 'you' }

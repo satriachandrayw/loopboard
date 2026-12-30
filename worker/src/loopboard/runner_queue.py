@@ -117,8 +117,9 @@ def note_of(items: list[dict], owner: dict, origin_item_id) -> dict | None:
 def in_review(i: dict) -> bool:
     """An open PR waiting on the owner's review: the PR item itself waits on a human and is in review (not a draft,
     not merged or closed). The same rule tags a PR "Your review" on the task page; a PR whose checks run waits on
-    `source:CI`, and one whose checks failed waits on its agent."""
-    return (kinds.reviewed_here(i) and not i.get("merged_at") and i["status_category"] == "review"
+    `source:CI`, and one whose checks failed waits on its agent. One on hold waits on nobody."""
+    from .derive import on_hold
+    return (kinds.reviewed_here(i) and not on_hold(i) and not i.get("merged_at") and i["status_category"] == "review"
             and str(i.get("waiting_on") or "").startswith("human:"))
 
 
@@ -219,7 +220,7 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 async def task_links(repo, task: dict) -> list[dict]:
     return await repo.query("select id, source, external_id, record_kind, url, status_category, last_activity_at, merged_at, "
-                            "waiting_on, raw_status, updated_at, filing, live_at, owner, case when record_kind is not null then "
+                            "waiting_on, raw_status, updated_at, filing, live_at, owner, labels, case when record_kind is not null then "
                             "(select commands from source_commands c where c.source = items.source) end as declared "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 

@@ -1,5 +1,6 @@
 """Derived task status, epic column, flags and progress (D5-D8, tasks design)."""
 import json
+import re
 from dataclasses import dataclass, field
 
 from . import kinds
@@ -140,12 +141,27 @@ def worked_by(task: dict, items: list[dict]) -> str | None:
 # What an open pull request needs before it can be merged, as a page says it after its number.
 MERGE_NEEDS = {"draft": "is still a draft", "conflict": "has a conflict with its base branch", "checks_failed": "has a failed check",
                "checks_running": "has checks still running", "changes_requested": "has changes requested in its review",
-               "agent": "is with its agent"}
+               "agent": "is with its agent", "on_hold": "is on hold"}
+HOLD_LABELS = frozenset(("onhold", "hold"))  # without case, spaces, `-` and `_`
+
+
+def on_hold(i: dict) -> bool:
+    """A pull request put on hold: it carries the label. Taking the label off ends the hold, so no old answer is read for it."""
+    return kinds.is_(i, "change") and '"' in (i.get("labels") or "") and any(
+        re.sub(r"[\s_-]+", "", str(x)).lower() in HOLD_LABELS for x in json.loads(i["labels"]))
+
+
+def held(items: list[dict]) -> bool:
+    """Work on hold: it has open pull requests, and all of them are (loopboard#110)."""
+    prs = [i for i in live_links(items) if _open_pr(i)]
+    return bool(prs) and all(on_hold(i) for i in prs)
 
 
 def merge_need(i: dict) -> str | None:
     """What this open pull request needs before anyone can merge it (MERGE_NEEDS), else None: it is ready, or nobody could
     read it (`merge_unread`). A question to the owner only when None (loopboard#105)."""
+    if on_hold(i):
+        return "on_hold"
     if effective_category(i) == "in_progress":
         return "draft"
     if i.get("merge_state") in MERGE_NEEDS:
@@ -167,9 +183,12 @@ def waits_with_change(task: dict, items: list[dict]) -> str | None:
         return None
     links = [i for i in live_links(items) if effective_category(i) not in ("done", "canceled") and not _merged_not_live(i)]
     prs = [i for i in links if _open_pr(i)]
-    if not prs or any(merge_need(i) is None for i in prs) or any(_human(i.get("waiting_on")) for i in links if not _open_pr(i)):
+    hold = held(items)
+    if not prs or any(merge_need(i) is None for i in prs) or any(_human(i.get("waiting_on")) and not (hold and _only_his(i)) for i in links if not _open_pr(i)):
         return None
     p = max(prs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))
+    if hold:
+        return f"source:{p['source']}"
     return f"source:{p['source']}" if _human(p.get("waiting_on")) or not p.get("waiting_on") else p["waiting_on"]
 
 
@@ -177,7 +196,7 @@ def change_need(task: dict, items: list[dict]) -> str | None:
     """`PR #12 has a failed check`: what the pull request the task waits with needs; None when it waits on anything else."""
     w = task.get("waiting_on") or ""
     prs = [i for i in live_links(items) if _open_pr(i) and merge_need(i)
-           and (i.get("waiting_on") == w or _human(i.get("waiting_on")) and w == f"source:{i['source']}")]
+           and (i.get("waiting_on") == w or (_human(i.get("waiting_on")) or on_hold(i)) and w == f"source:{i['source']}")]
     if not w.startswith("source:") or not prs:
         return None
     p = max(prs, key=lambda i: (i["last_activity_at"] or 0, i["id"]))
@@ -267,14 +286,21 @@ def card_answer_out(task: dict, item: dict) -> bool:
     return kinds.of(item).cards_on_record and (item.get("updated_at") or 0) <= (task.get("card_answered_at") or -1)
 
 
+def _only_his(i: dict) -> bool:
+    """Work that is only assigned to him: it asks nothing in words of its own, so the board asks what happens next."""
+    return kinds.agent_work(i) and kinds.of(i).asks_when_his and not (effective_category(i) == "blocked" and (i.get("next_step") or "").strip())
+
+
 def assigned_issue(task: dict, items: list[dict]) -> dict | None:
     """The open record of work behind the task that waits on the human (loopboard#4), else None; None too while
-    another question about the task is open. An approval is an ask of its own."""
+    another question about the task is open. An approval is an ask of its own. Work he put on hold does not ask what
+    happens next (loopboard#110)."""
     if task.get("asked_elsewhere"):
         return None
+    hold = held(items)
     return next((i for i in live_links(items) if kinds.agent_work(i) and kinds.of(i).asks_when_his
                  and _human(i.get("waiting_on")) and effective_category(i) != "done"
-                 and not card_answer_out(task, i)), None)
+                 and not card_answer_out(task, i) and not (hold and _only_his(i))), None)
 
 
 def card_words(item: dict) -> tuple[str, str, str] | None:

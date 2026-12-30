@@ -2,7 +2,7 @@
 card and The Needs you row): its pull requests by state, the newest link's change and the running agent's own next
 step. Pure: it reads only the item rows the reads already load, so no read costs one more D1 call."""
 from . import kinds
-from .derive import effective_category, live_links
+from .derive import effective_category, live_links, on_hold
 from .status import link_words
 
 # The PR bar's order. Mirrored as PR_TONES in web/src/brief.ts (tests/test_card_facts.py).
@@ -13,7 +13,7 @@ def pr_tone(i: dict) -> str:
     """A live pull request link's state, first match wins: the rules of prTag in web/src/brief.ts."""
     if i.get("merged_at"):
         return "live" if i.get("live_at") else "merged"
-    if effective_category(i) == "in_progress":
+    if on_hold(i) or effective_category(i) == "in_progress":
         return "draft"
     w = i.get("waiting_on") or ""
     if w.startswith("human:"):

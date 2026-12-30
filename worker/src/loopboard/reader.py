@@ -782,8 +782,24 @@ async def accept(repo, row, *, actor, now) -> None:
     if stype == "item" and subject["filing"] != "unfiled":
         raise writes.Conflict("the item is already filed")
     if (stype, ttype) == ("task", "task"):
-        into = await writes._one(repo, "select key from tasks where id = ?", (tid,), "task not found")
-        await writes.merge_tasks(repo, key=subject["key"], into=into["key"], actor=actor, now=now)
+        into = await writes._one(repo, "select key, status, project_id, (select key from projects p where p.id = tasks.project_id) as project from tasks "
+                                 "where id = ?", (tid,), "task not found")
+        plan = None
+        if into["project_id"] != subject["project_id"]:
+            # Two projects (loopboard#110): it moves over first, and an Undo of the merge brings it back.
+            if "canceled" in (subject["status"], into["status"]):
+                raise writes.Conflict("one of the two tasks is canceled")
+            plan = await moves.move_one(repo, key=subject["key"], dst=into["project"], actor=actor, now=now)
+            subject = await writes._one(repo, "select key from tasks where id = ?", (sid,), "task not found")
+        try:
+            await writes.merge_tasks(repo, key=subject["key"], into=into["key"], actor=actor, now=now)
+        except ValidationError:
+            if plan is not None:
+                await moves.undo_one(repo, plan, actor=actor, now=now)
+            raise
+        if plan is not None:
+            await repo.batch([("update filing_suggestions set detail = json_set(detail, '$.plan', json(?)) where id = ?",
+                               (json.dumps(plan, ensure_ascii=False), row["id"]))])
     elif ttype == "note":
         n = await writes._one(repo, "select * from filing_notes where id = ?", (tid,), "note not found")
         await repo.batch([
@@ -859,4 +875,6 @@ async def undo(repo, row, *, actor, now) -> bool:
     if a is None or a["merged_into"] != tid or "items" not in detail:
         return False
     await writes.unmerge_tasks(repo, a, tid, items=detail["items"], status=detail["status"], actor=actor, now=now)
+    if "plan" in detail:
+        await moves.undo_one(repo, detail["plan"], actor=actor, now=now)
     return True

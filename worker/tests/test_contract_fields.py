@@ -35,7 +35,7 @@ def test_every_field_that_is_sent_has_a_row(where):
 
 
 def test_every_field_of_a_queued_message_has_a_row():
-    row = dict.fromkeys((*runner_queue.VIEW_KEYS, "task_done_when", "task_goal", "task_text", "task_id", "held_reason", "held_at",
+    row = dict.fromkeys((*runner_queue.VIEW_KEYS, "task_done_when", "task_project", "task_goal", "task_text", "task_id", "held_reason", "held_at",
                          "not_sent_reason", "not_sent_at", "link", "source_ref", "reply_by", "decision_code"))
     row |= {"runner": runner_queue.QUEUES[-1], "target": "task:DEMO-1", "task_key": "DEMO-1", "card_answer": '{"id": "1"}', "created_at": 1}
     assert sorted(rows("A message in the queue", 0)) == sorted([*runner_queue.view(row), "on_board"])

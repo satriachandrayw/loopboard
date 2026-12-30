@@ -246,6 +246,7 @@ What a runner reads today when it collects messages.
 | `held_at` | dropped: only the board shows it |
 | `not_sent_reason` | dropped: such a command is not given out |
 | `not_sent_at` | dropped: the same |
+| `project` | dropped: a connector on the gateway gives out only the commands of its own source |
 | `on_board` | dropped: the gateway gives out no command for a record that the board stopped showing |
 | `card_answer` | `command.answer`, field by field below |
 
@@ -279,6 +280,7 @@ What a runner reads today when it collects messages.
 | `login_refused` | `login_refused` |
 | `unsure` | the status `unsure` |
 | `agent_busy` | `agent_busy` |
+| `agent_retry` | `agent_busy` |
 | `agent_paused` | `agent_paused` |
 | `agent_off` | `agent_off` |
 | `issue_paused` | `record_paused` |
@@ -288,6 +290,10 @@ What a runner reads today when it collects messages.
 | `review_format` | `text_not_allowed` |
 | `too_old` | `too_old` |
 | `refused` | `refused` |
+| `issue_blocked` | `refused`; the evidence says that a message would change the record |
+| `card_waits` | `refused`, the same |
+| `no_agent` | `agent_off` |
+| `switched_off` | dropped: the gateway gives a connector no command of a source that is off |
 | `card_answered` | `already_answered` |
 | `card_gone` | `question_gone` |
 | `card_changed` | `question_changed` |

@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, question_links, record_links, source_answers, task_fill, worktype
+from loopboard import autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, named_issues, question_links, record_links, source_answers, task_fill, worktype
 from loopboard.app import build_app, clef
 from loopboard.db import Repo
 
@@ -31,6 +31,8 @@ class Default(asgi.entrypoint(app)):
         await task_fill.run(repo, actor="cron", via="cron", now=int(time.time()))
         # Off unless AUTO_FILING is `suggest` or `auto` (docs/design-auto-filing.md).
         await autofile.run(repo, now=int(time.time()), mode=getattr(env, "AUTO_FILING", "") or "")
+        # A pull request and the issue its title names, each on a task of its own (loopboard#110). Under the same switch.
+        await named_issues.settle(repo, now=int(time.time()), mode=getattr(env, "AUTO_FILING", "") or "")
         # Change types (docs/design-filing-format.md): the label and commit-prefix rules every run; the AI
         # pass only when WORK_TYPE_AI is `on` and the Workers AI binding `AI` is configured.
         await worktype.run(repo, now=int(time.time()), ai=clef_caller(env))

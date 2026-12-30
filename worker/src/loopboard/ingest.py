@@ -40,6 +40,7 @@ from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemAnswerIn, I
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
 from .task_fill import ALONE, AT_DEFAULTS
+from .title_keys import keys_of, other_work
 from .writes import auto_task_stmts, source_task_text
 
 PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
@@ -375,7 +376,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         if task is None and eligible and it.project_key:
             task = _linked_issue_task(it, source=source, claimed=claimed, issue_tasks=issue_tasks)
         if task is None and eligible and project_id in refs:
-            task = next((t for pat, t in refs[project_id] if pat.search(it.title)), None)
+            task = _by_ref(it, refs[project_id], change=kinds.source(source).kind == "change")
         key_epic = None
         if task is None and eligible and (title_key := _title_key(it)):
             task, key_epic = _by_title_key(title_key, tasks=tasks, epics=epics,
@@ -546,6 +547,18 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     out["on_task"] = sorted({it.external_id for it in items if it.own_task and _task_of(it.external_id, state=state, made=made)
                              and state[it.external_id]["filing"] != "ignored"})
     return out
+
+
+def _by_ref(it, refs, *, change: bool) -> dict | None:
+    """The oldest task a ref of which the title names. A pull request that names two of them, or one it only refers to ("after
+    OPS-3"), is filed to none: it is suggested (loopboard#110)."""
+    hits = [(pat, t) for pat, t in refs if pat.search(it.title)]
+    if change:
+        row = {"title": it.title, "named_key": it.task_key}
+        hits = [(pat, t) for pat, t in hits if not any(pat.search(k) and other_work(row, k) for k in keys_of(row))]
+        if len({t["id"] for _, t in hits}) > 1:
+            return None
+    return hits[0][1] if hits else None
 
 
 def _follow_up_target(it, *, tasks, claimed, state, made, standing_ext) -> dict | None:
@@ -1111,13 +1124,13 @@ async def _resolve_decisions(repo, *, items, projects, out, sent=None) -> dict:
 
 def rule_input(question, options, target, *, task_arg=None, project_id=None, context=None) -> dict:
     """What the link rule reads of one decision: its question and options (the text), the task argument, its
-    target, what its context opens with and its (guessed) project. `needs_target`: no target was sent, so the default one is worked out from
+    target, the one pull request or issue the question names with its repo (else what its context opens with) and its (guessed) project. `needs_target`: no target was sent, so the default one is worked out from
     the card's links."""
     text = " ".join([question, *options])
     keys = dec.keys_in(text)
     return {"project_id": project_id, "text": text, "task_arg": task_arg, "tracker_keys": keys,
             "card_ids": dec.card_ids_in(text), "prs": dec.pr_numbers_in(text), "issues": dec.issue_numbers_in(text),
-            "targets": kinds.target_refs(target), "opens": kinds.opens_with(context), "needs_target": target is None,
+            "targets": kinds.target_refs(target), "opens": kinds.sole_ref(question) or kinds.opens_with(context), "needs_target": target is None,
             # A Paperclip issue the text names by its key, in any project (LOOPBOARD-181).
             "key_refs": kinds.refs_by_key(keys)}
 

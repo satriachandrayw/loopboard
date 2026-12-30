@@ -3,7 +3,7 @@ import json
 import pytest
 
 from loopboard_connectors import asks, cli
-from loopboard_connectors.contract import Item, SourceError
+from loopboard_connectors.contract import ConfigError, Item, SourceError
 
 TOKEN = "lb_supersecrettoken"
 HOW = "Reply to your agent in chat with the code and your answer."
@@ -387,3 +387,43 @@ def test_asked_in_is_lenient():
 def test_asked_in_alone_with_decision_status_is_a_decision_and_never_without_one():
     assert m(a(decision_status="open", asked_in={"kind": "job", "name": "Drift"})).decision == {
         "status": "open", "asked_in": {"kind": "job", "name": "Drift"}}
+
+
+# --- places: a chat or job whose questions carry no project (loopboard#111) ---
+
+PLACES = [{"names": ["Demo chat / Web", "Demo triage job"], "project": "OPS", "products": {"web shop": "SHOP", "Demo-App": "DEMO"}}]
+
+
+def placed(question, project="", name="Demo chat / Web", kind="telegram", places=PLACES, **more):
+    ask = {"code": "D-1", "question": question, "project": project, "status": "open", "updated_at": 1, "decision_status": "open",
+           "asked_in": {"kind": kind, "name": name, "ref": "7"}, **more}
+    return asks.map_ask(ask, source="asks", human="owner", projects={"known": "KNOWN"}, default_project="HERMES",
+                        places=asks.parse_places(places)).project_key
+
+
+@pytest.mark.parametrize("question, more, key", [
+    ("The writer agent is paused. Resume it?", {}, "OPS"),
+    ("Publish the Web Shop pricing page?", {}, "SHOP"),
+    ("Merge demo-app#7?", {}, "DEMO"),
+    ("Ship it?", {"context": "The demo app is waiting."}, "DEMO"),
+    ("Ship the web shop?", {"context": "As the demo app did."}, "SHOP"),  # the question goes before its context
+    ("Same footer for the web shop and the demo app?", {}, "OPS"),  # two products: no guess
+    ("Resume?", {"name": "demo TRIAGE-job", "kind": "job"}, "OPS"),
+    ("Resume?", {"project": "a name nobody mapped"}, "OPS"),
+    ("Resume?", {"project": "known"}, "KNOWN"),  # a project the board knows wins
+    ("Resume?", {"name": "Another chat"}, "HERMES"), ("Resume?", {"places": []}, "HERMES"), ("Resume?", {"asked_in": None}, "HERMES"),
+])
+def test_a_question_without_a_project_goes_by_its_place(question, more, key):
+    assert placed(question, **more) == key
+
+
+@pytest.mark.parametrize("bad", [{}, {"names": []}, {"names": ["x"], "project": "low"}, {"names": ["x"], "project": "OPS", "products": {"a": "low"}},
+                                 {"names": ["x"], "project": "OPS", "colour": 1}, {"names": ["x"], "project": "OPS", "products": {"-": "DEMO"}}])
+def test_a_bad_place_is_a_config_error(bad):
+    with pytest.raises(ConfigError):
+        asks.parse_places([bad])
+
+
+def test_one_place_has_one_table():
+    with pytest.raises(ConfigError):
+        asks.parse_places([{"names": ["A b"], "project": "OPS"}, {"names": ["ab"], "project": "DEMO"}])

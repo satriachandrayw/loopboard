@@ -665,7 +665,7 @@ export interface TaskLink {
   // What a merged PR changes (#46): docs, tests or both have nothing to release. Absent from older servers.
   change_scope?: 'docs' | 'tests' | 'docs_tests' | 'code' | null
   // Whether an open PR can be merged now, or what it needs first (loopboard#105). Absent when never reported.
-  merge_state?: 'ready' | 'draft' | 'conflict' | 'checks_failed' | 'checks_running' | 'changes_requested' | 'unknown'
+  merge_state?: 'ready' | 'draft' | 'conflict' | 'checks_failed' | 'checks_running' | 'changes_requested' | 'on_hold' | 'unknown'
   stalled: boolean
   format_missing?: string[]
   // The source's own words for what happens next (an agent's Orca or Kanban note); null when it has none.

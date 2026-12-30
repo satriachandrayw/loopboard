@@ -392,7 +392,7 @@ _SOURCE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
 _PROJECT = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 
 
-def _asks_config(cfg: dict, config_path) -> tuple[Path, str, dict, str]:
+def _asks_config(cfg: dict, config_path) -> tuple[Path, str, dict, str, tuple]:
     acfg = cfg.get("asks", {})
     file = acfg.get("file")
     if not isinstance(file, str) or not file:
@@ -410,7 +410,7 @@ def _asks_config(cfg: dict, config_path) -> tuple[Path, str, dict, str]:
     if not isinstance(projects, dict) or not all(
             isinstance(k, str) and isinstance(v, str) and _PROJECT.match(v) for k, v in projects.items()):
         raise ConfigError("[asks.projects] values must be project keys")
-    return path, source, projects, default
+    return path, source, projects, default, asks.parse_places(acfg.get("places", []))
 
 
 def _sync_asks(rep, args, env, post) -> int:
@@ -422,7 +422,7 @@ def _sync_asks(rep, args, env, post) -> int:
         check_url(url)
         token = None if args.dry_run else resolve_token(cfg, env)
         rep.connect(url, token)
-        path, source, projects, default = _asks_config(cfg, args.config)
+        path, source, projects, default, places = _asks_config(cfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
         _fail(rep, "asks", str(e))
@@ -430,7 +430,7 @@ def _sync_asks(rep, args, env, post) -> int:
     human = cfg.get("general", {}).get("human", "owner")
     try:
         items = asks.collect(path, source=source, human=human, projects=projects, default_project=default,
-                             route=route, skips=rep.skips)
+                             route=route, skips=rep.skips, places=places)
     except SourceError as e:
         _fail(rep, "asks", str(e))
         return 1
