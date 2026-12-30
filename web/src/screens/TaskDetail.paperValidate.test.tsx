@@ -71,6 +71,16 @@ it('a day without an answer, an answer or a refusal lets him ask again', async (
   }
 })
 
+it('under a pull request to review, the cost shows once More is open', async () => {
+  const review = { pr: 'github:acme/app#5', url: null, runner: 'hermes', target: 'github:acme/app#5', relay: 'paperclip:OPS-3' }
+  show(queue({ review }))
+  await screen.findByRole('button', { name: 'Merge' })
+  expect(screen.queryByText(PAPER.asks('Builder', 'OPS-3'))).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getByText(PAPER.asks('Builder', 'OPS-3'))).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Ask to validate' }).matches(':disabled')).toBe(false)
+})
+
 it('an issue nobody has, or a closed one, takes none', async () => {
   show(queue({ note: { ...NOTE, agent: null } }))
   expect((await ask()).matches(':disabled')).toBe(true)

@@ -89,8 +89,9 @@ const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
   ],
   paperclip: [
     // The same question stood a second time under All details.
-    ['DEMO-1', ['Send to Builder', 'Sending starts the agent Builder on OPS-12 in Paperclip. Your note is posted there as a comment.',
-      'needs you', 'DEMO-1', 'Which day do we send it?', 'Answer in Paperclip'], [...cant('Paperclip'), 'Open in Paperclip ↗']],
+    ['DEMO-1', ['Send to Builder', 'Ask to validate', 'Nudge and Ask to validate each post a comment on OPS-12 in Paperclip and start the agent Builder.',
+      'needs you', 'DEMO-1', 'Which day do we send it?', 'Answer in Paperclip'],
+    ['Actions on this task', 'Confirm done', cant('Paperclip')[1], 'Open in Paperclip ↗']],
   ],
 }
 

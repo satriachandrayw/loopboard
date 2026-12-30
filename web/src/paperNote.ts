@@ -26,7 +26,7 @@ export const NOT_SENT: Record<string, string> = {
   review_format: 'It is written like a review, and that could approve the work. Press Nudge and say it in other words.',
   too_old: 'It waited more than 24 hours, so it may be out of date. If it still fits, press Nudge and send it again.',
   refused: 'Paperclip did not accept it. Write it on the issue instead.',
-  issue_blocked: 'The issue is blocked, but nothing blocks it any more. A comment from here would set it to To do, so none was sent. Unblock it in Paperclip first.',
+  issue_blocked: 'The issue is marked blocked, but no open issue blocks it. A comment would set it to To do, so nothing was sent. Change its status in Paperclip first, then send it again.',
   card_waits: 'A question on the issue still waits for you, and a comment would withdraw it. Answer that first, then send it again.',
   no_agent: 'No agent has the issue, so nobody would answer. Assign one in Paperclip, then send it again.',
   switched_off: 'Messages to this company are switched off, so nothing was sent. Write it on the issue instead.',
@@ -48,6 +48,7 @@ const CHECK_NOT_SENT: Record<string, string> = {
   review_format: 'The done-when is written like a review, and that could approve the work. Change its words, then ask again.',
   too_old: 'It waited more than 24 hours. If you still want it checked, ask again.',
   refused: 'Paperclip did not accept it. Ask on the issue instead.',
+  issue_blocked: 'The issue is marked blocked, but no open issue blocks it. A comment would set it to To do, so nothing was sent. Change its status in Paperclip first, then ask again.',
   card_waits: 'A question on the issue still waits for you, and a comment would withdraw it. Answer that first, then ask again.',
   no_agent: 'No agent has the issue, so nobody would answer. Assign one in Paperclip, then ask again.',
   switched_off: 'Messages to this company are switched off, so nothing was sent. Ask on the issue instead.',
@@ -82,7 +83,7 @@ export const PAPER = {
   noAgent: (ref: string) => `No agent has ${ref} in Paperclip, so nobody would answer. Assign one there first.`,
   // An Ask to validate that still waits: a second one would start the agent again.
   checkQueued: (ref: string) => `Asked to validate. It is waiting to go to ${ref}.`,
-  checkSent: (agent: string) => `Asked to validate. Waiting for ${agent} to answer. You can ask again a day after it was sent.`,
+  checkSent: (agent: string) => `You asked ${agent} already. If no answer comes, you can ask again a day after it was sent.`,
   checkTitle: 'Your request to validate',
   checkText: (outcomes: number, check: boolean) => {
     const parts = [outcomes ? (outcomes === 1 ? 'the done-when' : `the ${outcomes} parts of the done-when`) : '', check ? 'the check at the end' : ''].filter(Boolean)

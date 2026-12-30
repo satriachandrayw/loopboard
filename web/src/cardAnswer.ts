@@ -23,7 +23,7 @@ export const ANSWER_NOT_SENT: Record<string, string> = {
   not_on_board: 'The issue is no longer on this board.',
   too_old: 'It waited more than 24 hours, so it may be out of date. If it still fits, answer again.',
   refused: 'Paperclip did not accept it. Answer it in Paperclip instead.',
-  issue_blocked: 'The issue is blocked and nothing blocks it any more, so an answer from here would set it to To do. Answer it in Paperclip instead.',
+  issue_blocked: 'The issue is marked blocked, but no open issue blocks it, so an answer from here could set it to To do. Answer it in Paperclip instead.',
   switched_off: 'Answers to this company are switched off, so nothing was sent. Answer it in Paperclip instead.',
   card_answered: 'Paperclip already had an answer to this question, so yours was not used.',
   card_gone: 'The agent took the question back or replaced it. You don\u2019t need to do anything.',

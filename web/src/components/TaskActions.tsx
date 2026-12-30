@@ -251,6 +251,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
             {a.source && <p className="ta-source">{a.source}</p>}
           </Fragment>
         ))}
+        {more && plan.moreHint && open !== 'nudge' && <p className="ta-hint">{plan.moreHint}</p>}
         {error && <p className="ta-why nudge-refused" role="alert">{error}</p>}
         {/* Where a send goes, once: not while a reason above already says it, nor under an open note (it has its own). */}
         {/* Not under a question the panel asks (design A): its line already says where the Merge went. */}

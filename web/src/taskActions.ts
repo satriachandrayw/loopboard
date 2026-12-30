@@ -36,6 +36,7 @@ export interface ActionPlan {
   tellsOnCancel: boolean // Cancel task tells the agent first (a cancel this session may send, none sent yet)
   review: TaskReview | null
   hint: string | null
+  moreHint: string | null // what the actions under More cost, said once they are open (loopboard#111)
   // The newest Merge, Close or Send back its agent has not acted on yet (loopboard#57): the task waits on the agent,
   // so the panel no longer asks the review; null with none.
   pending: TaskPending | null
@@ -189,8 +190,9 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     // A cancel already on its way (queued or delivered, not yet acted on) is not sent twice.
     tellsOnCancel: kinds.includes('cancel') && !q!.messages.some((m) => m.kind === 'cancel' && m.state !== 'acted'),
     review,
-    hint: review ? [QUEUE.reviewGoesTo(review, named ? agent : undefined), there?.agent ? PAPER.asks(agent, there.ref) : null].filter(Boolean).join(' ')
+    hint: review ? QUEUE.reviewGoesTo(review, named ? agent : undefined)
       : shown && !nudgeClosed(q) ? cost ?? hint : null,
+    moreHint: review ? cost : null,
   }
 }
 
