@@ -129,7 +129,7 @@ run had used, 14 to 45 days old) checked the new epic cut.
 
 ### Questions
 
-Live copy, 30 Dec 2026, 1,868 questions of the last 14 days. With a task or epic: 67% before, 72% with what they name, 79% with the reader.
+Live copy, 30 Dec 2026, 1,868 questions of the last 14 days. With a task or epic: 68% before, 72% with what they name, 79% with the reader.
 
 - **Hidden links.** Questions with a known task, every key, number and link taken out. At 75 the reader named the board's own task in 37 of 39 (set 1,
   used for tuning) and only 65 of 86 (set 2, the last 14 days). In the 21 misses of set 2 a second model saw both tasks, unnamed and in random order:
