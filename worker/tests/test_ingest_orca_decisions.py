@@ -80,6 +80,9 @@ async def test_same_project_decision_links(make_app, client_for):
     await post(client_for, app, asks, [ask_item("D-7", dec={})])
     await repo.execute("update decisions set task_id = null, link_how = 'manual'")
     r = await post(client_for, app, o, [orca(decision_codes=["D-7"])], source="orca")
+    assert r.json()["decisions_linked"] == 0  # a person filed it to its project, or undid a link
+    await repo.execute("update decisions set link_how = 'project'")
+    r = await post(client_for, app, o, [orca(decision_codes=["D-7"])], source="orca")
     assert r.json()["decisions_linked"] == 1
     assert (await decision(repo, "D-7"))["task_id"] == (await task_of(repo, "helper#1"))["id"]
 
@@ -103,7 +106,7 @@ async def test_decision_in_other_project_is_refused(make_app, client_for):
     app, repo, asks, o = await two_sources(make_app, client_for)
     await mk_epic(repo, "OTHER-E1", "OTHER")
     await post(client_for, app, asks, [ask_item("D-8", project_key="OTHER", dec={})])
-    await repo.execute("update decisions set task_id = null, link_how = 'manual'")
+    await repo.execute("update decisions set task_id = null, link_how = 'none'")
     r = await post(client_for, app, o, [orca(decision_codes=["D-8", "D-404"])], source="orca")
     assert (r.json()["decisions_linked"], r.json()["decision_link_refused"]) == (0, 1)
     assert (await decision(repo, "D-8"))["task_id"] is None

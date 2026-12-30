@@ -1246,6 +1246,15 @@ project, the task or epic and `link_how` `manual`, and writes one `decision.link
 (`from`, `to`, `who`); filing to the same target again writes none. The question, options, answer and
 outcome are never edited. Returns the decision view. 404 unknown code, 422 unknown project or task.
 
+### POST /api/decisions/{reply_code}/link/undo
+
+Takes a question off the task or epic it was linked to by itself. No body (`Content-Type: application/json`, else 415). A signed-in
+Access session only: a token is 403. The decision goes back to the project it had, `link_how` becomes `manual`, and nothing links it
+by itself again. Its own open task goes back too when it had come along. Returns the decision view. 404 unknown code, 409 when a
+person linked it or nothing linked it.
+
+The decision view has `link`: `{why, undo}`, why the question is where it is and whether this route can take it back.
+
 ### GET /api/projects/{project_key}/decisions
 
 Scope `read`. The decision log of a project, newest first (by `status_at`). Query: `status`
@@ -1495,15 +1504,17 @@ never suggested again for it.
 ### GET /api/filing-suggestions
 
 Scope `read`. `?project=KEY` limits every list to one project. Returns `{"items": [...], "tasks":
-[...], "auto": [...], "proposals": [...]}`:
+[...], "questions": [...], "auto": [...], "proposals": [...]}`:
 
 - `items`: open suggestions for items still `unfiled`, newest item first, then by `rank`:
   `{id, item_id, project_key, target_type, by_reader, target_key, target_title, target_epic_key, score, rank, sure, reasons}`.
 - `tasks`: open suggestions for open tasks: `{id, task_key, task_summary, target_type, by_reader,
   project_key, target_key, target_title, score, rank, sure, reasons}`.
-- `auto`: auto-filings of the last 14 days still in state `auto`, newest first: `{id, subject_type,
+- `questions`: what a question with no task may be about: `{id, reply_code, question, status, project_key, target_type, by_reader,
+  target_key, target_title, score, rank, sure, reasons}`, newest question first.
+- `auto`: auto-filings of the last 14 days still in state `auto`, and merges and project moves a person made (`by_hand`), newest first: `{id, subject_type,
   score, reasons, filed_at, item_id, title, url, task_key, project_key, target_key, target_title}`
-  (`item_id`/`url` for items, `task_key` for tasks; `title` is the item title or the task summary), with `target_type` and `by_reader`.
+  (`item_id`/`url` for items, `task_key` for tasks, `reply_code` for questions; `title` is the item title, the task summary or the question), with `target_type` and `by_reader`.
 - `proposals`: epics the [filing reader](design-filing-reader.md) proposes: `{id, project_key, project_name, new_project, title, goal, why,
   members: [{key, summary}]}`. `new_project`: a yes makes the project too.
 
@@ -1529,7 +1540,8 @@ Returns the record. 200, 404, 409 not open.
 ### POST /api/filing-suggestions/{suggestion_id}/undo
 
 Scope `write`, no body. Undoes an auto-filing: the item goes back to Unfiled, or the task back to No
-epic; a note link is removed, and a task the filing reader made is canceled. The record becomes `undone`. 409 when the record is not `auto`, or when the subject was moved
+epic; a note link is removed, and a task the filing reader made is canceled. A question goes back to its project. A merge or a move to another project that a person made (`by_hand`) can be undone too, with all it
+took along. The record becomes `undone`. 409 when the record is neither, or when the subject was moved
 since (the record then reads `moved`). Returns the record. 200, 404.
 
 ### POST /api/filing-proposals/{proposal_id}/accept
@@ -1548,7 +1560,7 @@ For `loopboard read` ([design](design-filing-reader.md)). Everything is off unti
 ### GET /api/filing-reader
 
 Scope `read`. `?limit=` 1 to 40 (default 20). The records to read next: `{mode, left, records, loose, epics, projects}`. A record is `{ref,
-hash, asks, project, change, text, tasks: [{key, about}]}`; `asks` says which questions are open. `loose`: tasks that fit no epic, only
+hash, asks, project, change, question, text, tasks: [{key, about}]}`; `asks` says which questions are open. `loose`: tasks that fit no epic, only
 when nothing is left to read. Off: `{"mode": "off", "records": [], "left": 0}`.
 
 ### POST /api/filing-reader

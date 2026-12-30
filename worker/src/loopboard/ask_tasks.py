@@ -116,6 +116,27 @@ def epic_stmts(codes, *, actor: str, via: str, now: int) -> list:
     ]
 
 
+def along_stmts(task_id: int, *, old, new, actor: str, via: str, now: int, only=None) -> list:
+    """The questions' own tasks go along when the task they are about changes epic (loopboard#108), closed ones too: those that sat
+    in the same epic of the same project until now. One that sat elsewhere was placed there. For after the task's own update.
+    `only`: the ids of the questions that came to the task, when not all of its."""
+    if old == new:
+        return []
+    pick = (f"select t.id from decisions d join tasks t on {MIRROR} join tasks k on k.id = d.task_id "
+            "where d.task_id = ? and t.id != k.id and k.epic_id is ? and t.project_id = k.project_id and t.epic_id is ?"
+            + (" and d.id in (select value from json_each(?))" if only is not None else ""))
+    args = (task_id, new, old, *([json.dumps(sorted(only))] if only is not None else []))
+    return [
+        ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+         "select ?, ?, ?, 'task', t.id, 'task.updated', json_object('epic_key', json_object('from', (select key from epics where id = ?), "
+         "'to', (select key from epics where id = ?)), 'why', 'its question is about ' || (select key from tasks where id = ?), 'follows', t.reply_code) "
+         f"from tasks t where t.id in ({pick})", (now, actor, via, old, new, task_id, *args)),
+        ("update items set epic_id = ?, filing = ?, updated_at = ? where filing in ('epic', 'standalone') "
+         f"and task_id in ({pick})", (new, "epic" if new else "standalone", now, *args)),
+        (f"update tasks set epic_id = ?, updated_at = ? where id in ({pick})", (new, now, *args)),
+    ]
+
+
 def task_stmts(code: str, *, actor: str, via: str, now: int) -> list:
     """Event, then update: the event reads the task's status before it moves. Last, the answer moves the clock of the
     task the decision is about (loopboard#64)."""

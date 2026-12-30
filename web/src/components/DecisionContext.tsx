@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import AskedIn from './AskedIn'
+import QuestionLink from './QuestionLink'
 import { CONTEXT_DRAFTED, CONTEXT_HEADING, CONTEXT_NONE, CONTEXT_SOURCE_LABEL } from '../decisionCopy'
 import type { Decision } from '../types'
 
@@ -44,7 +45,8 @@ function LightText({ text }: { text: string }) {
 // A decision's context, shown above its answer controls: why it is asked, what each option means and where it
 // came from. A context drafted afterwards from the chat carries a visible mark and its source line. No context
 // says so; nothing is ever made up here. Where the decision was asked shows as the source line when known.
-export default function DecisionContext({ decision: d }: { decision: Decision }) {
+// `here`: the task whose page this is; its own questions name their link in the Decisions panel beside it.
+export default function DecisionContext({ decision: d, here }: { decision: Decision; here?: string }) {
   const text = d.context?.trim() ?? ''
   return (
     <section className="dctx" aria-label={CONTEXT_HEADING}>
@@ -56,6 +58,7 @@ export default function DecisionContext({ decision: d }: { decision: Decision })
       {/* Where it was asked, when known, replaces the source line the context carried (a chat's title, often stale). */}
       {!d.asked_in && text && d.context_source && <p className="dctx-src">{`${CONTEXT_SOURCE_LABEL}: ${d.context_source}`}</p>}
       <AskedIn decision={d} />
+      {(!here || d.task_key !== here) && <QuestionLink decision={d} />}
     </section>
   )
 }

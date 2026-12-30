@@ -51,8 +51,8 @@ export function Question({ ask, children, how = true }: { ask: Ask; children?: R
 // it fits the first screen (the owner, 15 Dec 2026); its header still names the code.
 // `onAnswered`: called once his answer is saved. A decision view that carries its `seq` (the task page's open asks,
 // loopboard#58) is given to the form as is, so each of several forms needs no read of its own.
-export default function AnswerBox({ ask, action, controls = true, title, compact = false, onAnswered }: {
-  ask: Ask; action?: ReactNode; controls?: boolean; title?: ReactNode; compact?: boolean; onAnswered?: () => void
+export default function AnswerBox({ ask, action, controls = true, title, compact = false, here, onAnswered }: {
+  ask: Ask; action?: ReactNode; controls?: boolean; title?: ReactNode; compact?: boolean; here?: string; onAnswered?: () => void
 }) {
   const [live, setLive] = useState(false)
   const inline = ask.decision && ask.decision.seq != null ? ask.decision : undefined
@@ -61,7 +61,7 @@ export default function AnswerBox({ ask, action, controls = true, title, compact
       <Question ask={ask} how={!compact}>
         {/* The task page's card sits under the brief, which already says what is going on: it shows a decision's
             context only when there is one. */}
-        {ask.decision && ((!title || ask.decision.context?.trim()) ? <DecisionContext decision={ask.decision} />
+        {ask.decision && ((!title || ask.decision.context?.trim()) ? <DecisionContext decision={ask.decision} here={here} />
           : <AskedIn decision={ask.decision} className="s src-line" />)}
         {controls && ask.reply_code && <AnswerControls key={ask.reply_code} code={ask.reply_code} decision={inline}
           onAnswered={onAnswered} onLive={setLive} hint={!compact} />}

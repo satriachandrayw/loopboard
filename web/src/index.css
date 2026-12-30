@@ -540,6 +540,10 @@ table.t a { color: var(--text); }
 .dctx-body code { font: 12px ui-monospace, monospace; background: var(--code-bg); border-radius: 4px; padding: 0 4px; }
 .dctx-src { margin: 4px 0 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
 .src-line { overflow-wrap: anywhere; }
+/* Why a question is where it is, with Undo (loopboard#108). The button keeps a 32px target without making the line taller. */
+.qlink { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.qlink > span { min-width: 0; }
+.qlink-undo { font: inherit; color: var(--acc); background: transparent; border: 0; padding: 8px 4px; margin: -8px -4px; cursor: pointer; }
 .dctx-none { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
 .bh { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); font-weight: 600; }
 .ans .bh { color: var(--you); }

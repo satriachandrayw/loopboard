@@ -217,9 +217,28 @@ export interface TaskSuggestion {
   reasons: string[]
 }
 
+// What a question may be about: a task, else an epic or a project.
+export interface QuestionSuggestion {
+  id: number
+  reply_code: string
+  question: string
+  status: DecisionStatus
+  project_key: string | null
+  target_type: FilingTarget
+  by_reader?: boolean
+  target_key: string
+  target_title: string
+  score: number
+  rank: number
+  sure: boolean
+  reasons: string[]
+}
+
 export interface AutoFiling {
   id: number
-  subject_type: 'item' | 'task'
+  subject_type: 'item' | 'task' | 'decision'
+  reply_code?: string | null
+  by_hand?: boolean // a merge or a move a person made, kept for its Undo
   target_type?: FilingTarget
   by_reader?: boolean
   score: number
@@ -250,6 +269,7 @@ export interface FilingSuggestions {
   proposals: EpicProposal[]
   items: ItemSuggestion[]
   tasks: TaskSuggestion[]
+  questions: QuestionSuggestion[]
   auto: AutoFiling[]
 }
 
@@ -603,6 +623,9 @@ export interface Decision {
   // Where it was asked (an Orca chat or worker, a Telegram topic, a job), null when not known. Absent from older
   // servers.
   asked_in?: AskedInPlace | null
+  // Why it is where it is, and whether that can be undone (only what no person linked). Absent from older servers.
+  link?: { why: string; undo: boolean }
+  epic_key?: string | null
   link_note?: string | null
   trail?: DecisionTrailEntry[]
   updated_at?: number

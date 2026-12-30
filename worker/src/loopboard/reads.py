@@ -7,6 +7,7 @@ from . import commands
 from . import evidence as ev
 from . import filing_format as ff
 from . import kinds
+from . import question_links
 from . import status as st
 from . import writing_standard as ws
 from .ask_tasks import MIRROR as MIRROR_TASK
@@ -79,7 +80,8 @@ DECISION_EVENTS_SHOWN = 20
 ABOUT_SQL = (f"case when d.answer_url is not null then (select {record_links.OWNER.format(x='l.address')} from record_links l "
              "where l.source = d.source and l.record = d.external_id and l.type = 'about' order by l.id limit 1) end")
 DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(te.key, e.key) as epic_key, "
-                 "si.url as answer_at_url, " + ABOUT_SQL + " as about "
+                 "si.url as answer_at_url, (select r.loose from filing_reads r where r.subject_type = 'decision' and r.subject_id = d.id) "
+                 "as read_loose, " + ABOUT_SQL + " as about "
                  "from decisions d left join projects p on p.id = d.project_id "
                  "left join items si on d.target != 'thread' "
                  "and si.source = substr(d.target, 1, instr(d.target, ':') - 1) "
@@ -780,7 +782,7 @@ async def decision_views(
     repo, where: str = "", args=(), *, order: str = "d.id", limit: int | None = None, offset: int = 0,
     with_seq: bool = False,
 ) -> list[dict]:
-    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `delivered_at`, `too_late_at`, `answer_at`,
+    """Decisions as REST shows them (DECISION_FIELDS plus `asked_at`, `asked_in`, `link`, `delivered_at`, `too_late_at`, `answer_at`,
     `answer_posted_to` and `events`, the newest 20), in `order`. Two selects: the decisions, then the events of all of them.
     `with_seq`: each view also carries `seq`, the value the answer route takes as `expected_seq` (the task page answers
     several open decisions from one read, loopboard#58)."""
@@ -818,6 +820,7 @@ async def decision_views(
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]) or answer_arrived(r), "too_late_at": too_late.get(r["id"]),
              "answer_at": at_its_source(r) or answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
              "answer_posted_to": None if at_its_source(r) else answer_posted_to(r["target"], r["answer_at_url"], r["source"]),
+             "link": question_links.said(r, events.get(r["id"], []), own=bool(r["card"]) or at_its_source(r) is not None),
              "events": events.get(r["id"], []), **({"seq": r["seq"]} if with_seq else {})}
             for r in rows]
 

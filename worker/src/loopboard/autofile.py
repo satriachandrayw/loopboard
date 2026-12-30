@@ -6,7 +6,7 @@ batches and one epic recompute. `plan` is its pure core, also used by the dry-ru
 import json
 from dataclasses import dataclass, field
 
-from . import epic_evidence, issue_links, kinds, record_links, writes
+from . import ask_tasks, epic_evidence, issue_links, kinds, record_links, writes
 from .autofile_match import TOP, Match, corpus, effective, item_candidate, match_items, match_tasks
 from .model import OPEN_CATEGORIES
 from .recompute import recompute_epics
@@ -82,10 +82,10 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
     task_by_id = {t["id"]: t for t in tasks}
     item_by_id = {i["id"]: i for i in items}
     read = {(r["subject_type"], r["subject_id"]) for r in records if r["by_reader"] and r["state"] == "open"
-            and OWN[r["subject_type"]] == r["target_type"]}
+            and OWN.get(r["subject_type"]) == r["target_type"]}
     for r in records:
         subject = (r["subject_type"], r["subject_id"])
-        if r["target_type"] != OWN[r["subject_type"]]:
+        if r["target_type"] != OWN.get(r["subject_type"]):
             continue  # a kind of filing only the reader makes (reader.py)
         if r["state"] in NO_AUTO:
             no_auto.add(subject)
@@ -161,6 +161,7 @@ def _auto_stmts(a: Auto, *, keys, now) -> list:
             ("update items set epic_id = ?, filing = 'epic', updated_at = ? where task_id = ? "
              "and filing in ('epic', 'standalone') and exists (select 1 from tasks where id = ? and epic_id = ?)",
              (a.target_id, now, a.subject_id, a.subject_id, a.target_id)),
+            *ask_tasks.along_stmts(a.subject_id, old=None, new=a.target_id, actor=ACTOR, via=VIA, now=now),
             _record_upsert(a, now),
             ("delete from filing_suggestions where subject_type = 'task' and subject_id = ? and state = 'open'",
              (a.subject_id,)),
@@ -268,7 +269,7 @@ async def accept(repo, *, suggestion_id, actor, now) -> dict:
     row = await _record(repo, suggestion_id)
     if row["state"] != "open":
         raise writes.Conflict(f"suggestion {suggestion_id} is {row['state']}")
-    if row["target_type"] != OWN[row["subject_type"]]:
+    if row["target_type"] != OWN.get(row["subject_type"]):
         from . import reader
 
         await reader.accept(repo, row, actor=actor, now=now)
@@ -309,13 +310,15 @@ async def dismiss(repo, *, suggestion_id, actor, now) -> dict:
 async def undo(repo, *, suggestion_id, actor, now) -> dict:
     """Put an auto-filed subject back where it was; refused (409, record `moved`) when it was moved since."""
     row = await _record(repo, suggestion_id)
-    if row["state"] != "auto":
+    # Of what a person did, a merge and a move to another project can be undone here: they leave nothing to put back by hand.
+    if row["state"] != "auto" and not (row["state"] == "accepted" and row["detail"] and row["target_type"] in ("task", "project")):
         raise writes.Conflict(f"suggestion {suggestion_id} is {row['state']}, not an auto-filing")
-    if row["target_type"] != OWN[row["subject_type"]]:
+    if row["target_type"] != OWN.get(row["subject_type"]):
         from . import reader
 
         if not await reader.undo(repo, row, actor=actor, now=now):
-            await _set_state(repo, row, "moved", ACTOR, now)
+            if row["state"] == "auto":
+                await _set_state(repo, row, "moved", ACTOR, now)
             raise writes.Conflict("it was changed since")
     elif row["subject_type"] == "item":
         item = await repo.first("select * from items where id = ?", (row["subject_id"],))
@@ -351,28 +354,39 @@ TASK_ROWS = (
     f"from filing_suggestions s join tasks t on t.id = s.subject_id {TARGETS}join projects p on p.id = t.project_id "
     "where s.subject_type = 'task' and s.state = 'open' and t.status != 'canceled' and (t.epic_id is null and coalesce(t.no_epic, 0) = 0 or s.target_type in ('task', 'note')) "
     f"and {IS_THERE} and coalesce(tt.status, '') != 'canceled'")
+# What a question is about, for one that has nothing nearer to the work yet.
+QUESTION_ROWS = (
+    f"select s.id, d.reply_code, d.question, d.status, s.score, s.rank, s.sure, s.reasons, s.by_reader, p.key as project_key, {TARGET} "
+    f"from filing_suggestions s join decisions d on d.id = s.subject_id {TARGETS}left join projects p on p.id = d.project_id "
+    "where s.subject_type = 'decision' and s.state = 'open' and d.task_id is null and (d.epic_id is null or s.target_type = 'task') and d.link_how != 'manual' "
+    f"and {IS_THERE} and coalesce(tt.status, '') != 'canceled'")
 AUTO_ROWS = (
-    f"select s.id, s.subject_type, s.score, s.reasons, s.by_reader, s.updated_at as filed_at, i.id as item_id, coalesce(i.title, t.summary) as title, "
-    f"i.url, t.key as task_key, p.key as project_key, {TARGET} "
+    f"select s.id, s.subject_type, s.score, s.reasons, s.by_reader, s.updated_at as filed_at, i.id as item_id, coalesce(i.title, t.summary, q.question) as title, "
+    f"i.url, t.key as task_key, q.reply_code, s.state = 'accepted' as by_hand, p.key as project_key, {TARGET} "
     "from filing_suggestions s left join items i on s.subject_type = 'item' and i.id = s.subject_id "
-    f"left join tasks t on s.subject_type = 'task' and t.id = s.subject_id {TARGETS}"
+    f"left join tasks t on s.subject_type = 'task' and t.id = s.subject_id "
+    f"left join decisions q on s.subject_type = 'decision' and q.id = s.subject_id {TARGETS}"
     "join projects p on p.id = coalesce(tt.project_id, te.project_id, tp.id, t.project_id) "
-    f"where s.state = 'auto' and s.updated_at >= ? and coalesce(i.id, t.id) is not null and {IS_THERE}")
+    "where (s.state = 'auto' or s.state = 'accepted' and s.detail is not null and s.subject_type = 'task' and s.target_type in ('task', 'project')) "
+    f"and s.updated_at >= ? and coalesce(i.id, t.id, q.id) is not null and {IS_THERE}")
 
 
 async def suggestions(repo, *, now, project_key=None) -> dict:
-    """Open suggestions for unfiled items and for tasks, best first per subject, the auto-filings of the last 14 days
+    """Open suggestions for unfiled items, for tasks and for questions, best first per subject, the auto-filings of the last 14 days
     (newest first), and the epics the filing reader proposes."""
     where, args = (" and p.key = ?", (project_key,)) if project_key else ("", ())
     items = await repo.query(ITEM_ROWS + where + " order by s.subject_id desc, s.target_type desc, s.rank", args)
     tasks = await repo.query(TASK_ROWS + where + " order by t.id desc, s.target_type, s.rank", args)
+    questions = await repo.query(QUESTION_ROWS + where + " order by d.id desc, s.target_type desc, s.rank", args)
     since = now - RECENT_SECONDS
     auto = await repo.query(AUTO_ROWS + where + " order by s.updated_at desc, s.id desc", (since, *args))
-    for r in (*items, *tasks, *auto):
+    for r in auto:
+        r["by_hand"] = bool(r["by_hand"])
+    for r in (*items, *tasks, *questions, *auto):
         r["reasons"] = json.loads(r["reasons"])
         r["by_reader"] = bool(r["by_reader"])
         if "sure" in r:
             r["sure"] = bool(r["sure"])
     from . import reader
 
-    return {"items": items, "tasks": tasks, "auto": auto, "proposals": await reader.proposals(repo, project_key)}
+    return {"items": items, "tasks": tasks, "questions": questions, "auto": auto, "proposals": await reader.proposals(repo, project_key)}

@@ -514,6 +514,8 @@ async def create_task(repo, *, project_key, body: TaskIn, actor, now) -> dict:
 
 async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
     """Re-point a task (and its linked items) at another epic of its project, or No epic."""
+    from .ask_tasks import along_stmts  # it needs moves, which needs this file
+
     epic_key = (await repo.first("select key from epics where id = ?", (epic_id,)))["key"] if epic_id else None
     old_key = (await repo.first("select key from epics where id = ?", (task["epic_id"],)))["key"] \
         if task["epic_id"] else None
@@ -525,6 +527,7 @@ async def _move_task(repo, task, epic_id, *, actor, now, extra=None):
         ("update items set epic_id = ?, filing = ?, updated_at = ? where task_id = ?",
          (epic_id, "epic" if epic_id else "standalone", now, task["id"])),
         _ev(now, actor, "task", task["id"], "task.updated", changed),
+        *along_stmts(task["id"], old=task["epic_id"], new=epic_id, actor=actor, via="api", now=now),
         *_edited_epic(task["epic_id"], now), *_edited_epic(epic_id, now),
     ]
     if task["epic_id"] is not None and task["epic_id"] != epic_id:
@@ -666,13 +669,27 @@ async def merge_tasks(repo, *, key, into, actor, now) -> dict:
         raise ValidationError("tasks can only be merged within one project")
     if "canceled" in (a["status"], b["status"]):
         raise ValidationError("cannot merge from or into a canceled task")
-    await repo.batch(merge_stmts(a, b, actor=actor, via="api", now=now) + await merged_questions.carry(repo, a, b, actor=actor, via="api", now=now))
+    stmts, took = await merge_all(repo, a, b, actor=actor, via="api", now=now)
+    # Kept for an Undo, like a merge the filing reader made or suggested.
+    stmts.append(("insert into filing_suggestions(subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state, decided_by, "
+                  "created_at, updated_at, detail) values ('task', ?, 'task', ?, 1, 1, 0, '[]', 'accepted', ?, ?, ?, ?) "
+                  "on conflict(subject_type, subject_id, target_type, target_id) do update set state = 'accepted', decided_by = excluded.decided_by, "
+                  "updated_at = excluded.updated_at, detail = excluded.detail",
+                  (a["id"], b["id"], actor, now, now, json.dumps(took))))
+    await repo.batch(stmts)
     await recompute_epics(repo, {a["epic_id"], b["epic_id"]} - {None}, actor=actor, via="api", now=now)
     return await _task(repo, into)
 
 
-def merge_stmts(a, b, *, actor, via, now, extra=None) -> list:
-    """Everything on task `a` goes to `b`, and `a` is canceled as merged into it."""
+async def merge_all(repo, a, b, *, actor, via, now, extra=None) -> tuple[list, dict]:
+    """The statements that merge task `a` into `b` with everything on it, and what they take along."""
+    took = await merged_questions.goods(repo, a, b)
+    return (merge_stmts(a, b, actor=actor, via=via, now=now, extra=extra, took=took)
+            + await merged_questions.carry(repo, a, b, took=took, actor=actor, via=via, now=now)), took
+
+
+def merge_stmts(a, b, *, actor, via, now, extra=None, took=None) -> list:
+    """The records of task `a` go to `b`, and `a` is canceled as merged into it."""
     extra = extra or {}
     refs = json.loads(b["refs"] or "[]")
     for r in [a["key"], *json.loads(a["refs"] or "[]")]:
@@ -688,7 +705,7 @@ def merge_stmts(a, b, *, actor, via, now, extra=None) -> list:
         ("update tasks set refs = ?, updated_at = ? where id = ?", (json.dumps(refs), now, b["id"])),
         ("update tasks set status = 'canceled', merged_into = ?, last_activity_at = ?, updated_at = ? where id = ?",
          (b["id"], now, now, a["id"])),
-        _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"], **extra}, via),
+        _ev(now, actor, "task", a["id"], "task.merged", {"into": b["key"], **extra, **({"took": took} if took else {})}, via),
         _ev(now, actor, "task", b["id"], "task.updated",
             {"refs": {"from": json.loads(b["refs"] or "[]"), "to": refs}, "merged_from": a["key"]}, via),
         *_edited_epic(a["epic_id"], now), *_edited_epic(b["epic_id"] if b["epic_id"] != a["epic_id"] else None, now),
@@ -702,7 +719,8 @@ async def unmerge_tasks(repo, a, into_id, *, items, status, actor, now) -> None:
     from .ask_tasks import task_stmts  # it needs moves, which needs this file
 
     questions = await merged_questions.bring_back(repo, a, b, actor=actor, now=now)
-    refs = [r for r in json.loads(b["refs"] or "[]") if r != a["key"]]
+    gained = (await merged_questions.took_by(repo, a)).get("refs", [a["key"]])
+    refs = [r for r in json.loads(b["refs"] or "[]") if r not in gained]
     filing = "epic" if a["epic_id"] else "standalone"
     here = "task_id = ? and id in (select value from json_each(?))"
     where = (into_id, json.dumps(items))

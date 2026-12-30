@@ -5,12 +5,13 @@ import type { FilingSuggestions } from './types'
 
 // Data and actions of the auto-filing UI (docs/design-auto-filing.md), shared by Inbox › Unfiled.
 
-const EMPTY: FilingSuggestions = { items: [], tasks: [], auto: [], proposals: [] }
+const EMPTY: FilingSuggestions = { items: [], tasks: [], questions: [], auto: [], proposals: [] }
 function clean(body: unknown): FilingSuggestions {
   const b = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Partial<FilingSuggestions>
   return {
     items: Array.isArray(b.items) ? b.items : [],
     tasks: Array.isArray(b.tasks) ? b.tasks : [],
+    questions: Array.isArray(b.questions) ? b.questions : [],
     auto: Array.isArray(b.auto) ? b.auto : [],
     proposals: Array.isArray(b.proposals) ? b.proposals : [],
   }

@@ -36,6 +36,10 @@ RULES = """For every record answer, by meaning:
 - project: the key of the project the work belongs to. Its own "project" is usually right; name another one only when the work is clearly about that one.
 - epic: the one epic it belongs to (epic2: the next best). Only epics of the project you named. "none" when it is stand-alone upkeep, a standing check, or no epic clearly covers it.
 - task: a task from its own <task> list that is the very same piece of work, told again or carried out for it (task2: the next best). Work on the same topic, a follow-up or another part of it is NOT the same. "none" when it is a piece of work of its own.
+- A record with question="yes" is a question an agent asked the owner, often answered since. For it:
+  - project: the project it is about. The tool, chat or job that asked says little: name the product or system the answer changes.
+  - task: the task whose work the answer decides or unblocks, also when that task is finished by now (task2: the next best). The same product or topic is not enough. "none" when no task in its list is that work, such as an alert or a routine check.
+  - epic: the epic it is part of, by the same test.
 - note: the note from its own <note> list that describes the very thing this work builds or changes. A note about the same product in general does not count. "none" when none clearly does.
 - For each, sure 0-100: 90 or more only when a careful person would not hesitate.
 - why: one plain sentence of at most 25 words that gives the reason for the epic, or for the task when you named one.
@@ -99,7 +103,8 @@ def question(work: dict, records: list[dict], offered: dict[str, list]) -> str:
     out = ["<projects>", *(f'<project key="{_attr(p["key"])}">{_text(p["name"])}. {_text(p["about"])}</project>' for p in work["projects"]), "</projects>",
            "<epics>", *(f'<epic key="{_attr(e["key"])}" project="{_attr(e["project"])}">{_text(e["about"])}</epic>' for e in work["epics"]), "</epics>"]
     for r in records:
-        out += [f'<record ref="{_attr(r["ref"])}" project="{_attr(r["project"] or "unknown")}" text="{"yes" if "text" in r["asks"] else "no"}">',
+        out += [f'<record ref="{_attr(r["ref"])}" project="{_attr(r["project"] or "unknown")}" text="{"yes" if "text" in r["asks"] else "no"}"'
+                f'{" question=" + chr(34) + "yes" + chr(34) if r.get("question") else ""}>',
                 _text(r["text"]), *(f'<task key="{_attr(t["key"])}">{_text(t["about"])}</task>' for t in r["tasks"]),
                 *(f'<note ref="{_attr(n["ref"])}">{_text(n["about"])}</note>' for n in offered[r["ref"]]), "</record>"]
     return "\n".join([*out, "", RULES])

@@ -10,6 +10,7 @@ import Panel from './Panel'
 import { shortEpicKey } from './TaskChips'
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet'
 import AskedIn from './AskedIn'
+import QuestionLink from './QuestionLink'
 
 type Epic = EpicDetailResponse['epic'] | null
 type Which = 'decisions' | 'epic' | 'notes'
@@ -50,7 +51,7 @@ function noteDocs(t: TaskDetailResponse): DocLink[] {
 
 // `list`: the decisions it lists when the page shows some elsewhere (the epic page, loopboard#57: an open question
 // under its task's row); `moved` of them are left out, and one line says where they are. The counts cover them all.
-export function DecisionsPanel({ decisions, list: only, moved = 0 }: { decisions: Decision[]; list?: Decision[]; moved?: number }) {
+export function DecisionsPanel({ decisions, list: only, moved = 0, here }: { decisions: Decision[]; list?: Decision[]; moved?: number; here?: string }) {
   const [all, setAll] = useState(false)
   const list = ordered(only ?? decisions)
   const { open, ans, closed } = counts(decisions)
@@ -72,6 +73,7 @@ export function DecisionsPanel({ decisions, list: only, moved = 0 }: { decisions
                   <p className="side-dec-q"><b className="side-dec-code">{codeName(d.reply_code, d.answer_at)}</b>{` ${d.question}`}</p>
                   <p className={`side-dec-line${line.you ? ' tone-you' : ''}`}>{line.text}</p>
                   <AskedIn decision={d} className="side-dec-src" />
+                  <QuestionLink decision={d} here={here} className="side-dec-src" />
                 </div>
               </li>
             )
@@ -146,7 +148,7 @@ export default function TaskSidebar({ task: t, epic, notes, layout }: {
   const decisions = t.decisions ?? []
   const docs = noteDocs(t)
   const panels: Record<Which, ReactNode> = {
-    decisions: <DecisionsPanel decisions={decisions} />,
+    decisions: <DecisionsPanel decisions={decisions} here={t.key} />,
     epic: <EpicPanel epicKey={t.epic_key} epic={epic} none={noEpicText(t)} />,
     notes: <NotesPanel docs={docs} notes={notes} />,
   }

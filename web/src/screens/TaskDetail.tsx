@@ -231,7 +231,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <QuietNote task={t} />
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
-              <AnswerBox ask={shownAsk} controls={!embedded} compact={!wide && !embedded} title={
+              <AnswerBox ask={shownAsk} here={t.key} controls={!embedded} compact={!wide && !embedded} title={
                 <><User aria-hidden="true" />{[shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
@@ -239,7 +239,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             {decisionAsks?.map((a, i) => (
               // Beside the Needs you list the row answers the first; a second question answered at its source has no row of its own, so it
               // brings its choices and link here.
-              <AnswerBox key={a.reply_code} ask={a} controls={!embedded || (i > 0 && a.decision?.answer_at?.page && !a.decision.answer_at.gateway)}
+              <AnswerBox key={a.reply_code} ask={a} here={t.key} controls={!embedded || (i > 0 && a.decision?.answer_at?.page && !a.decision.answer_at.gateway)}
                 compact={!wide && !embedded} title={askTitle(a, i, decisionAsks.length)}
                 onAnswered={() => {
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))

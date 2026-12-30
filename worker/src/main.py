@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, record_links, source_answers, task_fill, worktype
+from loopboard import autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, question_links, record_links, source_answers, task_fill, worktype
 from loopboard.app import build_app, clef
 from loopboard.db import Repo
 
@@ -18,6 +18,8 @@ class Default(asgi.entrypoint(app)):
         repo = Repo(env.DB)
         # Open questions on a merged-away task go to the one it was merged into (loopboard#106).
         await merged_questions.settle(repo, now=int(time.time()))
+        # Questions that name work the board knows by now (loopboard#108).
+        await question_links.settle(repo, now=int(time.time()))
         # Tasks that wait on the owner because of a closed record alone (loopboard#104).
         await closed_waits.settle(repo, now=int(time.time()))
         await cron.run_stall_transitions(repo, now=int(time.time()))

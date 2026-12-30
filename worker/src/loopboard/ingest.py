@@ -889,8 +889,8 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
         mine = _task_of(ext, state=state, made=made) or (
             _task_of(ext.partition("/")[0], state=state, made=made) if ext in workers else None)
         d = named.get(code)
-        if mine is None or d is None or d["task_id"] is not None or d["epic_id"] is not None:
-            continue
+        if mine is None or d is None or d["task_id"] is not None or d["epic_id"] is not None or d["link_how"] == "manual":
+            continue  # what a person filed or undid stays
         task_sql, arg, _, project_id, card_epic = mine
         if d["project_id"] not in (None, project_id) and d["link_how"] != "project":
             out["decision_link_refused"] += 1
@@ -981,7 +981,9 @@ CANDIDATES_SQL = (
     # Targets, `<source>:<external_id>`: driven from the list, so each is one lookup on the items key.
     "union select i3.task_id from json_each(?) j join items i3 on i3.source = substr(j.value, 1, "
     "instr(j.value, ':') - 1) and i3.external_id = substr(j.value, instr(j.value, ':') + 1) "
-    "where i3.task_id is not null)")
+    "where i3.task_id is not null "
+    # The item or request a question's context opens with.
+    f"union select i4.task_id from items i4 join json_each(?) j on {kinds.sql_named_by('i4', 'j.value')} where i4.task_id is not null)")
 
 
 def _decision_event(kind, payload, code, *, actor, via, now, once=False) -> tuple:
@@ -1033,6 +1035,14 @@ def _by_target(n: dict, items: list[dict]):
     return hits[0], kinds.of(hits[0]).link_how
 
 
+def _by_opening(n: dict, items: list[dict]):
+    """The item or request the question's context opens with ("Item 12. ..."), in any project, when it has one live task."""
+    hits = [i for i in items if n["opens"] and kinds.named_by(n["opens"], i) and i["task_status"] != "canceled"]
+    if len({i["task_id"] for i in hits}) != 1:
+        return None
+    return hits[0], kinds.of(hits[0]).link_how if kinds.is_(hits[0], "change", "request") else "text"
+
+
 def _by_key_ref(n: dict, items: list[dict]):
     """The Paperclip step (LOOPBOARD-181): the Paperclip issues the text names by key (`CLIP-9315`), in any
     project, when they belong to exactly one live task. A job alert about a Paperclip issue is guessed into the
@@ -1071,7 +1081,7 @@ async def _resolve_decisions(repo, *, items, projects, out, sent=None) -> dict:
             task_arg = None
         # A closed ask with no project (it.project_key None) still runs the rule: a card it names in any
         # project gives it that project; with no card it stays Unsorted.
-        news[code] = rule_input(it.question, fields["options"], fields["target"], task_arg=task_arg,
+        news[code] = rule_input(it.question, fields["options"], fields["target"], task_arg=task_arg, context=fields["context"],
                                 project_id=projects[it.project_key]["id"] if it.project_key else None)
 
     # A gateway record says by address what it is about, which wins over what its text happens to name.
@@ -1081,28 +1091,28 @@ async def _resolve_decisions(repo, *, items, projects, out, sent=None) -> dict:
         links[code], card_epics[code] = ("task", t["id"], "task", t["project_id"]), t["epic_id"]
         card_keys[code] = (t["key"], t["project_key"])
     return {"todo": todo, "state": state, "prep": prep, "links": links, "card_epics": card_epics,
-            "card_keys": card_keys, "by_task": by_task}
+            "card_keys": card_keys, "by_task": by_task, "why": {c: n["why"] for c, n in news.items() if n.get("why")}}
 
 
-def rule_input(question, options, target, *, task_arg=None, project_id=None) -> dict:
+def rule_input(question, options, target, *, task_arg=None, project_id=None, context=None) -> dict:
     """What the link rule reads of one decision: its question and options (the text), the task argument, its
-    target and its (guessed) project. `needs_target`: no target was sent, so the default one is worked out from
+    target, what its context opens with and its (guessed) project. `needs_target`: no target was sent, so the default one is worked out from
     the card's links."""
     text = " ".join([question, *options])
     keys = dec.keys_in(text)
     return {"project_id": project_id, "text": text, "task_arg": task_arg, "tracker_keys": keys,
             "card_ids": dec.card_ids_in(text), "prs": dec.pr_numbers_in(text), "issues": dec.issue_numbers_in(text),
-            "targets": kinds.target_refs(target), "needs_target": target is None,
+            "targets": kinds.target_refs(target), "opens": kinds.opens_with(context), "needs_target": target is None,
             # A Paperclip issue the text names by its key, in any project (LOOPBOARD-181).
             "key_refs": kinds.refs_by_key(keys)}
 
 
 async def link_rule(repo, news: dict[str, dict], *, out) -> tuple[dict, dict, dict, dict]:
     """The link rule for decisions not linked yet (`news`: code -> `rule_input`), in this order: the task
-    argument or a key in the text (`decisions.link_for`, any project); the target's item (any project); the
-    card id, pull request, issue and tracker-key steps in the decision's own project (`_by_items`); a Paperclip
+    argument or a key in the text (`decisions.link_for`, any project); the target's item, then the item the context
+    opens with (any project); the card id, pull request, issue and tracker-key steps in the decision's own project (`_by_items`); a Paperclip
     issue the text names by its key (any project). At most two selects (the keys, the candidate items), none
-    without decisions. Returns (links, card_epics, card_keys, by_task): code -> (kind "task" | "epic" | None, its
+    without decisions. Each linked one of `news` gets a `why`, in words. Returns (links, card_epics, card_keys, by_task): code -> (kind "task" | "epic" | None, its
     id, link_how, the card's project id or None); code -> the card's epic; code -> (card key, its project key);
     task id -> its loaded items."""
     links: dict[str, tuple] = {}
@@ -1130,7 +1140,8 @@ async def link_rule(repo, news: dict[str, dict], *, out) -> tuple[dict, dict, di
             links[code] = (known[key]["kind"], known[key]["id"], how, known[key]["project_id"])
             card_epics[code] = known[key]["epic_id"]
             card_keys[code] = (key, known[key]["project_key"])
-        elif n["targets"] or n["key_refs"] or n["project_id"] is not None:
+            n["why"] = f"the agent named {key}" if how == "task" else f"it names {key}"
+        elif n["targets"] or n["key_refs"] or n["opens"] or n["project_id"] is not None:
             unresolved.append(n)
         else:
             links[code] = (None, None, "none", None)  # no project and nothing to look up: Unsorted
@@ -1145,19 +1156,21 @@ async def link_rule(repo, news: dict[str, dict], *, out) -> tuple[dict, dict, di
             _json_list({n["tracker_keys"][0] for n in mine if len(n["tracker_keys"]) == 1}),
             _json_list(task_ids),
             # Targets and the Paperclip keys the text names: each one lookup on the items key.
-            _json_list({r for n in unresolved for r in (*n["targets"], *n["key_refs"])})))
+            _json_list({r for n in unresolved for r in (*n["targets"], *n["key_refs"])}),
+            _json_list({n["opens"] for n in unresolved if n["opens"]})))
     by_task: dict[int, list[dict]] = {}
     for i in loaded:
         by_task.setdefault(i["task_id"], []).append(i)
     for code, n in news.items():
         if code not in links:
-            hit = (_by_target(n, loaded) or (_by_items(n, loaded) if n["project_id"] is not None else None)
+            hit = (_by_target(n, loaded) or _by_opening(n, loaded) or (_by_items(n, loaded) if n["project_id"] is not None else None)
                    or _by_key_ref(n, loaded))
             links[code] = (("task", hit[0]["task_id"], hit[1], hit[0]["task_project_id"]) if hit else
                            (None, None, "project" if n["project_id"] is not None else "none", None))
             card_epics[code] = hit[0]["task_epic_id"] if hit else None
             if hit:
                 card_keys[code] = (hit[0]["task_key"], hit[0]["task_project_key"])
+                n["why"] = f"it names {kinds.noun(hit[0])} {hit[0]['external_id']}"
     return links, card_epics, card_keys, by_task
 
 
@@ -1220,7 +1233,10 @@ async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, 
         stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
                       f"(?, {', '.join('?' * len(cols))}, {SEQ})",
                       [code, *row.values(), source, it.external_id, asked, now, status_at]))
-        stmts.append(_decision_event("decision.created", {"status": status, "link_how": how, "target": target},
+        stmts.append(_decision_event("decision.created", {"status": status, "link_how": how, "target": target,
+                                                          # What an Undo of the link goes back to.
+                                                          **({"why": dctx["why"].get(code, "its source says so"), "from": {"project": it.project_key}}
+                                                             if linked_id else {})},
                                      code, actor=actor, via=via, now=now))
         if status != "open":  # first seen closed: an ask task made earlier closes (an open one is left alone)
             stmts.extend(ask_tasks.task_stmts(code, actor=actor, via=via, now=now))

@@ -4,6 +4,7 @@ A record that came through the gateway says its own kind (`items.record_kind`). 
 TODAY, the only place in the Worker that names a source, gives each of them its kind and what else a rule may ask about
 it. docs/rules-by-kind.md lists every rule that uses it. A test (tests/test_no_source_names.py) refuses a name elsewhere.
 """
+import re
 from dataclasses import dataclass, field
 
 KINDS = ("work", "run", "change", "request", "question", "follow_up", "context")
@@ -254,6 +255,44 @@ def stored_via(word: str | None) -> str | None:
 
 def refs_by_key(keys) -> list[str]:
     return [f"{n}:{k}" for n, s in TODAY.items() if s.ids_are_keys for k in keys]
+
+
+# What a question's context opens with: `Item 12` or `item #12` (one item, not a list), or `acme/app#7`, `app#7`, `desk#7`.
+_OPENS_ITEM = re.compile(r"\s*(?:[A-Z][a-z]+ )?items?\s*#?(\d{1,6})\b(?!\s*(?:[,&/-]|and\b|to\b)\s*#?\d)", re.I)
+_OPENS_REF = re.compile(r"\s*((?:[\w.-]+/)?[\w.-]+#\d{1,7})\b")
+_ANY_ITEM = re.compile(r"\bitems?\s*#?(\d{1,6})\b", re.I)
+_ANY_REF = re.compile(r"(?<![\w./-])((?:[\w.-]+/)?[A-Za-z][\w.-]*#\d{1,7})\b")
+
+
+def opens_with(text: str | None) -> str | None:
+    """The one item or request a text starts with, as the end of its id (`#12`, `app#7`). A name further on is often of other
+    work ("as in item 12"), so it is no more than a hint (`mentions`)."""
+    if m := _OPENS_ITEM.match(text or ""):
+        return "#" + m[1]
+    m = _OPENS_REF.match(text or "")
+    return m[1] if m else None
+
+
+def mentions(text: str | None) -> list[str]:
+    text = text or ""
+    return list(dict.fromkeys([*("#" + n for n in _ANY_ITEM.findall(text)), *_ANY_REF.findall(text)]))
+
+
+def named_by(ref: str, i: dict) -> bool:
+    """Whether `ref` (from `opens_with` or `mentions`) names this record. A bare number is one item, never a request."""
+    ext = str(i["external_id"])
+    item = of(i).one_request and "/" not in ext
+    if ref.startswith("#"):
+        return item and ext.endswith(ref)
+    return ext == ref and (item or is_(i, "change", "request")) or is_(i, "change", "request") and ext.endswith("/" + ref)
+
+
+def sql_named_by(a: str, ref: str) -> str:
+    """`named_by` as SQL, for a column or value `ref`."""
+    items = _list(n for n, s in TODAY.items() if s.one_request)
+    return (f"(({a}.source in ({items}) and {a}.record_kind is null and instr({a}.external_id, '/') = 0 or {sql_is(a, 'change', 'request')}) "
+            f"and {a}.external_id like '%' || {ref} and ({a}.external_id = {ref} or substr({ref}, 1, 1) = '#' and {a}.source in ({items}) "
+            f"or {a}.external_id like '%/' || {ref}))")
 
 
 def page(target) -> str | None:

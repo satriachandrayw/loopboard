@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost, AuthError } from '../api'
 import { FormatChip } from '../components/ChangeType'
 import DecisionFile from '../components/DecisionFile'
-import { AutoFilings, EpicProposals, ItemSuggestionLine, TaskSuggestions } from '../components/FilingSuggestions'
+import { AutoFilings, EpicProposals, ItemSuggestionLine, QuestionSuggestions, TaskSuggestions } from '../components/FilingSuggestions'
 import { useAct, useFilingSuggestions, useFitsNone } from '../filingSuggestions'
 import Menu from '../components/Menu'
 import type { MenuItem } from '../components/Menu'
@@ -147,6 +147,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
   const dropItem = (id: number) => setData((d) => (Array.isArray(d) ? d.filter((r) => r.id !== id) : d))
   const dropSuggestions = (ids: number[]) => sugg.setData((d) => ({
     ...d, items: d.items.filter((s) => !ids.includes(s.id)), tasks: d.tasks.filter((s) => !ids.includes(s.id)),
+    questions: d.questions.filter((s) => !ids.includes(s.id)),
   }))
 
   const all = useMemo(() => (Array.isArray(data) ? data : []), [data])
@@ -264,8 +265,11 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
           onGone={(id, made) => (made ? void sugg.load()
             : sugg.setData((d) => ({ ...d, proposals: d.proposals.filter((p) => p.id !== id) })))} />
         <TaskSuggestions rows={sugg.data.tasks} busy={busy} act={act} fitsNone={fitsNone} onGone={dropSuggestions} />
-        <AutoFilings rows={sugg.data.auto} busy={busy} act={act}
-          onGone={(id) => sugg.setData((d) => ({ ...d, auto: d.auto.filter((a) => a.id !== id) }))} />
+        <QuestionSuggestions rows={sugg.data.questions} busy={busy} act={act} onGone={dropSuggestions} />
+        {[false, true].map((hand) => (
+          <AutoFilings key={String(hand)} rows={sugg.data.auto.filter((a) => !!a.by_hand === hand)} title={hand ? 'Merged or moved by hand' : undefined}
+            busy={busy} act={act} onGone={(id) => sugg.setData((d) => ({ ...d, auto: d.auto.filter((a) => a.id !== id) }))} />
+        ))}
         {decisionTotal > 0 && (
           <section className="decisions-group" aria-label="Decisions to file">
             <h2>{`Decisions to file · ${decisionTotal}`}</h2>

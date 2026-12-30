@@ -38,7 +38,7 @@ at least 6 hours later, and three times at most. Left alone:
 
 - a record with a written key, or whose source names its epic (`Epic:` line, linked request): those rules come first;
 - an issue an Orca item links, and an Orca item that still waits for its issue: they belong on one task;
-- questions, runs, notes, and anything ignored;
+- runs, notes, the records of questions (the question itself is read, [below](#questions)), and anything ignored;
 - **whatever a person decided.** A target someone took the record away from, dismissed or undid is not named again, and the record is
   not filed by itself any more. A task a person changed is never offered as the same work as another one.
 
@@ -46,6 +46,28 @@ at least 6 hours later, and three times at most. Left alone:
 
 For a task without a goal or a done-when, Claude points at the sentence of the record that says it. The Worker keeps it only when
 those very words are in the source; otherwise the field stays empty. When the source drops the sentence, so does the task.
+
+## Questions
+
+A question to the owner gets its link in this order (issue #108):
+
+1. **What it names**, when it comes in: a key, a pull request, an issue, or the one item its context opens with ("Item 12. ..."). A name
+   further on is often of other work, so it only puts that task on the list to choose from. What reaches the board later is linked by the cron:
+   once an hour for the last two days, once a day for two weeks.
+2. **What it means**, read here from 90 minutes after it was asked: its task, else its epic, else its project.
+
+| A question is about | Filed from | Below that |
+|---|---|---|
+| a task, open or finished | both agree, Claude 75 sure | suggested from 50 |
+| an epic | both agree, 90 | suggested from 50 |
+| another project | both agree, 90 | suggested from 80 |
+
+A question with no task and no epic stays on its project and says "about no task". Every link shows its reason. A link nobody made by hand
+has Undo; what a person linked or undid is never changed.
+
+**It goes where its work goes.** When a task moves to another epic or project, or is merged, its records, notes, messages, questions and their
+own tasks go too, and Undo brings them back. A question's own task that someone placed elsewhere stays there.
+`worker/src/loopboard/question_links.py`, `merged_questions.py`, `moves.py`, `ask_tasks.along_stmts`.
 
 ## New epics and projects
 
@@ -80,6 +102,8 @@ What was filed stays filed when it is switched off, and each filing keeps its Un
 (`filing_proposals`), and rebuilds `filing_suggestions` with every row in it, because SQLite can't widen a check: targets can now be a
 project or a note, `by_reader` marks the reader's rows, and `detail` holds what Undo needs. The code before it keeps working with the new table.
 
+`0040_question_links.sql` lets both tables hold questions.
+
 ## What was measured
 
 Live copy, 28 Dec 2026. The known answer was hidden: epic, keys, `Epic:` lines and links taken out, and the shortlist as it was when the
@@ -102,3 +126,14 @@ run had used, 14 to 45 days old) checked the new epic cut.
 - **Fits no epic.** Only 11 records in set 2 are marked so. None was filed. An older test had 37, and 1 was.
 - **The older test** asked with other words, about 165 other tasks: at 85 it was right in 41 of 45, so expect a little less than the table.
 - The epics were right among the first two in 106 of 114 (set 2) and 217 of 228 (set 3), which is why two are offered.
+
+### Questions
+
+Live copy, 30 Dec 2026, 1,868 questions of the last 14 days. With a task or epic: 67% before, 72% with what they name, 79% with the reader.
+
+- **Hidden links.** Questions with a known task, every key, number and link taken out. At 75 the reader named the board's own task in 37 of 39 (set 1,
+  used for tuning) and only 65 of 86 (set 2, the last 14 days). In the 21 misses of set 2 a second model saw both tasks, unnamed and in random order:
+  it chose the reader's in 18, both in 2, the board's in 1. So most misses are weak links on the board, but no person checked that.
+- **The links it made on questions that name nothing.** The same second model, without scores or reasons, called 0 of 110 wrong at 75 and 3 of 110 unsure. It
+  is a soft judge: it also accepted 28 of 86 neighbouring tasks put in as decoys. Epics at 80 to 85 had about 1 in 10 wrong in one half, so they file from 90.
+- **By hand.** 40 new links read: 1 wrong, 1 doubtful.

@@ -12,7 +12,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from . import autofile, issue_links, kinds, merged_questions, moves, task_fill, writes
+from . import autofile, issue_links, kinds, moves, question_links, task_fill, writes
 from .autofile import ACTOR, EVENT, VIA, Auto, _auto_stmts
 from .autofile_match import GATE_SECONDS, Idf, Match, effective, words
 from .empty_tasks import BOARD
@@ -24,13 +24,17 @@ from .source_text import same_words
 # Per question: how sure the first model must be, with Clef naming the same target, before anything is filed. None: that
 # answer only suggests, for it was wrong in more than 1 of 20. Measured on live tasks whose answer is known (docs/design-filing-reader.md, What was measured).
 # `task` is an unfiled record that joins a task, `change` a pull request that does, `same` a task that would go into another.
-SURE = {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90}
+# The `asked_` ones are of a question to the owner: the task, epic or project it is about.
+SURE = {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90, "asked_task": 75, "asked_epic": 90, "asked_project": 90}
 MODES = ("suggest", "auto")
 # What is worth a tap when it is not filed. Two epics are always offered; anything else needs both models and this much.
-SUGGEST = {"epic": 0, "task": 60, "change": 60, "same": 80, "note": 60, "project": 80}
+SUGGEST = {"epic": 0, "task": 60, "change": 60, "same": 80, "note": 60, "project": 80, "asked_task": 50, "asked_epic": 50, "asked_project": 80}
 WINDOW = 14 * 86400  # records older than this are not new any more
 POOL = 45 * 86400  # how far back the task of a record may have been made
 SHORTLIST = 12  # tasks offered per record
+ASKED_LIST = 16  # tasks offered per question, among those of every project
+HINTS = 6  # more tasks offered for a question: those its context mentions and those its chat asked about before
+ASKED_WAIT = 5400  # a new question waits this long for what it names to reach the board
 BATCH, TAKE = 40, 5  # records handed out, and answers taken, per request at most
 TEXT = 1800  # characters of a record a model reads
 READS = 3  # a record whose text changed is read again, but no more often than this
@@ -47,6 +51,12 @@ TASKS_SQL = ("select id, project_id, epic_id, key, summary, goal, substr(descrip
 ITEMS_SQL = ("select id, source, external_id, record_kind, project_id, epic_id, task_id, filing, title, status_category, merged_at, "
              "live_at, last_activity_at, issue_ref, named_key, created_at from items "
              f"where filing != 'ignored' and {kinds.sql_filed_by_text('items')}")
+# The questions nobody and nothing has linked yet.
+QUESTIONS_SQL = ("select id, reply_code, question as title, options, target, context, project_id, link_how, asked_kind, asked_name, asked_ref, created_at, "
+                 f"question from decisions where created_at >= ? and created_at < ? and status != 'dropped' and {question_links.LOOSE}")
+# What a chat, thread or job asked about before.
+ASKED_THERE_SQL = ("select asked_ref, task_id, max(created_at) as at from decisions where asked_ref in (select value from json_each(?)) "
+                   "and task_id is not null group by asked_ref, task_id order by at desc")
 EPICS_SQL = ("select id, project_id, key, title, goal from epics where manual_column != 'canceled' "
              "and board_column not in ('done', 'canceled')")
 PROJECTS_SQL = ("select p.id, p.key, p.name, c.summary from projects p left join project_contexts c on c.project_id = p.id")
@@ -61,7 +71,7 @@ TOUCHED_SQL = (
 
 @dataclass
 class Record:
-    """One thing to read: an unfiled item, or an open task that still misses something."""
+    """One thing to read: an unfiled item, an open task that still misses something, or a question that names no work."""
     type: str
     id: int
     row: dict
@@ -71,6 +81,7 @@ class Record:
     text: str = ""
     hash: str = ""
     tasks: list = field(default_factory=list)  # ids of the tasks offered
+    hints: list = field(default_factory=list)  # ids of tasks that go first among them
 
     @property
     def ref(self) -> str:
@@ -79,6 +90,10 @@ class Record:
     @property
     def change(self) -> bool:
         return self.type == "item" and kinds.is_(self.row, "change")
+
+    @property
+    def asked(self) -> bool:
+        return self.type == "decision"
 
 
 @dataclass
@@ -91,6 +106,7 @@ class Board:
     reads: dict
     links: dict
     waiting: set
+    questions: list = field(default_factory=list)
 
 
 # --- what to read ---
@@ -112,7 +128,8 @@ async def load(repo, now) -> Board:
                  epics={e["id"]: e for e in await repo.query(EPICS_SQL)}, projects={p["id"]: p for p in await repo.query(PROJECTS_SQL)},
                  records=await repo.query(RECORDS_SQL),
                  reads={(r["subject_type"], r["subject_id"]): r for r in await repo.query("select * from filing_reads")},
-                 links=links, waiting=issue_links.waiting_items(items, now=now))
+                 links=links, waiting=issue_links.waiting_items(items, now=now),
+                 questions=await repo.query(QUESTIONS_SQL, (now - WINDOW, now - ASKED_WAIT)))
 
 
 def _asks_of_task(b: Board, t, links) -> list:
@@ -145,6 +162,8 @@ def pending(b: Board, now, only=None) -> list[Record]:
         links = b.links.get(t["id"], [])
         if t["created_at"] >= now - WINDOW and _open(t, links):
             out.append(Record("task", t["id"], t, links, t["project_id"], _asks_of_task(b, t, links)))
+    for q in b.questions:  # its project is the asker's guess, so that is asked too
+        out.append(Record("decision", q["id"], q, [], None, ["task", "epic", "project"]))
     if only is not None:
         out = [r for r in out if r.ref in only]
     return sorted(out, key=lambda r: (-r.row["created_at"], r.ref))
@@ -158,6 +177,13 @@ async def _texts(repo, b: Board, records) -> None:
         for i in await repo.query(f"select id, body, done_means from items where id in ({', '.join('?' * len(part))})", part):
             bodies[i["id"]] = i
     for r in records:
+        if r.asked:
+            q, options = r.row, json.loads(r.row["options"] or "[]")
+            parts = [f"Question: {q['question']}", *([f"Options: {' | '.join(options)}"] if options else []),
+                     *([f"Why it is asked: {q['context']}"] if q["context"] else []),
+                     *([f"Asked in the {kinds.PLACES.get(q['asked_kind'], 'place')} named: {q['asked_name']}"] if q["asked_name"] else [])]
+            _hash(r, parts)
+            continue
         parts = [f"Title: {r.row['summary'] if r.type == 'task' else r.row['title']}"]
         links = sorted(r.links, key=lambda i: (i["id"] != r.row.get("origin_item_id"), i["id"]))[:4]
         said = [(i, " ".join(((bodies.get(i["id"]) or {}).get(k) or "").strip() for k in ("body", "done_means")).strip()) for i in links]
@@ -166,8 +192,27 @@ async def _texts(repo, b: Board, records) -> None:
             parts.append(f"From {kinds.noun(i)}{' in ' + where if where else ''}: {i['title']}" + (f"\n{body}" if body else ""))
         if r.type == "task" and not any(body for _, body in said):
             parts += [f"{k}: {v}" for k, v in (("Goal", r.row["goal"]), ("Description", r.row["description"])) if v]
-        r.text = redact("\n".join(parts))[:TEXT * 2]
-        r.hash = hashlib.sha256(r.text.encode("utf-8", "replace")).hexdigest()[:16]
+        _hash(r, parts)
+    await _hints(repo, b, [r for r in records if r.asked])
+
+
+def _hash(r: Record, parts) -> None:
+    r.text = redact("\n".join(parts))[:TEXT * 2]
+    r.hash = hashlib.sha256(r.text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+async def _hints(repo, b: Board, asked) -> None:
+    """The tasks a question may well be about: of the items its context mentions, and of the last questions asked in the same place."""
+    if not asked:
+        return
+    there = defaultdict(list)
+    for x in await repo.query(ASKED_THERE_SQL, (json.dumps(sorted({r.row["asked_ref"] for r in asked if r.row["asked_ref"]})),)):
+        there[x["asked_ref"]].append(x["task_id"])
+    linked = [i for i in b.items if i["task_id"] in b.tasks]
+    for r in asked:
+        said = kinds.mentions(f"{r.row['question']} {r.row['context'] or ''}")
+        first = [i["task_id"] for ref in said[:HINTS] for i in linked if str(i["external_id"]).endswith(ref) and kinds.named_by(ref, i)]
+        r.hints = list(dict.fromkeys(t for t in (*first, *there.get(r.row["asked_ref"], ())[:HINTS // 2]) if t in b.tasks))[:HINTS]
 
 
 def _unread(b: Board, r: Record, now) -> bool:
@@ -177,7 +222,7 @@ def _unread(b: Board, r: Record, now) -> bool:
 
 def _shortlist(b: Board, records, now) -> None:
     """The tasks of its own project whose words are nearest to each record. A pull request may be of a task that was just
-    finished; anything else only joins an open one."""
+    finished, a question about any recent one; anything else only joins an open one."""
     asked = [r for r in records if "task" in r.asks]
     if not asked:
         return
@@ -204,12 +249,16 @@ def _shortlist(b: Board, records, now) -> None:
             tid = t["id"]
             if (r.type == "task" and tid == r.id) or tid in blocked or r.project_id not in (None, t["project_id"]):
                 continue
-            if not (open_[tid] or r.change and now - t["created_at"] < WINDOW):
+            if not (open_[tid] or r.asked or r.change and now - t["created_at"] < WINDOW):
                 continue
             s = near(title, wt, summ[tid], weight[tid][0]) + near(text, wx, doc[tid], weight[tid][1])
+            if r.asked:  # agents ask about what is worked on now, and about what is new
+                asked, live = r.row["created_at"], max((i["last_activity_at"] for i in b.links.get(tid, [])), default=0)
+                s *= (1.4 if live >= asked - 2 * 86400 else 1) * (1 + 1 / (1 + max(asked - t["created_at"], 0) / (4 * 86400)))
             if s > 0:
                 scored.append((s, tid))
-        r.tasks = [tid for _, tid in sorted(scored, reverse=True)[:SHORTLIST]]
+        first = [t for t in r.hints if t not in blocked]
+        r.tasks = [*first, *[tid for _, tid in sorted(scored, reverse=True) if tid not in first][:ASKED_LIST if r.asked else SHORTLIST]]
 
 
 def _about(b: Board) -> dict[int, str]:
@@ -236,12 +285,13 @@ async def work(repo, *, now, mode, limit=BATCH) -> dict:
     todo = [r for r in pending(b, now) if (got := b.reads.get((r.type, r.id))) is None
             or got["reads"] < READS and now - got["read_at"] >= AGAIN]
     await _texts(repo, b, todo)
-    todo = [r for r in todo if _unread(b, r, now)]
+    named = await _named(repo, b, todo)
+    todo = [r for r in todo if _unread(b, r, now) and r.ref not in named]
     now_read = todo[:min(limit, BATCH)]
     _shortlist(b, now_read, now)
     out = {"mode": mode, "left": len(todo) - len(now_read), "records": [
         {"ref": r.ref, "hash": r.hash, "asks": r.asks, "project": (b.projects.get(r.project_id) or {}).get("key"),
-         "change": r.change, "text": r.text[:TEXT],
+         "change": r.change, "question": r.asked, "text": r.text[:TEXT],
          "tasks": [{"key": b.tasks[t]["key"], "about": _task_about(b, t)} for t in r.tasks]} for r in now_read]}
     loose, seen = await _loose(repo, b, now)
     out["loose"] = [] if seen or out["left"] or now_read else [
@@ -280,9 +330,15 @@ HOW = {
             "the same piece of work. Pick none when it is a piece of work of its own.",
     "note": "Which of these design notes describes the very thing this work builds or changes? Pick none when none clearly does.",
     "project": "Which project does this work belong to?",
+    "asked_task": "This is a question an agent asked the owner. Which of these tasks is it about: the piece of work the answer decides or "
+                  "unblocks? Being about the same product or topic is not enough. Pick none when none of them is that work.",
+    "asked_epic": "This is a question an agent asked the owner. Which ongoing body of work (epic) is it part of? Pick none when it is an alert, "
+                  "upkeep, or none of them clearly covers it.",
+    "asked_project": "This is a question an agent asked the owner. Which project is it about?",
 }
 NONE = {"epic": "No epic here covers this task: one-off upkeep, a standing check, or a topic of its own.",
-        "task": "None of these: it is a piece of work of its own.", "note": "None of these notes is about this work."}
+        "task": "None of these: it is a piece of work of its own.", "note": "None of these notes is about this work.",
+        "asked_epic": "No epic here covers this question: an alert, upkeep, or a topic of its own.", "asked_task": "None of these tasks is the work it is about."}
 
 
 @dataclass
@@ -316,19 +372,19 @@ def _picks(b: Board, r: Record, a, notes: dict) -> tuple[list[Pick], dict]:
         ids = [x for x in dict.fromkeys((first, second)) if x is not None]
         # "None of these" is an answer; only an epic, which most work has, is worth asking about all the same.
         if question in r.asks and ids and (first is not None or (question, r.type) == ("epic", "task")):
-            kind = question if question != "task" else "change" if r.change else "task" if r.type == "item" else "same"
+            kind = f"asked_{question}" if r.asked else question if question != "task" else "change" if r.change else "task" if r.type == "item" else "same"
             picks.append(Pick(question, type_, ids, sure if first is not None else 0, kind=kind))
             if first is not None:
-                questions[question] = (HOW[question], options)
+                questions[question] = (HOW[f"asked_{question}" if r.asked else question], options)
 
     add("task", "task", task_by_key.get(a.task), task_by_key.get(a.task2), a.task_sure,
-        {**{k: _task_about(b, t) for k, t in task_by_key.items()}, "none": NONE["task"]})
+        {**{k: _task_about(b, t) for k, t in task_by_key.items()}, "none": NONE["asked_task" if r.asked else "task"]})
     home = r.project_id if r.project_id is not None else project_by_key.get(a.project)
     epics = [e for e in b.epics.values() if e["project_id"] == home]
     if "epic" in r.asks and epics:
         about = _about(b)
         mine = {e["key"]: e["id"] for e in epics}
-        add("epic", "epic", mine.get(a.epic), mine.get(a.epic2), a.epic_sure, {**{e["key"]: about[e["id"]] for e in epics}, "none": NONE["epic"]})
+        add("epic", "epic", mine.get(a.epic), mine.get(a.epic2), a.epic_sure, {**{e["key"]: about[e["id"]] for e in epics}, "none": NONE["asked_epic" if r.asked else "epic"]})
     if "project" in r.asks and (pid := project_by_key.get(a.project)) and pid != r.project_id:
         add("project", "project", pid, None, a.project_sure,
             {p["key"]: f"{p['name']}. {redact(p['summary'] or '')[:300]}" for p in b.projects.values()})
@@ -444,10 +500,7 @@ def _ev(stype, sid, kind, payload, now) -> tuple:
 
 async def _merge(repo, b, r, p, reasons, now) -> tuple[list, set]:
     a, c = await writes._task(repo, r.row["key"]), await writes._task(repo, b.tasks[p.ids[0]]["key"])
-    detail = {"items": [i["id"] for i in await repo.query("select id from items where task_id = ? order by id", (a["id"],))],
-              "status": a["status"], "refs": json.loads(c["refs"] or "[]")}
-    stmts = writes.merge_stmts(a, c, actor=ACTOR, via=VIA, now=now, extra={"auto": True, "score": p.sure / 100, "reasons": reasons})
-    stmts += await merged_questions.carry(repo, a, c, actor=ACTOR, via=VIA, now=now)
+    stmts, detail = await writes.merge_all(repo, a, c, actor=ACTOR, via=VIA, now=now, extra={"auto": True, "score": p.sure / 100, "reasons": reasons})
     stmts += [
         ("delete from filing_suggestions where subject_type = 'task' and subject_id = ? and state = 'open'", (r.id,)),
         _record_stmt(r, p, c["id"], state="auto", rank=1, reasons=reasons, now=now, detail=detail),
@@ -465,6 +518,8 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
         raise writes.Conflict("the filing reader has no second reader: the AI binding is not there")
     b = await load(repo, now)
     records = {r.ref: r for r in pending(b, now, only={a.ref for a in answers})}
+    for ref in await _named(repo, b, records.values()):
+        del records[ref]
     await _texts(repo, b, records.values())
     _shortlist(b, records.values(), now)
     notes = await _store_notes(repo, answers)
@@ -489,6 +544,14 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
             picks = [p for p in picks if p.question != "task"]  # a person has been here
         if any(p.type == "task" and gone & {*p.ids, r.id} for p in picks):
             out["later"] += 1  # what it would join has just moved itself
+            continue
+        if r.asked:
+            stmts, mine, epics = _place(b, r, a, picks, mode, now)
+            await repo.batch(stmts)
+            touched |= epics
+            out["read"] += 1
+            for what, p in mine:
+                out[what][p.kind] += 1
             continue
         stmts, mine, did, epics = [], [], None, set()
         # A record with no project gets that first, and is read again for the rest.
@@ -523,11 +586,7 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
         fits = "epic" not in r.asks or any(p.question == "epic" and p.sure for p in picks) or any(p.question == "task" for _, p in mine)
         goal, done = (quoted(a.goal, r.text), quoted(a.done_when, r.text)) if "text" in r.asks else (None, None)
         if did is None or did.type != "project":
-            stmts.append((
-                "insert into filing_reads(subject_type, subject_id, text_hash, loose, goal, done_when, read_at) values (?, ?, ?, ?, ?, ?, ?) "
-                "on conflict(subject_type, subject_id) do update set text_hash = excluded.text_hash, reads = filing_reads.reads + 1, "
-                "loose = excluded.loose, goal = excluded.goal, done_when = excluded.done_when, read_at = excluded.read_at",
-                (r.type, r.id, r.hash, int(r.type == "task" and not fits), goal, done, now)))
+            stmts.append(_read_stmt(r, r.type == "task" and not fits, goal, done, now))
         try:
             await repo.batch(stmts)
         except Exception as e:
@@ -548,6 +607,57 @@ async def take(repo, answers, *, ai, now, mode) -> dict:
         out["filled"] = await task_fill.run(repo, actor=ACTOR, via=VIA, now=now, tasks=fill)
     await recompute_epics(repo, touched, actor=ACTOR, via=VIA, now=now)
     return {**out, "filed": dict(out["filed"]), "suggested": dict(out["suggested"])}
+
+
+def _place(b: Board, r: Record, a, picks, mode, now) -> tuple[list, list, set]:
+    """Link one question: to its task, else to its epic, else to its project (question_links). Only the first sure one is written;
+    what is less sure and nearer to the work stays a choice of one tap. A question with neither is about no task, and says so."""
+    by = {p.question: p for p in picks}
+    stmts, mine, epics = [], [], set()
+    for name in ("task", "epic", "project"):
+        p = by.get(name)
+        if p is None:
+            continue
+        gone = {x["target_id"] for x in b.records if (x["subject_type"], x["subject_id"], x["target_type"]) == (r.type, r.id, p.type) and x["state"] != "open"}
+        p.ids = [i for i in p.ids if i not in gone]
+        if not p.ids or name == "project" and p.ids[0] == r.row["project_id"]:
+            continue
+        reasons, tid = _reasons(p, a.why), p.ids[0]
+        if p.files(mode) and not gone:
+            row = {"task": b.tasks, "epic": b.epics, "project": b.projects}[name][tid]
+            project = b.projects[tid if name == "project" else row["project_id"]]
+            stmts += question_links.link_stmts(
+                {**r.row, "project_key": (b.projects.get(r.row["project_id"]) or {}).get("key")}, task=row if name == "task" else None,
+                epic=row if name == "epic" else None, project=project, how="project" if name == "project" else "text", why=reasons[0], actor=ACTOR, via=VIA, now=now,
+                extra={"auto": True, "score": p.sure / 100})
+            at = {"task": "task_id = ?", "epic": "task_id is null and epic_id = ?", "project": "task_id is null and epic_id is null and project_id = ?"}[name]
+            stmts.append(_record_stmt(r, p, tid, state="auto", rank=1, reasons=reasons, now=now, where=f"exists (select 1 from decisions where id = ? and {at})",
+                                      args=(r.id, tid)))
+            mine.append(("filed", p))
+            epics |= {tid if name == "epic" else row.get("epic_id")} - {None}
+            break
+        if p.worth_a_tap:
+            stmts += [_drop_open(r, p.type), *(_record_stmt(r, p, t, state="open", rank=n, reasons=reasons if n == 1 else [], now=now)
+                                               for n, t in enumerate(p.ids[:2], 1))]
+            mine.append(("suggested", p))
+    alone = not any(p.question != "project" for _, p in mine)
+    stmts.append(_read_stmt(r, alone, None, None, now))
+    return stmts, mine, epics
+
+
+def _read_stmt(r: Record, loose, goal, done, now) -> tuple:
+    return ("insert into filing_reads(subject_type, subject_id, text_hash, loose, goal, done_when, read_at) values (?, ?, ?, ?, ?, ?, ?) "
+            "on conflict(subject_type, subject_id) do update set text_hash = excluded.text_hash, reads = filing_reads.reads + 1, "
+            "loose = excluded.loose, goal = excluded.goal, done_when = excluded.done_when, read_at = excluded.read_at",
+            (r.type, r.id, r.hash, int(loose), goal, done, now))
+
+
+async def _named(repo, b: Board, records) -> set:
+    """The questions among these that name their work after all: the cron links them (question_links.settle), not a model."""
+    keys = {pid: p["key"] for pid, p in b.projects.items()}
+    asked = [{**r.row, "project_key": keys.get(r.row["project_id"])} for r in records if r.asked]
+    found = await question_links.named(repo, asked) if asked else {}
+    return {f"decision:{d['id']}" for d in asked if d["reply_code"] in found}
 
 
 async def _touched(repo, records) -> set:
@@ -652,7 +762,7 @@ async def decide(repo, *, proposal_id, yes: bool, actor, now) -> dict:
             if t is None or t["epic_id"] is not None or t["status"] == "canceled":
                 continue
             if t["project_id"] != pid:
-                await repo.batch(move_stmts(tid, pid, why=f"part of {epic['key']}", actor=actor, now=now))
+                await moves.move_one(repo, key=t["key"], dst=key, actor=actor, now=now)
                 t = await repo.first("select * from tasks where id = ?", (tid,))
             await writes._move_task(repo, t, epic["id"], actor=actor, now=now)
     await repo.batch([("update filing_proposals set state = ?, epic_id = ?, decided_by = ?, updated_at = ? where id = ? and state = 'open'",
@@ -660,15 +770,13 @@ async def decide(repo, *, proposal_id, yes: bool, actor, now) -> dict:
     return {"id": proposal_id, "state": "accepted" if yes else "dismissed", "epic_key": epic and epic["key"]}
 
 
-def move_stmts(tid, pid, *, why, actor, now) -> list:
-    return moves.follow_stmts("select id, ? as dst, ? as why, null as follows from tasks where id = ? and project_id != ?",
-                              (pid, why, tid, pid), actor=actor, via="api", now=now)
-
-
 # --- what a person does with a suggestion or a filing of these kinds (autofile.accept and autofile.undo ask here) ---
 
 async def accept(repo, row, *, actor, now) -> None:
     stype, sid, ttype, tid = (row[k] for k in ("subject_type", "subject_id", "target_type", "target_id"))
+    if stype == "decision":
+        await _accept_question(repo, sid, ttype, tid, actor=actor, now=now)
+        return
     table = "items" if stype == "item" else "tasks"
     subject = await writes._one(repo, f"select * from {table} where id = ?", (sid,), f"{stype} not found")
     if stype == "item" and subject["filing"] != "unfiled":
@@ -693,15 +801,40 @@ async def accept(repo, row, *, actor, now) -> None:
     else:
         if subject["epic_id"] is not None:
             raise writes.Conflict("the task already has an epic")
-        await repo.batch([*move_stmts(sid, tid, why="its meaning", actor=actor, now=now),
+        to = await writes._one(repo, "select key from projects where id = ?", (tid,), "project not found")
+        plan = await moves.move_one(repo, key=subject["key"], dst=to["key"], actor=actor, now=now)
+        await repo.batch([("update filing_suggestions set detail = ? where id = ?", (json.dumps({"plan": plan}, ensure_ascii=False), row["id"])),
                           # Its epics are other ones now, so it is read again.
                           ("delete from filing_reads where subject_type = 'task' and subject_id = ?", (sid,))])
+
+
+async def _accept_question(repo, did, ttype, tid, *, actor, now) -> None:
+    d = await writes._one(repo, "select d.id, d.reply_code, d.link_how, d.task_id, d.epic_id, p.key as project_key from decisions d "
+                          "left join projects p on p.id = d.project_id where d.id = ?", (did,), "question not found")
+    if d["task_id"] or d["link_how"] == "manual" or d["epic_id"] and ttype != "task":
+        raise writes.Conflict("the question is already linked")
+    table = {"task": "tasks", "epic": "epics", "project": "projects"}[ttype]
+    at = await writes._one(repo, f"select * from {table} where id = ?", (tid,), f"{ttype} not found")
+    if ttype == "task" and at["status"] == "canceled":
+        raise writes.Conflict(f"task {at['key']} is canceled")
+    project = at if ttype == "project" else await repo.first("select id, key from projects where id = ?", (at["project_id"],))
+    await repo.batch(question_links.link_stmts(d, task=at if ttype == "task" else None, epic=at if ttype == "epic" else None, project=project,
+                                               how="manual", why="linked by hand", actor=actor, via="api", now=now))
+    await question_links._recompute(repo, [d["reply_code"]], actor=actor, via="api", now=now)
 
 
 async def undo(repo, row, *, actor, now) -> bool:
     """Put it back. False when it was moved since."""
     stype, sid, ttype, tid = (row[k] for k in ("subject_type", "subject_id", "target_type", "target_id"))
     detail = json.loads(row["detail"] or "{}")
+    if stype == "decision":
+        d = await repo.first("select reply_code, task_id, epic_id, project_id, link_how from decisions where id = ?", (sid,))
+        if d is None or d["link_how"] == "manual" or d[f"{ttype}_id"] != tid:
+            return False
+        await question_links.undo(repo, d["reply_code"], actor=actor, now=now)
+        return True
+    if (stype, ttype) == ("task", "project"):
+        return "plan" in detail and await moves.undo_one(repo, detail["plan"], actor=actor, now=now)
     if stype == "item":
         item = await repo.first("select * from items where id = ?", (sid,))
         if ttype == "project":
@@ -723,7 +856,7 @@ async def undo(repo, row, *, actor, now) -> bool:
             writes._ev(now, actor, "task", sid, "doc_links.replaced", {"writer": actor, "added": [], "removed": [n["ref"]], "undo": True})])
         return changes[0] != 0
     a = await repo.first("select * from tasks where id = ?", (sid,))
-    if a is None or a["merged_into"] != tid:
+    if a is None or a["merged_into"] != tid or "items" not in detail:
         return False
     await writes.unmerge_tasks(repo, a, tid, items=detail["items"], status=detail["status"], actor=actor, now=now)
     return True

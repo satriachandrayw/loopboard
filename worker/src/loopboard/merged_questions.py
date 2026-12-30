@@ -1,4 +1,7 @@
-"""A merge takes the open questions along, and an undo brings them back (loopboard#106).
+"""A merge takes everything on the task along, and an undo brings it back (loopboard#106, #108).
+
+The questions linked to it, answered or not, its notes, what it blocks and the messages about it go to the survivor, next to its
+records (`writes.merge_stmts`). What an undo needs is in the `task.merged` event (`goods`) and in each question's own event.
 
 Three kinds of question can be open on a task that is merged away:
 - decisions linked to it (a card on its issue, a D-code about its pull request): they are linked to the survivor;
@@ -42,20 +45,55 @@ def _link(ids, *, frm, to, actor, via, now) -> list:
     ]
 
 
-async def carry(repo, a, b, *, actor, via, now) -> list:
-    """The statements that take the open questions of `a` to `b`, for the batch that merges them."""
+# What goes along besides records and questions: table, the column that names the task, and which rows. What the survivor has
+# already stays behind, and so does what the task waited for: that would hide the survivor's own work (loopboard#105).
+GOODS = {
+    "docs": ("doc_links", "subject_id", "subject_type = 'task' and subject_id = ? and not exists (select 1 from doc_links o where "
+             "o.subject_type = 'task' and o.subject_id = ? and o.role = doc_links.role and o.ref = doc_links.ref)"),
+    "blocks": ("relations", "from_id", "from_type = 'task' and from_id = ? and not (to_type = 'task' and to_id = ?) and not exists (select 1 from "
+               "relations o where o.kind = relations.kind and o.from_type = 'task' and o.from_id = ? and o.to_type = relations.to_type "
+               "and o.to_id = relations.to_id)"),
+    "messages": ("runner_messages", "task_id", "task_id = ?"),
+}
+
+
+async def goods(repo, a, b) -> dict:
+    """What goes from `a` to `b`, by id, and the status `a` had: all an undo needs."""
+    out = {"status": a["status"], "items": [r["id"] for r in await repo.query("select id from items where task_id = ? order by id", (a["id"],))]}
+    has = json.loads(b["refs"] or "[]")
+    out["refs"] = [r for r in dict.fromkeys([a["key"], *json.loads(a["refs"] or "[]")]) if r not in has and r != b["key"]]
+    for name, (table, _, where) in GOODS.items():
+        args = (a["id"], *[b["id"]] * (where.count("?") - 1))
+        out[name] = [r["id"] for r in await repo.query(f"select id from {table} where {where} order by id", args)]
+    return out
+
+
+def _take(took: dict, frm: int, to: int) -> list:
+    return [(f"update {table} set {col} = ? where {col} = ? and id in (select value from json_each(?))", (to, frm, json.dumps(took[name])))
+            for name, (table, col, _) in GOODS.items() if took.get(name)]
+
+
+async def carry(repo, a, b, *, took, actor, via, now) -> list:
+    """The statements that take the questions of `a` and its `goods` to `b`, for the batch that merges them."""
+    from . import ask_tasks  # it needs moves, which needs writes, which needs this file
+
     asks, own = await _own_question(repo, a)
-    ids = {r["id"] for r in await repo.query("select id from decisions where task_id = ? and status = 'open'", (a["id"],))}
+    linked = await repo.query("select id, status from decisions where task_id = ?", (a["id"],))
+    ids = {r["id"] for r in linked}
     if asks and own:
         ids.add(own["id"])
+    goods_ = _take(took, a["id"], b["id"])
     if not asks and not ids:
-        return []
+        return goods_
     items = await repo.query("select * from items where task_id in (?, ?)", (a["id"], b["id"]))
-    if derive_task(b, items).status in ("done", "canceled"):
+    if (asks or any(r["status"] == "open" for r in linked)) and derive_task(b, items).status in ("done", "canceled"):
         raise ValidationError(f"{a['key']} has an open question and {b['key']} is closed: answer the question first")
     if asks and (await _own_question(repo, b))[0]:
         raise ValidationError(f"{a['key']} and {b['key']} each ask a question: answer one of them first")
-    out = _link(ids, frm=a["key"], to=b, actor=actor, via=via, now=now) if ids else []
+    out = goods_
+    if ids:
+        out += _link(ids, frm=a["key"], to=b, actor=actor, via=via, now=now)
+        out += ask_tasks.along_stmts(b["id"], old=a["epic_id"], new=b["epic_id"], actor=actor, via=via, now=now, only=ids)
     if asks and not own:
         changed = {k: {"from": b[k], "to": a[k]} for k in (*ASK, "waiting_on") if a[k] != b[k]}
         out += [
@@ -71,9 +109,18 @@ async def carry(repo, a, b, *, actor, via, now) -> list:
     return out
 
 
+async def took_by(repo, a) -> dict:
+    """What the merge of `a` took along; nothing for a merge from before this was kept."""
+    e = await repo.first("select payload from events where subject_type = 'task' and subject_id = ? and kind = 'task.merged' order by id desc limit 1",
+                         (a["id"],))
+    return json.loads(e["payload"]).get("took", {}) if e else {}
+
+
 async def bring_back(repo, a, b, *, actor, now) -> list:
     """The statements that take them back to `a`: those still where the merge put them, answered since or not."""
-    out = []
+    from . import ask_tasks
+
+    out = _take(await took_by(repo, a), b["id"], a["id"])
     moved = await repo.query(
         "select d.id, (select t.id from tasks t where t.key = json_extract(e.payload, '$.from.task')) as back "
         "from decisions d join decision_events e on e.id = (select max(x.id) from decision_events x "
@@ -87,6 +134,8 @@ async def bring_back(repo, a, b, *, actor, now) -> list:
              (d["id"], now, actor, b["key"], d["back"])),
             (f"update decisions set task_id = ?, updated_at = ?, seq = {SEQ} where id = ?", (d["back"], now, d["id"])),
         ]
+    # After the questions: their own tasks were moved to the survivor's epic.
+    out += ask_tasks.along_stmts(a["id"], old=b["epic_id"], new=a["epic_id"], actor=actor, via="api", now=now, only=[d["id"] for d in moved])
     e = await repo.first("select at, payload from events where subject_type = 'task' and subject_id = ? and kind = 'task.updated' "
                          "and json_extract(payload, '$.asked_by') = ? order by id desc limit 1", (b["id"], a["key"]))
     if e and b["question"] == a["question"]:
@@ -102,11 +151,11 @@ async def bring_back(repo, a, b, *, actor, now) -> list:
 
 
 async def settle(repo, *, now: int) -> int:
-    """The cron: an open decision linked to a merged-away task, or to none while its own task was merged away, goes to the
+    """The cron: a decision linked to a merged-away task, or an open one linked to none while its own task was merged away, goes to the
     survivor. So do the ones merged before this rule, and one that is asked again after the merge."""
     rows = await repo.query(
         "select d.id, t.id as task_id, t.key, t.merged_into from decisions d join tasks t on t.id = d.task_id "
-        "where d.status = 'open' and t.merged_into is not null "
+        "where t.merged_into is not null "
         "union all select d.id, t.id, t.key, t.merged_into from decisions d join tasks t on t.reply_code = d.reply_code "
         "where d.status = 'open' and d.task_id is null and d.epic_id is null and t.merged_into is not null")
     out = []

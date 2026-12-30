@@ -131,11 +131,13 @@ async def test_a_merge_that_would_hide_a_question_is_refused_and_changes_nothing
     assert await snapshot(repo) == before
 
 
-async def test_a_merge_without_a_question_writes_nothing_more(repo):
+async def test_a_merge_takes_an_answered_question_along(repo):
     gone, stays = await two(repo)
     await mk_decision(repo, "D-1", task_id=gone, status="answered")
     await merge(repo, gone, stays)
-    assert (await decision(repo, "D-1"))["task_id"] == gone and await devents(repo) == []
+    assert (await decision(repo, "D-1"))["task_id"] == stays
+    await undo(repo, gone, stays)
+    assert (await decision(repo, "D-1"))["task_id"] == gone
 
 
 async def test_the_cron_brings_back_what_was_hidden_before(repo):
@@ -148,9 +150,9 @@ async def test_the_cron_brings_back_what_was_hidden_before(repo):
         await repo.execute("update tasks set status = 'canceled', merged_into = ? where id = ?", (b, a))
     await mk_decision(repo, "D-3", task_id=old, status="answered")
     assert await rows(repo) == []
-    assert await merged_questions.settle(repo, now=NOW) == 2
+    assert await merged_questions.settle(repo, now=NOW) == 3
     assert await rows(repo) == [(await key(repo, stays), "D-2", "Q D-2?")]  # one row for both; the page lists each
     page = await reads.task_detail(repo, key=await key(repo, stays), now=NOW, activity_limit=10)
     assert {a["reply_code"] for a in page["open_asks"]} == {"pc:1", "D-2"}
-    assert (await decision(repo, "D-3"))["task_id"] == old
+    assert (await decision(repo, "D-3"))["task_id"] == stays
     assert await merged_questions.settle(repo, now=NOW) == 0

@@ -64,7 +64,7 @@ async def plan(repo, *, src: str, dst: str, epics=(), tasks=(), keep=(), words=(
 
     src_epics = {e["key"]: e for e in await repo.query(
         "select id, key, seq, title, project_id from epics where project_id = ? order by seq", (sid,))}
-    src_tasks = await repo.query("select id, key, seq, epic_id, status, merged_into, summary from tasks "
+    src_tasks = await repo.query("select id, key, seq, epic_id, status, merged_into, summary, reply_code from tasks "
                                  "where project_id = ? order by seq", (sid,))
     by_key = {t["key"]: t for t in src_tasks}
     by_id = {t["id"]: t for t in src_tasks}
@@ -107,6 +107,13 @@ async def plan(repo, *, src: str, dst: str, epics=(), tasks=(), keep=(), words=(
             if t["id"] not in why and t["merged_into"] in why:
                 why[t["id"]] = f"merged into {by_id[t['merged_into']]['key']}"
                 grew = True
+
+    # A question's own task goes with the task the question is about, when it sat in the same epic: one elsewhere was placed there.
+    codes = {t["reply_code"]: t for t in src_tasks if t["reply_code"] and t["id"] not in why and not t["merged_into"]}
+    for d in await _in(repo, "select reply_code, task_id from decisions where task_id in ({})", list(why)) if codes else ():
+        t = codes.get(d["reply_code"])
+        if t is not None and t["epic_id"] == by_id[d["task_id"]]["epic_id"]:
+            why[t["id"]] = f"the question {d['reply_code']} about {by_id[d['task_id']]['key']}"
 
     labelled = await _in(repo, "select tl.task_id, group_concat(l.name, ', ') as names from task_labels tl "
                                "join labels l on l.id = tl.label_id where tl.task_id in ({}) group by tl.task_id", why)
@@ -321,6 +328,28 @@ async def undo(repo, p: dict, *, actor: str, now: int) -> dict:
     changes = await writes._batch(repo, _stmts(p, actor=actor, now=now, back=True), "an old key is taken")
     await recompute_epics(repo, _touched(p), actor=actor, via="move", now=now)
     return {"statements": len(changes)}
+
+
+async def move_one(repo, *, key: str, dst: str, actor: str, now: int) -> dict:
+    """Move one task with all that is on it to another project; the plan it returns is what `undo_one` takes."""
+    src = (await writes._one(repo, "select p.key from tasks t join projects p on p.id = t.project_id where t.key = ?", (key,), f"task {key} not found"))["key"]
+    p = await plan(repo, src=src, dst=dst, tasks=[key])
+    await apply(repo, p, actor=actor, now=now)
+    return p
+
+
+async def undo_one(repo, p: dict, *, actor: str, now: int) -> bool:
+    """Take it back. False when any of it was moved, filed or merged since: a part of it would land where it never was."""
+    for t in p["tasks"]:
+        row = await repo.first("select key, epic_id from tasks where id = ?", (t["id"],))
+        if row != {"key": t["new_key"], "epic_id": t["new_epic_id"]}:
+            return False
+    items = await _in(repo, "select id, project_id, epic_id, filing from items where id in ({})", [i["id"] for i in p["items"]])
+    now_at = {i.pop("id"): i for i in items}
+    kept = [i for i in p["items"] if now_at.get(i["id"]) == i["new"]]
+    decisions = {d["id"] for d in await _in(repo, "select id from decisions where project_id = ? and id in ({})", [d["id"] for d in p["decisions"]], (p["dst_id"],))}
+    await undo(repo, {**p, "items": kept, "decisions": [d for d in p["decisions"] if d["id"] in decisions]}, actor=actor, now=now)
+    return True
 
 
 EPIC_FIELDS = set(EpicIn.model_fields)

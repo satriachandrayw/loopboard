@@ -768,7 +768,7 @@ class ReadIn(BaseModel):
     """What the first model said about one record. A name of something that does not exist counts as no answer."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    ref: str = Field(pattern=r"^(item|task):[0-9]{1,12}$")
+    ref: str = Field(pattern=r"^(item|task|decision):[0-9]{1,12}$")
     hash: str = Field(max_length=64)
     project: str | None = Field(default=None, max_length=40)
     epic: str | None = Field(default=None, max_length=40)

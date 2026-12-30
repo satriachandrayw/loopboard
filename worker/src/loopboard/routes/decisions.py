@@ -5,13 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import ask_tasks, card_answers, kinds, reads, source_answers
+from loopboard import ask_tasks, card_answers, kinds, question_links, reads, source_answers
 from loopboard import runner_queue as rq
 from loopboard.app import get_answer_enabled, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 from loopboard.decisions import DECISION_STATUSES, answer_refusal, answer_value, transition
 from loopboard.recompute import recompute_epics
 from loopboard.model import EPIC_KEY, TASK_KEY
+from loopboard.routes.writes import _json_only, _run
 
 router = APIRouter()
 RELAY_SCOPE = "answer:relay"
@@ -274,6 +275,16 @@ async def link(reply_code: str, body: DecisionLinkIn, p: Principal = require("wr
         ])
         await recompute_epics(repo, {epics["mirror_epic_id"], epics["card_epic_id"], epic_id} - {None},
                               actor=p.name, via="api", now=now)
+    [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
+    return out
+
+
+@router.post("/api/decisions/{reply_code}/link/undo")
+async def undo_link(reply_code: str, request: Request, p: Principal = require("write"), repo=Depends(get_repo), now: int = Depends(get_now)):
+    _json_only(request)
+    if p.kind != "access":
+        raise HTTPException(403, "filing needs a signed-in session")
+    await _run(question_links.undo(repo, reply_code, actor=p.name, now=now))
     [out] = await reads.decision_views(repo, "d.reply_code = ?", (reply_code,))
     return out
 

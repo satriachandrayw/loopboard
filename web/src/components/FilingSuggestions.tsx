@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ageSince, taskHref } from '../format'
 import type { Act } from '../filingSuggestions'
 import Menu from './Menu'
-import type { AutoFiling, EpicProposal, FilingTarget, ItemSuggestion, TaskSuggestion } from '../types'
+import type { AutoFiling, EpicProposal, FilingTarget, ItemSuggestion, QuestionSuggestion, TaskSuggestion } from '../types'
 
 // Auto-filing in Inbox › Unfiled (docs/design-auto-filing.md, docs/design-filing-reader.md): a suggestion per item, what
 // tasks still miss, epics to decide on, and the recent auto-filings with Undo. Every action is one POST.
@@ -25,8 +25,8 @@ function Why({ s }: { s: { by_reader?: boolean; reasons: string[] } }) {
 }
 
 // How alike the words are. The reader's own number says nothing its sentence does not.
-const Score = ({ s }: { s: { score: number; reasons: string[]; by_reader?: boolean } }) => (
-  s.score > 0 && !s.by_reader ? <span className="sugg-score" title={s.reasons.join('\n')}>{pct(s.score)}</span> : null
+const Score = ({ s }: { s: { score: number; reasons: string[]; by_reader?: boolean; by_hand?: boolean } }) => (
+  s.score > 0 && !s.by_reader && !s.by_hand ? <span className="sugg-score" title={s.reasons.join('\n')}>{pct(s.score)}</span> : null
 )
 
 const ITEM_WORDS: Record<FilingTarget, { label: string; button: (key: string) => string }> = {
@@ -141,7 +141,57 @@ export function TaskSuggestions({ rows, busy, act, fitsNone, onGone }: TaskProps
   })
 }
 
-async function dismissAll(rows: TaskSuggestion[], act: Act): Promise<number[]> {
+const NEAREST: FilingTarget[] = ['task', 'epic', 'project']
+
+// Questions the reader was not sure about: the best two choices, a task before an epic before a project.
+export function QuestionSuggestions({ rows, busy, act, onGone }: { rows: QuestionSuggestion[]; busy: boolean; act: Act; onGone: (ids: number[]) => void }) {
+  const [all, setAll] = useState(false)
+  const byCode = new Map<string, QuestionSuggestion[]>()
+  for (const r of rows) byCode.set(r.reply_code, [...(byCode.get(r.reply_code) ?? []), r])
+  if (byCode.size === 0) return null
+  const list = [...byCode.entries()].slice(0, all ? undefined : AUTO_SHOWN)
+  return (
+    <section className="sugg-group" aria-label="What is this question about?">
+      <h2>{`What is this question about? · ${byCode.size}`}</h2>
+      <ul className="rows">
+        {list.map(([code, mine]) => {
+          const choices = [...mine].sort((a, b) => NEAREST.indexOf(a.target_type) - NEAREST.indexOf(b.target_type) || a.rank - b.rank).slice(0, 2)
+          return (
+            <li key={code} className="card urow">
+              <div className="h">
+                <span className="key">{code}</span>
+                <span className="ti">{mine[0].question}</span>
+              </div>
+              {choices.map((s) => (
+                <p key={s.id} className="sugg-line">
+                  <span className="sugg-label">{ {task: 'Task', epic: 'Epic', project: 'Project', note: 'Note' }[s.target_type]}</span>{' '}
+                  {s.target_type === 'task' ? <><a href={taskHref(s.target_key)}>{s.target_key}</a>{` · ${s.target_title}`}</> : `${s.target_key} · ${s.target_title}`}
+                </p>
+              ))}
+              <Why s={choices[0]} />
+              <div className="btns">
+                {choices.map((s, n) => (
+                  <button key={s.id} type="button" className={n === 0 ? 'btn' : 'btn g'} disabled={busy}
+                    onClick={() => void act(s.id, 'accept').then((ok) => { if (ok) onGone(mine.map((x) => x.id)) })}>
+                    {`Link to ${s.target_key}`}
+                  </button>
+                ))}
+                <button type="button" className="btn g" disabled={busy} onClick={() => void dismissAll(mine, act).then(onGone)}>
+                  {choices.length > 1 ? 'Neither' : 'Not this'}
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {byCode.size > list.length && (
+        <button type="button" className="more" onClick={() => setAll(true)}>{`Show ${byCode.size - list.length} more`}</button>
+      )}
+    </section>
+  )
+}
+
+async function dismissAll(rows: { id: number }[], act: Act): Promise<number[]> {
   const gone: number[] = []
   for (const r of rows) if (await act(r.id, 'dismiss')) gone.push(r.id)
   return gone
@@ -195,12 +245,13 @@ interface AutoProps {
   busy: boolean
   act: Act
   onGone: (id: number) => void
+  title?: string
 }
 
 // What was done, per kind of target.
 function Filed({ a }: { a: AutoFiling }) {
   const to = a.target_type ?? (a.subject_type === 'item' ? 'task' : 'epic')
-  const label = to === 'note' ? 'Linked the design note' : to === 'project' ? 'Put in project' : a.subject_type === 'task' && to === 'task' ? 'Merged into'
+  const label = a.subject_type === 'decision' ? (to === 'project' ? 'Put in project' : 'Linked to') : to === 'note' ? 'Linked the design note' : to === 'project' ? 'Put in project' : a.subject_type === 'task' && to === 'task' ? 'Merged into'
     : a.subject_type === 'item' && to === 'epic' ? 'New task in epic' : 'Filed to'
   return (
     <p className="sugg-line">
@@ -213,7 +264,8 @@ function Filed({ a }: { a: AutoFiling }) {
 }
 
 // The auto-filings of the last 14 days, newest first, each with Undo.
-export function AutoFilings({ rows, busy, act, onGone }: AutoProps) {
+// `title`: what a person merged or moved has its own list, with the same Undo.
+export function AutoFilings({ rows, busy, act, onGone, title = 'Filed automatically' }: AutoProps) {
   const [all, setAll] = useState(false)
   if (rows.length === 0) return null
   // One card per task: what was done to it stands together, each with its own Undo.
@@ -225,13 +277,14 @@ export function AutoFilings({ rows, busy, act, onGone }: AutoProps) {
   const shown = [...cards.values()].slice(0, all ? undefined : AUTO_SHOWN)
   const left = rows.length - shown.flat().length
   return (
-    <section className="sugg-group" aria-label="Filed automatically">
-      <h2>{`Filed automatically · ${rows.length}`}</h2>
+    <section className="sugg-group" aria-label={title}>
+      <h2>{`${title} · ${rows.length}`}</h2>
       <ul className="rows">
         {shown.map((list) => [list[0], list] as const).map(([a, list]) => (
           <li key={a.id} className="card urow auto">
             <div className="h">
               {a.task_key && <a className="key" href={taskHref(a.task_key)}>{a.task_key}</a>}
+              {a.reply_code && <span className="key">{a.reply_code}</span>}
               <span className="ti">{a.title}</span>
               {a.url && <a className="ext" href={a.url} target="_blank" rel="noreferrer">open ↗</a>}
             </div>

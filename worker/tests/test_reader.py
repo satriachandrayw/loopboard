@@ -26,7 +26,7 @@ async def mk_item(repo, ext, **kw):
 
 
 REAL = dict(reader.SURE)
-CUTS = {"epic": 70, "task": 70, "change": 70, "same": 70, "note": 70, "project": 70}
+CUTS = {"epic": 70, "task": 70, "change": 70, "same": 70, "note": 70, "project": 70, "asked_task": 70, "asked_epic": 70, "asked_project": 70}
 
 
 @pytest.fixture(autouse=True)
@@ -196,7 +196,8 @@ async def test_when_the_readers_differ_only_an_epic_is_still_offered(repo):
 
 def test_only_what_was_right_often_enough_files_by_itself():
     """Measured (docs/design-filing-reader.md). A lower cut, or one for the others, needs a new measurement first."""
-    assert REAL == {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90}
+    assert REAL == {"epic": 85, "task": None, "change": None, "same": None, "note": 90, "project": 90,
+                    "asked_task": 75, "asked_epic": 90, "asked_project": 90}
 
 
 async def test_a_second_run_changes_nothing(repo):

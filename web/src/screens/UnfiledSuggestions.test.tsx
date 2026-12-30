@@ -200,3 +200,30 @@ it('test_work_that_fits_no_epic_is_one_tap', async () => {
   const call = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')!
   expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ no_epic: true })
 })
+
+const about = (id: number, type: string, key: string, title: string) => ({
+  id, reply_code: 'D-7', question: 'Which size first?', status: 'open', project_key: 'DEMO', target_type: type, by_reader: true,
+  target_key: key, target_title: title, score: 0.6, rank: 1, sure: true, reasons: ['It decides the sizes.'],
+})
+
+it('test_an_unsure_question_offers_its_task_before_its_epic', async () => {
+  const f = stubApi(routes({ '/api/filing-suggestions': { ...SUGGESTIONS, questions: [about(21, 'epic', 'DEMO-E1', 'Basket'), about(22, 'task', 'DEMO-3', 'Sizes')] },
+    'POST /api/filing-suggestions/22/accept': { id: 22, state: 'accepted' } }))
+  render(<Unfiled />)
+  const s = await screen.findByRole('region', { name: 'What is this question about?' })
+  expect(within(s).getAllByRole('button').map((b) => b.textContent)).toEqual(['Link to DEMO-3', 'Link to DEMO-E1', 'Neither'])
+  await userEvent.click(within(s).getByRole('button', { name: 'Link to DEMO-3' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'What is this question about?' })).toBeNull())
+  expect(f.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => c[0])).toEqual(['/api/filing-suggestions/22/accept'])
+})
+
+it('test_a_merge_by_hand_has_its_own_list_with_undo', async () => {
+  const merged = { id: 30, subject_type: 'task', target_type: 'task', by_hand: true, score: 1, reasons: [], filed_at: ago(1), item_id: null,
+    title: 'Sizes', url: null, task_key: 'DEMO-4', project_key: 'DEMO', target_key: 'DEMO-3', target_title: 'Sizes again' }
+  stubApi(routes({ '/api/filing-suggestions': { ...SUGGESTIONS, auto: [...SUGGESTIONS.auto, merged] } }))
+  render(<Unfiled />)
+  const s = await screen.findByRole('region', { name: 'Merged or moved by hand' })
+  expect(s.textContent).toContain('DEMO-4')
+  expect(within(s).getAllByRole('button', { name: /Undo/ })).toHaveLength(1)
+  expect(screen.getByRole('region', { name: 'Filed automatically' }).textContent).not.toContain('DEMO-4')
+})
