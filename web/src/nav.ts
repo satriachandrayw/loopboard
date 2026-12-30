@@ -1,6 +1,8 @@
 // Hash routes and the filters kept in them.
+import { pluginById } from './plugins'
+
 // `projects`: the project picker, before any project was opened on the device (navigation D2, issue #41).
-export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources' | 'gaps'
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources' | 'gaps' | 'plugin'
 export type InboxTab = 'needs' | 'unfiled'
 // The lists for agents (loopboard#107), a page of their own: nothing on them waits for the owner.
 export type GapsTab = 'evidence' | 'format'
@@ -8,7 +10,7 @@ const TABS: Partial<Record<Screen, (InboxTab | GapsTab)[]>> = { inbox: ['needs',
 
 export interface Route {
   screen: Screen
-  key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>
+  key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>, a plugin's id for #/plugin/<id>
   project: string // '' = all projects; the project of #/status?project=<KEY>
   epic: string // '' unless screen is 'board'
   tab: InboxTab | GapsTab
@@ -52,7 +54,7 @@ function split(hash: string): Split | null {
   }
 }
 
-const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources', 'gaps']
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources', 'gaps', 'plugin']
 
 const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
 
@@ -63,6 +65,7 @@ export function parseRoute(hash: string, stored: string): Route {
   const screen: Screen = name && SCREENS.includes(name) ? name : 'board'
   const key = (screen === 'epic' || screen === 'task') && s.path[1] ? s.path[1] : null
   if ((screen === 'epic' || screen === 'task') && !key) return { ...FALLBACK, project: stored }
+  if (screen === 'plugin') return pluginById(s.path[1]) ? { ...FALLBACK, screen, key: s.path[1] } : { ...FALLBACK, project: stored }
   const q = s.query
   // A project's status page needs a project: the URL's, else the last one picked, else the board.
   if (screen === 'status' && !(q.project || stored)) return { ...FALLBACK, project: stored }
@@ -79,7 +82,7 @@ export function parseRoute(hash: string, stored: string): Route {
 
 export function navHref(r: Partial<Route> & { screen: Screen }): string {
   const enc = encodeURIComponent
-  if (r.screen === 'epic' || r.screen === 'task') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
+  if (r.screen === 'epic' || r.screen === 'task' || r.screen === 'plugin') return r.key ? `#/${r.screen}/${enc(r.key)}` : BOARD
   const params: Record<string, string | null | undefined> =
     r.screen === 'board' ? { project: r.project, epic: r.epic }
     : r.screen === 'projects' || r.screen === 'sources' ? {}
@@ -99,6 +102,7 @@ export function redirectFor(hash: string): string | null {
   if (head === 'unfiled') return navHref({ screen: 'inbox', tab: 'unfiled' })
   if (head === 'tasks') return navHref({ screen: 'board', project: s.query.project, epic: s.query.epic })
   if (head === 'epic' || head === 'task') return arg ? null : BOARD
+  if (head === 'plugin') return pluginById(arg) ? null : BOARD
   if (head === 'inbox' && (s.query.tab === 'evidence' || s.query.tab === 'format')) { // where they were until loopboard#107
     return navHref({ screen: 'gaps', tab: s.query.tab, project: s.query.project })
   }

@@ -42,6 +42,7 @@ bash .claude/skills/verify/board.sh stop
 
 Screens: `#/inbox`, `#/board` (epics), `#/board?project=DEMO&epic=DEMO-E1` (an epic's tasks), `#/task/<KEY>`,
 `#/epic/<KEY>`, `#/status?project=DEMO`, `#/stalled`, `#/projects`, `#/sources`.
+A plugin (`docs/plugins.md`) shows after `PLUGINS=sandboxes bash .claude/skills/verify/board.sh start`: `#/plugin/sandboxes`.
 
 After a change: in `web/`, `stop`, `npm run build` there, `start`. In `worker/src/`, `stop` and `start`. A new
 migration: `seed` again, because `start` does not apply migrations.

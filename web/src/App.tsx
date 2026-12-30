@@ -5,6 +5,8 @@ import Sidebar from './components/Sidebar'
 import SidebarResizer from './components/SidebarResizer'
 import { redirectFor } from './nav'
 import { projectOfKey, rememberProject } from './projectNav'
+import { PluginsContext, usePluginsOn } from './plugins/on'
+import PluginScreen from './plugins/PluginScreen'
 import { useHash, useRoute } from './project'
 import Board from './screens/Board'
 import EpicDetail from './screens/EpicDetail'
@@ -38,6 +40,7 @@ export default function App() {
   useEffect(() => { if (opened) rememberProject(opened) }, [opened])
   const narrow = useNarrow()
   const nav = useNav()
+  const plugins = usePluginsOn()
   const sidebar = useSidebarWidth()
   const bottom = useBottomNav()
   let screen
@@ -45,12 +48,14 @@ export default function App() {
   else if (route.screen === 'stalled') screen = <Stalled />
   else if (route.screen === 'sources') screen = <Sources />
   else if (route.screen === 'gaps') screen = <Gaps />
+  else if (route.screen === 'plugin' && route.key) screen = <PluginScreen key={route.key} id={route.key} />
   else if (route.screen === 'status' && route.project) screen = <ProjectStatus key={route.project} />
   else if (route.screen === 'projects') screen = <ChooseProject />
   else if (route.screen === 'epic' && route.key) screen = <EpicDetail key={route.key} epicKey={route.key} />
   else if (route.screen === 'task' && route.key) screen = <TaskDetail key={route.key} taskKey={route.key} />
   else screen = <Board />
   return (
+    <PluginsContext value={plugins}>
     <SourcesContext value={nav.sources}>
     <div className={`app${narrow ? ' narrow' : ''}${bottom ? ' with-bottom-nav' : ''}`}>
       <div className="shell" style={{ '--sidebar-w': `${sidebar.width}px` } as CSSProperties}>
@@ -65,5 +70,6 @@ export default function App() {
       {bottom && <BottomNav nav={nav} route={route} />}
     </div>
     </SourcesContext>
+    </PluginsContext>
   )
 }

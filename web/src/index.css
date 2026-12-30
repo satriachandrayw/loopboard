@@ -883,8 +883,12 @@ table.t a { color: var(--text); }
 .task-card .quiet-mark, .blist-main > .quiet-mark { margin-top: 4px; }
 .quiet-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; color: var(--mute); }
 .quiet-note svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--red); }
-.sources-link, .gaps-link { display: inline-flex; align-items: center; gap: 5px; }
-.sources-link svg, .gaps-link svg { width: 13px; height: 13px; }
+.sources-link, .gaps-link, .plugin-link { display: inline-flex; align-items: center; gap: 5px; }
+.sources-link svg, .gaps-link svg, .plugin-link svg { width: 13px; height: 13px; }
+/* Plugins (docs/plugins.md): the chip on All work, and the line in place of a page that can't be shown. */
+.plugin-link { color: var(--text); border-color: var(--text); }
+.plugin-line { border-bottom: 0; padding-bottom: 0; }
+.plugin-failed { padding: 16px 20px; font-size: 14px; }
 .src-row .ti { font-size: 14px; margin: 0; }
 .src-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .src-route { font-size: 12px; color: var(--mute); }

@@ -27,7 +27,7 @@ It is built for the owner's setup first and published as open source under `satr
 - An **Unfiled inbox**: every item a connector finds that is not linked to an epic lands there, so nothing disappears unseen.
 - Stall detection from source activity.
 - A clean public API, so agents keep the board current and any tool can push items.
-- Connectors as plugins with declared abilities; Hermes and Paperclip are connectors, not the core.
+- Connectors with declared abilities; Hermes and Paperclip are connectors, not the core. ("Plugin" is now the word for something else: a page beside the board, below.)
 
 ## Non-goals / anti-goals
 
@@ -45,7 +45,7 @@ It is built for the owner's setup first and published as open source under `satr
 **Where the tracker lives**
 - **Linear / Plane Cloud.** Ready-made UI. Rejected: the owner wants an epic inside a project (Linear makes the initiative a project), data with a third party, and a plan limit or paywall (Linear Free caps at 250 issues; Plane Free has no epic type).
 - **Self-hosted Plane Community.** Rejected: about 4 GB of RAM on the owner's server that should go to agent work, plus another stack to keep upgraded.
-- **Hermes dashboard plugin**. Rejected: ties the product to Hermes. The owner wants a standalone app with Hermes and Paperclip as connectors.
+- **Hermes dashboard plugin**. Rejected: ties the product to Hermes. The owner wants a standalone app with Hermes and Paperclip as connectors. Still true: this was about Loopboard inside Hermes, while today's plugins are pages inside Loopboard.
 - **Standalone app (chosen).**
 
 **How the standalone app is built**
@@ -156,6 +156,15 @@ v1 connectors:
   - issues explicitly linked to an epic through the API;
   - issues that turn blocked.
 - **Drive for Paperclip is off by default**, matching the owner's rule that Paperclip issues are only commented on or woken at the owner's request.
+
+### Plugins
+
+A connector brings work onto the board; a plugin shows something that is not work beside it ([plugins.md](plugins.md), GitHub issue
+#115). It is one page in this repo, off until the setting `PLUGINS` names it, drawn from the newest report a script sends with a key
+of its own. It only shows, and all it asks of the board is which task a record belongs to. The first one is Sandboxes: what runs and
+what waits on the owner's machines and CI. Left out on purpose: buttons, history, a block inside a project page, a number in the
+menu, code from outside. The gateway is not used: it keeps every message and works with records of work, and this is one picture
+replaced by the next.
 
 ### The Hermes-side crons (the owner's setup, private config)
 

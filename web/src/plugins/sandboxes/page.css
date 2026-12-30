@@ -1,0 +1,47 @@
+/* The Sandboxes page (docs/plugins.md). The boxes are the board list's own panels (.blist-g, .blist-h). */
+.sx-in { max-width: 1180px; margin: 0 auto; padding: 16px 20px 20px; }
+.sx-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.sx-sum { margin-top: 4px; font-size: 15px; overflow-wrap: anywhere; }
+.sx-upd { flex: none; margin-top: 4px; font-size: 13px; color: var(--mute); }
+.sx .quiet-bar { margin: 0 0 14px; font-size: 14px; }
+.sx-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.sx-l { display: grid; gap: 14px; min-width: 0; }
+.sx .blist-h { color: var(--text); }
+.sx-r { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.sx-r:last-child { border-bottom: 0; }
+.sx-m { flex: 1; min-width: 0; }
+.sx-t { font-size: 15px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.sx-s { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 2px; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.sx-s > * { min-width: 0; }
+.sx .key { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sx-on { color: var(--text); font-weight: 600; }
+.sx-w { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-w b { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.sx-w span { font-size: 12px; color: var(--mute); }
+.sx-n { flex: none; min-width: 18px; font-size: 14px; line-height: 1.45; color: var(--mute); font-variant-numeric: tabular-nums; }
+.sx-hint { padding: 8px 12px 0; font-size: 13px; color: var(--mute); }
+.sx-foot { padding: 0 12px 10px; }
+.sx-none { padding: 10px 12px; font-size: 14px; color: var(--mute); }
+.sx-fail { display: flex; gap: 8px; padding: 10px 12px; font-size: 14px; color: var(--red); }
+.sx-fail svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.sx-red { color: var(--red); font-weight: 600; }
+.sx-tab { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.sx-tab th, .sx-tab td { padding: 8px 12px; text-align: right; font-weight: 500; white-space: nowrap; }
+.sx-tab th[scope="row"] { text-align: left; }
+.sx-tab thead th { padding-bottom: 0; font-size: 12px; color: var(--mute); }
+.sx-tab tbody tr + tr { border-top: 1px solid var(--line); }
+.sx-tab small { display: block; font-size: 12px; font-weight: 400; color: var(--mute); }
+/* One column: what runs, then what waits, then the machines. */
+@media (max-width: 760px) {
+  .sx-in { padding: 12px 12px 16px; }
+  .sx-top { flex-direction: column; gap: 2px; }
+  .sx-cols { display: flex; flex-direction: column; align-items: stretch; }
+  .sx-l { display: contents; }
+  .sx-a { order: 1; }
+  .sx-b { order: 2; }
+  .sx-c { order: 3; }
+  .sx-d { order: 4; }
+  .sx-e { order: 5; }
+  .sx-tab th, .sx-tab td { padding-left: 8px; }
+  .sx-tab th[scope="row"] { padding-left: 12px; }
+}

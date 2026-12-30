@@ -5,6 +5,7 @@
 // button agrees with it. A page opened from a link (no stamp, or a null one) goes up to its parent instead, and an
 // "up" move stamps the parent as opened directly, so pressing Back again climbs on rather than looping back.
 import { parseRoute, redirectFor } from './nav'
+import { pluginById } from './plugins'
 import { getProject } from './project'
 
 const FROM = 'loopboardFrom'
@@ -57,6 +58,7 @@ export function screenName(hash: string): string {
   if (r.screen === 'inbox') return 'Inbox'
   if (r.screen === 'gaps') return 'For agents'
   if (r.screen === 'stalled') return 'Stalled'
+  if (r.screen === 'plugin') return pluginById(r.key)?.name ?? 'All work'
   if ((r.screen === 'epic' || r.screen === 'task') && r.key) return r.key
   if (r.epic) return `${r.epic} tasks`
   return r.project ? `${r.project} board` : 'All work'

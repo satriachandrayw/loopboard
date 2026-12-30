@@ -100,6 +100,31 @@ It places new work by its meaning ([design](design-filing-reader.md)). Off until
 
 To stop it: `FILING_READER` = `off`, or stop the timer.
 
+## Plugins
+
+A plugin is an extra page that shows a report a script of yours sends ([plugins.md](plugins.md)). This build has one:
+`sandboxes`, what runs and what waits on your machines and CI.
+
+Switch it on:
+
+1. Make its key: `uv run python scripts/make_token.py --name sandboxes-report --scopes plugin:sandboxes` in `worker/`, and run the
+   `INSERT` against D1 as [above](#api-tokens). The key can send this report and nothing else, so its right goes alone.
+2. Set the Worker var `PLUGINS` to `sandboxes` (a comma list; empty, the default, is none) and release. `/api/health` then names it.
+3. Let a timer on your side send the report to `POST /api/ingest/plugins/sandboxes` with that key, every few minutes, and with a
+   `User-Agent` of its own. Until the first one arrives the page says so.
+
+Switch it off: empty `PLUGINS`, or take its name out, and release. The menu row, the chip, the page and both addresses are gone, and
+the script gets 404. The stored report stays until you delete it.
+
+Remove what it left: stop the timer, then run against D1
+
+```sql
+UPDATE api_tokens SET revoked_at = unixepoch() WHERE name = 'sandboxes-report';
+DELETE FROM plugin_reports WHERE plugin = 'sandboxes';
+```
+
+The empty table may stay: nothing reads it. To take the plugin's code out, see [plugins.md](plugins.md#write-one).
+
 ## Home-screen app
 
 The web app ships a manifest (`web/public/manifest.webmanifest`) and icons, so phones and tablets

@@ -9,6 +9,7 @@ import pytest
 
 from loopboard.model import parse_ts
 from loopboard.plugins import MAX_BYTES, PLUGINS, enabled
+from loopboard.plugins.base import read
 from tests.test_auth import access_app, add_token, bearer, claims, sign
 
 EXAMPLE = json.loads((Path(__file__).parent / "data" / "plugin_sandboxes.json").read_text())
@@ -206,3 +207,10 @@ def test_make_token_makes_a_plugin_key_that_goes_alone():
     assert ok.returncode == 0 and "'plugin:sandboxes'" in ok.stdout, ok.stderr
     for bad in (("plugin:sandboxes", "read"), ("plugin:sandboxes", "human", "read"), ("plugin:other",)):
         assert _make(*bad).returncode != 0, bad
+
+
+def test_the_example_in_the_docs_is_taken():
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "plugins.md").read_text()
+    body = doc.split("```json\n", 1)[1].split("```", 1)[0]
+    made_at, kept = read(PLUGINS["sandboxes"], body.encode(), now=MADE)
+    assert made_at == MADE and kept == json.loads(body)

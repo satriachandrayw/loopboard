@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Bot, Clock, Inbox, LayoutGrid, Monitor, Moon, Plug, Sun } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import type { Route } from '../nav'
+import { usePlugins } from '../plugins/on'
 import { setProject } from '../project'
 import { getTheme, setTheme } from '../theme'
 import type { Theme } from '../theme'
@@ -14,6 +15,7 @@ import type { Nav, NavProject } from '../useNav'
 
 const row = 'flex h-[32px] items-center gap-2.5 rounded-md px-2 text-[13px] hover:bg-accent hover:no-underline'
 const on = 'bg-accent font-medium text-accent-foreground'
+const heading = 'px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground'
 
 function Count({ n, you, word }: { n: number | null; you?: boolean; word?: string }) {
   if (n === null) return null
@@ -79,6 +81,7 @@ interface Props {
 }
 
 export default function Sidebar({ nav, route, onNavigate }: Props) {
+  const plugins = usePlugins()
   const link = (screen: Route['screen'], href: string, label: string, Icon: typeof Inbox, n: number | null, current: boolean,
     click?: (e: MouseEvent) => void) => (
     <a href={href} className={cn(row, current && on)} aria-current={current ? 'page' : undefined} onClick={click}>
@@ -99,8 +102,15 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
         {anyReported(nav.sources) && link('sources', navHref({ screen: 'sources' }), 'Sources', Plug, quietSources(nav.sources).length || null, route.screen === 'sources')}
         {link('gaps', navHref({ screen: 'gaps' }), 'For agents', Bot, null, route.screen === 'gaps')}
       </nav>
+      {plugins.length > 0 && (
+        <nav aria-label="Plugins">
+          <h2 className={heading}>Plugins</h2>
+          {plugins.map((p) => <Fragment key={p.id}>{link('plugin', navHref({ screen: 'plugin', key: p.id }), p.name, p.icon, null,
+            route.screen === 'plugin' && route.key === p.id)}</Fragment>)}
+        </nav>
+      )}
       <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
-        <h2 className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Projects</h2>
+        <h2 className={heading}>Projects</h2>
         {nav.projects && <Tree projects={nav.projects} route={route} />}
       </nav>
       <ThemeToggle />

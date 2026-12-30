@@ -11,6 +11,7 @@ import { QuietBar } from '../components/QuietSources'
 import TokenPrompt from '../components/TokenPrompt'
 import { announceChange, epicHref, isOpenItem, nowSeconds } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
+import { usePlugins } from '../plugins/on'
 import { useProjects, useRoute, withProject } from '../project'
 import TasksBoard from './TasksBoard'
 import { navHref } from '../nav'
@@ -58,6 +59,7 @@ function EpicsBoard() {
   const narrow = useNarrow()
   const bottom = useBottomNav()
   const reported = anyReported(useSources())
+  const plugins = usePlugins()
   const [view, setView] = usePhoneView()
   const list = narrow && view === 'list'
   // Only the newest request may set state.
@@ -111,6 +113,9 @@ function EpicsBoard() {
   const now = nowSeconds()
   const cols = Array.isArray(data?.columns) ? data.columns : []
   const empty = data != null && !waiting && cols.every((c) => c.count === 0)
+  // The bottom bar has no room for a plugin's page either: a line of its own on the phone, beside Sources on a tablet.
+  const pluginChips = !bottom || project ? [] : plugins.map(({ id, name, icon: Icon }) => (
+    <a key={id} className="chip plugin-link" href={navHref({ screen: 'plugin', key: id })}><Icon aria-hidden="true" />{name}</a>))
   const shown = narrow ? cols.slice(tab, tab + 1) : cols
 
   return (
@@ -118,6 +123,7 @@ function EpicsBoard() {
       {/* A project's board carries the project bar (navigation D2); All work has none. */}
       {project && <ProjectBar project={project} name={projects?.find((p) => p.key === project)?.name} screen="board" />}
       {narrow && <div className="top board-top"><h1 className="t">Board</h1><ViewSwitch view={view} onChange={setView} /></div>}
+      {narrow && pluginChips.length > 0 && <div className="filters plugin-line">{pluginChips}</div>}
       <div className="filters">
         <label className="chip select">
           <span>Waiting on:</span>
@@ -131,6 +137,7 @@ function EpicsBoard() {
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
         {/* The bottom bar has no room for a fifth tab, so on phones and tablets Sources and For agents open from here. */}
         {bottom && reported && <a className="chip sources-link" href={navHref({ screen: 'sources' })}><Plug aria-hidden="true" />Sources</a>}
+        {!narrow && pluginChips}
         {bottom && <a className="chip gaps-link" href={navHref({ screen: 'gaps' })}><Bot aria-hidden="true" />For agents</a>}
       </div>
       <QuietBar />

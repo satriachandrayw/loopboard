@@ -22,6 +22,8 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
   `scripts/deploy-gateway-ci.sh` deploys it, only through `.github/workflows/deploy-gateway.yml` started by hand on `main`.
 - `sources/<name>/` connectors for the gateway, each on its own (nothing shared, nothing from `connectors/`), installed with `sources/install.py`.
   `moving/` compares such a connector with the old script, switches and goes back (`docs/moving.md`).
+- Plugins (`docs/plugins.md`): `web/src/plugins/<id>/` and `worker/src/loopboard/plugins/<id>.py`, plus a line in the list beside each.
+  Off unless the Worker var `PLUGINS` names them; they only show, and the off state must stay exactly the board without them.
 - `shake/` replays made-up changes in odd ways on a local copy and shows where the board ends wrong (`docs/shake.md`).
 - `docs/` (install, api, connectors, designs) and `docs/plans/` (implementation plans).
 - `docs/contract.md` (the connector contract), `docs/contract.schema.json` (the source of its field tables) and
