@@ -15,7 +15,12 @@ for it: a note posted by a run that died before reporting back is found there an
 issue since. Paperclip also returns the first comment when the same id is posted again.
 
 With `answers = true` the same run also delivers his answers to question cards (paperclip_answers.py, loopboard#73).
-Switched off, it never asks for them and refuses their call.
+Switched off, it never asks for them and refuses their call. An Ask to validate (`validate`, loopboard#111) is one comment as
+well (paperclip_validate.py).
+
+Each company has a table of its own ([[paperclip_notes.company]]): its id, its issue prefix, the projects whose tasks it works
+on, its keys and its switch. A message goes to the one company whose prefix and project both fit, with that company's keys and
+in that company only; one that fits none, or a company switched off, is not sent.
 """
 from __future__ import annotations
 
@@ -33,7 +38,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable
 
-from . import paperclip_answers
+from . import paperclip_answers, paperclip_validate
 from .client import USER_AGENT, _NoRedirect
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError
@@ -58,8 +63,13 @@ READS: tuple[tuple[re.Pattern, dict[str, re.Pattern]], ...] = (
     (re.compile(rf"/api/issues/{UUID}/comments"),
      {"order": re.compile("asc|desc"), "limit": re.compile(str(PAGE)), "after": re.compile(UUID)}),
     (re.compile(rf"/api/companies/{UUID}/agents"), {}),
+    # Whether a blocked issue still has an open blocker. It only reads, unlike the issue's own route.
+    (re.compile(rf"/api/issues/{UUID}/diagnostics/blockers"), {}),
 )
 POST = re.compile(rf"/api/issues/{UUID}/comments")
+PREFIX_KEY = re.compile(r"[A-Z][A-Z0-9]{0,15}")
+PROJECT_KEY = re.compile(r"[A-Z][A-Z0-9]{1,9}")
+OFF = "messages to this company are switched off"
 PRESS = re.compile(rf"/api/issues/{UUID}/interactions/{UUID}/(accept|reject|respond)")
 
 
@@ -131,9 +141,14 @@ def http_send(method: str, url: str, headers: dict, body: dict | None = None) ->
 
 
 class Paperclip:
+    """One company (or the companies of a config without tables). `keep_status`: refuse every message that would change the
+    issue's status or withdraw an open question; an Ask to validate is always refused then."""
+
     def __init__(self, base: str, read_key: str, post_key: str, companies: list[str], *, answers: bool = False,
+                 prefix: str | None = None, projects=(), users=(), keep_status: bool = False, on: bool = True,
                  send=http_send, sleep=time.sleep):
         self.answers = answers
+        self.prefix, self.projects, self.users, self.keep_status, self.on = prefix, frozenset(projects), users, keep_status, on
         self.base, self.companies = base.rstrip("/"), companies
         self._read, self._post = read_key, post_key
         self._send, self._sleep = send, sleep
@@ -157,8 +172,23 @@ class Paperclip:
                 self._sleep(1)
         raise Down(f"read HTTP {status}" if status else "no answer")
 
-    def issue(self, ref: str) -> dict:
-        return self.row(ref)["issue"]
+    def takes(self, note: dict) -> bool:
+        """Whether this message is for this company: its issue has the company's prefix and its task is in one of the
+        company's projects."""
+        return self.prefix is None or str(note.get("target")).startswith(f"paperclip:{self.prefix}-") and note.get("project") in self.projects
+
+    def open_blocker(self, issue_id: str) -> bool:
+        """Whether the issue waits for another one that is not done. What the login may not see counts as none."""
+        try:
+            data = self._get(f"/api/issues/{issue_id}/diagnostics/blockers")
+        except NoSuchIssue:
+            return False
+        if not isinstance(data, dict):
+            raise Down("unexpected answer (blockers)")
+        ready, rows = data.get("readiness"), data.get("blockers")
+        if isinstance(ready, dict) and isinstance(ready.get("unresolvedBlockerCount"), int):
+            return ready["unresolvedBlockerCount"] > 0
+        return any(isinstance(b, dict) and b.get("isUnresolved") is True for b in rows) if isinstance(rows, list) else False
 
     def row(self, ref: str) -> dict:
         """The issue as Paperclip has it now (`issue`, `interactions`), in one of the allowed companies; NoSuchIssue when
@@ -265,6 +295,16 @@ class Board:
         rows = self._call("GET", f"?state={state}&kind=answer").get("messages") or []
         return [m for m in rows if m.get("kind") == "answer"]
 
+    def validations(self, state: str) -> list[dict]:
+        """His requests to validate. A Worker that does not know the word has none."""
+        path = f"?state={state}&kind=validate"
+        status, data = self._send("GET", self.base + path, {"Authorization": f"Bearer {self._token}"}, None)
+        if status == 422:
+            return []
+        if status != 200 or not isinstance(data, dict):
+            raise BoardDown(f"Loopboard answered HTTP {status}" if status else "Loopboard did not answer")
+        return [m for m in data.get("messages") or [] if m.get("kind") == "validate"]
+
     def ack(self, mid: int, state: str, evidence: str, **more) -> dict:
         return self._call("POST", f"/{int(mid)}/ack", {"state": state, "evidence": evidence[:300], **more})
 
@@ -287,13 +327,15 @@ def why_not(note: dict, issue: dict, agents: Callable[[], dict], now: int, *, as
     agent that put the card there, who gets an issue back that no agent has."""
     if note.get("on_board") is not True or issue.get("conversationAgentId"):
         return "not_on_board", "the issue is not on the board"
-    if note.get("kind") == "comment" and REVIEW.search(note["text"]):
+    if note.get("kind") in ("comment", "validate") and REVIEW.search(note["text"]):
         return "review_format", "the text is written as a review"
     if now - note["created_at"] > MAX_AGE:
         return "too_old", "it waited more than 24 hours"
     if issue["status"] in ("done", "cancelled"):
         return ("issue_done" if issue["status"] == "done" else "issue_canceled"), f"the issue is {issue['status']}"
     who = issue.get("assigneeAgentId") or asker
+    if not who and note.get("kind") == "validate":
+        return "no_agent", "no agent has the issue, so nobody would answer"
     if who:
         status = (agents().get(who) or {}).get("status")
         if status == "paused":
@@ -303,26 +345,67 @@ def why_not(note: dict, issue: dict, agents: Callable[[], dict], now: int, *, as
     return None
 
 
+def _moves_blocked(issue: dict, paper: Paperclip) -> tuple[str, str] | None:
+    """A person's message puts a blocked issue of an agent back to To do once nothing blocks it any more."""
+    if issue["status"] == "blocked" and issue.get("assigneeAgentId") and not paper.open_blocker(issue["id"]):
+        return "issue_blocked", "the issue is blocked with no open blocker, so a message would set it to To do"
+    return None
+
+
+def _withdrawn_by_comment(x) -> bool:
+    """An open question card that Paperclip withdraws when a person comments."""
+    p = x.get("payload") if isinstance(x, dict) else None
+    return isinstance(p, dict) and x.get("status") == "pending" and p.get("supersedeOnUserComment") is True \
+        and x.get("kind") != "connection_intent" and not (x.get("kind") == "request_confirmation" and (p.get("toolAction") or p.get("projectGitAuthorization")))
+
+
+def would_change(row: dict, paper: Paperclip) -> tuple[str, str, str] | None:
+    """(state, reason, evidence) when a comment would do more than say something: change the issue's status or withdraw a
+    question. Read in the source of Paperclip 2026.1221.0, routes/issues.ts, POST /issues/:id/comments."""
+    issue, cards = row["issue"], row.get("interactions")
+    if not isinstance(cards, list):
+        raise Down("unexpected answer (cards)")
+    if any(_withdrawn_by_comment(x) for x in cards):
+        return "not_sent", "card_waits", "a comment would withdraw the question that is open on the issue"
+    if (no := _moves_blocked(issue, paper)) is not None:
+        return "not_sent", *no
+    if issue["status"] == "in_progress" and any(isinstance(r, dict) and r.get("status") == "scheduled_retry" and r.get("agentId") == issue.get("assigneeAgentId")
+                                                for r in row.get("recentRuns") or ()):
+        return "held", "agent_retry", "Paperclip is about to try the agent's last run again, and a comment would set the issue to To do"
+    return None
+
+
 def deliver(note: dict, paper: Paperclip, issue_url: str, now: int, *, dry: bool = False) -> tuple[str, str, dict]:
-    """One note -> the ack that says what became of it: (state, evidence, more)."""
+    """One note, or one Ask to validate -> the ack that says what became of it: (state, evidence, more)."""
     m = REF.fullmatch(str(note.get("target")))
-    if m is None or note.get("kind") != "comment" or not str(note.get("text") or "").strip():
+    check = note.get("kind") == "validate"
+    if m is None or not check and (note.get("kind") != "comment" or not str(note.get("text") or "").strip()):
         return "not_sent", "not a note this script can send", {"reason": "refused"}
     ref, rid = m.group(1), request_id(note)
+    text = paperclip_validate.text(note) if check else note["text"]
 
     def sent(comment: str, evidence: str):
         return "delivered", evidence, {"link": f"{issue_url.replace('{identifier}', ref)}#comment-{comment}",
                                        "source_ref": f"{issue['id']}/{comment}"}
     try:
-        issue = paper.issue(ref)
+        row = paper.row(ref)
+        issue = row["issue"]
         if (there := paper.posted(issue["id"], rid, note["created_at"])) is not None:
             return sent(there, "the comment was already there")
-        no = why_not(note, issue, lambda: paper.agents(issue["companyId"]), now)
+        no = why_not({**note, "text": text}, issue, lambda: paper.agents(issue["companyId"]), now)
         if no is not None:
             return "not_sent", no[1], {"reason": no[0]}
+        if (check or paper.keep_status) and (change := would_change(row, paper)) is not None:
+            return change[0], change[2], {"reason": change[1]}
         if dry:
             return "would_send", ref, {}
-        return sent(paper.post(issue["id"], note["text"], rid), "comment posted")
+        try:
+            return sent(paper.post(issue["id"], text, rid), "comment posted")
+        except PostFailed as e:
+            # Another run posted it a moment ago with the done-when as it was then: the same request, other words.
+            if e.reason == "refused" and (there := paper.posted(issue["id"], rid, note["created_at"])) is not None:
+                return sent(there, "the comment was already there")
+            raise
     except NoSuchIssue:
         return "not_sent", "the issue is not on the board", {"reason": "not_on_board"}
     except PostFailed as e:
@@ -349,7 +432,8 @@ def deliver_answer(note: dict, board: Board, paper: Paperclip, now: int, *, huma
                       if isinstance(c, dict) and c.get("id") == note["card_answer"]["id"]), None)
         return paperclip_answers.deliver(
             note, row, again=again, claim=claim, press=paper.press, human=human, users=users, dry=dry,
-            why_not=lambda: why_not(note, issue, lambda: paper.agents(issue["companyId"]), now, asker=asker),
+            why_not=lambda: why_not(note, issue, lambda: paper.agents(issue["companyId"]), now, asker=asker)
+            or (_moves_blocked(issue, paper) if paper.keep_status else None),
             names=lambda: {i: a.get("name") for i, a in paper.agents(issue["companyId"]).items()})
     except NoSuchIssue:
         return "not_sent", "the issue is not on the board", {"reason": "not_on_board"}
@@ -392,65 +476,126 @@ def reply_to_answer(note: dict, paper: Paperclip) -> dict | None:
 
 
 def reply_to(note: dict, paper: Paperclip) -> dict | None:
-    """The first comment an agent wrote after the note, as the ack that brings it; None while there is none."""
+    """The agent's answer to a note or an Ask to validate, as the ack that brings it; None while there is none. A note takes the
+    first comment an agent wrote after it, but never one that answers an Ask to validate."""
     m = re.fullmatch(rf"({UUID})/({UUID})", str(note.get("source_ref")))
     if m is None:
         return None
-    for c in paper.comments(m.group(1), order="asc", after=m.group(2)):
-        if (text := _said(c)) is not None:
-            return _reply(c, text, paper)
-    return None
+    said = [(c, text) for c in paper.comments(m.group(1), order="asc", after=m.group(2)) if (text := _said(c)) is not None]
+    got = paperclip_validate.answer(note, said) if note.get("kind") == "validate" \
+        else next((x for x in said if paperclip_validate.number(x[1]) is None), None)
+    return _reply(*got, paper) if got else None
 
 
-def run(board: Board, paper: Paperclip, issue_url: str, *, clock=time.time, dry: bool = False, human: str = "owner", users=()) -> dict:
+NAMES = {"answer": "answer", "validate": "request", "comment": "note"}
+
+
+def run(board: Board, papers: list[Paperclip], issue_url: str, *, clock=time.time, dry: bool = False, human: str = "owner") -> dict:
     out: dict = {"queued": 0, "sent": 0, "held": 0, "not_sent": 0, "replies": 0}
-    stop: tuple[str, str] | None = None  # once Paperclip is down for one note, the rest is not tried
-    waiting = board.notes("queued")
-    if paper.answers:
+    stop: dict[int, tuple[str, str]] = {}  # once Paperclip is down for one message of a company, the rest of that company is not tried
+    answers = any(p.answers for p in papers if p.on)
+
+    def whose(note: dict) -> Paperclip | None:
+        """The one company a message goes to. None: no company fits it, or the one that does is switched off."""
+        mine = [p for p in papers if p.takes(note)]
+        return mine[0] if len(mine) == 1 and mine[0].on and (note.get("kind") != "answer" or mine[0].answers) else None
+
+    waiting = sorted(board.validations("queued") + board.notes("queued"), key=lambda n: n["id"])
+    if answers:
         his = board.answers("queued")
         out["answers"] = len(his)
         waiting = his + waiting  # an agent waits for an answer
     for note in waiting:
         out["queued"] += 1
-        if stop is None:
+        paper, more = whose(note), {}
+        if paper is None:
+            state, evidence, more = "not_sent", OFF, {"reason": "switched_off"}
+        elif id(paper) not in stop:
             try:
-                got = deliver_answer(note, board, paper, int(clock()), human=human, users=users, dry=dry) if note.get("kind") == "answer" \
+                got = deliver_answer(note, board, paper, int(clock()), human=human, users=paper.users, dry=dry) if note.get("kind") == "answer" \
                     else deliver(note, paper, issue_url, int(clock()), dry=dry)
                 if got is None:
                     continue
                 state, evidence, more = got
             except LoginRefused as e:
-                stop = ("login_refused", str(e))
+                stop[id(paper)] = ("login_refused", str(e))
             except Down as e:
-                stop = ("paperclip_down", str(e))
-        if stop is not None:
+                stop[id(paper)] = ("paperclip_down", str(e))
+        if paper is not None and (why := stop.get(id(paper))) is not None:
             if note.get("held_reason") == "unsure" and note.get("kind") == "answer":
                 continue  # it may have been pressed: that must not be forgotten while Paperclip cannot say
-            state, evidence, more = "held", stop[1], {"reason": stop[0]}
+            state, evidence, more = "held", why[1], {"reason": why[0]}
         if more.get("reason") in ("login_refused", "paperclip_down"):
-            stop = stop or (more["reason"], evidence)
+            stop.setdefault(id(paper), (more["reason"], evidence))
         if dry:
             out.setdefault("would", []).append({"id": note["id"], "state": state, "why": more.get("reason")})
             continue
         board.ack(note["id"], state, evidence, **more)
         out["sent" if state == "delivered" else state] += 1
-    if stop is None:
+    for note in board.notes("delivered") + board.validations("delivered") + (board.answers("delivered") if answers else []):
+        paper, kind = whose(note), note.get("kind")
+        if paper is None or id(paper) in stop:
+            continue
         try:
-            for note in board.notes("delivered") + (board.answers("delivered") if paper.answers else []):
-                answer = note.get("kind") == "answer"
-                try:
-                    reply = reply_to_answer(note, paper) if answer else reply_to(note, paper)
-                except NoSuchIssue:
-                    continue
-                if reply is not None and not dry:
-                    board.ack(note["id"], "acted", f"the agent's first comment after the {'answer' if answer else 'note'}", **reply)
-                out["replies"] += reply is not None
+            reply = reply_to_answer(note, paper) if kind == "answer" else reply_to(note, paper)
+            if reply is not None and not dry:
+                board.ack(note["id"], "acted", "the agent's answer to the request" if kind == "validate"
+                          else f"the agent's first comment after the {NAMES[kind]}", **reply)
+            out["replies"] += reply is not None
+        except NoSuchIssue:
+            continue
         except LoginRefused as e:
-            stop = ("login_refused", str(e))
+            stop[id(paper)] = ("login_refused", str(e))
         except Down as e:
-            stop = ("paperclip_down", str(e))
-    if stop is not None:
-        out["stopped"] = stop[0]
+            stop[id(paper)] = ("paperclip_down", str(e))
+    if stop:
+        whys = {why for why, _ in stop.values()}
+        out["stopped"] = "login_refused" if "login_refused" in whys else "paperclip_down"
+        if named := sorted(p.prefix for p in papers if id(p) in stop and p.prefix):
+            out["stopped_for"] = named
+    return out
+
+
+COMPANY_KEYS = {"id", "prefix", "projects", "enabled", "answers", "keep_status", "read_key_env", "post_key_env", "human_users"}
+
+
+def _users(s: dict, where: str) -> list[str]:
+    users = s.get("human_users", [])
+    if not isinstance(users, list) or not all(isinstance(u, str) and u for u in users):
+        raise ConfigError(f"{where} human_users must be a list of Paperclip user ids")
+    return users
+
+
+def company_tables(s: dict) -> list[dict]:
+    """The [[paperclip_notes.company]] tables, checked, each with what it takes over from [paperclip_notes]."""
+    tables, out = s.get("company"), []
+    if not isinstance(tables, list) or not tables:
+        raise ConfigError(f"[[{SECTION}.company]] must be a list of tables")
+    if "companies" in s:
+        raise ConfigError(f"[{SECTION}] takes companies or [[{SECTION}.company]] tables, not both")
+    for n, t in enumerate(tables, 1):
+        where = f"[[{SECTION}.company]] number {n}:"
+        if not isinstance(t, dict) or set(t) - COMPANY_KEYS:
+            raise ConfigError(f"{where} takes only {', '.join(sorted(COMPANY_KEYS))}")
+        if not isinstance(t.get("id"), str) or not re.fullmatch(UUID, t["id"]):
+            raise ConfigError(f"{where} id must be a lowercase company id")
+        if not isinstance(t.get("prefix"), str) or not PREFIX_KEY.fullmatch(t["prefix"]):
+            raise ConfigError(f"{where} prefix must be what the company's issues start with, such as OPS")
+        if not isinstance(t.get("projects"), list) or not t["projects"] or not all(isinstance(p, str) and PROJECT_KEY.fullmatch(p) for p in t["projects"]):
+            raise ConfigError(f"{where} projects must list Loopboard project keys")
+        c = {"enabled": False, "keep_status": True, "answers": s.get("answers", False), "read_key_env": s.get("read_key_env"),
+             "post_key_env": s.get("post_key_env"), "human_users": s.get("human_users", []), **t}
+        for key in ("enabled", "answers", "keep_status"):
+            if not isinstance(c[key], bool):
+                raise ConfigError(f"{where} {key} must be true or false")
+        for key in ("read_key_env", "post_key_env"):
+            if c["enabled"] and (not isinstance(c[key], str) or not c[key]):
+                raise ConfigError(f"{where} {key} is not set")
+        _users(c, where)
+        out.append(c)
+    for key in ("id", "prefix"):
+        if len({c[key] for c in out}) != len(out):
+            raise ConfigError(f"[[{SECTION}.company]] two tables have the same {key}")
     return out
 
 
@@ -464,19 +609,23 @@ def settings(cfg: dict) -> dict | None:
         raise ConfigError(f"[{SECTION}] answers must be true or false")
     if not on:
         return None
-    for key in ("url", "read_key_env", "post_key_env", "issue_url"):
+    for key in ("url", "issue_url") if "company" in s else ("url", "read_key_env", "post_key_env", "issue_url"):
         if not isinstance(s.get(key), str) or not s[key]:
             raise ConfigError(f"[{SECTION}] {key} is not set")
     check_base_url(s["url"])
     if "{identifier}" not in s["issue_url"] or not s["issue_url"].startswith(("https://", "http://")):
         raise ConfigError(f"[{SECTION}] issue_url must contain {{identifier}}")
+    _users(s, f"[{SECTION}]")
+    if "company" in s:
+        return {**s, "company": company_tables(s)}
     companies = s.get("companies")
     if not isinstance(companies, list) or not companies or not all(isinstance(c, str) and re.fullmatch(UUID, c) for c in companies):
         raise ConfigError(f"[{SECTION}] companies must list the lowercase company ids notes may go to")
-    users = s.get("human_users", [])
-    if not isinstance(users, list) or not all(isinstance(u, str) and u for u in users):
-        raise ConfigError(f"[{SECTION}] human_users must be a list of Paperclip user ids")
-    return s
+    if len(companies) > 1:
+        raise ConfigError(f"[{SECTION}] more than one company needs [[{SECTION}.company]] tables, so that no message can reach the wrong one")
+    # One company and no tables: a note goes as it did before the tables, an Ask to validate by the strict rule.
+    return {**s, "company": [{"id": companies[0], "prefix": None, "projects": [], "enabled": True, "keep_status": False, "answers": s.get("answers", False),
+                              "read_key_env": s["read_key_env"], "post_key_env": s["post_key_env"], "human_users": s.get("human_users", [])}]}
 
 
 def main(argv=None, *, env=os.environ, send=http_send, clock=time.time, sleep=time.sleep) -> int:
@@ -496,17 +645,19 @@ def main(argv=None, *, env=os.environ, send=http_send, clock=time.time, sleep=ti
         url = cfg.get("loopboard", {}).get("url")
         check_url(url)
         token = resolve_token(cfg, env)
-        keys = [env.get(s[k]) for k in ("read_key_env", "post_key_env")]
-        if not all(keys):
-            raise ConfigError("a Paperclip key environment variable is not set")
+        papers = []
+        for c in s["company"]:
+            keys = [env.get(c[k]) if c["enabled"] else "" for k in ("read_key_env", "post_key_env")]
+            if c["enabled"] and not all(keys):
+                raise ConfigError("a Paperclip key environment variable is not set")
+            papers.append(Paperclip(s["url"], *keys, [c["id"]], answers=c["answers"], prefix=c["prefix"], projects=c["projects"],
+                                    users=c["human_users"], keep_status=c["keep_status"], on=c["enabled"], send=send, sleep=sleep))
     except ConfigError as e:
         say(error=str(e))
         return 2
     try:
-        out = run(Board(url, token, send=send), Paperclip(s["url"], *keys, s["companies"], answers=s.get("answers", False),
-                                                                 send=send, sleep=sleep),
-                  s["issue_url"], clock=clock, dry=args.dry_run, human=cfg.get("general", {}).get("human", "owner"),
-                  users=s.get("human_users", []))
+        out = run(Board(url, token, send=send), papers, s["issue_url"], clock=clock, dry=args.dry_run,
+                  human=cfg.get("general", {}).get("human", "owner"))
     except BoardDown as e:
         say(error=str(e))
         return 1

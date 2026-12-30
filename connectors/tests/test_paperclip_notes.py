@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from fake_paperclip import C, POST, READ, Fake, iid, start
+from fake_paperclip import C, C2, POST, POST2, READ, READ2, Fake, iid, start
 from loopboard_connectors import paperclip_notes as pn
 
 NOW = 1_800_000_000
@@ -47,6 +47,7 @@ class Queue:
 class World:
     def __init__(self, tmp_path, capsys):
         self.now, self.capsys = NOW, capsys
+        self.env = {"T": TOKEN, "R": READ, "P": POST, "R2": READ2, "P2": POST2}
         self.fake, self.queue = Fake(lambda: self.now), Queue()
         self.server, self.base = start(self.fake)
         self.config = tmp_path / "notes.toml"
@@ -61,10 +62,10 @@ class World:
         return self.queue(method, url, headers, body) if url.startswith(BOARD) else pn.http_send(method, url, headers, body)
 
     def run(self, *args):
-        code = pn.main(["--config", str(self.config), *args], env={"T": TOKEN, "R": READ, "P": POST}, send=self.send,
+        code = pn.main(["--config", str(self.config), *args], env=self.env, send=self.send,
                        clock=lambda: self.now, sleep=lambda s: None)
         out = self.capsys.readouterr().out
-        assert not any(k in out for k in (TOKEN, READ, POST))
+        assert not any(k in out for k in (TOKEN, READ, POST, READ2, POST2))
         return code, json.loads(out)
 
     def posted(self, n=1):
@@ -90,7 +91,7 @@ def test_off_by_default_nothing_is_asked(w):
     assert w.fake.calls == [] and w.queue.acks == []
 
 
-@pytest.mark.parametrize("over", [{"enabled": '"yes"'}, {"companies": ()}, {"companies": ("x",)}, {"read_key_env": None},
+@pytest.mark.parametrize("over", [{"enabled": '"yes"'}, {"companies": ()}, {"companies": ("x",)}, {"companies": (C, C2)}, {"read_key_env": None},
                                   {"post_key_env": "NONE"}, {"issue_url": "https://p.example.test"},
                                   {"url": "http://p.example.test"}])
 def test_a_bad_config_stops_before_any_call(w, over):

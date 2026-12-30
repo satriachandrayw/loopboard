@@ -109,4 +109,20 @@ url = "https://paperclip.example.test"
 read_key_env = "PAPERCLIP_READ_KEY"      # every read: the sync's Viewer-only key
 post_key_env = "PAPERCLIP_POST_KEY"      # the one POST: the login whose name the comments show
 issue_url = "https://paperclip.example.test/issues/{identifier}"
-companies = ["00000000-0000-4000-8000-000000000001"]   # notes go to issues of these companies only
+companies = ["00000000-0000-4000-8000-000000000001"]   # notes go to issues of this one company only
+# With a second company, drop `companies` and give each one a table. A message goes to the one company whose prefix and project
+# both fit, with that company's keys; what a table leaves out comes from [paperclip_notes].
+# [[paperclip_notes.company]]
+# id = "00000000-0000-4000-8000-000000000001"
+# prefix = "OPS"                         # what the company's issues start with
+# projects = ["DEMO"]                    # the Loopboard projects whose tasks it works on
+# enabled = true                         # each company's own switch; false unless set
+# keep_status = false                    # true (the default): no message where a comment would change the issue's status or withdraw a question
+# [[paperclip_notes.company]]
+# id = "00000000-0000-4000-8000-000000000002"
+# prefix = "WEB"
+# projects = ["SHOP", "DEMO"]
+# enabled = false
+# answers = false
+# read_key_env = "PAPERCLIP_READ_KEY_WEB"
+# post_key_env = "PAPERCLIP_POST_KEY_WEB"
