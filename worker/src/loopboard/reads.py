@@ -1191,8 +1191,8 @@ def merge_asked(task: dict, items: list[dict], codes=None) -> list[int]:
     out = []
     for a in asks:
         named = [(r or "", n or m) for r, n, m in _PR_NAMED.findall(a["question"])]
-        if (a["target"] or "").startswith("github:"):
-            named.append((a["target"][7:].partition("#")[0].rsplit("/", 1)[-1], a["target"].rpartition("#")[2]))
+        if pull := kinds.target_pull(a["target"]):
+            named.append(pull)
         for i in prs:
             repo, _, n = _pr_name(i["external_id"]).rpartition("#")
             if (len(prs) == 1 and not named) or any(m == n and r.lower() in ("", "pr", repo.lower()) for r, m in named):

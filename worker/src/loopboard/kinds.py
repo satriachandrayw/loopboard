@@ -244,6 +244,13 @@ def target_refs(target) -> list[str]:
     return [f"{s}:{ref}" for s in _SITES.get(word, (word,))]
 
 
+def target_pull(target) -> tuple[str, str] | None:
+    """The repo's own name and the number a `github:<owner/repo#n>` target names, else None."""
+    word, _, ref = (target or "").partition(":")
+    repo, _, n = ref.rpartition("#")
+    return (repo.rsplit("/", 1)[-1], n) if word == "github" else None
+
+
 def stored_place(word: str) -> str:
     return next(mine for mine, theirs in PLACES.items() if theirs == word)
 
