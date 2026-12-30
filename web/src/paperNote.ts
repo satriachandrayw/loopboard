@@ -1,6 +1,7 @@
 // A note to a Paperclip issue (loopboard#72): what the box, the "Your note" panel and the activity say about it. The
 // reasons are the Worker's (worker/src/loopboard/runner_queue.py HELD, NOT_SENT); a Worker test keeps the lists equal.
 import { personName } from './activity'
+import { fmtWib } from './format'
 import { CARRIED } from './sourceWords'
 import type { NoteRoute, RunnerMessage, TaskMessagesResponse } from './types'
 
@@ -26,7 +27,7 @@ export const NOT_SENT: Record<string, string> = {
   review_format: 'It is written like a review, and that could approve the work. Press Nudge and say it in other words.',
   too_old: 'It waited more than 24 hours, so it may be out of date. If it still fits, press Nudge and send it again.',
   refused: 'Paperclip did not accept it. Write it on the issue instead.',
-  issue_blocked: 'The issue is marked blocked, but no open issue blocks it. A comment would set it to To do, so nothing was sent. Change its status in Paperclip first, then send it again.',
+  issue_blocked: 'The issue is marked Blocked, and a comment would change it to To do. Change its status in Paperclip, then send it again.',
   card_waits: 'A question on the issue still waits for you, and a comment would withdraw it. Answer that first, then send it again.',
   no_agent: 'No agent has the issue, so nobody would answer. Assign one in Paperclip, then send it again.',
   switched_off: 'Messages to this company are switched off, so nothing was sent. Write it on the issue instead.',
@@ -48,7 +49,7 @@ const CHECK_NOT_SENT: Record<string, string> = {
   review_format: 'The done-when is written like a review, and that could approve the work. Change its words, then ask again.',
   too_old: 'It waited more than 24 hours. If you still want it checked, ask again.',
   refused: 'Paperclip did not accept it. Ask on the issue instead.',
-  issue_blocked: 'The issue is marked blocked, but no open issue blocks it. A comment would set it to To do, so nothing was sent. Change its status in Paperclip first, then ask again.',
+  issue_blocked: 'The issue is marked Blocked, and a comment would change it to To do. Change its status in Paperclip, then ask again.',
   card_waits: 'A question on the issue still waits for you, and a comment would withdraw it. Answer that first, then ask again.',
   no_agent: 'No agent has the issue, so nobody would answer. Assign one in Paperclip, then ask again.',
   switched_off: 'Messages to this company are switched off, so nothing was sent. Ask on the issue instead.',
@@ -79,16 +80,16 @@ export const PAPER = {
   closed: { issue_done: 'The Paperclip issue is done. A note would reopen it, so none is sent from here.',
     issue_canceled: 'The Paperclip issue is canceled. A note would reopen it, so none is sent from here.' } as Record<string, string>,
   // The panel's line under Nudge and Ask to validate: what a tap costs.
-  asks: (agent: string, ref: string) => `Nudge and Ask to validate each post a comment on ${ref} in Paperclip and start the agent ${agent}.`,
+  asks: (agent: string, ref: string) => `Nudge sends ${agent} your note. Ask to validate asks ${agent} to check the finished work. Each starts one agent run on ${ref} in Paperclip.`,
   noAgent: (ref: string) => `No agent has ${ref} in Paperclip, so nobody would answer. Assign one there first.`,
   // An Ask to validate that still waits: a second one would start the agent again.
   checkQueued: (ref: string) => `Asked to validate. It is waiting to go to ${ref}.`,
-  checkSent: (agent: string) => `You asked ${agent} already. If no answer comes, you can ask again a day after it was sent.`,
+  checkSent: (agent: string, until: string) => `Waiting for ${agent}. If no answer comes, you can ask again after ${until}.`,
   checkTitle: 'Your request to validate',
-  checkText: (outcomes: number, check: boolean) => {
-    const parts = [outcomes ? (outcomes === 1 ? 'the done-when' : `the ${outcomes} parts of the done-when`) : '', check ? 'the check at the end' : ''].filter(Boolean)
-    return parts.length ? `Check ${parts.join(' and ')}: met, not met or can\u2019t tell, with evidence.` : 'Check what the issue asks for: met, not met or can\u2019t tell, with evidence.'
-  },
+  checkText: (points: number) => points
+    ? `You asked the agent to check ${points} ${points === 1 ? 'point' : 'points'} of this task and to show proof for each.`
+    : 'You asked the agent to check what the issue asks for and to show proof for each part.',
+  answered: 'Answered',
   checkWaits: 'No answer yet. It shows here when the agent has checked.',
 }
 
@@ -110,13 +111,25 @@ export const paperPanels = (q: Pick<TaskMessagesResponse, 'messages'> | null): R
 export function checkWaits(q: Pick<TaskMessagesResponse, 'messages'>, note: NoteRoute, agent: string, now: number): string | null {
   const m = q.messages.find((x) => x.runner === CARRIED && x.kind === 'validate' && x.target === note.target
     && (x.state === 'queued' || (x.state === 'delivered' && now - (x.delivered_at ?? 0) < NOTE_MAX_AGE)))
-  return !m ? null : m.state === 'queued' ? PAPER.checkQueued(note.ref) : PAPER.checkSent(agent)
+  return !m ? null : m.state === 'queued' ? PAPER.checkQueued(note.ref) : PAPER.checkSent(agent, fmtWib((m.delivered_at ?? 0) + NOTE_MAX_AGE))
 }
 // What a request asked for, in one line.
 export function checkText(m: Pick<RunnerMessage, 'task_criteria' | 'text'>): string {
-  const all = m.task_criteria ?? []
-  const check = all.some((c) => c.startsWith('Check: '))
-  return [PAPER.checkText(all.length - (check ? 1 : 0), check), m.text?.trim()].filter(Boolean).join(' ')
+  return [PAPER.checkText(m.task_criteria?.length ?? 0), m.text?.trim()].filter(Boolean).join(' ')
+}
+// The verdicts of an answer, counted by the points it numbers or lists: a check that failed must not read as one that passed
+// because only its first line shows. Null when no line starts with a verdict.
+export function verdicts(reply: string): { met: number; not: number; unsure: number } | null {
+  const n = { met: 0, not: 0, unsure: 0 }
+  for (const line of reply.split('\n')) {
+    const v = /^\W*(?:\d+\W+)?(?:check\W+)?(not met|met|can(?:no|['\u2019]?)t tell)(?=\W*(?:[:.,;(|*\u2013\u2014-]|$))/i.exec(line)?.[1]?.toLowerCase()
+    if (v) n[v === 'met' ? 'met' : v === 'not met' ? 'not' : 'unsure'] += 1
+  }
+  return n.met + n.not + n.unsure ? n : null
+}
+export function verdictLine(reply: string): string | null {
+  const v = verdicts(reply)
+  return v && [v.not ? `${v.not} not met` : '', v.unsure ? `${v.unsure} can\u2019t tell` : '', v.met ? `${v.met} met` : ''].filter(Boolean).join(', ')
 }
 // The agent's answer without the line that only names the request.
 export const checkReply = (reply: string): string => reply.replace(/^[^\w\n]*validation\s*#?\s*\d+[^\w\n]*\n+/i, '')

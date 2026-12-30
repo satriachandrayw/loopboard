@@ -29,7 +29,7 @@ async def test_held_work_asks_nothing_and_says_so(repo, label, waiter):
     await world(repo, json.dumps([label]), waiting_on=waiter)
     assert await asks(repo) == []
     out = await reads.task_detail(repo, key="DEMO-1", now=NOW)
-    assert out["ask"] is None and out["pr_need"] == "PR #416 is on hold" and out["waiting_on"] == "source:github"
+    assert out["ask"] is None and out["pr_need"] == "PR #416 is on hold. Nothing for you to do until its label is taken off." and out["waiting_on"] == "source:github"
     assert next(i for i in out["links"] if i["source"] == "github")["merge_state"] == "on_hold"
     assert not any(r.get("no_question") for r in await reads.stalled(repo, now=NOW))
     assert "blocked_needs_input" not in out["flags"]
@@ -38,7 +38,7 @@ async def test_held_work_asks_nothing_and_says_so(repo, label, waiter):
 async def test_a_conflict_on_a_held_pull_request_is_still_a_hold(repo):
     t, p = await world(repo)
     await repo.execute("update items set merge_state = 'conflict' where id = ?", (p,))
-    assert await asks(repo) == [] and (await reads.task_detail(repo, key="DEMO-1", now=NOW))["pr_need"] == "PR #416 is on hold"
+    assert await asks(repo) == [] and (await reads.task_detail(repo, key="DEMO-1", now=NOW))["pr_need"] == "PR #416 is on hold. Nothing for you to do until its label is taken off."
 
 
 async def test_taking_the_label_off_ends_it(repo):

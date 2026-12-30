@@ -141,7 +141,7 @@ def worked_by(task: dict, items: list[dict]) -> str | None:
 # What an open pull request needs before it can be merged, as a page says it after its number.
 MERGE_NEEDS = {"draft": "is still a draft", "conflict": "has a conflict with its base branch", "checks_failed": "has a failed check",
                "checks_running": "has checks still running", "changes_requested": "has changes requested in its review",
-               "agent": "is with its agent", "on_hold": "is on hold"}
+               "agent": "is with its agent", "on_hold": "is on hold. Nothing for you to do until its label is taken off."}
 HOLD_LABELS = frozenset(("onhold", "hold"))  # without case, spaces, `-` and `_`
 
 

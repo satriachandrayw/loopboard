@@ -6,7 +6,7 @@ import { canReply, codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { isCardAnswerRow, placeWords } from './cardAnswer'
 import { isNudge } from './nudge'
-import { checkReply, notSent, notSentShort } from './paperNote'
+import { checkReply, notSent, notSentShort, verdictLine } from './paperNote'
 import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
 import { CARRIED, plainItem, shortKind, sourceName } from './sourceWords'
 import type { ActivityRow, RecordKind, TaskLink } from './types'
@@ -105,7 +105,7 @@ function checkLine(row: Extract<ActivityRow, { type: 'event' }>): RowLine {
   }
   if (row.kind === 'task.message_acted') {
     const reply = said(p.reply)
-    return { line: join(['Validated', reply && checkReply(reply)]), detail: reply ? [checkReply(reply)] : [], tag: said(p.reply_by), wrap: false }
+    return { line: join(['Checked', reply && (verdictLine(reply) ?? checkReply(reply))]), detail: reply ? [checkReply(reply)] : [], tag: said(p.reply_by), wrap: false }
   }
   return { line: join(['Asked to validate', m.text]), detail: [], tag: 'You', wrap: false }
 }

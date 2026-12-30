@@ -3,7 +3,7 @@ import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
 import { CARD, goesTo, isOver, placeWords, todayReason } from '../cardAnswer'
 import { CARRIED } from '../sourceWords'
-import { checkReply, checkText, held, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
+import { checkReply, checkText, held, helpsAtIssue, issueRef, notSent, PAPER, verdictLine, verdicts } from '../paperNote'
 import type { Decision, RunnerMessage } from '../types'
 import AskedIn from './AskedIn'
 import Panel from './Panel'
@@ -19,6 +19,9 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
 }) {
   const answer = m.kind === 'answer'
   const check = m.kind === 'validate' // his Ask to validate (loopboard#111)
+  const found = check && m.reply ? verdicts(m.reply) : null
+  // Green only when every point is met.
+  const badge = m.state === 'acted' && check ? { cls: found && !found.not && !found.unsure ? 'st-done' : found ? 'st-review' : 'st-todo', word: (m.reply && verdictLine(m.reply)) || PAPER.answered } : null
   const over = answer && isOver(m.not_sent_reason)
   const there = answer && (m.not_sent_reason === 'card_answered' || m.not_sent_reason === 'already_answered') && asked?.answer
   const words = placeWords(m.source)
@@ -27,7 +30,7 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
   const at = (s: number) => <time dateTime={new Date(s * 1000).toISOString()} title={fmtWib(s)}>{shortTime(s, now)}</time>
   const href = m.link ?? (helpsAtIssue(todayReason(m.not_sent_reason)) || there ? issueUrl : null)
   return (
-    <Panel title={answer ? words.title : check ? PAPER.checkTitle : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
+    <Panel title={answer ? words.title : check ? PAPER.checkTitle : PAPER.title} aside={<span className={`status ${badge ? badge.cls : m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{badge ? badge.word : over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
       <div className="panel-body">
         {asked && <p className="pn-asked">{asked.question}</p>}
         <p className="pn-text"><span className="pn-at">{at(m.created_at)}</span>{check ? checkText(m) : m.text}</p>

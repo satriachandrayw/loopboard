@@ -113,7 +113,7 @@ export function TaskSuggestions({ rows, busy, act, fitsNone, onGone }: TaskProps
                   </p>
                 ))}
                 <Why s={list[0]} />
-                {g.type === 'task' && <p className="meta sugg-why">{`Merging closes ${key} and moves its work to ${list[0].target_key}.`}</p>}
+                {g.type === 'task' && <p className="meta sugg-why">{`Merging closes ${key} and moves its work to ${choices.length > 1 ? 'the one you choose' : list[0].target_key}.`}</p>}
                 <div className="btns">
                   {none && (
                     <button type="button" className="btn" disabled={busy}

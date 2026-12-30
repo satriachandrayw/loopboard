@@ -232,6 +232,8 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
             </button>
           )}
         </div>
+        {/* With both lines, each stands under the buttons it is about. */}
+        {more && plan.moreHint && plan.hint && open !== 'nudge' && <p className="ta-hint">{plan.hint}</p>}
         {more && (
           <div className="ta-line ta-more" role="group" aria-label="More actions">
             {plan.more.map((a) => button(a))}
@@ -255,7 +257,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
         {error && <p className="ta-why nudge-refused" role="alert">{error}</p>}
         {/* Where a send goes, once: not while a reason above already says it, nor under an open note (it has its own). */}
         {/* Not under a question the panel asks (design A): its line already says where the Merge went. */}
-        {plan.hint && open !== 'nudge' && why.length === 0 && !error && !plan.follow.length && <p className="ta-hint">{plan.hint}</p>}
+        {plan.hint && !(more && plan.moreHint) && open !== 'nudge' && why.length === 0 && !error && !plan.follow.length && <p className="ta-hint">{plan.hint}</p>}
       </div>
     </Panel>
   )

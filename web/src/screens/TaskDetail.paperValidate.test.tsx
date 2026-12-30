@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import TaskDetail from './TaskDetail'
 import { rowLine } from '../activityRow'
-import { nowSeconds } from '../format'
+import { fmtWib, nowSeconds } from '../format'
 import { resetNudgeFlag } from '../nudgeFlag'
-import { checkReply, checkText, HELD, held, NOT_SENT, notSent, PAPER } from '../paperNote'
+import { checkReply, checkText, HELD, held, NOT_SENT, notSent, PAPER, verdictLine, verdicts } from '../paperNote'
 import { QUEUE } from '../runnerQueueCopy'
 import { json, mockWidth, posts, stubApi, taskView } from '../test/api'
 import { actionsPanel } from '../test/taskPage'
@@ -54,7 +54,7 @@ it('one tap sends it, and the line says that it starts the agent', async () => {
 })
 
 it('while one waits the button is off and says why', async () => {
-  for (const [m, why] of [[msg(), PAPER.checkQueued('OPS-3')], [msg(SENT), PAPER.checkSent('Builder')]] as const) {
+  for (const [m, why] of [[msg(), PAPER.checkQueued('OPS-3')], [msg(SENT), PAPER.checkSent('Builder', fmtWib(T0 + 60 + 86400))]] as const) {
     show(queue({ messages: [m] }))
     expect((await ask()).matches(':disabled')).toBe(true)
     expect(screen.getByText(why)).toBeTruthy()
@@ -107,8 +107,8 @@ it('the answer shows under its request, beside a note that still waits', async (
 })
 
 it('says what was asked, why it waits and why it was not sent', async () => {
-  expect(checkText(msg() as never)).toBe('Check the 2 parts of the done-when and the check at the end: met, not met or can\u2019t tell, with evidence.')
-  expect(checkText(msg({ task_criteria: [] }) as never)).toContain('Check what the issue asks for')
+  expect(checkText(msg() as never)).toBe('You asked the agent to check 3 points of this task and to show proof for each.')
+  expect(checkText(msg({ task_criteria: [] }) as never)).toContain('check what the issue asks for')
   for (const why of Object.keys(HELD)) expect(held(why, 'validate')).not.toMatch(/note/i)
   for (const why of Object.keys(NOT_SENT)) expect(notSent(why, 'validate')).not.toMatch(/\bnote\b|press Nudge/i)
   show(queue({ messages: [msg({ state: 'not_sent', not_sent_reason: 'issue_blocked', not_sent_at: T0 })] }))
@@ -130,5 +130,16 @@ it('the activity words each step', () => {
   expect(rowLine(row('task.message_queued', {}))).toMatchObject({ line: 'Asked to validate', tag: 'You' })
   expect(rowLine(row('task.message_delivered', { link: URL_ }))).toMatchObject({ line: 'Ask to validate sent to Paperclip', href: URL_ })
   expect(rowLine(row('task.message_not_sent', { reason: 'issue_blocked' })).line).toBe('Ask to validate not sent · the issue is blocked')
-  expect(rowLine(row('task.message_acted', { reply: 'Validation 1\n1. met', reply_by: 'Builder' }))).toMatchObject({ line: 'Validated · 1. met', tag: 'Builder' })
+  expect(rowLine(row('task.message_acted', { reply: 'Validation 1\n1. met', reply_by: 'Builder' }))).toMatchObject({ line: 'Checked · 1 met', tag: 'Builder' })
+})
+
+it('a failed check never reads as a passed one', async () => {
+  expect(verdicts('1. **Met**: a\n2. Not met: b\n3. Can\u2019t tell: c\nCheck: met')).toEqual({ met: 2, not: 1, unsure: 1 })
+  expect(verdictLine('1. met: a\n2. not met: b')).toBe('1 not met, 1 met')
+  expect(verdicts('We met the team. All good.\nMet the deadline')).toBeNull()
+  show(queue({ messages: [msg({ ...SENT, state: 'acted', acted_at: T0 + 300, reply: '1. Met: a\n2. Not met: b' })] }))
+  expect(within(await box()).getByText('1 not met, 1 met').className).toContain('st-review')
+  cleanup()
+  show(queue({ messages: [msg({ ...SENT, state: 'acted', acted_at: T0 + 300, reply: '1. Met: a' })] }))
+  expect(within(await box()).getByText('1 met').className).toContain('st-done')
 })

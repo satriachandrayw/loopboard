@@ -235,7 +235,7 @@ export default function Unfiled({ embedded = false }: { embedded?: boolean }) {
             )}
           </div>
         )}
-        {data != null && open.length === 0 && sugg.data.questions.length === 0 && <p className="s none">{decisionTotal > 0 ? 'No unfiled items.' : 'Nothing to file.'}</p>}
+        {data != null && open.length === 0 && sugg.data.questions.length === 0 && sugg.data.tasks.length === 0 && <p className="s none">{decisionTotal > 0 ? 'No unfiled items.' : 'Nothing to file.'}</p>}
         {data != null && open.length > 0 && shown.length === 0 && (
           <p className="s none">
             Nothing to file in the last 14 days. {olderButton(`Show older (${olderCount})`, true)}.
