@@ -72,17 +72,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -114,7 +109,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -188,17 +191,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -230,7 +228,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -324,17 +330,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -366,7 +367,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -440,17 +449,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -482,7 +486,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -556,17 +568,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -598,7 +605,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -701,7 +716,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -724,7 +747,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -747,7 +778,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -770,7 +809,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -794,7 +841,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {
@@ -1226,17 +1281,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -1268,7 +1318,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -1342,17 +1400,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -1384,7 +1437,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -1478,17 +1539,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -1520,7 +1576,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -1594,17 +1658,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -1636,7 +1695,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -1710,17 +1777,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -1752,7 +1814,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -1855,7 +1925,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -1878,7 +1956,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -1901,7 +1987,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -1924,7 +2018,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -1948,7 +2050,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {
@@ -2354,17 +2464,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -2396,7 +2501,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -2470,17 +2583,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -2512,7 +2620,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -2606,17 +2722,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -2648,7 +2759,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -2722,17 +2841,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -2764,7 +2878,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -2838,17 +2960,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -2880,7 +2997,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -2983,7 +3108,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -3006,7 +3139,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -3029,7 +3170,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -3052,7 +3201,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -3076,7 +3233,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {
@@ -3529,17 +3694,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -3571,7 +3731,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -3670,17 +3838,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -3712,7 +3875,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -3870,17 +4041,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -3912,7 +4078,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -3986,17 +4160,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -4028,7 +4197,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -4102,17 +4279,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -4144,7 +4316,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -4247,7 +4427,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -4270,7 +4458,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -4293,7 +4489,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -4316,7 +4520,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -4340,7 +4552,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {
@@ -4751,17 +4971,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -4793,7 +5008,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -4867,17 +5090,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -4909,7 +5127,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -5003,17 +5229,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -5045,7 +5266,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -5119,17 +5348,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -5161,7 +5385,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -5235,17 +5467,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -5277,7 +5504,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -5380,7 +5615,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -5403,7 +5646,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -5426,7 +5677,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -5449,7 +5708,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -5473,7 +5740,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {
@@ -5905,17 +6180,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -5947,7 +6217,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -6021,17 +6299,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -6063,7 +6336,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [
      {
@@ -6157,17 +6438,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -6199,7 +6475,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -6273,17 +6557,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -6315,7 +6594,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -6389,17 +6676,12 @@
     "evidence": {
      "stage": "review",
      "missing": [
-      "design",
-      "plan",
+      "design_or_plan",
       "pr_or_artifact"
      ],
      "checks": [
       {
-       "rule": "design",
-       "ok": false
-      },
-      {
-       "rule": "plan",
+       "rule": "design_or_plan",
        "ok": false
       },
       {
@@ -6431,7 +6713,15 @@
      "answer_how": "Press Confirm done, or tell your agent what is missing.",
      "reply_code": null,
      "auto": true,
-     "missing_question": false
+     "missing_question": false,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     "links": [],
     "events": [],
@@ -6534,7 +6824,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -6557,7 +6855,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -6580,7 +6886,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -6603,7 +6917,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     },
     {
      "kind": "task",
@@ -6627,7 +6949,15 @@
      "missing_question": false,
      "context": "d",
      "items": null,
-     "decision": null
+     "decision": null,
+     "proof": {
+      "criteria": [
+       "w"
+      ],
+      "check": null,
+      "note": null,
+      "links": []
+     }
     }
    ],
    "board": {

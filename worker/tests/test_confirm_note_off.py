@@ -4,6 +4,8 @@ answer byte for byte as on `main` before it.
 
 `data/confirm_note_off_golden.json` was recorded by running this same file on `main` (LOOPBOARD_WRITE_GOLDEN=1); the
 scenario uses only what `main` already had, so the file proves the switched-off responses did not move.
+Updated since, for these fields only: `proof` on a task waiting for Confirm done (GitHub issue #105); `design_or_plan` in the
+evidence, and `format_notes` split from `format_missing` (GitHub issue #107).
 """
 import json
 import os
