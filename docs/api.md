@@ -8,11 +8,13 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 
 - Bearer token: `Authorization: Bearer lb_...`. Tokens are created with
   `worker/scripts/make_token.py` (see [install.md](install.md)). Each has a comma list of scopes
-  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`, `runner:hermes`, `runner:orca`) and
+  (`ingest`, `read`, `write`, `docs`, `human`, `decision:ack`, `answer:relay`, `runner:hermes`, `runner:orca`,
+  `plugin:<id>`) and
   may be bound to one `source`.
   `docs` allows only `PUT /api/doc-links`. `human` goes with
   `read`/`write` (never `ingest`) and marks the token as a person's. `answer:relay` goes alone, with no other scope,
-  and so does each `runner:<name>` scope (one runner's queue, see [Runner queue](#runner-queue)).
+  and so does each `runner:<name>` scope (one runner's queue, see [Runner queue](#runner-queue)) and each
+  `plugin:<id>` scope (one plugin's report, see [Plugins](#plugins)).
 - Humans and agents: a request signed in through Cloudflare Access, or with a token carrying the
   `human` scope, is a human. Every other token is an agent. Only a human confirms a task done.
 - Cloudflare Access: when `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, a request with a valid
@@ -378,6 +380,8 @@ box, [Runner queue](#runner-queue)); the web then loads the queue of every open 
 `telegram_topic_url` is added only while the Worker var `TELEGRAM_TOPIC_URL` holds a plain https URL (the start of
 a Telegram topic link, e.g. `https://t.me/c/<chat>`, trailing slash dropped); the web links a decision asked in a
 Telegram topic to `<telegram_topic_url>/<topic>` ([install](install.md#telegram-topic-links)).
+`plugins` (`["sandboxes"]`) is added only while the Worker var `PLUGINS` names plugins this build has; the web shows a menu
+row or a chip for each ([Plugins](#plugins)).
 
 ### GET /api/projects
 
@@ -1316,6 +1320,27 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_board","arguments":{"project":"DEMO"}}}' \
   https://loopboard.example/api/mcp
 ```
+
+## Plugins
+
+One report and one page each ([plugins.md](plugins.md)). A plugin that is off, or that nobody knows, answers 404 on both
+routes to anyone who is signed in, and nothing of it is read or stored.
+
+### POST /api/ingest/plugins/{plugin_id}
+
+Scope `plugin:<id>`, alone: a token with any other scope beside it gets 403, and so does a signed-in Access session. Body: the
+report, as JSON, at most 64 KB; its fields are the plugin's own ([Sandboxes](plugins.md#the-sandboxes-report)). A field nobody
+knows is dropped. 200 `{"stored": true}`; `false` when the stored report was made later than this one, which is then ignored.
+422 with one line in `detail` when the report does not fit, or was made over 5 minutes in the future; 413 when it is too large.
+The last good report stays in all these cases. The path starts with `/api/ingest`, so a Cloudflare Access bypass for that path
+covers it too.
+
+### GET /api/plugins/{plugin_id}
+
+Scope `read`. The newest report: `{"id", "made_at", "arrived_at", "old_after", "report", "tasks"}`. `old_after` is the number of
+seconds after `made_at` when the page calls it old. `tasks` lists the records in the report that belong to a task, looked up at
+this read: `[{"source", "id", "key"}]`; a record without a task is not in it. Before the first report:
+`{"id", "report": null}`. 200.
 
 ## Writes (scope `write`)
 

@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 
 from loopboard.auth import AccessConfig, AuthError, Principal, require, web_crypto_verify
 from loopboard.db import Repo
+from loopboard.plugins import PLUGINS, enabled
 
 
 API_HEADERS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store"))
@@ -34,7 +35,7 @@ class ApiHeaders:
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
               nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None,
-              paperclip_answers=None, gateway=None, reader=None) -> FastAPI:
+              paperclip_answers=None, gateway=None, reader=None, plugins=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
     if db is not None:
@@ -55,6 +56,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.paperclip_answers = paperclip_answers
     app.state.gateway = gateway
     app.state.reader = reader
+    app.state.plugins = plugins
 
     @app.get("/api/health")
     async def health(request: Request, p: Principal = require("read")):
@@ -70,6 +72,8 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
         topic_url = get_telegram_topic_url(request)
         if topic_url:
             out["telegram_topic_url"] = topic_url  # only when set: where a Telegram topic's link starts
+        if on := get_plugins(request):
+            out["plugins"] = on  # only while some are on, so the off response is the one before plugins
         return out
 
     from loopboard.routes import ingest as ingest_routes
@@ -99,6 +103,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import gateway as gateway_routes
 
     app.include_router(gateway_routes.router)
+    from loopboard.routes import plugins as plugin_routes
+
+    app.include_router(plugin_routes.router)
     return app
 
 
@@ -223,6 +230,14 @@ def get_paperclip_answers(request) -> frozenset[str]:
     if override is None:
         override = getattr(request.scope.get("env"), "PAPERCLIP_ANSWERS", None)
     return parse_paperclip_notes(override) if get_answer_enabled(request) else frozenset()
+
+
+def get_plugins(request) -> list[str]:
+    """The ids of the plugins that are on (docs/plugins.md); none unless PLUGINS names them."""
+    override = getattr(request.app.state, "plugins", None)
+    if override is None:
+        override = getattr(request.scope.get("env"), "PLUGINS", None)
+    return enabled(override, PLUGINS)
 
 
 def get_obsidian(request) -> tuple[str, str]:

@@ -1,0 +1,52 @@
+{
+  "shape": 1,
+  "made_at": "2026-12-30T21:14:00+07:00",
+  "every_minutes": 2,
+  "read": [
+    {"part": "agents", "ok": true, "last_good_at": "2026-12-30T21:14:00+07:00"},
+    {"part": "ci", "ok": true, "last_good_at": "2026-12-30T21:14:00+07:00"},
+    {"part": "paperclip", "ok": true, "last_good_at": "2026-12-30T21:14:00+07:00"}
+  ],
+  "machines": [
+    {"name": "machine-a", "open": true, "places": 1, "parts": ["agents"]},
+    {"name": "machine-b", "open": false, "closed_why": "Lent to the shop's checks until they move", "places": 1, "parts": ["ci"]},
+    {"name": "machine-c", "open": false, "closed_why": "Runs GitHub's checks", "places": 1, "parts": ["ci"]},
+    {"name": "machine-d", "open": false, "closed_why": "Kept for Paperclip and GitHub's checks", "parts": ["paperclip", "ci"]},
+    {"name": "machine-e", "open": false, "closed_why": "Runs Paperclip and the blog's checks", "parts": ["paperclip", "ci"]},
+    {"name": "machine-f", "open": false, "closed_why": "Not switched on for sandboxes yet", "places": 1, "parts": ["agents"]}
+  ],
+  "running": [
+    {"part": "agents", "machine": "machine-a", "state": "working", "title": "Shop: shorter report on phones", "by": "Builder",
+     "since": "2026-12-30T20:16:00+07:00", "record": {"source": "orca", "id": "builder#901"}},
+    {"part": "ci", "machine": "machine-b", "state": "working", "title": "Shop: checks on branch report-fonts", "by": "Woodpecker",
+     "since": "2026-12-30T20:55:00+07:00", "url": "https://example.test/run/2"},
+    {"part": "paperclip", "machine": "machine-d", "state": "working", "title": "Blog: review the receipt email", "by": "Paperclip",
+     "since": "2026-12-30T21:02:00+07:00", "record": {"source": "paperclip", "id": "example-1"}},
+    {"part": "ci", "machine": "machine-c", "state": "working", "title": "Board: checks on branch phone-list", "by": "GitHub",
+     "since": "2026-12-30T21:11:00+07:00", "url": "https://example.test/run/1"},
+    {"part": "paperclip", "machine": "machine-d", "state": "idle", "since": "2026-12-30T20:25:00+07:00"},
+    {"part": "paperclip", "machine": "machine-d", "state": "idle", "since": "2026-12-30T21:08:00+07:00"}
+  ],
+  "waiting": {
+    "agents": [
+      {"title": "Shop: payment page shows an old price", "level": "live", "by": "Builder", "since": "2026-12-30T21:09:00+07:00",
+       "record": {"source": "orca", "id": "builder#902"}},
+      {"title": "Library: close two review points on search", "level": "pr", "by": "Editor", "since": "2026-12-30T20:26:00+07:00",
+       "record": {"source": "orca", "id": "editor#903"}},
+      {"title": "Library: export a book list", "level": "new", "by": "Editor", "since": "2026-12-30T19:19:00+07:00"},
+      {"title": "Command: test the new browser image", "level": "new", "by": "Helper", "since": "2026-12-30T20:02:00+07:00"},
+      {"title": "Board: try a calmer Stalled page", "level": "draft", "by": "Writer", "since": "2026-12-30T18:44:00+07:00",
+       "record": {"source": "orca", "id": "writer#905"}}
+    ],
+    "ci": [
+      {"title": "Shop: checks on branch new-prices", "by": "Woodpecker", "since": "2026-12-30T21:03:00+07:00",
+       "url": "https://example.test/run/3"},
+      {"title": "Blog: checks on branch blog-links", "by": "Woodpecker", "since": "2026-12-30T21:10:00+07:00",
+       "url": "https://example.test/run/4"}
+    ]
+  },
+  "today": {
+    "agents": {"made_at": "2026-12-30T21:14:00+07:00", "started": 14, "typical_minutes": 38, "longest_minutes": 209},
+    "ci": {"made_at": "2026-12-30T21:00:00+07:00", "started": 52, "typical_minutes": 3, "longest_minutes": 26}
+  }
+}

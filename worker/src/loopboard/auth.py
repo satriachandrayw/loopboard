@@ -151,24 +151,30 @@ async def authenticate(request: Request, repo, *, access, jwks, verify_sig, now)
     raise AuthError("unauthenticated")
 
 
+async def signed_in(request: Request) -> Principal:
+    """Whoever is signed in, or 401. The route checks what they may do."""
+    from loopboard import app as appmod
+
+    try:
+        p = await authenticate(
+            request,
+            appmod.get_repo(request),
+            access=appmod.get_access(request),
+            jwks=lambda refresh=False: appmod.get_jwks(request, refresh),
+            verify_sig=appmod.get_verify_sig(request),
+            now=appmod.get_now(request),
+        )
+    except AuthError:
+        raise HTTPException(401, "unauthorized") from None
+    request.state.principal = p
+    return p
+
+
 def require(scope: str):
     async def dep(request: Request) -> Principal:
-        from loopboard import app as appmod
-
-        try:
-            p = await authenticate(
-                request,
-                appmod.get_repo(request),
-                access=appmod.get_access(request),
-                jwks=lambda refresh=False: appmod.get_jwks(request, refresh),
-                verify_sig=appmod.get_verify_sig(request),
-                now=appmod.get_now(request),
-            )
-        except AuthError:
-            raise HTTPException(401, "unauthorized") from None
+        p = await signed_in(request)
         if scope not in p.scopes:
             raise HTTPException(403, "forbidden")
-        request.state.principal = p
         return p
 
     return Depends(dep)

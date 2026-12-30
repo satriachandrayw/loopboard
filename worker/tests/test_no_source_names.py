@@ -21,6 +21,8 @@ STAYS = {
     "routes/card_answers.py": {"get_paperclip_answers"},
     "routes/decisions.py": {"get_paperclip_answers"},
     "routes/reads.py": {"get_paperclip_answers"},
+    # A part of the Sandboxes report, as its script sends it.
+    "plugins/sandboxes.py": {"paperclip"},
     # Headings and phrases agents write in their texts, which are no part of what the work is for.
     "source_text.py": re.compile(r"send\[- \]\?back|hermes ruling|kanban_"),
 }
