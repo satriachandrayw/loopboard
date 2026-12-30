@@ -6,7 +6,7 @@ import { nowSeconds } from './format'
 import { nudgeClosed, nudgeShown } from './nudge'
 import { shortTime } from './brief'
 import { asksAbout, followUpOf, pendingLine, pendingSends } from './pendingSend'
-import { PAPER } from './paperNote'
+import { checkWaits, newestNote, PAPER } from './paperNote'
 import { queueKinds } from './runnerQueue'
 import { ACTIONS, NOBODY, NUDGE, QUEUE } from './runnerQueueCopy'
 import { CARRIED, siteName, sourceName } from './sourceWords'
@@ -119,12 +119,17 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
 
   // Ask to validate: one tap, once at a time. When nothing carries a note at all, its reason is the nudge's.
   const validate: Action = { id: 'validate', label: ACTIONS.label.validate }
-  if (!kinds.includes('validate') && shown && nudgeClosed(q)) {
+  // Work in Paperclip that takes a note takes this too (loopboard#111): its own agent is asked, on the issue.
+  const there = shown && q.note && !q.note.closed ? q.note : null
+  if (there?.agent) {
+    const waits = checkWaits(q!, there, agent, now)
+    if (waits) validate.why = waits
+  } else if (!kinds.includes('validate') && shown && nudgeClosed(q)) {
     Object.assign(validate, { why: nudge.why, link: nudge.link, source: nudge.source })
   } else if (kinds.includes('validate')) {
     if (q!.messages.some((m) => m.kind === 'validate' && m.state === 'queued')) validate.why = ACTIONS.validateQueued(agent)
-  } else if (shown && q.note) {
-    validate.why = PAPER.onlyNotes
+  } else if (there) {
+    validate.why = PAPER.noAgent(there.ref)
   } else {
     validate.why = q && !canSend ? QUEUE.forbidden : q?.unlinked ? ACTIONS.unlinked
       : q?.tracked_only ? QUEUE.refused.tracked_only : !hasAgent ? ACTIONS.noAgent : closed ? ACTIONS.closed
@@ -154,8 +159,6 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     list = [own('merge'), own('send_back'), own('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
   } else if (awaiting) {
     list = [status[0], nudge, validate, ...ownNotes([]), ...status.slice(1)]
-  } else if (shown && q.note && !q.note.closed) {
-    list = [nudge, ...status, validate] // the one thing Paperclip never takes goes last
   } else if (shown || q?.runner) {
     list = [nudge, validate, ...ownNotes([]), ...status]
   } else {
@@ -170,6 +173,8 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const follow = (t.follow_ups ?? []).filter((d) => d.status === 'open' && ups.some((f) => f.code === d.reply_code))
   if (follow.length) list = list.filter((a) => a.id !== pending!.kind)
   const asks = (!!review && (!pending || follow.length > 0)) || awaiting
+  // What a tap costs there, under both buttons; a note that found the agent paused says that first.
+  const cost = there?.agent && !(newestNote(q)?.not_sent_reason === 'agent_paused') ? PAPER.asks(agent, there.ref) : null
   const asked = follow[0]?.asked_at ?? ups[0]?.asked_at
   return {
     heading: follow.length ? ACTIONS.followUp(asksAbout(pending!), follow.map((d) => d.reply_code), asked ? shortTime(asked, now) : '')
@@ -184,7 +189,8 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     // A cancel already on its way (queued or delivered, not yet acted on) is not sent twice.
     tellsOnCancel: kinds.includes('cancel') && !q!.messages.some((m) => m.kind === 'cancel' && m.state !== 'acted'),
     review,
-    hint: review ? QUEUE.reviewGoesTo(review, named ? agent : undefined) : shown && !nudgeClosed(q) ? hint : null,
+    hint: review ? [QUEUE.reviewGoesTo(review, named ? agent : undefined), there?.agent ? PAPER.asks(agent, there.ref) : null].filter(Boolean).join(' ')
+      : shown && !nudgeClosed(q) ? cost ?? hint : null,
   }
 }
 

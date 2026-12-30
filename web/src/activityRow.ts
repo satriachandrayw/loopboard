@@ -6,7 +6,7 @@ import { canReply, codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
 import { isCardAnswerRow, placeWords } from './cardAnswer'
 import { isNudge } from './nudge'
-import { notSent, notSentShort } from './paperNote'
+import { checkReply, notSent, notSentShort } from './paperNote'
 import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
 import { CARRIED, plainItem, shortKind, sourceName } from './sourceWords'
 import type { ActivityRow, RecordKind, TaskLink } from './types'
@@ -92,6 +92,24 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }
 
+// His Ask to validate to a Paperclip agent (loopboard#111), step by step; the panel above has the whole answer.
+function checkLine(row: Extract<ActivityRow, { type: 'event' }>): RowLine {
+  const m = row.message!
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  if (row.kind === 'task.message_not_sent') {
+    return { line: join(['Ask to validate not sent', notSentShort(p.reason)]), detail: [notSent(said(p.reason), m.kind)], tag: null, wrap: false }
+  }
+  if (row.kind === 'task.message_delivered') {
+    return { line: 'Ask to validate sent to Paperclip', detail: [], tag: null, wrap: false, href: said(p.link) ?? undefined, name: 'the comment' }
+  }
+  if (row.kind === 'task.message_acted') {
+    const reply = said(p.reply)
+    return { line: join(['Validated', reply && checkReply(reply)]), detail: reply ? [checkReply(reply)] : [], tag: said(p.reply_by), wrap: false }
+  }
+  return { line: join(['Asked to validate', m.text]), detail: [], tag: 'You', wrap: false }
+}
+
 // His answer to a question card (loopboard#73): queued, sent, not sent and why, or the agent's reply. The decision's own
 // row beside it says what he answered, so these name it only when opened.
 function cardAnswerLine(row: Extract<ActivityRow, { type: 'event' }>): RowLine {
@@ -148,6 +166,7 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
     }
   }
   if (isCardAnswerRow(row)) return cardAnswerLine(row as Extract<ActivityRow, { type: 'event' }>)
+  if (row.type === 'event' && row.message?.kind === 'validate' && row.message.runner === CARRIED) return checkLine(row)
   if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
   // A rewrite's row says so; opened, it shows the original text of each field it changed.
   const rewrite = row.kind === 'task.updated' ? rewriteOf(row.payload as Record<string, unknown> | null) : null

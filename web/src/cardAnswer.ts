@@ -23,6 +23,8 @@ export const ANSWER_NOT_SENT: Record<string, string> = {
   not_on_board: 'The issue is no longer on this board.',
   too_old: 'It waited more than 24 hours, so it may be out of date. If it still fits, answer again.',
   refused: 'Paperclip did not accept it. Answer it in Paperclip instead.',
+  issue_blocked: 'The issue is blocked and nothing blocks it any more, so an answer from here would set it to To do. Answer it in Paperclip instead.',
+  switched_off: 'Answers to this company are switched off, so nothing was sent. Answer it in Paperclip instead.',
   card_answered: 'Paperclip already had an answer to this question, so yours was not used.',
   card_gone: 'The agent took the question back or replaced it. You don\u2019t need to do anything.',
   card_changed: 'The agent changed the question after you read it. Read the new one, then answer again.',
@@ -32,7 +34,7 @@ export const ANSWER_NOT_SENT: Record<string, string> = {
 const SHORT: Record<string, string> = {
   agent_paused: 'the agent is paused', agent_off: 'no working agent', issue_paused: 'the issue is paused', issue_done: 'the issue is done',
   issue_canceled: 'the issue is canceled', not_on_board: 'the issue left this board', too_old: 'waited over 24 hours',
-  refused: 'Paperclip did not accept it', card_answered: 'already answered in Paperclip', card_gone: 'the question was taken back',
+  refused: 'Paperclip did not accept it', issue_blocked: 'the issue is blocked', switched_off: 'switched off for this company', card_answered: 'already answered in Paperclip', card_gone: 'the question was taken back',
   card_changed: 'the question changed',
 }
 

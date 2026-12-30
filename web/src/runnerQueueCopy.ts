@@ -36,6 +36,8 @@ export const QUEUE = {
     merged: 'This task was merged into another one.', no_review: 'No open PR waits on you here.',
     issue_done: 'The Paperclip issue is done, so no note was sent.',
     issue_canceled: 'The Paperclip issue is canceled, so no note was sent.',
+    no_agent: 'No agent has the Paperclip issue, so nobody would answer. Nothing was sent.',
+    validate_waits: 'You asked already and the answer is not in yet. Nothing more was sent.',
     nudge_off: 'Nudges are not switched on yet.' } as Record<string, string>,
   forbidden: 'Only you can send work back.',
 }

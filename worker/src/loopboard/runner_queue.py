@@ -12,7 +12,8 @@ Who owns a task comes from its links. The task's origin item decides first, then
   (`comment`): in the projects PAPERCLIP_NOTES names, it waits in a third queue, `paperclip`, for our own delivery
   script, which posts it as one comment on the issue (loopboard#72). Only a click by the owner queues one; the
   agent's reply is stored on the message and shown, never queued. His answer to a question card on such an issue
-  (`answer` with `card_answer`, loopboard#73) waits in the same queue, behind its own switch (card_answers.py).
+  (`answer` with `card_answer`, loopboard#73) waits in the same queue, behind its own switch (card_answers.py), and so does
+  his Ask to validate (loopboard#111), wherever a note may go: one at a time, as each starts the agent.
 
 The owner may also ask the owning agent to validate a task (`validate`): check each done-when outcome and the one check at the end, and reply.
 The runner acks it acted with the agent's reply, which the task page shows. A task no runner owns but with an open
@@ -46,10 +47,11 @@ NOTE_MAX_AGE = 24 * 3600
 REPLY_WATCH = 14 * 86400  # how long a sent note is still watched for the agent's reply
 # Why a note still waits, and why it was not sent; web/src/paperNote.ts words both (a test keeps the lists equal).
 UNSURE = "unsure"  # Paperclip did not confirm the post: it may be there already, so its age alone does not end it
-HELD = ("paperclip_down", "login_refused", UNSURE)
+HELD = ("paperclip_down", "login_refused", UNSURE, "agent_retry")
 HELD_ANSWER = ("agent_busy",)  # an answer only: Paperclip takes no answer while the asking run still saves its work
 NOT_SENT = ("agent_paused", "agent_off", "issue_paused", "issue_done", "issue_canceled", "not_on_board",
-            "review_format", "too_old", "refused")
+            "review_format", "too_old", "refused", "issue_blocked", "card_waits", "no_agent", "switched_off")
+VALIDATE_WATCH = 24 * 3600  # how long a sent Ask to validate keeps a second one from going; then he may ask again
 NOT_SENT_ANSWER = ("card_answered", "card_gone", "card_changed")  # an answer only: what became of the card since he saw it
 # The bump box (issue #30): a task with no runner record is nudged as itself, `task:<KEY>`, through Hermes.
 TASK_TARGET = "task:"
@@ -232,7 +234,7 @@ def state_of(row: dict) -> str:
 
 VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, t.done_when as task_done_when, "
             "t.goal as task_goal, t.description as task_text, "
-            "d.reply_code as decision_code "
+            "(select p.key from projects p where p.id = t.project_id) as task_project, d.reply_code as decision_code "
             "from runner_messages m left join tasks t on t.id = m.task_id "
             "left join decisions d on d.id = m.decision_id ")
 VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary", "decision_code", "text", "created_by",
@@ -276,6 +278,7 @@ def view(row: dict, *, base: str = "", notes: dict | None = None, now: int | Non
     out["state"] = state_of(row)
     if row["runner"] == CARRIED:  # only these rows carry the keys, so every other message reads as before
         out.update(note_state(row, now))
+        out["project"] = row["task_project"]  # with the issue's prefix it names the one company the message may go to
         if row.get("card_answer"):
             out["card_answer"] = json.loads(row["card_answer"])
     return out
@@ -299,6 +302,14 @@ async def views(repo, where: str, args=(), *, order="m.id", limit=None, base: st
     bumps = sorted({r["task_id"] for r in rows if str(r["target"] or "").startswith(TASK_TARGET) and r["task_id"]})
     notes = await task_notes(repo, bumps)  # no read at all unless a `task:` message is among them
     return [view(r, base=base, notes=notes, now=now) for r in rows]
+
+
+def validate_waits(col: str, now: int) -> tuple[str, tuple]:
+    """Whether an Ask to validate on the target `col` still waits: queued (not too old to go), or sent and not answered for
+    VALIDATE_WATCH. As SQL, so the check and the insert are one statement."""
+    return (f"exists (select 1 from runner_messages w where w.runner = ? and w.kind = 'validate' and w.target = {col} and w.acted_at is null "
+            "and w.not_sent_at is null and (case when w.delivered_at is null then w.created_at > ? or w.held_reason = ? else w.delivered_at > ? end))",
+            (CARRIED, now - NOTE_MAX_AGE, UNSURE, now - VALIDATE_WATCH))
 
 
 def event_stmt(task_id, kind: str, payload: dict, *, actor: str, via: str, now: int, guard: bool = False):

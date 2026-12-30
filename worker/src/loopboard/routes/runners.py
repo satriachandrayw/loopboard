@@ -1,4 +1,5 @@
 """The runner queue's routes (docs/design-runner-queue.md, docs/api.md "Runner queue")."""
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -128,6 +129,11 @@ def _note(request: Request, t: dict, links: list[dict], owner: dict) -> dict | N
     return rq.note_of(links, owner, t["origin_item_id"]) if t["project_key"] in get_paperclip_notes(request) else None
 
 
+def _checked_there(request: Request, t: dict, links: list[dict], owner: dict) -> dict | None:
+    """The same for an Ask to validate: a project takes one where it takes notes, so not while the nudge is off."""
+    return _note(request, t, links, owner) if get_nudge_enabled(request) else None
+
+
 def _base(request: Request) -> str:
     return str(request.base_url)
 
@@ -171,7 +177,14 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
         raise HTTPException(409, "no_review")
     else:
         route = rq.owner_of(links, t["origin_item_id"])
-        if body.kind == "validate" and route["runner"] is None and review is not None:
+        check = _checked_there(request, t, links, route) if body.kind == "validate" else None
+        if check is not None and (not check["closed"] and check["agent"] or review is None):
+            # The agent that has the issue validates its own work (loopboard#111). With no such agent, or a closed issue,
+            # the review's runner still can.
+            if check["closed"] or not check["agent"]:
+                raise HTTPException(409, check["closed"] or "no_agent")
+            route = {**route, "runner": check["runner"], "target": check["target"]}
+        elif body.kind == "validate" and route["runner"] is None and review is not None:
             # Validating reads, never writes: a task no runner owns validates through its PR's runner.
             route = {**review, "tracked_only": False}
         elif route["tracked_only"]:
@@ -192,11 +205,17 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
         if "pr" not in route:
             route = {**route, "pr": None, "url": None, "relay": None}
     who = f"human:{p.name}"
-    mid = await repo.execute(
-        "insert into runner_messages(runner, kind, task_id, target, pr, pr_url, relay, text, created_by, created_at) "
-        "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (route["runner"], body.kind, t["id"], route["target"], route["pr"], route["url"], route["relay"], body.text,
-         who, now))
+    row = (route["runner"], body.kind, t["id"], route["target"], route["pr"], route["url"], route["relay"], body.text, who, now)
+    into = "insert into runner_messages(runner, kind, task_id, target, pr, pr_url, relay, text, created_by, created_at) "
+    if body.kind == "validate" and route["runner"] == rq.CARRIED:
+        # One at a time: each starts a run of the agent. A second tap while one waits sends nothing.
+        waits, args = rq.validate_waits("?", now)
+        [took] = await repo.batch([(into + f"select ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not {waits}", (*row, args[0], route["target"], *args[1:]))])
+        if not took:
+            raise HTTPException(409, "validate_waits")
+        mid = (await repo.first("select max(id) as n from runner_messages where kind = 'validate' and target = ?", (route["target"],)))["n"]
+    else:
+        mid = await repo.execute(into + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
     payload = {"kind": body.kind, "message": mid, "runner": route["runner"], "target": route["target"]}
     if route["pr"]:
         payload["pr"] = route["pr"]
@@ -216,24 +235,28 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
 
 @router.get("/api/runners/{runner}/messages")
 async def pull(runner: str, request: Request, limit: int = Query(rq.PULL_MAX, ge=1, le=rq.PULL_MAX),
-               state: Literal["queued", "delivered"] = "queued", kind: Literal["comment", "answer"] = "comment", p: Principal = runner_token(),
+               state: Literal["queued", "delivered"] = "queued", kind: Literal["comment", "answer", "validate"] = "comment", p: Principal = runner_token(),
                repo=Depends(get_repo), now: int = Depends(get_now)):
     """What the runner has not taken yet, oldest first. A delivered message leaves the pull; the runner still
     acks it acted on later. The paperclip queue also lists its delivered notes that wait for the agent's reply
-    (`state=delivered`), so its script keeps no list of its own; switched off, it hands out nothing. His answers to
-    question cards come only when asked for (`kind=answer`), and have their own switch."""
+    (`state=delivered`), so its script keeps no list of its own; it hands out only what is of a project switched on. His answers to
+    question cards (`kind=answer`, with their own switch) and his Asks to validate (`kind=validate`) come only when asked for, as
+    a script that does not know them would send them as notes."""
     if runner == rq.CARRIED:
-        if not (get_paperclip_answers(request) if kind == "answer" else get_paperclip_notes(request)):
+        projects = get_paperclip_answers(request) if kind == "answer" else get_paperclip_notes(request)
+        if not projects:
             return {"messages": []}
-        where = f"m.runner = ? and m.kind = '{kind}' and m.acted_at is null and m.not_sent_at is null and "
+        where = (f"m.runner = ? and m.kind = '{kind}' and m.acted_at is null and m.not_sent_at is null and t.project_id in "
+                 "(select id from projects where key in (select value from json_each(?))) and ")
+        on = json.dumps(sorted(projects))
         if state == "queued":
-            msgs = await rq.views(repo, where + "m.delivered_at is null", (runner,), limit=limit,
+            msgs = await rq.views(repo, where + "m.delivered_at is null", (runner, on), limit=limit,
                                   base=_base(request))
             return {"messages": await rq.on_board(repo, msgs)}
-        return {"messages": await rq.views(repo, where + "m.delivered_at > ?", (runner, now - rq.REPLY_WATCH),
+        return {"messages": await rq.views(repo, where + "m.delivered_at > ?", (runner, on, now - rq.REPLY_WATCH),
                                            order="m.delivered_at desc", limit=limit, base=_base(request))}
     if state != "queued" or kind != "comment":
-        raise HTTPException(422, "only the paperclip queue lists delivered messages or card answers")
+        raise HTTPException(422, "only the paperclip queue lists delivered messages or one kind")
     return {"messages": await rq.views(repo, "m.runner = ? and m.delivered_at is null and m.acted_at is null",
                                        (runner,), limit=limit, base=_base(request))}
 

@@ -97,7 +97,7 @@ async def test_a_note_waits_in_the_paperclip_queue(make_app, client_for):
         assert page["note"] == {"runner": "paperclip", "target": "paperclip:OPS-3", "ref": "OPS-3", "agent": "builder",
                                 "url": "https://paper.example/issues/OPS-3", "closed": None}
         assert (page["runner"], page["tracked_only"]) == (None, True)  # nothing else is sent there
-        for kind in ("send_back", "revise", "cancel", "validate"):
+        for kind in ("send_back", "revise", "cancel"):
             r = await queue(c, key, {"kind": kind, "text": "x"})
             assert (r.status_code, r.json()["detail"]) == (409, "tracked_only"), kind
         (got,) = await pull(c, tok)

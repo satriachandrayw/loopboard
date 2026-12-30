@@ -3,7 +3,7 @@ import { shortTime } from '../brief'
 import { fmtWib, nowSeconds } from '../format'
 import { CARD, goesTo, isOver, placeWords, todayReason } from '../cardAnswer'
 import { CARRIED } from '../sourceWords'
-import { HELD, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
+import { checkReply, checkText, held, helpsAtIssue, issueRef, notSent, PAPER } from '../paperNote'
 import type { Decision, RunnerMessage } from '../types'
 import AskedIn from './AskedIn'
 import Panel from './Panel'
@@ -18,6 +18,7 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
   note: RunnerMessage; issueUrl: string | null; asked?: Decision | null; now?: number
 }) {
   const answer = m.kind === 'answer'
+  const check = m.kind === 'validate' // his Ask to validate (loopboard#111)
   const over = answer && isOver(m.not_sent_reason)
   const there = answer && (m.not_sent_reason === 'card_answered' || m.not_sent_reason === 'already_answered') && asked?.answer
   const words = placeWords(m.source)
@@ -26,20 +27,20 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
   const at = (s: number) => <time dateTime={new Date(s * 1000).toISOString()} title={fmtWib(s)}>{shortTime(s, now)}</time>
   const href = m.link ?? (helpsAtIssue(todayReason(m.not_sent_reason)) || there ? issueUrl : null)
   return (
-    <Panel title={answer ? words.title : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
+    <Panel title={answer ? words.title : check ? PAPER.checkTitle : PAPER.title} aside={<span className={`status ${m.held_reason ? 'st-review' : over ? 'st-todo' : TONE[m.state]}`}>{over ? CARD.notUsed : PAPER.state[m.state]}</span>} className="pn">
       <div className="panel-body">
         {asked && <p className="pn-asked">{asked.question}</p>}
-        <p className="pn-text"><span className="pn-at">{at(m.created_at)}</span>{m.text}</p>
+        <p className="pn-text"><span className="pn-at">{at(m.created_at)}</span>{check ? checkText(m) : m.text}</p>
         {m.state === 'queued' && (
           <p className={`pn-line${m.held_reason ? ' pn-warn' : ''}`}>
             {m.held_reason ? <CircleAlert aria-hidden="true" /> : <Clock aria-hidden="true" />}
-            <span>{(answer ? words.held(m.held_reason) : HELD[m.held_reason ?? '']) ?? (answer ? words.goes : PAPER.queued)(ref)}{m.state === 'queued' && href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
+            <span>{(answer ? words.held(m.held_reason) : held(m.held_reason, m.kind)) ?? (answer ? words.goes : PAPER.queued)(ref)}{m.state === 'queued' && href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
           </p>
         )}
         {m.state === 'not_sent' && (
           <p className={`pn-line ${over ? 'pn-over' : 'pn-bad'}`}>
             <CircleAlert aria-hidden="true" />
-            <span>{answer ? words.notSent(m.not_sent_reason, m.evidence) : notSent(m.not_sent_reason)}{there && ` ${CARD.there(asked.answer!)}`}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
+            <span>{answer ? words.notSent(m.not_sent_reason, m.evidence) : notSent(m.not_sent_reason, m.kind)}{there && ` ${CARD.there(asked.answer!)}`}{href && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer">{open}</a></>}</span>
           </p>
         )}
         {m.delivered_at !== null && (
@@ -50,11 +51,11 @@ export default function PaperNote({ note: m, issueUrl, asked = null, now = nowSe
             </span>
           </p>
         )}
-        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{m.source && m.source !== CARRIED ? PAPER.replyShows : PAPER.waits}</span></p>}
+        {m.state === 'delivered' && <p className="pn-line pn-next"><Clock aria-hidden="true" /><span>{m.source && m.source !== CARRIED ? PAPER.replyShows : check ? PAPER.checkWaits : PAPER.waits}</span></p>}
         {m.reply && (
           <section className="pn-reply" aria-label="Reply">
             <h3>{PAPER.replied(m.reply_by ?? 'The agent', shortTime(m.acted_at!, now))}</h3>
-            <p>{m.reply}</p>
+            <p>{check ? checkReply(m.reply) : m.reply}</p>
           </section>
         )}
         {m.source && asked?.answer_at?.gateway ? <AskedIn decision={asked} className="pn-via" /> : m.source && <p className="pn-via"><Via at={{ source: m.source, url: issueUrl }} /></p>}

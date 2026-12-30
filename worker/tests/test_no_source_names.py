@@ -16,7 +16,7 @@ STAYS = {
     "decisions.py": re.compile(r"thread\|kanban:"),
     # The queue's own route: its token scope, its reason word and its error texts carry its name.
     "routes/runners.py": {"get_paperclip_notes", "get_paperclip_answers", "only_paperclip", "only the paperclip queue takes these",
-                          "only the paperclip queue lists delivered messages or card answers"},
+                          "only the paperclip queue lists delivered messages or one kind"},
     "runner_queue.py": {"paperclip_down"},
     "routes/card_answers.py": {"get_paperclip_answers"},
     "routes/decisions.py": {"get_paperclip_answers"},

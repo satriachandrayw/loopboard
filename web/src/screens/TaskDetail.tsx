@@ -25,7 +25,7 @@ import { useNoteConfig } from '../noteLinks'
 import { orderAsks } from '../openAsks'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
-import { newestNote } from '../paperNote'
+import { paperPanels } from '../paperNote'
 import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
 import { QUEUE } from '../runnerQueueCopy'
@@ -167,7 +167,6 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // Waiting for his Confirm done with the box shown and the bump box on too (issue #36): the note asks what is missing.
   const missing = awaiting && bumpOn && !!nudge
   const noteHint = t && nudge && (nudge.note || !nudge.no_runner) ? nudgeHint(marker, nudge, agent, t.links) : null
-  const paperNote = newestNote(q)
   const plan = t && settled ? taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent: !!marker?.agent || !!waitAgent || (!!t.not_started && !!q?.agent),
     hint: noteHint }) : null
   // A computed question (the PR's review, his Confirm done) is the actions panel itself: its heading carries the
@@ -259,7 +258,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               <PaperNote key={m.command ?? m.id} note={m} issueUrl={(m.source ? askedBy(t.decisions, m.decision_code)?.answer_at?.url : q?.source_url) ?? null}
                 asked={askedBy(t.decisions, m.decision_code)} />
             ))}
-            {paperNote && <PaperNote note={paperNote} issueUrl={q?.note?.url ?? q?.source_url ?? null} />}
+            {paperPanels(q).map((m) => <PaperNote key={m.id} note={m} issueUrl={q?.note?.url ?? q?.source_url ?? null} />)}
             <PrList links={t.links} sent={sentPrs} />
             {!wide && details}
             {!wide && sidebar}
