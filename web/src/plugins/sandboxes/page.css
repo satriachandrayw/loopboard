@@ -24,6 +24,7 @@
 .sx-none { padding: 10px 12px; font-size: 14px; color: var(--mute); }
 .sx-fail { display: flex; gap: 8px; padding: 10px 12px; font-size: 14px; color: var(--red); }
 .sx-fail svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.sx-calm { color: var(--mute); }
 .sx-red { color: var(--red); font-weight: 600; }
 .sx-tab { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .sx-tab th, .sx-tab td { padding: 8px 12px; text-align: right; font-weight: 500; white-space: nowrap; }

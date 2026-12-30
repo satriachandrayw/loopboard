@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from '../App'
 import { board, epicCard, mockWidth, PROJECTS, stubApi, urls } from '../test/api'
+import { screenName } from '../back'
 import { clearToken } from '../token'
 
 const base = { '/api/board': board({ todo: [epicCard(1, 'todo')] }), '/api/projects': PROJECTS, '/api/sources': { sources: [{ name: 'orca', state: 'good' }] } }
@@ -92,7 +93,8 @@ it('test_a_fault_in_the_page_leaves_the_menu_and_the_board_working', async () =>
   stubApi({ ...ON, '/api/plugins/sandboxes': { id: 'sandboxes', made_at: 1, old_after: 900, tasks: [], report: { machines: null } } })
   window.location.hash = '#/plugin/sandboxes'
   render(<App />)
-  expect((await screen.findByRole('alert')).textContent).toContain("Sandboxes can't be shown. The rest of Loopboard works.")
+  expect((await screen.findByRole('alert')).textContent).toBe("This page can't be shown. The rest of Loopboard works.")
+  expect(screen.getByRole('heading', { name: 'Sandboxes' })).toBeTruthy()
   const menu = screen.getByRole('navigation', { name: 'Main' })
   window.location.hash = within(menu).getByRole('link', { name: 'All work' }).getAttribute('href')!
   expect(await screen.findByText('Epic 1')).toBeTruthy()
@@ -109,4 +111,9 @@ it('test_switched_on_after_a_failed_read_shows_at_the_next_page', async () => {
   up = true
   window.location.hash = '#/stalled'
   expect(await screen.findByRole('navigation', { name: 'Plugins' })).toBeTruthy()
+})
+
+it('test_a_task_opened_from_the_page_goes_back_to_it_by_name', () => {
+  expect(screenName('#/plugin/sandboxes')).toBe('Sandboxes')
+  expect(screenName('#/plugin/other')).toBe('All work')
 })

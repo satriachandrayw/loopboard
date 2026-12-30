@@ -52,7 +52,8 @@ function Box({ area, title, n, children }: { area: string; title: string; n?: nu
   )
 }
 
-const Fail = ({ children }: { children: string }) => <p className="sx-fail"><TriangleAlert aria-hidden="true" />{children}</p>
+// `calm`: a part that was never read is not known yet, which is no breakdown; the first line still says it in red.
+const Fail = ({ children, calm }: { children: string; calm?: boolean }) => <p className={`sx-fail${calm ? ' sx-calm' : ''}`}><TriangleAlert aria-hidden="true" />{children}</p>
 const None = ({ children }: { children: string }) => <p className="sx-none">{children}</p>
 
 function Waits({ today, madeAt }: { today: SandboxReport['today']; madeAt: number }) {
@@ -123,7 +124,7 @@ function Report({ data, now, old, stuck }: { data: PluginReport<SandboxReport>; 
           <Box area="a" title={old ? `Ran${then}` : 'Runs now'} n={v.missing.length ? undefined : v.work.length}>
             {v.work.length > 0 && <ul>{v.work.map((r, i) => <JobRow key={i} row={r} at={at} machine={r.machine} />)}</ul>}
             {!v.work.length && !v.missing.length && <None>{old ? 'No job ran.' : 'No job runs.'}</None>}
-            {v.missing.map((m) => <Fail key={m.part}>{runningMissing(m, now)}</Fail>)}
+            {v.missing.map((m) => <Fail key={m.part} calm={m.since === null}>{runningMissing(m, now)}</Fail>)}
           </Box>
           <Box area="d" title={`Machines${then}`}>
             {report.machines.length ? (
@@ -138,7 +139,7 @@ function Report({ data, now, old, stuck }: { data: PluginReport<SandboxReport>; 
         </div>
         <div className="sx-l">
           <Box area="b" title={`Agents waiting${then}`} n={v.agents?.length}>
-            {agentsGone ? <Fail>{waitingMissing(agentsGone, now)}</Fail> : v.agents?.length ? (
+            {agentsGone ? <Fail calm={agentsGone.since === null}>{waitingMissing(agentsGone, now)}</Fail> : v.agents?.length ? (
               <>
                 <p className="sx-hint">The top one starts first. A fix for something live goes before pull requests, then new work, then drafts.</p>
                 <ul>{v.agents.map((r, i) => <JobRow key={i} row={r} at={at} place={i + 1} level={LEVEL[r.level]} />)}</ul>
@@ -146,7 +147,7 @@ function Report({ data, now, old, stuck }: { data: PluginReport<SandboxReport>; 
             ) : <None>{old ? 'No agent waited.' : 'No agent waits.'}</None>}
           </Box>
           <Box area="c" title={`CI jobs waiting${then}`} n={v.ci?.length}>
-            {ciGone ? <Fail>{waitingMissing(ciGone, now)}</Fail> : v.ci?.length
+            {ciGone ? <Fail calm={ciGone.since === null}>{waitingMissing(ciGone, now)}</Fail> : v.ci?.length
               ? <ul>{v.ci.map((r, i) => <JobRow key={i} row={r} at={at} />)}</ul>
               : <None>{old ? 'No CI job waited.' : 'No CI job waits.'}</None>}
           </Box>
@@ -163,7 +164,7 @@ export default function Page() {
   if (r.state === 'signed_out') return <TokenPrompt onSaved={() => void r.reload()} />
   const words: Record<typeof r.state, ReactNode> = {
     loading: 'Loading…',
-    none: 'No report has arrived yet, so nothing is known about the machines. The home server sends one every few minutes.',
+    none: 'No report has arrived yet, so nothing is known about the machines. The home server sends one every few minutes; if none comes, look at the script that sends it.',
     failed: <span className="sx-red">The report could not be loaded. Trying again.</span>,
     off: 'This page is switched off.',
   }

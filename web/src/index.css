@@ -885,10 +885,12 @@ table.t a { color: var(--text); }
 .quiet-note svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--red); }
 .sources-link, .gaps-link, .plugin-link { display: inline-flex; align-items: center; gap: 5px; }
 .sources-link svg, .gaps-link svg, .plugin-link svg { width: 13px; height: 13px; }
-/* Plugins (docs/plugins.md): the chip on All work, and the line in place of a page that can't be shown. */
+/* Plugins (docs/plugins.md): the chip on All work, and the line in place of a page that can't be shown, which starts where a page does. */
 .plugin-link { color: var(--text); border-color: var(--text); }
 .plugin-line { border-bottom: 0; padding-bottom: 0; }
-.plugin-failed { padding: 16px 20px; font-size: 14px; }
+.plugin-failed { max-width: 1180px; margin: 0 auto; padding: 16px 20px; font-size: 15px; }
+.plugin-failed p { margin: 4px 0 12px; }
+@media (max-width: 760px) { .plugin-failed { padding: 12px; } }
 .src-row .ti { font-size: 14px; margin: 0; }
 .src-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .src-route { font-size: 12px; color: var(--mute); }

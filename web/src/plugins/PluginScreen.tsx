@@ -14,10 +14,11 @@ class Guard extends Component<{ name: string; children: ReactNode }, { failed: b
     if (!this.state.failed) return this.props.children
     return (
       <main className="screen">
-        <p className="plugin-failed" role="alert">
-          {`${this.props.name} can't be shown. The rest of Loopboard works. `}
-          <button type="button" className="chip" onClick={() => window.location.reload()}>Reload</button>
-        </p>
+        <div className="plugin-failed">
+          <h1 className="t">{this.props.name}</h1>
+          <p role="alert">This page can't be shown. The rest of Loopboard works.</p>
+          <button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button>
+        </div>
       </main>
     )
   }
