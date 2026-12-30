@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Answers to question cards end to end, on this machine only (loopboard#73): a local Worker with a fresh D1, the real
-delivery script as its own process, and a fake Paperclip. Prints `ANSWERS PASS` when every check holds.
+delivery script as its own process, and a fake Paperclip with two companies, the second one switched off. Prints
+`ANSWERS PASS` when every check holds.
 
     python3 scripts/paperclip-answers-local.py [--port 8813] [--keep DIR]
 
@@ -21,7 +22,8 @@ notes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(notes)
 from loopboard_connectors import paperclip_cards as cards  # noqa: E402
 
-check, C, POST, READ, UV, URL = notes.check, notes.C, notes.POST, notes.READ, notes.UV, notes.URL
+SITE = 31  # the one issue of the second company
+check, POST, READ, UV, URL = notes.check, notes.POST, notes.READ, notes.UV, notes.URL
 LENGTH = {"version": 1, "title": "How long should the price test run?", "questions": [
     {"id": "q1", "prompt": "How long should the price test run?", "selectionMode": "single", "required": True,
      "options": [{"id": "a", "label": "Until 20 January", "description": "Six weeks, enough orders to be sure."},
@@ -83,12 +85,18 @@ def run_checks(stack, fake, paper, where):
     code = {n: f"pc:{card[n]['id'][:8]}" for n in TASKS}
     config = where / "notes.toml"
     base = (f'[loopboard]\nurl = "{stack.base}"\ntoken_env = "T"\n[paperclip_notes]\nenabled = true\nurl = "{paper}"\n'
-            f'read_key_env = "R"\npost_key_env = "P"\nissue_url = "{URL}"\ncompanies = ["{C}"]\nhuman_users = ["u1"]\n')
-    config.write_text(base)
+            f'read_key_env = "R"\npost_key_env = "P"\nissue_url = "{URL}"\nhuman_users = ["u1"]\n')
+    config.write_text(base + notes.tables(second=False))
+    # The second company's own question, in its own project.
+    x = notes.Fake.ask(fake, SITE, SITE, payload=MERGED, title="Did you merge PR #31?", createdByAgentId="b1")
+    url = URL.replace("{identifier}", f"WEB-{SITE}")
+    notes.site_task(call, fake, SITE, "Rewrite the about page", cards=cards.of_issue([json.loads(json.dumps(x))], url=url, known=[], human="owner", users=["u1"],
+                                                                                     names={"b1": "Writer"}, answers=True)[0])
+    card[SITE], code[SITE] = x, f"pc:{x['id'][:8]}"
 
     def script(hook=None):
         proc = subprocess.Popen([*UV, "python", "-m", "loopboard_connectors.paperclip_notes", "--config", str(config)], cwd=ROOT / "connectors",
-                                env={**stack.env, "T": stack.tokens["notes"], "R": READ, "P": POST}, stdout=subprocess.PIPE, text=True,
+                                env={**stack.env, "T": stack.tokens["notes"], **notes.KEYS}, stdout=subprocess.PIPE, text=True,
                                 start_new_session=True)
         if hook:
             hook(proc)
@@ -120,7 +128,11 @@ def run_checks(stack, fake, paper, where):
     check("a queued answer takes its question out of Needs you", newest(1)["state"] == "queued" and code[1] not in needs(), newest(1))
     out = script()
     check("with its switch off the script does not touch answers", "answers" not in out and newest(1)["state"] == "queued" and not fake.presses, out)
-    config.write_text(base + "answers = true\n")
+    config.write_text(base + "answers = true\n" + notes.tables(second=False))
+    answer(SITE)
+    script()
+    check("a company switched off gets no answer, and its question is back", pressed(SITE) == [] and not notes.touched(fake, SITE)
+          and one(SITE)["card_form"]["not_sent"]["reason"] == "switched_off" and code[SITE] in needs(), one(SITE))
 
     # each kind, once
     answer(2, action="respond", answers=[{"question": "q1", "options": ["a"]}, {"question": "q2", "options": ["x", "z"], "text": "The basket mail"}])
@@ -178,7 +190,7 @@ def run_checks(stack, fake, paper, where):
 
     # the sync comes by again: what it reads agrees, and nothing answered comes back
     sync(age=0)
-    check("the next sync brings nothing back", needs() == {code[n] for n in (7, 9, 10, 12, 13, 14, 15, 16)}, needs())
+    check("the next sync brings nothing back", needs() == {code[n] for n in (7, 9, 10, 12, 13, 14, 15, 16, SITE)}, needs())
     check("and the changed question, with its buttons", one(9)["question"] == "Did you merge PR #16 and #17?" and "card_form" in one(9), one(9))
     check("only the listed calls were made", {(k, m) for k, m, _ in fake.calls} == {(READ, "GET"), (POST, "POST")})
 
@@ -194,4 +206,4 @@ def run_checks(stack, fake, paper, where):
 if __name__ == "__main__":
     if "--port" not in " ".join(sys.argv):
         sys.argv += ["--port", "8813"]
-    sys.exit(notes.main(run_checks, ("PAPERCLIP_ANSWERS:DEMO", "DECISIONS_ANSWER_ENABLED:true"), "ANSWERS"))
+    sys.exit(notes.main(run_checks, ("PAPERCLIP_ANSWERS:DEMO,SITE", "DECISIONS_ANSWER_ENABLED:true"), "ANSWERS"))
