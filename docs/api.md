@@ -190,8 +190,9 @@ any project and whichever arrives first (GitHub issues #49 and #70). The Worker 
 `unfiled` item joins the task its issue is on, whatever its other claims are on, and a new or `unfiled` issue joins
 the item's task, even when it asks for its own (`own_task`) or names an epic. The task keeps its project, so an issue
 whose title names another project's epic takes the item there. A new item whose issue is not stored yet stays
-`unfiled`, with no task of its own, until the issue arrives or 45 minutes have passed; auto-filing leaves it alone
-meanwhile. An item that names its task (`task_key`) or epic does not wait. It holds for a task that is not canceled,
+`unfiled`, with no task of its own, until the issue arrives or 45 minutes have passed. Auto-filing and the filing reader
+leave an `unfiled` item that links an issue alone for those 45 minutes, also once the issue is there: the item's next sync files
+the two together (GitHub issue #112). An item that names its task (`task_key`) or epic does not wait. It holds for a task that is not canceled,
 and while one Orca item names the issue. An item and an issue that already have two tasks keep them
 (`claims_elsewhere`): merge them by hand. The write API refuses a second task for such an issue (409, see
 [Filing](#post-apiitemsitem_idfiling)). Deploy the Worker, with its migration, before the connector sends the claim.
@@ -1510,7 +1511,8 @@ variable `AUTO_FILING` is `suggest` or `auto` (unset or `off`: nothing). It matc
 the tasks of their own project and open tasks without an epic to the epics of their own project.
 With `auto`, sure matches are filed (at most 100 per run): actor `auto-file`, via `auto`, an
 `item.linked` or `task.updated` event whose payload carries `"auto": true`, the `score` and the
-`reasons`; the rest are stored as suggestions (at most 3 per subject). With `suggest`, nothing is
+`reasons`; the rest are stored as suggestions (at most 3 per subject). Title words alone are never sure of a task that belongs to
+another issue than the item, or that has another epic than the item names. With `suggest`, nothing is
 filed and sure matches are suggestions with `sure: true`. A subject with an `auto`, `undone` or
 `moved` record is never filed automatically again, and a `dismissed`, `undone` or `moved` target is
 never suggested again for it.

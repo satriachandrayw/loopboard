@@ -58,6 +58,29 @@ def test_what_the_board_shows_wrong_is_found(board):
     assert {f["check"] for f in syncing.judge(CALM, {**got, "items": {}}, w)} == {"record.missing"}
 
 
+def test_an_item_filed_by_its_words_while_its_issue_is_on_its_way_is_found(board, monkeypatch):
+    """GitHub issue #112: with the wait ended by the issue's arrival, as it was, the case ends on another item's task."""
+    from loopboard import issue_links
+    orca = {"do": "sync", "which": "orca:helper"}
+    steps = [{"do": "orca_new", "n": 1, "title": "Amber basket copper", "status": "in_progress", "links": [["pr", "acme/app#15"]]}, orca,
+             {"do": "orca_new", "n": 2, "title": "Amber basket copper", "status": "in_progress", "links": [["issue", "acme/app#6"]]}, orca,
+             {"do": "issue_new", "ref": "acme/app#6", "title": "Kettle", "labels": [], "dt": 155}, {"do": "sync", "which": "github-issues"},
+             {"do": "cron", "dt": 67}, {**orca, "dt": 13}]
+    assert syncing.run(board, steps) == ([], {})
+    real = issue_links.waiting_items
+
+    def before(items, *, now):
+        seen = {i["external_id"] for i in items if i["source"] == issue_links.SOURCE}
+        return real(items, now=now) - {i["id"] for i in items if i["issue_ref"] in seen}
+    monkeypatch.setattr(issue_links, "waiting_items", before)
+    assert "pair.early" in {f["check"] for f in syncing.run(board, steps)[0]}
+
+
+def test_random_cases_hold_that_order():
+    cases = [[s["do"] for s in syncing.make(seed)] for seed in range(100)]
+    assert sum(c[-5:] == ["sync", "issue_new", "sync", "cron", "sync"] for c in cases) >= 5
+
+
 def test_a_task_left_without_work_is_found(board):
     steps = [{"do": "orca_new", "n": 1, "title": "[SITE-E1] Amber work", "status": "in_progress"},
              {"do": "file", "source": "orca", "n": 1, "how": "task", "to": "DEMO-1"}]

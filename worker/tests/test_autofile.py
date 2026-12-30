@@ -273,3 +273,18 @@ async def test_read_lists_open_suggestions_and_recent_autos(repo):
         "items": [], "tasks": [], "questions": [], "auto": [], "proposals": []}
     # older than 14 days: no longer listed as recent
     assert (await autofile.suggestions(repo, now=NOW + 15 * 86400))["auto"] == []
+
+
+@pytest.mark.parametrize("line, files", [("Epic: DEMO-E1", True), ("**Epic:** DEMO-E2 (Search)", False), ("Epic: OLD-E1", True),
+                                         ("Epic: none", True), ("The epic: it is long", True), (None, True)])
+async def test_an_item_that_names_another_epic_is_only_suggested(repo, line, files):
+    """GitHub issue #112. The task gets its epic in this very run, and that counts as well."""
+    s = await seed(repo)
+    await mk_epic(repo, key="DEMO-E2", title="Search")
+    await repo.execute("insert into key_redirects(old_key, subject_type, subject_id, project_id, seq, created_at) values ('OLD-E1', 'epic', ?, 1, 1, 1)", (s["epic"],))
+    await repo.execute("update items set body = ?, merged_at = null, live_at = null where id = ?", (line and f"What it is.\n\n{line}", s["pr"]))
+    out = await autofile.run(repo, now=NOW, mode="auto")
+    assert (out["items_filed"], out["tasks_filed"]) == (int(files), 1)
+    if not files:
+        [r] = [r for r in await records(repo, "open") if r["subject_type"] == "item" and r["rank"] == 1]
+        assert (r["target_id"], r["sure"]) == (s["task"], 0) and "it names another epic" in json.loads(r["reasons"])

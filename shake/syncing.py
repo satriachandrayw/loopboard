@@ -137,6 +137,28 @@ class Maker:
                          branch=f"wt/{card_id(r.randint(1, 2))}" if r.random() < .3 else f"topic-{n[-2:].strip('#')}-{r.choice(WORDS)}")
         self.names[kind].append(n)
 
+    def twins(self):
+        """A new item with the words of a task that is there already, and a scheduled pass between its issue's arrival and the
+        item's next sync (GitHub issue #112). Its issue numbers are of no other step."""
+        r, title = self.r, self.words()
+        bot, first = r.choice(["helper", "second"]), len(self.names["orca"]) + 1
+
+        def soon(do, **kw):
+            self.steps.append({"do": do, "dt": r.choice([1, 20, 150, 300]), **kw})
+        soon("orca_new", n=first, bot=bot, title=title, description="", status="in_progress", links=[r.choice([["pr", "acme/app#15"], ["issue", "acme/app#5"]])])
+        self.steps.append({"do": "wait", "dt": 60})
+        soon("sync", which=f"orca:{bot}", fault=None, at=0, chunk=100)
+        self.steps.append({"do": "wait", "dt": WAIT})  # it waited for its issue, in vain
+        soon("sync", which=f"orca:{bot}", fault=None, at=0, chunk=100)
+        soon("orca_new", n=first + 1, bot=bot, title=title, description="", status="in_progress", links=[["issue", "acme/app#6"]])
+        soon("sync", which=f"orca:{bot}", fault=None, at=0, chunk=100)
+        soon("issue_new", ref="acme/app#6", title=self.words(), body="", labels=r.choice([[], ["ready-for-agent"]]), closed_by=[])
+        soon("sync", which="github-issues", fault=None, at=0, chunk=100)
+        soon("cron")
+        soon("sync", which=f"orca:{bot}", fault=None, at=0, chunk=100)
+        self.names["orca"] += [first, first + 1]
+        self.names["issue"].append("acme/app#6")
+
     def file(self, source, n):
         how, to = self.r.choice([("task", self.r.choice([*TASKS])), ("epic", "DEMO-E2"), ("standalone", "DEMO"), ("ignored", None)])
         self.add("file", source=source, n=n, how=how, to=to)
@@ -161,6 +183,8 @@ def make(seed: int, plain: bool = False) -> list[dict]:
                 m.add("read", fault=r.choice(READS))
             else:
                 m.add("undo", back=r.randint(0, 3))
+    if r.random() < .15:
+        m.twins()
     return m.steps
 
 
@@ -287,6 +311,10 @@ def look(b: stage.Stage) -> dict:
                                                             "task": name[i["task"]], "lines": lines.get(i["id"], [])} for i in live}, "tasks": tasks,
             "auto": {f"{r['source']} {r['external_id']}" for r in b.rows("select i.source, i.external_id from events e join items i on i.id = e.subject_id "
                                                                           "where e.subject_type = 'item' and e.actor = 'auto-file'")},
+            # Those it, or the filing reader, placed while they were new enough to wait for an issue.
+            "early": {f"{r['source']} {r['external_id']}" for r in b.rows(
+                "select i.source, i.external_id from events e join items i on i.id = e.subject_id where e.subject_type = 'item' "
+                "and e.actor = 'auto-file' and e.kind = 'item.linked' and e.at - i.created_at < ?", known.WAIT)},
             # Records the filing reader placed, and those on the same task, which follow it.
             "read": {f"{r['source']} {r['external_id']}" for r in b.rows(
                 "select i.source, i.external_id from filing_suggestions s left join items p on s.subject_type = 'item' and p.id = s.subject_id "
@@ -431,6 +459,8 @@ def judge(steps, got: dict, w: World) -> list[dict]:
                          f"in {t['column']}, waiting on {t['waiting_on']}, with no work on it", "not on the board"))
     for n, ref in pairs(steps, ties).items():
         a = items.get(f"orca {w.items[n]['bot']}#{n}") if n in w.items else None
+        if a and f"orca {w.items[n]['bot']}#{n}" in got["early"]:
+            out.append(fault("pair.early", f"orca {w.items[n]['bot']}#{n}", a["task"], f"left alone for 45 minutes, for its issue {ref}"))
         c = items.get(f"github-issues {ref}")
         if a and c and a["project"] and a["task"] and c["task"] and a["task"] != c["task"]:
             out.append(fault("pair.split", f"orca {w.items[n]['bot']}#{n} and its issue {ref}", [a["task"], c["task"]], "one task"))

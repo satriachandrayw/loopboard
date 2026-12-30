@@ -9,7 +9,7 @@ uv run --python 3.13 python shake.py run --minutes 30 --seed 1      # random cas
 uv run --python 3.13 python shake.py run --rounds 200 --seed 1      # or a number of cases
 uv run --python 3.13 python shake.py replay sync:366                # one seed again
 uv run --python 3.13 python shake.py replay runs/1.json             # every fault of a saved run again
-uv run --python 3.13 python shake.py prove                          # does it still find the three known faults?
+uv run --python 3.13 python shake.py prove                          # does it still find the four known faults?
 ```
 
 Exit code 0: nothing found. 1: a fault. 2: it could not run, or a case broke the test itself. Take a new seed for each run. It needs uv 0.13.4 or newer
@@ -26,6 +26,8 @@ and `npx`, and port 8796 free: one run at a time.
    delivery scripts carry them to stand-in agents that are slow, die, or reply twice. Each must arrive once, and the reply once.
    In between the filing reader runs, with a stand-in for each of its models that names a random target of what is offered, and a person takes
    some of its filings back ([design-filing-reader.md](design-filing-reader.md)). Whatever it does, a key, a person's filing, every status and every line must survive.
+   About one case in seven ends with a new Orca item whose title has the words of a task that is there already. Its issue arrives, and
+   the scheduled pass runs before the item's next sync (GitHub issue #112). Auto-filing must leave such an item alone for 45 minutes.
 4. A case that fails is run a second time from the same seed, then cut to the fewest changes that still fail.
 5. What is left runs on a real local Worker. Only what fails there too is a fault. The last part of the time goes to new cases
    straight on that Worker.

@@ -106,6 +106,48 @@ def test_closing_a_filed_issue_is_sure():
     assert "closes acme/app#12" in out[0].reasons
 
 
+TITLE = "ERP screens keep header and filters while reloading (loading audit unit C)"
+
+
+def orca(id, title, issue=None, **over):
+    return {**item(id, title, source="orca", ext=f"bot#{id}", cat="todo", **over), "issue_ref": issue}
+
+
+def request(id, title, n, **over):
+    return item(id, title, source="github-issues", ext=f"acme/app#{n}", cat="todo", **over)
+
+
+def test_words_alone_only_suggest_a_task_of_another_issue():
+    """GitHub issue #112. The task's issue is known by the issue itself, by an item that links it, or by a change that closes it."""
+    tasks, _ = project_rows()
+    for on_task in (request(90, "Other", 3, task_id=17), orca(90, "Other", "acme/app#3", task_id=17), item(90, "Other", task_id=17, closes=[3])):
+        for mine in (orca(100, TITLE, "acme/app#4"), request(100, TITLE, 4), item(100, TITLE, closes=[4])):
+            best = matches([on_task, mine], tasks)[100][0]
+            assert (best.target_id, best.sure) == (17, False) and "the task belongs to another issue" in best.reasons
+        # The same issue, or a record that is of no issue at all: as before.
+        for mine in (orca(100, TITLE, "acme/app#3"), item(100, TITLE), orca(100, TITLE)):
+            best = matches([on_task, mine], tasks)[100][0]
+            assert (best.target_id, best.sure) == (17, True)
+
+
+def test_an_exact_link_still_files_on_a_task_of_another_issue_or_epic():
+    tasks, _ = project_rows()
+    pr = item(100, "tidy up", branch="feat/demo-17-loading", closes=[4])
+    best = m.match_items([request(90, "Other", 3, task_id=17), pr], tasks, epics_named={100: {51}}, epic_of={17: 50})[100][0]
+    assert (best.target_id, best.sure) == (17, True)
+
+
+def test_words_alone_only_suggest_a_task_of_another_epic_than_the_item_names():
+    tasks, _ = project_rows()
+
+    def best(named, epic):
+        return m.match_items([orca(100, TITLE)], tasks, epics_named={100: named}, epic_of={17: epic})[100][0]
+    assert not best({51}, 50).sure and "it names another epic" in best({51}, 50).reasons
+    assert not best({"DEMO-E99"}, 50).sure  # one the board does not have is another one too
+    assert best({50}, 50).sure and best({50, 51}, 50).sure
+    assert best({51}, None).sure  # the task has no epic, so none that differs
+
+
 def test_closes_in_another_repo_does_not_count():
     tasks = [task(1, "Something"), task(2, "Other")]
     issue = item(7, "Bug report", source="github-issues", ext="acme/other#12", task_id=2)

@@ -37,7 +37,7 @@ Open records and tasks of the last 14 days, newest first. A record is read once.
 at least 6 hours later, and three times at most. Left alone:
 
 - a record with a written key, or whose source names its epic (`Epic:` line, linked request): those rules come first;
-- an issue an Orca item links, and an Orca item that still waits for its issue: they belong on one task;
+- an issue an Orca item links, and an unfiled Orca item that links an issue, for 45 minutes after it arrived, also when that issue is there: they belong on one task;
 - runs, notes, the records of questions (the question itself is read, [below](#questions)), and anything ignored;
 - **whatever a person decided.** A target someone took the record away from, dismissed or undid is not named again, and the record is
   not filed by itself any more. A task a person changed is never offered as the same work as another one.

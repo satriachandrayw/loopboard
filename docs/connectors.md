@@ -621,7 +621,7 @@ has it. Link the page when the item is made: an item that has a task keeps it.
 **Its GitHub issue.** An item that links exactly one GitHub issue (a `https://github.com/<owner/repo>/issues/<n>`
 link, through the repo aliases) also claims that issue (`github-issues:<owner/repo>#<n>`), so the item and the issue
 are one task, in the project and epic the issue's title names (GitHub issue #49; [api.md](api.md#post-apiingest),
-`claims`). When the item syncs first, it waits in Unfiled for the issue, at most 45 minutes. An item that links
+`claims`). When the item syncs first, it waits in Unfiled for the issue, at most 45 minutes, and nothing files it by its words meanwhile. An item that links
 several issues is an umbrella over them and claims none; an issue that several items link, open or closed, is claimed
 by none of them.
 

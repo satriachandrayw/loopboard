@@ -10,6 +10,7 @@ from . import ask_tasks, epic_evidence, issue_links, kinds, record_links, writes
 from .autofile_match import TOP, Match, corpus, effective, item_candidate, match_items, match_tasks
 from .model import OPEN_CATEGORIES
 from .recompute import recompute_epics
+from .source_text import epics_said
 
 ACTOR = "auto-file"
 VIA = "auto"
@@ -27,11 +28,13 @@ ITEMS_SQL = ("select id, source, external_id, record_kind, project_id, task_id, 
              "live_at, last_activity_at, branch, closes, issue_ref, named_key, created_at from items "
              f"where filing != 'ignored' and {kinds.sql_filed_by_text('items')}")
 EPICS_SQL = "select id, project_id, key, title, goal, manual_column, board_column from epics"
-# The texts that may say something about the epic of a task without one (epic_evidence.py): a few KB, not every text.
+# The texts that may say something about the epic of a task without one (epic_evidence.py), and those of unfiled items that may
+# name their epic: a few KB, not every text.
 TEXTS_SQL = ("select i.id, i.body from tasks t join items i on i.task_id = t.id where t.epic_id is null "
              "and t.status in ('todo', 'in_progress', 'review') and t.question is null and i.filing != 'ignored' "
              "and i.status_category != 'canceled' and (i.body like '%epic%' "
-             f"or {kinds.sql_not('i', 'change')} and (i.body like '%part of%' or i.body like '%issue%'))")
+             f"or {kinds.sql_not('i', 'change')} and (i.body like '%part of%' or i.body like '%issue%')) "
+             "union all select id, body from items where filing = 'unfiled' and status_category != 'canceled' and body like '%epic%:%'")
 OLD_KEYS_SQL = "select old_key, subject_id from key_redirects where subject_type = 'epic'"
 RECORDS_SQL = ("select id, subject_type, subject_id, target_type, target_id, score, rank, sure, reasons, state, by_reader "
                "from filing_suggestions")
@@ -66,18 +69,29 @@ def _visible(i) -> bool:
     return effective(i) in OPEN_CATEGORIES and not i.get("live_at")
 
 
+def _epics_named(items, epics, texts, old_keys) -> dict[int, set]:
+    """Unfiled item -> the epics it names, by an `Epic:` line or the key its source sent: an epic's id, or a key nobody has."""
+    by_key = {**(old_keys or {}), **{e["key"]: e["id"] for e in epics}}
+    out = {}
+    for i in items:
+        if item_candidate(i):
+            said = epics_said(texts.get(i["id"])) - {"none"} | {k for k in (i.get("named_key"),) if k and "-E" in k}
+            if said:
+                out[i["id"]] = {by_key.get(k, k) for k in said}
+    return out
+
+
 def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None, waiting=frozenset(),
          texts=None, old_keys=None) -> Plan:
     """`waiting`: ids of items left alone, because their own issue will name their task (issue_links.waiting_items).
-    `texts` and `old_keys`: what epic_evidence.find reads."""
+    `texts` and `old_keys`: what epic_evidence.find reads, and what the unfiled items say of their epic."""
     max_auto = MAX_AUTO if max_auto is None else max_auto
     idfs = corpus(tasks, items)
-    im = match_items(items, tasks, idfs=idfs)
     tm = match_tasks(tasks, epics, items, idfs=idfs)
     said = epic_evidence.find(tasks, epics, items, texts or {}, by_text=tm, old_keys=old_keys)
     fits = {t["id"] for t in tasks if t.get("no_epic") == 1} | set(said.fits_none)
     tm = {**{tid: ms for tid, ms in tm.items() if tid not in fits}, **said.matches}
-    p = Plan(item_matches=im, task_matches=tm, fits_none=said.fits_none if mode == "auto" else [])
+    p = Plan(task_matches=tm, fits_none=said.fits_none if mode == "auto" else [])
     no_auto, blocked = set(), set()
     task_by_id = {t["id"]: t for t in tasks}
     item_by_id = {i["id"]: i for i in items}
@@ -114,6 +128,7 @@ def plan(tasks, items, epics, records, *, mode: str, max_auto: int | None = None
             continue  # what it means says more than what its words look like
         for rank, m in enumerate(ms[:TOP], 1):
             p.open_rows[("task", tid, "epic", m.target_id)] = (m.score, rank, int(m.sure), m.reasons)
+    im = p.item_matches = match_items(items, tasks, idfs=idfs, epics_named=_epics_named(items, epics, texts or {}, old_keys), epic_of=new_epic)
     for iid in sorted(im):
         if iid in waiting:
             continue

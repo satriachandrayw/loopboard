@@ -36,6 +36,7 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | --- | --- | --- |
 | `autofile.py:27`, `autofile_match.py:182`, `:201` | a question is not filed by its text | `kinds.filed_by_text` |
 | `autofile_match.py:240` | which task has the issue a pull request closes | kind `request` |
+| `autofile_match.py`, `_issues` | the issues a record and a task belong to | kind `request`, and the one issue an item links |
 | `autofile_match.py:242` | which tasks have a pull request on this branch | kind `change` |
 | `card_answers.py:27`, `:137`, `:141`, `:179`; `cards.py:15` | whose question cards may be answered here, and the queue the answer waits in | `cards_on_record`, `kinds.CARRIED` |
 | `card_facts.py:29` | the pull requests on a card's bar | kind `change` |

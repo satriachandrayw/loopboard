@@ -12,6 +12,7 @@ import stage
 
 HERE = Path(__file__).resolve().parent
 ORCA, NEW_IDS = "connectors/src/loopboard_connectors/orca.py", "worker/src/loopboard/new_ids.py"
+ISSUE_LINKS = "worker/src/loopboard/issue_links.py"
 CONTRACT = "connectors/src/loopboard_connectors/contract.py"
 # issue -> (what it was, the finding to expect, file, the fix's line, the line without the fix)
 FIXES = {
@@ -20,6 +21,9 @@ FIXES = {
     "#89": ("an item filed by hand got no comments", "sync lines.missing orca", ORCA,
             "        if progress and (project or it.external_id in (on_task or ())):\n", "        if progress and project:\n"),
     "#90": ("an item that changed bot stayed twice", "sync record.extra orca", NEW_IDS, "    if not former:\n", "    if True:\n"),
+    "#112": ("auto-filing took an item whose issue had just come", "sync pair.early orca", ISSUE_LINKS,
+             """    out = {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and now - i["created_at"] < ISSUE_WAIT_SECONDS}\n""",
+             """    out = {i["id"] for i in items if i["issue_ref"] and i["issue_ref"] not in seen and i["filing"] == "unfiled" and now - i["created_at"] < ISSUE_WAIT_SECONDS}\n"""),
 }
 
 

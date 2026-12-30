@@ -326,25 +326,52 @@ async def test_a_decision_asked_while_the_item_waits_links_once_it_has_a_task(re
     assert (await decision(repo, "c-1"))["task_id"] == (await row(repo, ISSUE))["task_id"] is not None
 
 
-@pytest.mark.parametrize("ends", ["clock", "issue"])
-async def test_auto_filing_leaves_a_waiting_item_alone(repo, ends):
-    """Until its issue is here or the wait is over: filed onto a look-alike task, it would never join its own."""
+LOOK_ALIKE = "ERP screens keep header and filters while loading (audit unit C)"
+
+
+async def look_alikes(repo):
+    """An epic with a task that has the very words of the item's title."""
     await mk_epic(repo)
-    title = "ERP screens keep header and filters while loading (audit unit C)"
     for s in ("Item pages batch 2: quote-led items", "Solution pages batch 1: material jobs",
-              "Footer links to the areas", "Blog post on bike rental prices", "Hero photo shows the signboard", title):
+              "Footer links to the areas", "Blog post on bike rental prices", "Hero photo shows the signboard", LOOK_ALIKE):
         await mk_task(repo, epic_id=1, summary=s)
+
+
+@pytest.mark.parametrize("comes", ["never", "unfiled", "filed"])
+async def test_auto_filing_leaves_a_waiting_item_alone(repo, comes):
+    """For the whole wait, whether or not its issue is here (GitHub issue #112): filed onto a look-alike task, it would never
+    join its own. After it the match is as good as any other."""
+    await look_alikes(repo)
+    title = LOOK_ALIKE
     await sync(repo, "orca", NOW, orca(title=title, claims=[CLAIM]))
     out = await autofile.run(repo, now=NOW + 900, mode="auto")
     assert out["items_filed"] == 0
     assert await repo.query("select * from filing_suggestions where subject_type = 'item'") == []
-    # The match is a sure one, so only the wait held it back: over by the clock, or because the issue is here.
-    if ends == "clock":
-        out = await autofile.run(repo, now=NOW + ISSUE_WAIT_SECONDS, mode="auto")
-    else:
-        await sync(repo, SRC, NOW + 1000, issue(**UNTRIAGED))
-        out = await autofile.run(repo, now=NOW + 1000, mode="auto")
-    assert out["items_filed"] == 1
+    if comes != "never":
+        await sync(repo, SRC, NOW + 1000, issue(**(UNTRIAGED if comes == "unfiled" else {})))
+    out = await autofile.run(repo, now=NOW + ISSUE_WAIT_SECONDS - 1, mode="auto")
+    assert out["items_filed"] == 0 and (await row(repo, "helper#1"))["filing"] == "unfiled"
+    # The match is a sure one, so only the wait held it back.
+    out = await autofile.run(repo, now=NOW + ISSUE_WAIT_SECONDS, mode="auto")
+    assert out["items_filed"] == 1 and (await task_of(repo, "helper#1"))["summary"] == title
+
+
+@pytest.mark.parametrize("stranger", ["another issue", "no issue"])
+async def test_an_item_its_issue_the_cron_and_a_sync_end_on_a_task_of_their_own(repo, stranger):
+    """The order of GitHub issue #112: the cron ran between the issue's arrival and the item's next sync."""
+    await look_alikes(repo)
+    await repo.execute("delete from tasks where summary = ?", (LOOK_ALIKE,))
+    other = [f"{SRC}:acme/app#9"] if stranger == "another issue" else []
+    await sync(repo, "orca", NOW - 86400, orca("helper#9", title=LOOK_ALIKE, claims=other))
+    await sync(repo, "orca", NOW - 80000, orca("helper#9", title=LOOK_ALIKE, claims=other))  # its wait is over: a task of its own
+    mine = orca(title=LOOK_ALIKE, claims=[CLAIM], last_activity_at="2027-01-15T08:00:00Z")  # NOW: no match with a task made long after it
+    await sync(repo, "orca", NOW, mine)
+    await sync(repo, SRC, NOW + 155, issue(**UNTRIAGED))
+    assert (await autofile.run(repo, now=NOW + 222, mode="auto"))["items_filed"] == 0
+    await sync(repo, "orca", NOW + 235, mine)
+    assert await same_task(repo, "helper#1", ISSUE) and not await same_task(repo, "helper#1", "helper#9")
+    await autofile.run(repo, now=NOW + 2 * ISSUE_WAIT_SECONDS, mode="auto")
+    assert await same_task(repo, "helper#1", ISSUE) and not await same_task(repo, "helper#1", "helper#9")
 
 
 # --- left alone ---

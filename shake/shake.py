@@ -3,7 +3,7 @@
     uv run python shake.py run --minutes 30 --seed 1        random cases until the time is up
     uv run python shake.py replay sync:366                  one seed again, on a real local Worker
     uv run python shake.py replay found.json                every fault of a saved file again
-    uv run python shake.py prove                            takes the fixes of #88, #89 and #90 out and finds each
+    uv run python shake.py prove                            takes the fixes of #88, #89, #90 and #112 out and finds each
 
 Exit code: 0 nothing found, 1 a fault, 2 it could not run, or a case broke the test itself."""
 import argparse

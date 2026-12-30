@@ -4,6 +4,7 @@ import json
 import pytest
 
 from loopboard import autofile, reader, task_fill, writes
+from loopboard.issue_links import ISSUE_WAIT_SECONDS
 from loopboard.model import AUTO_DONE_WHEN, FilingIn, ProposalIn, ReadIn, TaskPatch
 from tests.test_autofile import records
 from tests import test_reads
@@ -309,6 +310,25 @@ async def test_an_issue_an_orca_item_waits_for_is_left_alone(repo):
     assert refs <= {r["ref"] for r in (await reader.work(repo, now=NOW, mode="auto"))["records"]}
     await repo.execute("update items set issue_ref = 'acme/app#20' where id = ?", (item,))
     assert f"item:{issue}" not in {r["ref"] for r in (await reader.work(repo, now=NOW, mode="auto"))["records"]}
+
+
+@pytest.mark.parametrize("comes", ["not yet", "unfiled", "filed"])
+async def test_an_item_that_waits_for_its_issue_is_neither_read_nor_filed(repo, comes):
+    """The reader keeps the same wait as the word rules (GitHub issue #112), also for an answer that was on its way."""
+    s = await world(repo)
+    item = await mk_item(repo, "helper#1", source="orca", title="Size of each pair in the basket", cat="todo", project_id=1, filing="unfiled")
+    said = {"task": await key(repo, "tasks", s["twin"]), "task_sure": 95}
+    a = await answers(repo, (f"item:{item}", said))
+    assert len(a) == 1
+    await repo.execute("update items set issue_ref = 'acme/app#20' where id = ?", (item,))
+    if comes != "not yet":
+        await mk_item(repo, "acme/app#20", source="github-issues", title="Later", cat="todo", project_id=1,
+                      filing="unfiled" if comes == "unfiled" else "standalone")
+    out = await reader.take(repo, a, ai=Clef({"task": said["task"]}), now=NOW, mode="auto")
+    assert (out["read"], out["dropped"], out["filed"]) == (0, 1, {})
+    late = NOW - 60 + ISSUE_WAIT_SECONDS
+    assert f"item:{item}" not in {r["ref"] for r in (await reader.work(repo, now=late - 1, mode="auto"))["records"]}
+    assert f"item:{item}" in {r["ref"] for r in (await reader.work(repo, now=late, mode="auto"))["records"]}
 
 
 async def test_a_record_that_changed_meanwhile_waits_for_the_next_run(repo):

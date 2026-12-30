@@ -10,7 +10,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from . import kinds
+from . import issue_links, kinds
 
 # --- thresholds (calibrated on a live copy, see the design) ---
 ITEM_SURE = 0.60  # text score of the best task
@@ -177,6 +177,15 @@ def effective(i) -> str:
     return i["status_category"]
 
 
+def _issues(i) -> set[str]:
+    """The issues a record is of, as `<source> <id>`: itself when it is one, the one it links, those it closes."""
+    out = {f"{i['source']} {i['external_id']}"} if kinds.is_(i, "request") else set()
+    if i.get("issue_ref"):
+        out.add(f"{issue_links.SOURCE} {i['issue_ref']}")
+    return out | {f"{issue_links.SOURCE} {_repo(i['external_id'])}#{n}" for n in _closes(i)} | {
+        ref if " " in ref else f"{issue_links.SOURCE} {ref}" for ref in i.get("closes_refs", ())}
+
+
 def linked_items(items) -> dict[int, list]:
     """task id -> its linked items that count as its text (not ignored, not asks)."""
     by_task: dict[int, list] = defaultdict(list)
@@ -235,10 +244,12 @@ class _Tasks:
             for k in _keys(self.ids[tid]):
                 self.named[pid][k].add(tid)
         self.issue_task, self.branch_tasks = {}, defaultdict(set)
+        self.issues: dict[int, set] = defaultdict(set)  # the issues each task belongs to
         for i in items:
             tid = i.get("task_id")
             if tid not in self.by_id or i.get("filing") == "ignored":
                 continue
+            self.issues[tid] |= _issues(i)
             if kinds.is_(i, "request"):
                 self.issue_task[f"{i['source']} {i['external_id']}"] = tid
                 if not i.get("record_kind"):  # a pull request names today's issues by their number
@@ -268,8 +279,11 @@ class _Tasks:
         return out
 
 
-def match_items(items, tasks, *, idfs=None) -> dict[int, list[Match]]:
-    """item id -> matches, best first (at most TOP)."""
+def match_items(items, tasks, *, idfs=None, epics_named=None, epic_of=None) -> dict[int, list[Match]]:
+    """item id -> matches, best first (at most TOP). `epics_named`: item id -> the epics its text names (epic id, or the key of
+    one the board does not have). `epic_of`: task id -> its epic, where that is newer than the task's row. Words alone are never
+    sure of a task of another issue, or of another epic than the item names (GitHub issue #112)."""
+    epics_named, epic_of = epics_named or {}, epic_of or {}
     ts = _Tasks(tasks, items)
     idfs = idfs if idfs is not None else corpus(tasks, items)
     out: dict[int, list[Match]] = {}
@@ -280,6 +294,7 @@ def match_items(items, tasks, *, idfs=None) -> dict[int, list[Match]]:
         idf = idfs.get(pid) or Idf([])
         q, qids = words(it["title"]), idents(it["title"])
         exact = ts.exact(it, pid, qids)
+        mine, named = _issues(it), epics_named.get(it["id"])
         cands = set(exact)
         for w in q:
             cands |= ts.word_index[pid].get(w, set())
@@ -295,19 +310,28 @@ def match_items(items, tasks, *, idfs=None) -> dict[int, list[Match]]:
             clash = conflict(qids, ts.ids[tid])
             if clash is not None:
                 reasons.append(f"different {clash}")
-            scored.append((EXACT_SCORE if tid in exact else s, tid, len(shared), clash, reasons))
+            other = False  # it says itself that it belongs elsewhere
+            if tid not in exact:
+                if mine and ts.issues[tid] and not mine & ts.issues[tid]:
+                    other = True
+                    reasons.append("the task belongs to another issue")
+                epic = epic_of.get(tid, t["epic_id"])
+                if named and epic is not None and epic not in named:
+                    other = True
+                    reasons.append("it names another epic")
+            scored.append((EXACT_SCORE if tid in exact else s, tid, len(shared), clash, other, reasons))
         if not scored:
             continue
         scored.sort(key=lambda x: (-x[0], x[1]))
         matches = []
-        for rank, (score, tid, nshared, clash, reasons) in enumerate(scored):
+        for rank, (score, tid, nshared, clash, other, reasons) in enumerate(scored):
             sure = False
             if len(exact) > 1 and tid in exact:
                 score = SEVERAL_EXACT_SCORE
             elif rank == 0 and clash is None:
                 if exact:
                     sure = True  # the one exact link
-                else:
+                elif not other:
                     second = scored[1][0] if len(scored) > 1 else 0.0
                     sure = score >= ITEM_SURE and score - second >= ITEM_MARGIN and nshared >= ITEM_SHARED
             if sure or score >= SUGGEST:

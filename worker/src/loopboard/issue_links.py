@@ -11,8 +11,8 @@ from .model import OPEN_CATEGORIES
 
 [SOURCE] = [n for n, s in kinds.TODAY.items() if s.kind == "request"]  # whose records an item claims by id
 CLAIM_PREFIX = f"{SOURCE}:"
-# How long a new Orca item stays unfiled for an issue that is not on the board yet: only the issue knows the task's
-# project and epic, and the issues sync brings it later than the Orca sync brings the item.
+# How long after its arrival a new Orca item is left for its issue: only the issue knows the task's project and epic, the
+# issues sync brings it later than the Orca sync brings the item, and the item's next sync puts the two together.
 ISSUE_WAIT_SECONDS = 45 * 60
 
 # Each issue is one lookup on the partial index. Every linking item gives a row, with or without a live task, so an
@@ -34,11 +34,10 @@ def claimed_issue(it, source: str) -> str | None:
 
 def waiting_items(items, *, now) -> set[int]:
     """The ids of the stored items that no rule but ingest may file, because their partner will name their task: an Orca
-    item that waits for its issue, and an unfiled issue that one open Orca item links (GitHub issue #99): the next sync of
-    that item files it. `items` holds every item that is not ignored."""
+    item that links an issue, on the board or not yet (GitHub issue #112), until the wait is over, and an unfiled issue that
+    one open Orca item links (#99). The next sync of that item files both. `items` holds every item that is not ignored."""
     seen = {i["external_id"]: i for i in items if i["source"] == SOURCE}
-    out = {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and i["issue_ref"] not in seen
-           and now - i["created_at"] < ISSUE_WAIT_SECONDS}
+    out = {i["id"] for i in items if i["issue_ref"] and i["filing"] == "unfiled" and now - i["created_at"] < ISSUE_WAIT_SECONDS}
     by_issue: dict[str, list] = {}
     for i in items:
         if i["issue_ref"] in seen:

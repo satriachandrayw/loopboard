@@ -33,9 +33,10 @@ suggestions, reasons and Undo, and the matcher leaves its suggestions alone.
 
 An item is only compared with tasks of its own project, and a task only with epics of its own
 project. Items without a project, asks (`hermes-asks`), ignored and canceled items are never
-matched. Nor is an Orca item that still waits for the GitHub issue it links ([api.md](api.md#post-apiingest),
-`claims`), or an unfiled issue that one open Orca item links: the two belong on one task, and the item's next sync files the
-issue there (GitHub issue #99). Ask tasks (with a `question`) and canceled tasks are never targets.
+matched. Nor is an unfiled Orca item that links a GitHub issue ([api.md](api.md#post-apiingest), `claims`), in the first 45
+minutes after it arrived, whether or not that issue is on the board yet (GitHub issue #112), or an unfiled issue that one open Orca
+item links (#99): the two belong on one task, and the item's next sync files them there. An item that is still unfiled after the 45
+minutes is matched like any other. Ask tasks (with a `question`) and canceled tasks are never targets.
 
 ### Item → task
 
@@ -70,7 +71,15 @@ is never filed automatically (it can still be suggested).
 
 - exact signals point at exactly one task, with no conflict; or
 - the best text score is ≥ 0.60, at least 0.30 above the second best, at least 3 words are shared,
-  and there is no conflict.
+  there is no conflict, and the item does not say itself that it belongs elsewhere (below).
+
+**Belongs elsewhere** (GitHub issue #112). Words alone never file an item in these two cases; it is then a suggestion that says why.
+An exact signal still files.
+
+- **The task belongs to another issue.** The issues of a record are the issue it is, the one it links and those it closes; the issues
+  of a task are those of its records. Both have one, and none is the same. A record of no issue is matched as before.
+- **The item names another epic than the task has**, by an `Epic:` line in its text or the key its source sent. The epic the task gets
+  in the same run counts. A task with no epic, and the line `Epic: none`, stop nothing.
 
 **Suggested** otherwise: the best three tasks with an exact signal or a text score ≥ 0.30.
 
@@ -137,7 +146,7 @@ In the Worker's 15-minute cron, after the stall pass, under the `AUTO_FILING` va
 | `suggest` | suggestions only; sure matches are shown as suggestions marked *sure* (the shadow week) |
 | `auto` | sure matches are filed, the rest suggested |
 
-One run: seven selects (tasks, items, closing links, epics, records, the texts of tasks with no epic, old epic keys), then write batches and one epic recompute.
+One run: seven selects (tasks, items, closing links, epics, records, the texts of tasks with no epic and of unfiled items that may name one, old epic keys), then write batches and one epic recompute.
 At most 100 auto-filings per run. Suggestions are stored for open items and open epic-less tasks
 only (what Unfiled shows); auto-filing also covers done items, so the history lands on its task.
 
