@@ -1805,6 +1805,10 @@
          "via": "gateway"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "names no task, not read yet"
+       },
        "link_how": "project",
        "options": [
         "Yes",
@@ -2082,6 +2086,10 @@
         "via": "gateway"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "names no task, not read yet"
+      },
       "link_how": "project",
       "options": [
        "Yes",
@@ -2342,6 +2350,10 @@
          "via": "gateway"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "names no task, not read yet"
+       },
        "link_how": "project",
        "options": [
         "Yes",
@@ -2459,6 +2471,10 @@
          "via": "ingest"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "names no task, not read yet"
+       },
        "link_how": "project",
        "options": [
         "Yes",
@@ -2696,6 +2712,10 @@
         "via": "ingest"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "names no task, not read yet"
+      },
       "link_how": "project",
       "options": [
        "Yes",
@@ -2906,6 +2926,10 @@
          "via": "ingest"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "names no task, not read yet"
+       },
        "link_how": "project",
        "options": [
         "Yes",
@@ -6590,13 +6614,21 @@
          "at": 1800000000,
          "kind": "decision.created",
          "payload": {
+          "from": {
+           "project": "DEMO"
+          },
           "link_how": "task",
           "status": "open",
-          "target": "thread"
+          "target": "thread",
+          "why": "its source says so"
          },
          "via": "gateway"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "asked on its own record"
+       },
        "link_how": "task",
        "options": [
         "Friday",
@@ -6725,70 +6757,7 @@
         }
        ],
        "review": [],
-       "todo": [
-        {
-         "acceptance_criteria": [],
-         "change_class": null,
-         "change_type": null,
-         "change_type_confidence": null,
-         "change_type_source": null,
-         "description": "Created from https://paperclip.example.test/issues/OPS-12#q",
-         "done_when": "The linked work is live.",
-         "end_check": null,
-         "epic_key": null,
-         "evidence_missing": [],
-         "flags": [
-          "blocked_needs_input"
-         ],
-         "format_missing": [],
-         "format_notes": [],
-         "goal": null,
-         "id": 2,
-         "in_backlog": false,
-         "key": "DEMO-2",
-         "labels": [],
-         "last_activity_at": 1799996400,
-         "last_change": {
-          "at": 1799996400,
-          "text": "question asked"
-         },
-         "likely_duplicate_of": null,
-         "links_summary": {
-          "paperclip question": {
-           "acts": true,
-           "count": 1,
-           "gateway": true,
-           "kind": "question",
-           "source": "paperclip",
-           "state": "todo"
-          }
-         },
-         "needs_input": [
-          {
-           "kind": "question",
-           "ref": null,
-           "source": null,
-           "task_key": "DEMO-2",
-           "text": "Which day do we send it?",
-           "url": null
-          }
-         ],
-         "owner": "paperclip",
-         "parked": false,
-         "priority": "medium",
-         "project_key": "DEMO",
-         "reason": "Todo: linked items haven't started",
-         "refs": [],
-         "reporter": "gateway",
-         "stalled": false,
-         "status": "todo",
-         "summary": "Which day do we send it?",
-         "type": "task",
-         "waiting_on": "human:sam",
-         "waiting_since": 1799996400,
-         "waits_on_you": true
-        }
-       ]
+       "todo": []
       }
      }
     ],
@@ -6901,13 +6870,21 @@
         "at": 1800000000,
         "kind": "decision.created",
         "payload": {
+         "from": {
+          "project": "DEMO"
+         },
          "link_how": "task",
          "status": "open",
-         "target": "thread"
+         "target": "thread",
+         "why": "its source says so"
         },
         "via": "gateway"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -6983,13 +6960,21 @@
         "at": 1800000000,
         "kind": "decision.created",
         "payload": {
+         "from": {
+          "project": "DEMO"
+         },
          "link_how": "task",
          "status": "open",
-         "target": "thread"
+         "target": "thread",
+         "why": "its source says so"
         },
         "via": "gateway"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -7052,13 +7037,21 @@
         "at": 1800000000,
         "kind": "decision.created",
         "payload": {
+         "from": {
+          "project": "DEMO"
+         },
          "link_how": "task",
          "status": "open",
-         "target": "thread"
+         "target": "thread",
+         "why": "its source says so"
         },
         "via": "gateway"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -7315,13 +7308,21 @@
          "at": 1800000000,
          "kind": "decision.created",
          "payload": {
+          "from": {
+           "project": "DEMO"
+          },
           "link_how": "task",
           "status": "open",
-          "target": "thread"
+          "target": "thread",
+          "why": "its source says so"
          },
          "via": "gateway"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "asked on its own record"
+       },
        "link_how": "task",
        "options": [
         "Friday",
@@ -7501,13 +7502,21 @@
         "at": 1800000000,
         "kind": "decision.created",
         "payload": {
+         "from": {
+          "project": "DEMO"
+         },
          "link_how": "task",
          "status": "open",
-         "target": "thread"
+         "target": "thread",
+         "why": "its source says so"
         },
         "via": "gateway"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -7757,13 +7766,21 @@
          "at": 1800000000,
          "kind": "decision.created",
          "payload": {
+          "from": {
+           "project": "DEMO"
+          },
           "link_how": "task",
           "status": "open",
-          "target": "thread"
+          "target": "thread",
+          "why": "its source says so"
          },
          "via": "gateway"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "asked on its own record"
+       },
        "link_how": "task",
        "options": [
         "Friday",
@@ -7804,6 +7821,7 @@
     "waiting_on": "human:sam",
     "waiting_since": 1799996400,
     "waits_on_you": true,
+    "work_key": "DEMO-1",
     "work_kind": null
    },
    "/api/tasks/DEMO-2/messages": {
@@ -7898,6 +7916,10 @@
          "via": "ingest"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "asked on its own record"
+       },
        "link_how": "task",
        "options": [
         "Friday",
@@ -8147,6 +8169,10 @@
         "via": "ingest"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -8227,6 +8253,10 @@
         "via": "ingest"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -8294,6 +8324,10 @@
         "via": "ingest"
        }
       ],
+      "link": {
+       "undo": false,
+       "why": "asked on its own record"
+      },
       "link_how": "task",
       "options": [
        "Friday",
@@ -8550,6 +8584,10 @@
          "via": "ingest"
         }
        ],
+       "link": {
+        "undo": false,
+        "why": "asked on its own record"
+       },
        "link_how": "task",
        "options": [
         "Friday",

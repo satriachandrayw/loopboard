@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { Question } from './AnswerBox'
 import QuestionLink from './QuestionLink'
 import { json, stubApi } from '../test/api'
 import type { Decision } from '../types'
@@ -48,4 +49,11 @@ it('test_a_failed_undo_keeps_the_link_and_says_so', async () => {
 it('test_an_older_server_shows_nothing', () => {
   const { container } = render(<QuestionLink decision={d({ link: undefined })} />)
   expect(container.innerHTML).toBe('')
+})
+
+it('test_a_question_without_a_code_lists_its_choices', () => {
+  render(<Question ask={{ ask_kind: 'decide', question: 'Push it?', answer_how: 'Answer it in Orca, item helper#1.', reply_code: null, auto: true,
+    missing_question: false, choices: ['Yes', 'Hold'] }} how={false} />)
+  expect(screen.getByRole('list', { name: 'Choices' }).textContent).toBe('YesHold')
+  expect(screen.getByText('Answer it in Orca, item helper#1.')).toBeTruthy()
 })

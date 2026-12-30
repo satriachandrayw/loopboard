@@ -286,6 +286,12 @@ def chat_flag(section: dict) -> bool:
     return switch(section, "orca", "send_chat")
 
 
+def uncoded_flag(section: dict) -> bool:
+    """`[orca] send_uncoded`: also send an item's questions without a code as `uncoded_asks` (loopboard#108). Off by default; it
+    needs `send_answers`; switch it on only once the Worker that accepts them is live (it refuses unknown item fields)."""
+    return switch(section, "orca", "send_uncoded")
+
+
 def switch(section: dict, name: str, key: str) -> bool:
     v = section.get(key, False)
     if not isinstance(v, bool):
@@ -542,10 +548,13 @@ def _orca_config(cfg: dict, config_path, args) -> dict:
     answers = answers_flag(ocfg)
     if answers and not own:
         raise ConfigError("[orca] send_answers needs send_own_comments = true")
+    uncoded = uncoded_flag(ocfg)
+    if uncoded and not answers:
+        raise ConfigError("[orca] send_uncoded needs send_answers = true")
     return {"bot": bot, "prefix": prefix, "cli": binary, "closed_days": closed, "repos": repos,
             "aliases": aliases, "cache": path(cache) if cache else None, "route": routing.router(rules),
             "progress": progress, "beat": beat_flag(ocfg, "orca"),
-            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg)}
+            "wait": wait_flag(ocfg, "orca"), "own": own, "answers": answers, "chat": chat_flag(ocfg), "uncoded": uncoded}
 
 
 def _moment(text: str | None, name: str) -> int | None:
@@ -618,7 +627,7 @@ def _sync_orca(rep, args, env, post, run_cli, now) -> int:
                              repos=o["repos"], aliases=o["aliases"], cache=o["cache"],
                              closed_days=o["closed_days"], now=int(time.time()) if now is None else now,
                              route=o["route"], progress=o["progress"], beat=o["beat"], wait=o["wait"],
-                             own=o["own"], answers=o["answers"], chat=o["chat"], board=url, skips=rep.skips,
+                             own=o["own"], answers=o["answers"], chat=o["chat"], uncoded=o["uncoded"], board=url, skips=rep.skips,
                              lines_since=lines_since, ask_board=client and (lambda: client.ask("orca")))
     except IngestRejected as e:
         _fail(rep, "orca", f"ingest rejected (HTTP {e.status})")

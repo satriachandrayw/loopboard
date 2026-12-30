@@ -32,11 +32,11 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import ask_tasks, closed_waits, empty_tasks, issue_links, kinds, new_ids, task_fill
+from . import ask_tasks, closed_waits, empty_tasks, issue_links, kinds, new_ids, task_fill, twins
 from . import cards as question_cards
 from . import decisions as dec
 from .derive import NO_RELEASE, effective_category, live_links
-from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemIn, ValidationError, parse_ts
+from .model import AUTO_DONE_WHEN, MERGE_DEPTH, OPEN_CATEGORIES, ItemAnswerIn, ItemIn, ValidationError, parse_ts
 from .recompute import _qs, chunks, recompute_epics
 from .redirects import rows_by_old_key
 from .task_fill import ALONE, AT_DEFAULTS
@@ -50,7 +50,7 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
                   "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle",
-                  "wait_known", "wait_until", "wait_event", "issue_ref")
+                  "wait_known", "wait_until", "wait_event", "issue_ref", "ask_options")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
@@ -58,7 +58,7 @@ TEXT_KEYS = ("body", "done_means")
 BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 # The scheduled wait (GitHub issue #7): live state on the item, never an event, like the beat.
 WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
-QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref", "record_kind", "catch_all")  # the issue an Orca item claims (#49): never an event either
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref", "record_kind", "catch_all", "ask_options")  # the issue an Orca item claims (#49): never an event either
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 
@@ -344,6 +344,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                        wait_event=it.wait.event)
         elif stored is not None and stored.get("wait_known") and (sent is None or "wait" not in sent.keep):
             new.update(wait_known=None, wait_until=None, wait_event=None)
+        # The choices of the question without a code that an Orca item waits on (loopboard#108): live state too.
+        choices = next((a.options for a in it.uncoded_asks or () if a.open and a.options), None) if kinds.source(source).one_request else None
+        if sent is None and (choices or (stored is not None and stored.get("ask_options"))):
+            new["ask_options"] = json.dumps(choices, ensure_ascii=False) if choices else None
         # The one issue an Orca item claims (#49) is live state too: a payload without it clears a stored one.
         if sent is None and kinds.source(source).one_request and ((issue := issue_links.claimed_issue(it, source)) or (stored and stored["issue_ref"])):
             new["issue_ref"] = issue
@@ -847,7 +851,8 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     - for an Orca worker item, each decision that worker asked (`asked_in` orca_worker with its dispatch id);
     - for an Orca item with a chat of its own (`own_chat`), each decision asked in that chat, while it is open or
       when it was asked within the last day (LOOPBOARD-181).
-    The first link wins. Then the owner's answers given on an Orca item (`decision_answers`) answer their open
+    - for a question asked on an Orca item without its code (`uncoded_asks`), its one coded twin (twins.join).
+    The first link wins. Then the owner's answers given on an Orca item (`decision_answers`, and those to a twin) answer their open
     decisions (`_answer_on_items`). One select, only when some item names codes, answers, is an Orca worker or has a
     chat of its own."""
     named_now = {it.external_id: it for it in items if it.decision_codes}
@@ -855,12 +860,13 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
     workers = {it.external_id: d for it in items if kinds.source(source).one_request and (d := _dispatch_of(it.external_id))}
     chats = {it.external_id: it.own_chat for it in items
              if kinds.source(source).one_request and it.own_chat and it.external_id not in workers}
-    answering = [it for it in items if kinds.source(source).one_request and it.decision_answers]
-    if not (named_now or asked or workers or chats or answering):
+    answering = [(it, a) for it in items if kinds.source(source).one_request for a in it.decision_answers or ()]
+    uncoded = [(it, a) for it in items if kinds.source(source).one_request for a in it.uncoded_asks or () if a.options]
+    if not (named_now or asked or workers or chats or answering or uncoded):
         return
     codes = {c.strip() for it in named_now.values() for c in it.decision_codes} | {
         a.code.strip() for it in asked.values() for a in it.asked_codes} | {
-        a.code for it in answering for a in it.decision_answers}
+        a.code for _, a in answering}
     rows = await repo.query(DECISIONS_NAMED_SQL, (_json_list(codes), _json_list(set(workers.values())),
                                                   _json_list(set(chats.values())), now - CHAT_LINK_RECENT_SECONDS))
     named = {r["reply_code"]: r for r in rows}
@@ -873,6 +879,16 @@ async def _link_named_decisions(repo, items, *, source, state, made, projects, s
             by_chat.setdefault(r["asked_ref"], []).append(r["reply_code"])
     wanted = [(ext, c.strip(), f"named by {source}:{ext}") for ext, it in named_now.items()
               for c in dict.fromkeys(it.decision_codes)]
+    if uncoded:
+        times = [a.at for _, a in uncoded]
+        there = await repo.query(twins.SQL.format(mirror_epic=ask_tasks.MIRROR_EPIC, chat=kinds.CHAT),
+                                 (min(times) - twins.WINDOW, max(times) + twins.WINDOW, _json_list({a.chat for _, a in uncoded})))
+        for n, code in twins.join([a for _, a in uncoded], there).items():
+            it, a = uncoded[n]
+            named.setdefault(code, next(d for d in there if d["reply_code"] == code))
+            wanted.append((it.external_id, code, f"asked on {source}:{it.external_id} without its code: same chat, time and choices"))
+            if a.answer:
+                answering.append((it, ItemAnswerIn(code=code, **a.answer.model_dump())))
     for ext, it in asked.items():
         for a in it.asked_codes:
             d = named.get(a.code.strip())
@@ -944,17 +960,16 @@ def _answer_on_items(items, named, *, source, stmts, out, touched, actor, via, n
     and the `decision.answered` event says where: `via` the item's source, with the item and the answer's ref. Nothing is queued
     for the asker: he answered the asker's own question in place. The ask's mirror task closes as on any answer."""
     done: set[str] = set()
-    for it in items:
-        for a in sorted(it.decision_answers, key=lambda a: a.at):
-            d = named.get(a.code)
-            if d is None or a.code in done or d["status"] != "open" or d["source"] != kinds.ANSWERS:
-                continue
-            done.add(a.code)
-            stmts += answer_stmts(a.code, text=a.text, by=a.by, at=a.at, ref=a.ref, item=f"{source}:{it.external_id}", source=source,
-                                  actor=actor, via=via, now=now)
-            named[a.code] = {**d, "status": "answered"}
-            out["decisions_answered_on_item"] += 1
-            touched.update(e for e in (d["mirror_epic_id"],) if e)
+    for it, a in sorted(items, key=lambda x: x[1].at):
+        d = named.get(a.code)
+        if d is None or a.code in done or d["status"] != "open" or d["source"] != kinds.ANSWERS:
+            continue
+        done.add(a.code)
+        stmts += answer_stmts(a.code, text=a.text, by=a.by, at=a.at, ref=a.ref, item=f"{source}:{it.external_id}", source=source,
+                              actor=actor, via=via, now=now)
+        named[a.code] = {**d, "status": "answered"}
+        out["decisions_answered_on_item"] += 1
+        touched.update(e for e in (d["mirror_epic_id"],) if e)
 
 
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "

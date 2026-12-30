@@ -106,6 +106,28 @@ class ItemAnswerIn(BaseModel):
     ref: str = Field(min_length=1, max_length=80)
 
 
+class UncodedAnswerIn(BaseModel):
+    """What the owner answered to a question without a code, where it was asked."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=ITEM_ANSWER_MAX)
+    at: StrictInt = Field(ge=0)
+    by: str = Field(max_length=80, pattern=r"^human:[^\s][^\x00-\x1f]*$")
+    ref: str = Field(min_length=1, max_length=80)
+
+
+class UncodedAskIn(BaseModel):
+    """A question an Orca item's bot asked there without its code (loopboard#108): twins.join finds the coded one."""
+    model_config = ConfigDict(extra="forbid")
+
+    ref: str = Field(min_length=1, max_length=80)
+    chat: str = Field(min_length=1, max_length=100)
+    at: StrictInt = Field(ge=0)
+    options: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(max_length=10)
+    open: bool = False  # the item waits on this one now: its task shows the choices
+    answer: UncodedAnswerIn | None = None
+
+
 class DecisionIn(BaseModel):
     """A decision record on an ask item (docs/api.md). Strict on vocabulary (status, answered_via,
     answered_at as an int), lenient on content: decisions.clean cuts or drops the free values."""
@@ -310,6 +332,8 @@ class ItemIn(BaseModel):
     # The owner's answers given on this item to its coded questions (Orca, oldest first; loopboard#58): each answers
     # its open decision on the board. Only the orca source sends them.
     decision_answers: list[ItemAnswerIn] | None = Field(default=None, max_length=20)
+    # Questions asked on this item without a code (Orca; loopboard#108). Only the orca source sends them.
+    uncoded_asks: list[UncodedAskIn] | None = Field(default=None, max_length=10)
     # The source's own ids for this work (a Paperclip identifier), written to the refs of the task
     # made for this item, once; title refs then file PRs that name them (docs/api.md).
     task_refs: list[Annotated[str, Field(pattern=TASK_KEY)]] | None = Field(default=None, max_length=10)

@@ -49,6 +49,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | `asked_codes` | `record.links`: `asks` with `in`. **Fits badly** (1) |
 | `own_chat` | `record.addresses`: the chat's address. **Fits badly** (2) |
 | `decision_answers` | `record.answers`, field by field below |
+| `uncoded_asks` | none yet. A connector for the gateway has to name the code itself |
 | `task_refs` | `record.refs` |
 | `branch` | `record.change.branch` |
 | `closes` | `record.links`: `closes`. Changed: the address of the request instead of its number |

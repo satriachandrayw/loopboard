@@ -16,6 +16,8 @@ def as_before(v):
         out = {k: x for k, x in out.items() if k not in {*SAYS, "source", "queue"}}
     if set(out) == {"source", "ref", "url", "page"}:  # `answer_at`
         del out["page"]
+    if "reply_code" in out and "link_how" in out:  # a decision view: why it is linked came later (loopboard#108)
+        out.pop("link", None)
     if out.get("tracked_only") and "source_url" in out:
         out.pop("source", None)
     return out

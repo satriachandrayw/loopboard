@@ -81,6 +81,8 @@ export interface Ask {
   decision?: Decision | null
   // Where it is answered. On the task page only for a Paperclip issue assigned to you.
   url?: string | null
+  // The choices of an Orca item's question that has no code: answered there (loopboard#108).
+  choices?: string[]
   // A stored question that waits for these open tasks (loopboard#105): it is `later` until they are done.
   waits_for?: WaitsFor[]
   // A standard Confirm done only: what should be true, the agent's last words and the linked documents.
@@ -720,6 +722,8 @@ export interface SourceStop {
 }
 
 export interface TaskDetailResponse extends TaskView {
+  // An open question's own task: the open task it is about, which its page opens instead (loopboard#108).
+  work_key?: string
   no_epic?: boolean  // someone said it fits no epic; absent otherwise
   // Only on such a task.
   stopped_following_source?: SourceStop

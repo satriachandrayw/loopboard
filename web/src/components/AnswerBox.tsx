@@ -33,8 +33,10 @@ export function Question({ ask, children, how = true }: { ask: Ask; children?: R
     <>
       {ask.missing_question && <span className="flag nq">No question recorded</span>}
       {ask.question && <p className="q">{ask.question}</p>}
+      {!!ask.choices?.length && <ul className="ask-choices" aria-label="Choices">{ask.choices.map((c, i) => <li key={i}>{c}</li>)}</ul>}
       {children}
-      {how && !controlsOn && (ask.answer_how || ask.reply_code) && (
+      {/* Choices without a form say where to answer, also on the phone (loopboard#108). */}
+      {(how || !!ask.choices?.length) && !controlsOn && (ask.answer_how || ask.reply_code) && (
         <div className="how">
           {ask.answer_how && <span>{ask.answer_how}</span>}
           {ask.reply_code && codeName(ask.reply_code) === ask.reply_code && <CopyCode code={ask.reply_code} />}

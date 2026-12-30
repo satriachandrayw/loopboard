@@ -88,8 +88,6 @@ const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
     ['DEMO-2', ['Send to Pinot', 'Goes to Orca. Shows Delivered, then Acted.'], cant('Orca', ASK)],
   ],
   paperclip: [
-    // A question is a record of its own, so it has a task of its own, as a question with a D-code has.
-    ['needs you', [], ['DEMO-2', '· for']],
     // The same question stood a second time under All details.
     ['DEMO-1', ['Send to Builder', 'Sending starts the agent Builder on OPS-12 in Paperclip. Your note is posted there as a comment.',
       'needs you', 'DEMO-1', 'Which day do we send it?', 'Answer in Paperclip'], [...cant('Paperclip'), 'Open in Paperclip ↗']],

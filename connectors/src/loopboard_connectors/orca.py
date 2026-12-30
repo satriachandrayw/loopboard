@@ -466,7 +466,15 @@ def _load_marks(path, progress: dict) -> tuple[int, set | None, list]:
 
 
 # An owner's answer names each question it answers: `<prompt> (D-12) → <his answer>`, one line per question.
-_ANSWER_LINE = re.compile(r"^(?P<q>.*?[(\[](?P<code>D-[0-9]{1,6})[)\]][^→]*?)\s*→\s*(?P<a>.*)$")
+_ANSWER_LINE = re.compile(r"^(?P<q>.*?[(\[]D-[0-9]{1,6}[)\]][^→]*?)\s*→\s*(?P<a>.*)$")
+_BRACKETED = re.compile(r"[(\[](D-[0-9]{1,6})[)\]]")
+
+
+def own_code(prompt: str) -> str | None:
+    """A question's own code: the last one in brackets. One before it is an older question it cites (loopboard#108)."""
+    return found[-1] if (found := _BRACKETED.findall(prompt)) else None
+
+
 QUESTIONS_KEPT = 20  # the newest questions whose codes the cache keeps, for an answer read on a later sync
 
 
@@ -481,7 +489,7 @@ def _answer_groups(text, codes) -> tuple[list[list], str | None]:
             continue
         m = _ANSWER_LINE.match(ln)
         if m:
-            answers.append([m["a"].strip(), m["code"]])
+            answers.append([m["a"].strip(), own_code(m["q"])])
         elif answers:
             answers[-1][0] += "\n" + ln  # more of his words for the same answer
         else:
@@ -545,6 +553,63 @@ def answer_parts(text, codes) -> list[tuple[str, str | None]]:
     return out
 
 
+def _prompts(data: dict) -> list[tuple[str, list[str]]]:
+    """The questions of a bot's ask as Orca stores them: `(prompt, its choices)`."""
+    ask = data.get("ask") if isinstance(data.get("ask"), dict) else {}
+    out = []
+    for q in ask.get("questions") or ():
+        if isinstance(q, dict) and isinstance(q.get("prompt"), str):
+            labels = [o.get("label") for o in q.get("options") or () if isinstance(o, dict)]
+            out.append((q["prompt"], [x.strip()[:300] for x in labels if isinstance(x, str) and x.strip()]))
+    return out
+
+
+UNCODED_KEPT = 10  # the Worker's `uncoded_asks` limit
+UNCODED_SECONDS = 2 * 86400  # sent for this long after the question or its answer, then only while the item waits on it
+
+
+def uncoded_asks(state: dict, events: list[dict], *, human: str) -> list[dict]:
+    """The questions the bot asked without naming a code anywhere, newest last, each with his answer once he gave it: the kept
+    ones and this read's (loopboard#108)."""
+    out = {a["ref"]: dict(a) for a in state.get("uncoded") or ()}
+    for e in events:
+        actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("kind") != "commented" or not e.get("id") or not e.get("at"):
+            continue
+        text = data.get("text") if isinstance(data.get("text"), str) else ""
+        if actor.get("kind") == "bot" and data.get("ask"):
+            chat, asked = actor.get("chatId"), _prompts(data)
+            if not isinstance(chat, str) or not 0 < len(chat) <= CHAT_MAX or DCODE.search(" ".join([text, *(p for p, _ in asked)])):
+                continue
+            for n, (prompt, options) in enumerate(asked):
+                ref = str(e["id"]) if len(asked) == 1 else f"{e['id']}:{n}"
+                out[ref] = {"ref": ref, "chat": chat, "at": int(e["at"]) // 1000, "options": options[:10], "prompt": prompt}
+        elif actor.get("kind") == "owner" and data.get("answers"):
+            mine = [a for a in out.values() if a["ref"].partition(":")[0] == str(data["answers"])]
+            for a in mine:
+                # Several at once: one line each, `<prompt> → <his answer>`.
+                said = text if len(mine) == 1 else next(
+                    (ln.partition(" → ")[2] for ln in text.splitlines() if ln.startswith(a["prompt"] + " → ")), "")
+                if len(mine) == 1 and said.startswith(a["prompt"] + " → "):
+                    said = said[len(a["prompt"]) + 3:]
+                if said.strip() and "answer" not in a:
+                    a["answer"] = {"text": cut(said.strip(), ANSWER_TEXT_MAX), "at": int(e["at"]) // 1000, "by": f"human:{human}",
+                                   "ref": f"answer:{e['id']}" + (f":{a['ref'].partition(':')[2]}" if len(mine) > 1 else "")}
+    return sorted(out.values(), key=lambda a: (a["at"], a["ref"]))[-UNCODED_KEPT:]
+
+
+def uncoded_payload(kept: list[dict], *, waiting: bool, now: int) -> list[dict] | None:
+    """`waiting`: the item waits on him, so its newest unanswered ask is the open one."""
+    last = max((a["at"] for a in kept), default=None)
+    out = []
+    for a in kept:
+        is_open = waiting and "answer" not in a and a["at"] == last
+        if is_open or max(a["at"], (a.get("answer") or a)["at"]) >= now - UNCODED_SECONDS:
+            out.append({**{k: v for k, v in a.items() if k != "prompt"}, **({"open": True} if is_open else {})})
+    return out or None
+
+
 def _questions(state: dict, events: list[dict]) -> dict:
     """The codes of the newest bot questions (`{event id: [codes]}`), the kept ones and this read's."""
     out = dict(state.get("questions") or {})
@@ -552,7 +617,8 @@ def _questions(state: dict, events: list[dict]) -> dict:
         actor = e.get("actor") if isinstance(e.get("actor"), dict) else {}
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         if e.get("kind") == "commented" and actor.get("kind") == "bot" and data.get("ask") and e.get("id"):
-            out[str(e["id"])] = list(dict.fromkeys(DCODE.findall(data.get("text") or "")))
+            own = [own_code(p) for p, _ in _prompts(data)]
+            out[str(e["id"])] = list(dict.fromkeys(own if own and all(own) else DCODE.findall(data.get("text") or "")))
     newest = sorted(out, key=lambda k: int(k[1:]) if k[1:].isdigit() else 0)[-QUESTIONS_KEPT:]
     return {k: out[k] for k in newest}
 
@@ -585,7 +651,7 @@ def _seq(ln: dict) -> int:
 
 
 def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, own: bool = False,
-               human: str = "owner", answers: bool = False, since: int = 0) -> tuple[dict, list[dict]]:
+               human: str = "owner", answers: bool = False, uncoded: bool = False, since: int = 0) -> tuple[dict, list[dict]]:
     """The item's progress state after reading the events that came after `state`'s last event, and every line in them,
     oldest first: the bot's own comments, each cut to one plain line, merged in the state with the lines kept so far
     (newest 5). With `own`, also the owner's comments and answers (`own_lines`, newest 5 of their own) and the codes of
@@ -638,6 +704,8 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, ow
         out.update(own=newest_lines([*reversed(mine), *(state.get("own") or [])]), questions=qs)
         if answers:  # his answers to coded questions, whole, for the Worker to answer their decisions (#58)
             out["answers"] = kept_answers(own_answers(events, human=human, questions=qs), state.get("answers"))
+        if uncoded:
+            out["uncoded"] = uncoded_asks(state, events, human=human)
     return out, sorted((ln for ln in new if ln), key=lambda ln: (ln["at"], _seq(ln)))
 
 
@@ -713,7 +781,7 @@ def collect(run_cli, *, cache=None, **options) -> list[Item]:
 def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str, human: str, repos: dict,
          aliases: dict, cache=None, closed_days: int = 30, now: int, git_remote=git_origin,
          route: routing.Route = routing.identity, progress: bool = False, beat: bool = False,
-         wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False,
+         wait: bool = False, own: bool = False, answers: bool = False, chat: bool = False, uncoded: bool = False,
          board: str | None = None, skips: Skips | None = None, lines_since: int | None = None,
          ask_board: Callable[[], set | None] | None = None) -> Read:
     """Workers first, then Orca items (a claim is filed once both are stored).
@@ -923,7 +991,7 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
             if lines_since is not None:
                 st = None
             if st is not None and ("asked" not in st or (own and "own" not in st)
-                                   or (own and answers and "answers" not in st)):
+                                   or (own and answers and "answers" not in st) or (uncoded and "uncoded" not in st)):
                 # Read before asked codes (or the owner's lines) were kept: read the whole history again once
                 # (lines dedupe).
                 st = {k: v for k, v in st.items() if k != "last_event"}
@@ -934,7 +1002,7 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
             if st is not None and st.get("last_activity") != r.get("lastActivityAt") or st is None and (r.get("lastActivityAt") or 0) > start:
                 try:
                     st, fresh = item_lines(run_cli, cli=cli, raw=r, bot=bot, state=st, own=own, human=human,
-                                           answers=own and answers, since=start)
+                                           answers=own and answers, uncoded=own and uncoded, since=start)
                     kept[num] = st
                 except (SourceError, *MALFORMED) as e:  # its comments wait for the next run; the item still goes
                     read_failed(f"{prefix}#{num} (its comments)", e)
@@ -944,6 +1012,8 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
             more[it.external_id] = earlier_lines(fresh, it.progress, PROGRESS_MAX * (2 if own else 1))
             if own and answers and st.get("answers"):
                 it.decision_answers = [dict(a) for a in st["answers"]]
+            if uncoded and own:
+                it.uncoded_asks = uncoded_payload(st.get("uncoded") or [], waiting=r.get("status") == "needs_you", now=now)
             asked[it.external_id] = st.get("asked") or []
         # Only now: an item that could not be read to the end leaves nothing half done.
         workers.extend(mine_ws)

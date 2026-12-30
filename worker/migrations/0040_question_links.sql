@@ -44,5 +44,9 @@ insert into filing_reads_new(subject_type, subject_id, text_hash, reads, loose, 
 drop table filing_reads;
 alter table filing_reads_new rename to filing_reads;
 
+-- The choices of the question without a code that an Orca item waits on, and the questions asked in one chat around a time.
+alter table items add column ask_options text;
+create index decisions_asked_there on decisions(asked_ref, created_at) where asked_kind = 'orca_chat';
+
 -- The questions with no task and no epic, newest first, without reading all of them.
 create index decisions_unlinked on decisions(created_at) where task_id is null and epic_id is null;

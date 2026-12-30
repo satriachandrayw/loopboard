@@ -45,9 +45,20 @@ def test_each_coded_answer_rides_whole_with_its_code():
 
 def test_an_answer_with_no_arrow_takes_the_questions_one_code():
     shows = {21: [ask(1, "Push card 1? (D-19)"), answer(2, "Yes, push it", to=1),
-                  ask(3, "Two things? (D-20) and (D-21)"), answer(4, "both yes", to=3)]}
+                  ask(3, "One thing? (D-20)", "Another? (D-21)"), answer(4, "both yes", to=3)]}
     got = sent(by_id(ocollect(progress_cli([open_item()], shows)))["helper#21"])
     assert [(a["code"], a["text"], a["ref"]) for a in got] == [("D-19", "Yes, push it", "answer:e2")]
+
+
+@pytest.mark.parametrize("prompt", ["After (D-5), push it? (D-9)", "After [D-5], push it? [D-9]", "Move a → b, as in (D-5)? [D-9]"])
+def test_a_question_that_cites_an_older_code_is_answered_under_its_own(prompt):
+    if "→" not in prompt:
+        shows = {21: [ask(1, prompt, "And the docs? (D-10)"), answer(2, f"{prompt} → Yes, see (D-3)\nAnd the docs? (D-10) → Hold", to=1)]}
+        got = sent(by_id(ocollect(progress_cli([open_item()], shows)))["helper#21"])
+        assert {a["code"]: a["text"] for a in got} == {"D-9": "Yes, see (D-3)", "D-10": "Hold"}
+    shows = {21: [ask(1, prompt), answer(2, "Yes", to=1)]}  # one question: no arrow line
+    got = sent(by_id(ocollect(progress_cli([open_item()], shows)))["helper#21"])
+    assert [(a["code"], a["text"]) for a in got] == [("D-9", "Yes")]
 
 
 def test_answers_read_on_earlier_syncs_are_kept_and_sent_again(tmp_path):

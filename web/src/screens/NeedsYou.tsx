@@ -47,7 +47,11 @@ export function setListParam(name: 'project' | 'sort', value: string): void {
 // A link to one row from elsewhere: the list in its default order, across every project.
 // A question of a source on the gateway has a task of its own, as an ask has. What he wants beside it is the work it is about,
 // as with a question card: that page also says what became of his answer.
-const workOf = (r: NeedsYouRow) => (r.decision?.answer_at?.gateway && r.decision.task_key) || r.ref
+// Any other question opens on the task it is about too, with that task's agent and actions, while that one is open (`card`; loopboard#108).
+const workOf = (r: NeedsYouRow) => {
+  const about = r.kind === 'task' ? r.decision?.task_key : null
+  return about && (r.decision?.answer_at?.gateway || r.card?.key === about) ? about : r.ref
+}
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
@@ -139,7 +143,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const n = r.items?.length ?? 0
   // The task the decision belongs to, when its row is the ask's own task (loopboard#58): several asks of one task
   // each list as a row, and this names the task they share.
-  const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== r.ref ? r.decision.task_key : null
+  const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== workOf(r) ? r.decision.task_key : null
   const at = r.decision?.asked_at ?? r.waiting_since
   const when = at == null ? null : shortTime(at)
   // Code, who asked and when; the Release row, how long its oldest work has waited.
@@ -183,7 +187,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
               {release && r.question && <p className="nr-ask">{r.question}</p>}
               {!release && (
                 <p className="meta">
-                  <span className="src">{r.kind}</span>{` ${r.ref}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
+                  <span className="src">{r.kind}</span>{` ${workOf(r)}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
                   {forTask && <>{' · for '}<a className="for-task" href={taskHref(forTask)}>{forTask}</a></>}
                 </p>
               )}
@@ -314,7 +318,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
       total: Math.max(0, d.total - 1),
       toAnswer: r.ask_kind === 'later' ? d.toAnswer : Math.max(0, d.toAnswer - 1),
     })
-    setNotice(r.decision?.card_form ? `Answer queued for ${workOf(r)}. Its task shows when it is sent.` : `Answer saved for ${r.ref}.`)
+    setNotice(r.decision?.card_form ? `Answer queued for ${workOf(r)}. Its task shows when it is sent.` : `Answer saved for ${workOf(r)}.`)
     // The answer's own event (AnswerControls) triggers the quiet reload; no second fetch here.
   }
   const pickProject = (key: string) => {

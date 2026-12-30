@@ -95,6 +95,13 @@ decision that has a card keeps it. No extra Orca call: the chat comes with the i
 release refuses `own_chat` (422): switch it on only once that Worker is live. With the switch off, the payloads
 are what they were.
 
+#### Questions asked without their code (`[orca] send_uncoded`)
+
+With `[orca] send_uncoded = true` (default `false`; needs `send_answers`; loopboard#108), a question that names no code anywhere rides as
+`uncoded_asks`, with its choices and his answer, for two days after the question or its answer, and while the item waits on it. The Worker finds its
+coded twin ([Ingest](api.md#post-apiingest)). A Worker older than this release refuses the field (422): switch it on only once that Worker is live. On
+the first sync with the switch on, each item's history is read once again.
+
 ### Heartbeats (`send_beat`)
 
 With `[orca] send_beat = true` or `[kanban] send_beat = true` (default `false`), an item of an agent run carries
@@ -1027,6 +1034,9 @@ The line also has `skipped`, how many records were left out, when there were any
   [His answers close their decisions](#his-answers-close-their-decisions-orca-send_answers); default `false`).
   Needs `send_own_comments = true` (else the run stops with a config error) and a Worker that takes
   `decision_answers`.
+- `[orca] send_uncoded`: `true` also sends an item's questions without a code (see
+  [Questions asked without their code](#questions-asked-without-their-code-orca-send_uncoded); default `false`).
+  Needs `send_answers = true` (else the run stops with a config error) and a Worker that takes `uncoded_asks`.
 - `[orca] send_chat`: `true` also sends each item's own Orca chat as `own_chat` (see
   [Decisions asked in an item's own chat](#decisions-asked-in-an-items-own-chat-orca-send_chat); default `false`).
   Needs a Worker that takes `own_chat`.

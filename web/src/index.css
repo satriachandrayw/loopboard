@@ -542,6 +542,7 @@ table.t a { color: var(--text); }
 .src-line { overflow-wrap: anywhere; }
 /* Why a question is where it is, with Undo (loopboard#108). The button keeps a 32px target without making the line taller. */
 .qlink { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.ask-choices { margin: 6px 0 8px; padding-left: 18px; list-style: disc; font-size: 13.5px; }
 .sugg-ask .btn { min-height: 32px; }
 @media (max-width: 767px) { .sugg-ask .btn { min-height: 40px; } }
 .qlink > span { min-width: 0; }

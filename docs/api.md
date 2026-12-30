@@ -240,6 +240,13 @@ queued for the asker, who asked in that same place. The first answer per code wi
 anywhere is left as it is, so a resend changes nothing. The response counts them as `decisions_answered_on_item`.
 Another source's `decision_answers` are ignored.
 
+`uncoded_asks` (Orca source only, at most 10 objects `{ref, chat, at, options, open, answer}`; loopboard#108) are the questions the item's bot
+asked there without a code. Each is joined to the one coded question asked in the same `chat`, within 2 minutes of `at` (epoch seconds), with the
+same `options` (a letter in front, "(recommended)" behind and capitals don't count; a choice of 60 characters or more also fits when one is the start
+of the other). Two possible twins on either side: none is joined. The twin links to the item's task like a code the item names, and `answer`
+(`{text, at, by, ref}`) answers it like `decision_answers`. The options of the one marked `open` stay on the item: without a twin, its task's
+`ask` carries them as `choices`, with the place to answer in `answer_how`.
+
 **Filing hints** (the [GitHub connector](connectors.md) sends them with `filing_hints = true`; optional):
 `branch` (the PR's head branch, 1–200 chars) and `closes` (at most 20 issue numbers ≥ 1 that the PR
 body closes; stored sorted, without repeats). Both are stored on the item and read only by the
@@ -441,6 +448,9 @@ The rows and their decisions come from one list read: one decisions query per 90
 `card` (task rows only) is the task the row's strip names: the open task its decision is linked to, else the row's own
 task, as `{key, title, links_summary, last_activity_at}` plus `pr_counts`, `agent_state` and `wait` when that task has
 them, each as on a [task card](#get-apiprojectsproject_keytasks). It comes from the tasks the list already loads.
+The web opens a row on `card`, where that task's agent and actions are (loopboard#108). An open question about a task that asks to
+merge its open pull request (it names the pull request, or the task has only one open and it names none) stands for the board's own
+"Merge PR ...?" row; answered, that row comes back.
 `context` is the task description or epic goal, unchanged (a Release row lists its items' titles). `auto` is true when the question was computed rather than
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
 `release` rows: `[{ref, title, url, project_key}]` of the merged-not-live links, oldest first.
@@ -852,6 +862,10 @@ comes as `ask` shows it when its reply code has an open decision, the decisions 
 asks. Each `decision` carries `seq`, the value [the answer route](#post-apidecisionsreply_codeanswer) takes as
 `expected_seq`, so the page can answer them one after the other from one read. A closed task, or one with no open
 decision, has no `open_asks` key, so its read is as before. `ask` stays the single newest one for older readers.
+
+`work_key` (only on an open question's own task) is the open task that question is about: the web opens that one instead. On the epic page,
+the boards and their counts, a question's own task folds into that task's row (loopboard#108). `ask.choices` are the choices of an Orca item's
+question that has no code; `answer_how` says where to answer it.
 
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows

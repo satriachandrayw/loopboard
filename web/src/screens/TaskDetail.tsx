@@ -17,7 +17,7 @@ import TaskSidebar from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
 import { prRepos } from '../activityRow'
 import { agentMarker, pendingHoldsNext, shortTime } from '../brief'
-import { announceChange, epicHref } from '../format'
+import { announceChange, epicHref, taskHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
@@ -104,6 +104,9 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
       if (e instanceof AuthError) setNeedsAuth(true)
     }
   }, [firstPage, setData, setError, setNeedsAuth])
+  // A question's own card has no agent and no actions: its page opens the open task it is about (loopboard#108).
+  const work = embedded ? undefined : data?.work_key
+  useEffect(() => { if (work) window.location.replace(taskHref(work)) }, [work])
   const queueLoad = queue.load
   const refresh = useCallback(async () => { await reread(); announceChange() }, [reread])
   // Re-read when the tab shows again, and every LIVE_REFRESH_MS while something can still change by itself.

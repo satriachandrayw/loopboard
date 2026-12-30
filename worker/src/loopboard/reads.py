@@ -154,7 +154,7 @@ NAMED_AT_SQL = (
 UNREAD = ("body", "done_means", "issue_ref", "catch_all")
 LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing", "title", "url", "status_category", "raw_status", "owner", "waiting_on",
                 "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
-                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind")
+                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind", "ask_options")
 HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
 # Whether the source of a gateway record ever sent a sign of life (kinds.for_screen).
 LIFE_SQL = "case when i.record_kind is not null then i.source in (select source from items where beat_at is not null) end as life"
@@ -184,6 +184,12 @@ async def thresholds(repo) -> dict:
     return {r["name"]: r["stall_hours"] for r in rows}
 
 
+# For a question's own task: the task the question is about. And the open questions about a task (loopboard#108).
+WORK_SQL = ("(select k.key from decisions d join tasks k on k.id = d.task_id where d.reply_code = t.reply_code and k.id != t.id) as work_key, "
+            "(select json_group_array(json_object('code', d.reply_code, 'question', d.question, 'target', d.target)) from decisions d "
+            "where d.task_id = t.id and d.status = 'open' and d.card is null) as asks_about")
+
+
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
                      with_epic=False, with_docs=False, with_notes=False, with_line_at=False,
                      with_pending=False, with_holds=True) -> list[dict]:
@@ -198,7 +204,7 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     (the epic page, issue #40) adds when its newest runner line was written the same way (LINE_AT_SQL). `with_notes`
     also adds the review action in flight (PENDING_SQL, loopboard#57); `with_pending` (Needs you) adds only that. A question
     that waits for another task (loopboard#105) costs two more selects, and only when there is one (_hold)."""
-    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes or with_pending), (LINE_AT_SQL, with_line_at))
+    cols = [c for c, on in ((NOTE_SQL, with_notes), (PENDING_SQL, with_notes or with_pending), (WORK_SQL, with_notes or with_pending), (LINE_AT_SQL, with_line_at))
             if on]
     tasks_sql = TASKS_SQL.replace(" from tasks t ", f", {', '.join(cols)} from tasks t ", 1) if cols else TASKS_SQL
     if epic_ids is not None or keys is not None:
@@ -444,6 +450,23 @@ def folded_asks(rows) -> dict[str, str]:
             a = by_key.get(f.get("ask_task") or "")
             if a is not None and a is not r and a["derived"].status in OPEN_TASK:
                 out.setdefault(a["task"]["key"], r["task"]["key"])
+    return _never_a_chain(own_cards(rows) | out)
+
+
+def own_cards(rows) -> dict[str, str]:
+    """{question's own task: the task it is about} where both are among `rows` (loopboard#108): the work's row stands for both. A question
+    still open keeps its own while its work is closed, for a closed task's page asks nothing."""
+    by_key = {r["task"]["key"]: r for r in rows}
+    out = {}
+    for r in rows:
+        work = by_key.get(r["task"].get("work_key") or "")
+        if work and r["derived"].status != "canceled" and work["derived"].status != "canceled" \
+                and (r["derived"].status not in OPEN_TASK or work["derived"].status in OPEN_TASK):
+            out[r["task"]["key"]] = work["task"]["key"]
+    return _never_a_chain(out)
+
+
+def _never_a_chain(out) -> dict[str, str]:
     return {k: v for k, v in out.items() if v not in out}  # never a chain: a folded row holds no other
 
 
@@ -711,8 +734,9 @@ async def project_epics(repo, *, project_key, now) -> dict | None:
         d = _derive(row, now)
         # a follow-up question folded into its merge task's row (loopboard#57 part 2) counts once, as that row
         fold = folded_asks(row["tasks"])
-        you = sum(1 for t in row["tasks"] if t["task"]["key"] not in fold
-                  and waits_on_you(t["task"], t["items"], t["derived"], now))
+        # A question counts on the task it folds into.
+        you = len({fold.get(t["task"]["key"], t["task"]["key"]) for t in row["tasks"]
+                   if t["derived"].status in OPEN_TASK and waits_on_you(t["task"], t["items"], t["derived"], now)})
         card = fold_card({"progress": {"done": d.done, "total": d.total}}, row["tasks"], fold)
         out.append({"key": e["key"], "title": e["title"], "column": d.board_column, "stage": d.state["stage"],
                     "progress": card["progress"], "on_you": you,
@@ -1155,6 +1179,34 @@ def review_ask(a: dict) -> bool:
     return bool(a["auto"]) and a["ask_kind"] == "review"
 
 
+_MERGE = re.compile(r"(?<!\bno )(?<!\bnot )(?<!\bwithout )\bmerge\b", re.I)
+_PR_NAMED = re.compile(r"([\w.-]+)?#(\d+)|\bPRs? (\d+)", re.I)
+
+
+def merge_asked(task: dict, items: list[dict], codes=None) -> list[int]:
+    """The ids of the open pull requests of the task that an open question about it asks to merge: that question, with its choices, stands
+    for the board's own "Merge PR ...?" (loopboard#108). It names the pull request, or it is the task's only open one. `codes`: only these."""
+    asks = [a for a in json.loads(task.get("asks_about") or "[]") if _MERGE.search(a["question"]) and (codes is None or a["code"] in codes)]
+    prs = [i for i in live_links(items) if kinds.is_(i, "change") and link_state(i) == "open"] if asks else []
+    out = []
+    for a in asks:
+        named = [(r or "", n or m) for r, n, m in _PR_NAMED.findall(a["question"])]
+        if (a["target"] or "").startswith("github:"):
+            named.append((a["target"][7:].partition("#")[0].rsplit("/", 1)[-1], a["target"].rpartition("#")[2]))
+        for i in prs:
+            repo, _, n = _pr_name(i["external_id"]).rpartition("#")
+            if (len(prs) == 1 and not named) or any(m == n and r.lower() in ("", "pr", repo.lower()) for r, m in named):
+                out.append(i["id"])
+    return out
+
+
+def ask_beside(task, items, a, flags, now, codes=None):
+    """`a`, the task's own ask, or what is left of it past the pull requests a question asks to merge."""
+    if a is None or not review_ask(a) or not (gone := merge_asked(task, items, codes)):
+        return a
+    return resolve_ask(task, [i for i in items if i["id"] not in gone], flags, now)
+
+
 def _merged(i) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
@@ -1420,7 +1472,17 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
     # the list needs no per-card read.
     known = await _decision_states(repo, [r["reply_code"] for r in rows])
     rows = [r for r in rows if known.get(r["reply_code"], {}).get("status", "open") == "open"]
-    rows += release_rows(open_tasks, {p["key"]: p["name"] for p in projects})
+    codes, of = {r["reply_code"] for r in rows if r["reply_code"] in known}, {r["task"]["key"]: r for r in open_tasks}
+    kept = []
+    for r in rows:
+        if r["kind"] == "task" and review_ask(r):
+            row = of[r["ref"]]
+            a = ask_beside(row["task"], row["items"], r, row["derived"].flags, now, codes)
+            if a is None or a["missing_question"]:
+                continue
+            r = r if a is r else {**r, **a}
+        kept.append(r)
+    rows = kept + release_rows(open_tasks, {p["key"]: p["name"] for p in projects})
     kinds = ("epic", "task", "release")
     # The answer-kind groups keep their order; only the date inside each group flips for sort=desc.
     sign = -1 if sort == "desc" else 1
@@ -1729,6 +1791,11 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["created_at"], out["updated_at"] = t["created_at"], t["updated_at"]
     out["done_confirmed_at"] = t["done_confirmed_at"]
     out.update({k: t[k] for k in ("question", "answer_how", "reply_code", "ask_kind", "not_before")})
+    # An open question's own task opens on the work it is about (loopboard#108), while that is open.
+    if t["work_key"] and row["derived"].status in OPEN_TASK:
+        work = await load_tasks(repo, keys=[t["work_key"]], with_parked=False)
+        if work and work[0]["derived"].status in OPEN_TASK:
+            out["work_key"] = t["work_key"]
     out["epic_next_step"] = t["epic_next_step"]  # the hand-written line, kept for older readers and agents
     # The epic's next step as its page works it out (#10): the epic's tasks and items, on the task page only (the
     # epics select this replaces read the hand-written line, which now comes with the task row).
@@ -1825,11 +1892,13 @@ async def _detail_ask(repo, row, now, asked=None):
     t, d = row["task"], row["derived"]
     if d.status not in OPEN_TASK:
         return None
-    a = resolve_ask(t, row["items"], d.flags, now) if _task_reasons(t, d) else None
+    a = ask_beside(t, row["items"], resolve_ask(t, row["items"], d.flags, now), d.flags, now) if _task_reasons(t, d) else None
     if (a is None or a["missing_question"]) and asked:
         a = _ask("decide", asked["question"], asked["_answer_how"], asked["reply_code"], auto=False)
     elif (a is None or a["missing_question"]) and (on := _input_ask(d)):
-        a = on
+        i = next(x for x in d.asks if x["kind"] == "input")
+        choices = next((x["ask_options"] for x in row["items"] if (x["source"], x["external_id"]) == (i["source"], i["ref"])), None)
+        a = {**on, **({"choices": json.loads(choices)} if choices else {})}
     if a is None and _merged_links(row["items"]):
         p = await repo.first("select name from projects where key = ?", (t["project_key"],))
         a = release_ask(p["name"], t["project_key"])
@@ -1874,7 +1943,7 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
     by_epic: dict = {}
     for row in rows:
         by_epic.setdefault(row["task"]["epic_id"], []).append(row)
-    fold = {k: v for eid, rs in by_epic.items() if eid is not None for k, v in folded_asks(rs).items()}
+    fold = own_cards(rows) | {k: v for eid, rs in by_epic.items() if eid is not None for k, v in folded_asks(rs).items()}
     for row in rows:
         t = row["task"]
         if t["key"] in fold and (lane := lane_of.get(t["epic_id"])) is not None and lane["epic"]:

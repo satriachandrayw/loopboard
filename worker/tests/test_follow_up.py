@@ -60,15 +60,15 @@ async def test_the_epic_page_folds_each_question_row_into_its_merge_row(repo):
     async def epic():
         return await reads.epic_detail(repo, key="DEMO-E1", now=NOW)
 
-    await seed(repo, acted=NOW - 1)  # acted on: nothing follows it, every row lists
+    await seed(repo, acted=NOW - 1)  # acted on: nothing follows it, each question sits on the task it is linked to
     before = await epic()
-    assert [t["key"] for t in before["tasks"]] == [f"DEMO-{n}" for n in range(1, 7)]
+    assert [t["key"] for t in before["tasks"]] == ["DEMO-1", "DEMO-3"]
+    assert ("DEMO-3", "Q D-13?") in {(a["task_key"], a["text"]) for a in before["epic"]["needs_input"]}
     assert "follow_ups" not in before["tasks"][0].get("pending", {})
     await repo.execute("update runner_messages set acted_at = null")
     after = await epic()
-    assert [t["key"] for t in after["tasks"]] == ["DEMO-1", "DEMO-3", "DEMO-5", "DEMO-6"]
-    assert after["epic"]["progress"] == {"done": before["epic"]["progress"]["done"],
-                                         "total": before["epic"]["progress"]["total"] - 2}
+    assert [t["key"] for t in after["tasks"]] == ["DEMO-1", "DEMO-3"]
+    assert after["epic"]["progress"] == before["epic"]["progress"] == {"done": 0, "total": 2}
     # the epic's own "needs your input" questions name the merge task now
     asks = {(a["task_key"], a["text"]) for a in after["epic"].get("needs_input", [])}
     assert ("DEMO-1", "Q D-12?") in asks and ("DEMO-1", "Q D-13?") in asks
@@ -90,9 +90,9 @@ async def test_the_board_the_tasks_board_and_the_epics_list_count_it_once(repo):
     after = await reads_now()
     await repo.execute("update runner_messages set acted_at = ?", (NOW - 1,))
     before = await reads_now()
-    assert before[0] - after[0] == 2 and before[1] - after[1] == 2 and before[4] - after[4] == 2
-    assert sorted(set(before[2]) - set(after[2])) == ["DEMO-2", "DEMO-4"]
-    assert before[3] - after[3] == 2  # DEMO-2 and DEMO-4 waited on him; their questions count on DEMO-1 now
+    for r in (before, after):
+        assert (r[0], r[1], r[2], r[4]) == (2, 2, ["DEMO-1", "DEMO-3"], 2)
+    assert (before[3], after[3]) == (2, 2)  # each question counts on the task it folds into
 
 
 async def test_needs_you_still_asks_each_question_once(repo):
