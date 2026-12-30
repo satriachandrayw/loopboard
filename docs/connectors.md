@@ -518,6 +518,13 @@ Project map: `[asks.projects]` maps a project name to a project key. Names are c
 normalising both sides: lowercase, with spaces, `-` and `_` removed, so `"Cek Mitra"` matches
 `cekmitra`. An empty or unmatched name gets `[asks] default_project` (required), except for a closed ask: its `status` is not `open` and its `decision_status` is not `open`. That ask is sent with no `project_key`, and Loopboard files its decision Unsorted. An open ask always takes the default, because its Needs you task needs a project.
 
+**Places.** A chat topic or a scheduled job may ask about several projects and send none, so all its questions would land in the default project. A
+`[[asks.places]]` table says where they go: `names` are the places as `asked_in.name` says them (compared like project names), `products` maps the names of
+products to project keys, and `project` is for the rest, which is about the agents or their setup. A question that names one product goes to it; its context is
+looked at only when the question names none, and two products named are no answer. A `project` that `[asks.projects]` knows still wins, and a pull request or issue the question names wins
+on the board ([Decisions](api.md#decisions), the link rule). The names stay in your config. This is only where a question starts: the
+[filing reader](design-filing-reader.md) still moves it by what it means. A writer that posts a single ask itself has to send the same `project_key`.
+
 Ingest gives each new open ask its own standalone task, which shows on Needs you as a `decide` row
 with the question and reply code; when the ask closes, its task derives `done` and the row goes.
 See `POST /api/ingest` in [api.md](api.md). Bind the ingest token to the asks source name. The
@@ -838,7 +845,7 @@ loopboard-paperclip-notes --config PATH [--dry-run]
 ```
 
 (or `python -m loopboard_connectors.paperclip_notes`). Delivers the owner's notes: it pulls the `paperclip` queue
-([api.md](api.md#runner-queue)), posts each note as one comment starting `From Loopboard: `, and reports the link, the
+([api.md](api.md#runner-queue)), posts each note, and each Ask to validate, as one comment starting `From Loopboard: `, and reports the link, the
 reason it waits, or the reason it was not sent. For notes already sent it brings the first comment an agent wrote
 afterwards as the reply, leaving out Paperclip's system notices and automatic instant answers. It is a script of its
 own and no part of `loopboard sync paperclip`, which stays read-only. Run it from a timer; it keeps no state, so runs
@@ -852,7 +859,8 @@ the body's keys:
 | GET `/api/companies/<id>/issues/chat-bootstrap?ids=<issue>` | read | the issue as it is now |
 | GET `/api/issues/<id>/comments` | read | the note if it is there already, and the reply |
 | GET `/api/companies/<id>/agents` | read | whether the agent is paused, and its name |
-| POST `/api/issues/<id>/comments` (`body`, `clientRequestId`) | post | the note |
+| GET `/api/issues/<id>/diagnostics/blockers` | read | only for a blocked issue: whether an open blocker is left. It only reads |
+| POST `/api/issues/<id>/comments` (`body`, `clientRequestId`) | post | the note, or the request |
 
 The login that posts may be able to do far more, so this list is the limit, and that key is used for the POST only.
 Every read uses the sync's Viewer-only key. Config, in a file of its own (`config.example.toml` has the section):
@@ -860,10 +868,23 @@ Every read uses the sync's Viewer-only key. Config, in a file of its own (`confi
 - `[loopboard] url`, `token_env`: as for a sync; the token holds the one scope `runner:paperclip`.
 - `[paperclip_notes] enabled`: the switch, default false: the script then asks nothing and exits 0.
 - `url`, `issue_url`: as in `[paperclip]`. `read_key_env`, `post_key_env`: the variables with the two keys.
-- `companies`: the company ids whose issues take a note; an issue of any other is `not_on_board`.
+- `companies`: the id of the one company whose issues take a note; an issue of any other is `not_on_board`. With more than one company, leave it
+  out and give each a `[[paperclip_notes.company]]` table:
+
+  | Key | Needed | Meaning |
+  |---|---|---|
+  | `id` | yes | the company's id |
+  | `prefix` | yes | what its issues start with (`OPS` for `OPS-12`). Paperclip gives each company its own |
+  | `projects` | yes | the Loopboard projects whose tasks it works on. Two companies may work on one project: the prefix tells them apart |
+  | `enabled` | | this company's switch, default false |
+  | `answers`, `read_key_env`, `post_key_env`, `human_users` | | as in `[paperclip_notes]`, whose value counts when it is left out. A key stored per company goes here |
+  | `keep_status` | | default true: nothing is sent when it would change the issue's status or withdraw an open question. False: notes and answers go by the older rule. An Ask to validate always goes by the strict one |
+
+  A message goes to the company whose `prefix` and `projects` both fit, and to no other ([how](design-runner-queue.md#companies)). A second table with the same
+  id or prefix, an unknown key, or `companies` beside the tables is a config error, and nothing is sent.
 
 It prints one JSON line: `queued`, `sent`, `held`, `not_sent`, `replies`, and `stopped` when Paperclip was down or
-refused the login. `--dry-run` reads only and lists what it would do. Exit 0 also while Paperclip is down (the notes
+refused the login (`stopped_for` lists the prefixes). `--dry-run` reads only and lists what it would do. Exit 0 also while Paperclip is down (the notes
 wait), 1 when Loopboard did not answer or the login was refused, 2 on a config error.
 
 ### Answers to question cards

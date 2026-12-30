@@ -150,6 +150,27 @@ One run: seven selects (tasks, items, closing links, epics, records, the texts o
 At most 100 auto-filings per run. Suggestions are stored for open items and open epic-less tasks
 only (what Unfiled shows); auto-filing also covers done items, so the history lands on its task.
 
+## A pull request that names an issue
+
+GitHub issue #110. The rules above file a record that has no task yet. When a pull request and the tracker's issue its title names (`fix(OPS-3): ...`)
+each got a task of their own, because one of them came first, `named_issues.py` brings them together. It runs in the same cron, under the same variable.
+
+- **Which.** Pull requests that are open, or moved in the last 14 days. Only their title counts (and the key the connector split off its front), never a
+  text, and never the title of an issue that names another one.
+- **Joined.** The title names exactly one issue the board knows, both tasks are in one project, and nothing below speaks against it. The newer task is
+  merged into the older one, as in a merge by hand, with an Undo in Unfiled. A pull request with no task joins the issue's.
+- **Only suggested**, with the reason: the title names two issues; the tasks are in two projects; the words before the key say that it is other work ("after
+  OPS-3", "part 2 of OPS-3", a revert); the title names a third task; the pull request's task has another issue of the tracker, or another pull request
+  that names one; each task was made for a GitHub request of its own; one was confirmed done by hand; both ask him a question.
+- **Final.** An Undo, a "Not this" or a move by hand of either one: that pair is left alone from then on.
+- At ingest and in the matcher above, a pull request whose title names two issues, or only refers to one, is no longer filed to the first of them.
+
+`worker/scripts/named_pairs.py COPY.db` prints every pair it joins or suggests on a copy, to be read by hand before a release.
+
+**On hold.** A pull request with the label `on-hold` waits on nobody. When all open pull requests of a task have it, the task asks nothing by itself: no
+"Merge PR ...?", no "OPS-3 is assigned to you. What happens next?", no Merge button, and it says "PR #416 is on hold". A question an agent asks in words is still
+asked. The label is the only signal: an old answer that says "hold" goes stale, and a label is taken off. It needs `[github] labels = true`.
+
 ## Records and undo
 
 One table, `filing_suggestions`: subject (item or task), target (task or epic), score, rank, the

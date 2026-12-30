@@ -4,6 +4,7 @@ Status: done, 18 Dec 2026: the queue (944c9dc), review actions (90cec08), valida
 and the note on a task waiting for Confirm done (a8655a8, 0ffc87f). The runner side is outside this repo.
 Notes to Paperclip (GitHub issue #72): built 24 Dec 2026, shipped switched off; their delivery script is in this repo.
 Answers to question cards (GitHub issue #73): built 24 Dec 2026, shipped switched off.
+Ask to validate in Paperclip, and more than one company (GitHub issue #111): built 30 Dec 2026; nothing goes to a new company until its config says so.
 
 Loopboard tracks work that agents do. Two kinds of agent host start that work: the Hermes runner (Kanban cards,
 asks raised in its sessions) and the Orca runner (bot items and their workers). Paperclip runs its own agent
@@ -23,8 +24,8 @@ revision or cancels, Loopboard queues one message for the runner that owns the t
   posts `decision.delivered` and `decision.picked_up`/`done` events. An answer queued for Hermes follows those
   events, so the queue shows answers next to send-backs without a second delivery path.
 - **Paperclip is tracked only.** A task owned by a Paperclip issue offers no task send-back; it links to its source.
-  The exceptions are a note and an answer to a question card, each in the projects switched on for it
-  (§ Notes to Paperclip, § Answers to cards).
+  The exceptions are a note, an Ask to validate and an answer to a question card, each in the projects switched on for it
+  (§ Notes to Paperclip, § Ask to validate in Paperclip, § Answers to cards).
 - **Reviews need no decision.** A task waiting on the owner with an open PR waiting on his review (the PR's own
   waiter is the owner, the "Your review" tag) offers Merge, Send back (with text) and Close about that PR, whether
   or not an agent asked a question. With several, the origin PR first, then the newest. A PR in checks or back with
@@ -38,7 +39,8 @@ The owner can ask the agent that owns a task to validate it (`validate`, no text
 runner delivers it as one turn asking the agent to check each done-when outcome and the one check at the end (met, not met or can't tell, with
 evidence from `main`, the live app and the tests) and reply. The runner sends that reply with its `acted` ack; the
 task page shows it under the message. A task no runner owns but with an open PR waiting on the owner validates
-through the review's runner (Hermes for a Paperclip PR), since validating only reads.
+through the review's runner (Hermes for a Paperclip PR), since validating only reads. Where its project takes notes, a task of an open
+Paperclip issue asks the agent that has the issue instead (§ Ask to validate in Paperclip).
 
 Linked tasks hide Move (their status follows their links), so the owner closes a validated task with
 **Confirm done**: a human confirmation makes a linked task `done` whatever its links say from then on
@@ -91,8 +93,47 @@ became of it and brings the agent's first comment afterwards back as the reply.
 - **Two switches.** The Worker var `PAPERCLIP_NOTES` names the projects (none by default; `NUDGE_ENABLED` is needed
   too), and the script has its own `enabled`. Its token holds the one scope `runner:paperclip`.
 
-The other two queues are unchanged, and nothing else (Send back, Validate, Cancel) is sent to Paperclip but the answers
+The other two queues are unchanged, and nothing else (Send back, Cancel) is sent to Paperclip but the requests and answers
 below.
+
+## Ask to validate in Paperclip
+
+GitHub issue #111. In a project that takes notes, Ask to validate on a task of a Paperclip issue becomes one comment on that issue. It
+waits in the same queue as `validate` and is listed only with `kind=validate`, so a script that does not know it never posts it as a note.
+
+- **What the comment says.** Each done-when outcome, numbered, and the one check at the end; the agent answers met, not met or can't tell
+  for each, with evidence. It says to change nothing and to start no other work. A task without a done-when asks what the issue itself asks for.
+- **The answer is tied to its request.** The comment asks the agent to start with `Validation <number>`, the message's own number. The
+  script takes the first comment with that number; without one, the first that gives verdicts and carries no number. A comment that
+  answers a request is never taken as the reply to a note.
+- **One at a time.** While one waits to go, or was sent less than 24 hours ago and has no answer, a second tap queues nothing (409
+  `validate_waits`). The check and the insert are one statement, so two taps at once are one request.
+- **What it costs.** One comment wakes one agent, the one that has the issue, once: at most one run. When that agent is running already,
+  Paperclip gives it the comment after the run or in the next one. Nobody else is woken, also when the text names an agent. A company that has Paperclip's instant
+  replies switched on also spends one short model call on it. What the agent starts by itself is not bounded here; the comment asks it not to.
+- **It changes nothing.** Paperclip's comment route changes more than the thread in four cases, read in its source (2026.1221.0), so the script looks right
+  before it posts, and sends nothing when one of them holds:
+
+  | The issue | A comment would | The task says |
+  | --- | --- | --- |
+  | done or canceled | reopen it | `issue_done`, `issue_canceled` |
+  | blocked, with no open blocker left | set it to To do | `issue_blocked` |
+  | in progress, and its agent's last run is about to be tried again | set it to To do | it waits (`agent_retry`), and goes after that |
+  | has an open question that a comment withdraws | withdraw it | `card_waits` |
+
+  A blocked issue that still has an open blocker takes the request. Between the look and the post there is a moment in which the issue can change;
+  Paperclip has no way to post on a condition.
+
+## Companies
+
+Each Paperclip company has a table of its own in the script's config (`[[paperclip_notes.company]]`,
+[connectors.md](connectors.md#notes-to-paperclip)): its id, its issue prefix, its projects, its keys and its switch. A message goes to the one company whose
+prefix is the issue's and whose projects hold the task's, is looked up in that company only, and is sent with that company's keys only. One that
+fits no company, or one that is off, is not sent (`switched_off`), and that company is never called. When one company's login is refused, the
+others go on. So a project is switched on by configuration alone: the Worker vars name the project, the script's config its company.
+
+A new company takes the table above for notes and answers too (`keep_status`, on unless its table says otherwise). A config with one company and no tables keeps
+the rule its notes and answers were built with: a note to a blocked issue goes, and Paperclip then sets it to To do.
 
 ## Answers to cards
 
@@ -130,7 +171,7 @@ The task's origin item decides first; else its newest open link that a runner ow
 | Kanban card | hermes | `kanban:<card id>` |
 | Hermes ask | hermes | `hermes-ask:<reply code>` |
 | Orca item, or a worker of it | orca | `orca:<bot>#<n>` |
-| Paperclip issue | none (tracked only); a note or a card's answer, where switched on: the `paperclip` queue | `paperclip:<issue>` |
+| Paperclip issue | none (tracked only); a note, an Ask to validate or a card's answer, where switched on: the `paperclip` queue | `paperclip:<issue>` |
 | Open PR waiting on the owner (review) | the open record's runner, else hermes | that record, else `github:<owner>/<repo>#<n>` (+ `relay` `paperclip:<issue>`) |
 
 ## Data

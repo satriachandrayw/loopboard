@@ -39,7 +39,7 @@ required on open items), `blocked_reason` (`needs_input|other`), `next_step`, `p
 (1–300 chars), `answer_how` (≤ 200) and `reply_code` (≤ 40). Absent keys leave the item's filing
 unchanged. An item with a `question` must have a `project_key`, otherwise the request is 422, unless it is a closed ask (its `decision` status is not `open` and its category is `done` or `canceled`; see [Decisions](#decisions)).
 
-Can it be merged (GitHub issue #105): `merge_state` (`ready|draft|conflict|checks_failed|checks_running|changes_requested|unknown`)
+Can it be merged (GitHub issues #105, #110; an open pull request with the label `on-hold` reads `on_hold` on a task's links whatever was sent): `merge_state` (`ready|draft|conflict|checks_failed|checks_running|changes_requested|unknown`)
 says whether an open pull request can be merged now, or what it needs first. A payload without it keeps the stored one; null reads
 as unknown. An open pull request's link carries it. A change of it alone counts as a sync change in the activity.
 
@@ -1517,6 +1517,10 @@ filed and sure matches are suggestions with `sure: true`. A subject with an `aut
 `moved` record is never filed automatically again, and a `dismissed`, `undone` or `moved` target is
 never suggested again for it.
 
+The same run joins a pull request with the Paperclip issue its title names when each has a task of its own (GitHub issue #110,
+[the rule](design-auto-filing.md#a-pull-request-that-names-an-issue)): the newer task is merged into the older one, as an `auto` record with an Undo, or suggested as a
+task to merge. Accepting such a suggestion between two projects moves the task over first, and its Undo brings it back.
+
 ### GET /api/filing-suggestions
 
 Scope `read`. `?project=KEY` limits every list to one project. Returns `{"items": [...], "tasks":
@@ -1692,18 +1696,19 @@ task's newest status change, the task page's `reason` reads `Sent back to <Agent
 
 Notes to Paperclip (GitHub issue #72): while the Worker var `PAPERCLIP_NOTES` names a task's project (project keys
 separated by commas; empty, the default, is off) and `NUDGE_ENABLED` is `true`, a `comment` on a task tracked only
-goes to the `paperclip` queue, target `paperclip:<issue>`: the task's open issue, else its origin, else the newest. No
-other kind does. The delivery script ([connectors.md](connectors.md#notes-to-paperclip)) posts it as one comment.
-Messages of this queue carry seven more keys: `link` and `source_ref` (the comment it became, or the card), `reply_by` (who wrote
+goes to the `paperclip` queue, target `paperclip:<issue>`: the task's open issue, else its origin, else the newest. So does a
+`validate` (GitHub issue #111) while that issue is open and an agent has it; no other kind does. The delivery script ([connectors.md](connectors.md#notes-to-paperclip)) posts it as one comment.
+Messages of this queue carry eight more keys: `project` (the task's project key), `link` and `source_ref` (the comment it became, or the card), `reply_by` (who wrote
 `reply`), `held_reason` and `held_at` while it waits for a reason, `not_sent_reason` and `not_sent_at`; their `state`
-can also be `not_sent`. `held_reason` is `paperclip_down`, `login_refused` or `unsure` (the post was not confirmed).
+can also be `not_sent`. `held_reason` is `paperclip_down`, `login_refused`, `unsure` (the post was not confirmed) or `agent_retry` (Paperclip is about to try the agent's last run again).
 `not_sent_reason` is `agent_paused`, `agent_off`, `issue_paused`, `issue_done`, `issue_canceled`, `not_on_board`,
-`review_format`, `too_old` or `refused`. A note queued for over 24 hours reads `not_sent`, `too_old`, unless it is held
+`review_format`, `too_old`, `refused`, `issue_blocked`, `card_waits`, `no_agent` or `switched_off`
+([what each means](design-runner-queue.md#ask-to-validate-in-paperclip)). A note queued for over 24 hours reads `not_sent`, `too_old`, unless it is held
 as `unsure`.
 
 Answers to cards (GitHub issue #73): an `answer` in the `paperclip` queue is his answer to a question card
 ([card-answer](#post-apidecisionsreply_codecard-answer)); its view adds `card_answer`, what to press:
-`{id, version, kind, url, action, options, reason, answers}`. It takes the reasons above except `review_format`, and more:
+`{id, version, kind, url, action, options, reason, answers}`. It takes the reasons above except `review_format`, `card_waits`, `no_agent` and `agent_retry`, and more:
 `held_reason` `agent_busy` (Paperclip takes no answer while the asking run still saves its work); `not_sent_reason`
 `card_answered` (answered there first), `card_gone` (withdrawn, replaced or removed) and `card_changed` (not the card he
 read). The question follows it: `delivered` makes its decision `done`; `card_answered` makes it `done` with the answer
@@ -1769,10 +1774,11 @@ Scope `write`, and a human caller (Access session or `human` token); any other t
 may go without. On a
 task with a review, `send_back`, `merge` and `close` are about its PR and go where the review goes (a Paperclip
 task included); every other message goes to the task's runner (a `validate` on a task with no runner but a review
-goes where the review goes). Queues one message and records one
+goes where the review goes; one on a task of an open Paperclip issue, in a project that takes notes, goes to that issue's agent). Queues one message and records one
 `task.message_queued` event (`{kind, message, runner, target}`, plus `pr` for a review). Returns 201 with the
 message view. 404 unknown task; 409 `tracked_only` (Paperclip, outside a review and where notes are off), `issue_done` or `issue_canceled` (a note to a
-closed Paperclip issue), `no_runner` (no runner link),
+closed Paperclip issue; a `validate` too, unless a review takes it), `no_agent` (a `validate` on an issue no agent has), `validate_waits` (one
+on the same issue still waits to go, or was sent less than 24 hours ago and has no answer), `no_runner` (no runner link),
 `no_review` (`merge` or `close` with no open PR waiting on a human), `merged` (a merged-away task) or `nudge_off` (a
 `comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
 
@@ -1781,9 +1787,9 @@ closed Paperclip issue), `no_runner` (no runner link),
 Runner token (`runner:<runner>`) only. The runner's messages not yet delivered, oldest first:
 `{"messages": [view]}`, at most `limit` (1-50, default 50). A delivered message leaves the pull; the runner
 still acks it `acted` later. The `paperclip` queue adds `on_board` to each (its issue is still an item of the task),
-takes `state=delivered` (default `queued`; 422 on another queue) for the sent notes of the last 14 days that wait for
-a reply, newest first, and is empty while `PAPERCLIP_NOTES` is. Without `kind` it lists notes only; `kind=answer` (422 on
-another queue) lists the answers to cards instead, empty while `PAPERCLIP_ANSWERS` is. 404 unknown runner; 403 another runner's token, any other token, or an Access
+and `project` (the task's project key), takes `state=delivered` (default `queued`; 422 on another queue) for the sent notes of the last 14 days that wait for
+a reply, newest first, and lists only messages of projects that `PAPERCLIP_NOTES` names. Without `kind` it lists notes only; `kind=validate` lists the Asks to
+validate instead, and `kind=answer` the answers to cards, of the projects `PAPERCLIP_ANSWERS` names (each 422 on another queue). 404 unknown runner; 403 another runner's token, any other token, or an Access
 session.
 
 ### POST /api/runners/{runner}/messages/{mid}/ack
