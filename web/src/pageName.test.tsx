@@ -32,6 +32,8 @@ it.each([
   ['#/board?project=DEMO&epic=DEMO-E1', '#/board?project=DEMO&epic=DEMO-E1', 'Uploads that work board · DEMO-E1 · Loopboard'],
   ['#/board?project=DEMO', '#/board?project=DEMO', 'DEMO board · Loopboard'],
   ['#/status?project=DEMO', '#/status?project=DEMO', 'DEMO status · Loopboard'],
+  ['#/not-live', '#/not-live', 'Not live yet · Loopboard'],
+  ['#/not-live?project=DEMO', '#/not-live?project=DEMO', 'DEMO: not live yet · Loopboard'],
   ['#/stalled', '#/stalled', 'Stalled · Loopboard'],
   ['#/sources', '#/sources', 'Sources · Loopboard'],
   ['#/projects', '#/projects', 'Projects · Loopboard'],

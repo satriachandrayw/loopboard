@@ -38,6 +38,7 @@ export function pageTitle(r: Route, n: Pick<Named, 'key' | 'title'> | null, proj
   const project = projects?.find((p) => p.key === r.project)?.name ?? r.project
   const name = n ? `${n.title}${r.screen === 'board' ? ' board' : ''} · ${n.key}`
     : r.screen === 'status' ? `${project} status`
+    : r.screen === 'not-live' && r.project ? `${project}: not live yet`
     : r.screen === 'projects' ? 'Projects'
     : r.screen === 'sources' ? 'Sources'
     : r.screen === 'board' && r.epic ? `${r.epic} board`
