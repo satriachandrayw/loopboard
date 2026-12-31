@@ -382,7 +382,8 @@ section.panel-you { border-color: var(--you); }
   font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tp-board:hover { background: var(--accent); text-decoration: none; }
 .tp-board svg { width: 15px; height: 15px; color: var(--mute); }
-.tp-copy { cursor: pointer; }
+.tp-copy { position: relative; min-width: 106px; justify-content: center; cursor: pointer; }
+.tp-copy::after { content: ''; position: absolute; inset: -5px -3px; } /* 44 px to tap */
 .tp-copy.copied svg { color: var(--text); }
 .epic-detail .tp-crumbs .td-epic { gap: 6px; }
 .epic-detail .tp-crumbs .ekey { flex: none; font-size: 12px; font-weight: 600; }
@@ -456,6 +457,7 @@ a.act-key:hover { color: var(--td-blue); }
   .ep-head .td-title { font-size: 19px; }
   .epic-detail .tp-crumbs .td-epic .etitle { display: block; }
   .tp-board { height: 36px; padding: 0 10px; }
-  .tp-copy.idle { width: 40px; padding: 0; justify-content: center; }
-  .tp-copy.idle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Beside the epic's title and Board there is room for the icon only: it turns into a tick, and the path keeps its place. */
+  .epic-detail .tp-copy:not(.failed) { width: 40px; min-width: 0; padding: 0; }
+  .epic-detail .tp-copy:not(.failed) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

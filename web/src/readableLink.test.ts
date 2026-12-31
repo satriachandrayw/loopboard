@@ -5,7 +5,7 @@ import { titleWords } from './readableLink'
 
 it.each([
   ['Fix the upload page', 'fix-the-upload-page'],
-  ['Perbaiki halaman unggah: tombol “Simpan” tidak jalan (iPad)', 'perbaiki-halaman-unggah-tombol-simpan-tidak'],
+  ['Perbaiki halaman unggah: tombol “Simpan” tidak jalan (iPad)', 'perbaiki-halaman-unggah-tombol-simpan-tidak-jalan-ipad'],
   ["Don't ask twice — Jum'at & Sabtu", 'dont-ask-twice-jumat-sabtu'],
   ['Harga Rp 1.500.000/bulan → 50% off?', 'harga-rp-1500000-bulan-50-off'],
   ['Café résumé #7 <script>', 'cafe-resume-7-script'],
@@ -13,7 +13,9 @@ it.each([
   ['修复 login 🔥', 'login'],
   ['修复登录', ''],
   ['  ', ''],
-  ['x'.repeat(80), 'x'.repeat(48)],
+  ['x'.repeat(80), 'x'.repeat(60)],
+  ['Perbaiki tombol Simpan besar yang tidak jalan di iPad lama', 'perbaiki-tombol-simpan-besar-yang-tidak-jalan'],
+  ['What it is for', 'what-it-is-for'],
 ])('writes %s as %s', (title, words) => {
   expect(titleWords(title)).toBe(words)
   expect(words).toMatch(/^([a-z0-9]+(-[a-z0-9]+)*)?$/)
