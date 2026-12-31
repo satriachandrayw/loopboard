@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from loopboard import card_answers, contexts, reads, source_answers, source_runs
+from loopboard import card_answers, contexts, not_live, reads, source_answers, source_runs
 from loopboard.app import get_answer_enabled, get_evidence_since, get_format_since, get_now, get_paperclip_answers, get_repo
 from loopboard.auth import Principal, require
 from loopboard.routes import gateway
@@ -45,6 +45,14 @@ async def needs_you(request: Request, project: str | None = None, limit: int | N
         rows = out["rows"]
     await card_answers.attach(repo, [r.get("decision") for r in rows], get_paperclip_answers(request))
     await source_answers.attach(repo, [r.get("decision") for r in rows], get_answer_enabled(request))
+    return out
+
+
+@router.get("/api/not-live")
+async def not_live_yet(project: str | None = None, rows: bool = True, p: Principal = require("read"), repo=Depends(get_repo)):
+    out = await not_live.view(repo, project_key=project, with_rows=rows)
+    if out is None:
+        raise HTTPException(404, f"project {project} not found")
     return out
 
 

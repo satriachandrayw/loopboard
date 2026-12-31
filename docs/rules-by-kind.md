@@ -78,6 +78,8 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `runner_queue.py:44`, `:148`, `:184`, `:352` | where a command about work goes that no queue holds | `kinds.FALLBACK`, `kinds.ANSWERS` |
 | `routes/decisions.py:82`-`:127` | whether an answer was given on the board or in a chat | `kinds.ON_BOARD`, `kinds.IN_CHAT` |
 
+Added since: what is not live yet and what its connector must read again (`not_live.py`, issue #119) ask for kind `change`.
+
 ## Screen rules
 
 | Before | The rule | It asks now |

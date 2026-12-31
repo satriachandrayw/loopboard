@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from loopboard import contexts, source_runs
+from loopboard import contexts, not_live, source_runs
 from loopboard.app import get_now, get_repo
 from loopboard.auth import Principal, require
 from loopboard.ingest import ingest_items
@@ -29,6 +29,7 @@ async def ingest(body: IngestIn, p: Principal = require("ingest"),
                                                projects=projects, now=now)
     elif not body.items and body.still_open is None:  # a connector that lost its place asks how far it got (#92)
         out["last_good_at"] = await source_runs.last_good(repo, body.source)
+        out["not_live"] = await not_live.held(repo, body.source)  # what it must read again, however old (#119)
     return out
 
 

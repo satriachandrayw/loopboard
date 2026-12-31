@@ -410,7 +410,7 @@ async def test_status_cost():
     await line(repo, i, NOW, "Not this project.")
     db.log.clear()
     out = await reads.project_status(repo, project_key="DEMO", now=NOW)
-    assert len(db.log) <= 6, [sql[:70] for sql, _ in db.log]
+    assert len(db.log) <= 7, [sql[:70] for sql, _ in db.log]
     assert db.count("from progress") == 1
     assert db.rows("from progress") == 300  # the newest line per task only
     assert out["headline"]["moving"] + out["headline"]["forgotten"] == 300

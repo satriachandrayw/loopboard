@@ -281,6 +281,26 @@ class WaitIn(BaseModel):
         return (v.strip() or None) if isinstance(v, str) else v
 
 
+class ReleaseIn(BaseModel):
+    """How a change stands to the release of its repo (GitHub issue #119): the repo's own project, its base branch, and for a
+    merged one where it is now (docs/api.md, "Not live yet")."""
+    model_config = ConfigDict(extra="forbid")
+
+    project: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    base: str | None = Field(default=None, min_length=1, max_length=255)
+    opened_at: str | None = None
+    state: Literal["waiting", "live", "carried", "elsewhere"] | None = None
+    role: Literal["release", "back_merge"] | None = None
+    pull: int | None = Field(default=None, ge=1)
+
+    @field_validator("opened_at")
+    @classmethod
+    def _ts(cls, v):
+        if v is not None:
+            parse_ts(v)
+        return v
+
+
 class ItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -307,6 +327,8 @@ class ItemIn(BaseModel):
     change_scope: Literal["docs", "tests", "docs_tests", "code"] | None = None
     # Whether an open pull request can be merged now, or what it needs first (loopboard#105). None: not reported.
     merge_state: Literal["ready", "draft", "conflict", "checks_failed", "checks_running", "changes_requested", "unknown"] | None = None
+    # How it stands to the release of its repo (GitHub issue #119). Sent whole each time; none sent keeps the stored one.
+    release: ReleaseIn | None = None
     # An item that is itself a question for the human (asks connector): ingest gives a new open one
     # its own standalone task carrying these (docs/api.md).
     question: str | None = Field(default=None, min_length=1, max_length=300)

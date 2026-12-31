@@ -51,7 +51,8 @@ PLAIN = ("title", "url", "status_category", "raw_status", "owner", "waiting_on",
 WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
                   "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle",
-                  "wait_known", "wait_until", "wait_event", "issue_ref", "ask_options")
+                  "wait_known", "wait_until", "wait_event", "issue_ref", "ask_options",
+                  "release_project_id", "release_base", "release_opened_at", "release_state", "release_role", "release_pull")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
@@ -59,7 +60,9 @@ TEXT_KEYS = ("body", "done_means")
 BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 # The scheduled wait (GitHub issue #7): live state on the item, never an event, like the beat.
 WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
-QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + ("issue_ref", "record_kind", "catch_all", "ask_options")  # the issue an Orca item claims (#49): never an event either
+# Where it is on its way to the live branch (GitHub issue #119): `merged_at` and `live_at` tell the activity what happened.
+RELEASE_KEYS = ("release_project_id", "release_base", "release_opened_at", "release_state", "release_role", "release_pull")
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + RELEASE_KEYS + ("issue_ref", "record_kind", "catch_all", "ask_options")  # the issue an Orca item claims (#49): never an event either
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 
@@ -219,7 +222,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
     # F3 keys are looked up with the prefix keys, in the same selects (no extra D1 call).
     title_keys = {k for it in items if (k := _title_key(it))}
     epic_keys = {it.epic_key for it in items if it.epic_key} | {k for k in title_keys if EPIC_KEY.fullmatch(k)}
-    project_keys = {it.project_key for it in items if it.project_key}
+    project_keys = {it.project_key for it in items if it.project_key} | {it.release.project for it in items if it.release}
     found_epics = await _by_key(repo, "select id, project_id, key, manual_column from epics where key in ({})",
                                 epic_keys)
     if missing := epic_keys - found_epics.keys():  # old keys of moved epics, only on a miss
@@ -312,6 +315,9 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
         for k in ("merged_at", "live_at"):
             if getattr(it, k) is not None:
                 new[k] = parse_ts(getattr(it, k))
+        if (r := it.release) is not None:
+            new.update(release_project_id=projects[r.project]["id"], release_base=r.base, release_state=r.state, release_role=r.role,
+                       release_opened_at=parse_ts(r.opened_at) if r.opened_at else None, release_pull=r.pull)
         if sent is not None:
             new |= sent.cleared(it)
         # A merged pull request that only changes docs or tests has nothing to release (#46): live at its merge.

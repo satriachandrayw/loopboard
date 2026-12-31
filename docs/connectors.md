@@ -322,6 +322,33 @@ stripped, at most 20 of at most 50 characters; a PR with none sends `[]`). The W
 rules read them ([design-filing-format.md](design-filing-format.md)). Default off: turn it on only once
 the Worker that accepts `labels` is live (an older Worker refuses it, 422).
 
+### Not live yet
+
+With `[github] not_live = true` (GitHub issue #119) the run also sends whatever is not on a live branch, however old, and each PR says how it
+stands to its repo's release (`release`, [api.md](api.md#post-apiingest)). It replaces the D23a check above. Default off: an older Worker
+refuses the field (422), so deploy the Worker first. An older Worker is noticed before anything is read, and the run then fails with the reason.
+
+- **Whose release.** `release.project` is the project of the repo in `[github.repos]`. Routing rules and filing do not change it.
+- **Development branches.** `development`, and the repo's default branch when it is not a live one. For another name:
+  `[github.development_branches]` with `"owner/app" = ["next"]`. A repo without the branch costs one compare call that finds nothing.
+- **What waits.** The run compares each development branch with each live branch (as in D23a). A merged PR waits when its merge commit
+  is among the commits no live branch has. When the oldest of those commits is older than the window, the closed PRs into that branch are
+  listed back to that commit.
+- **How an old one turns live.** Nothing is kept between runs. The run first asks the board which PRs it holds as open or not live
+  (one request to `/api/ingest` without items) and reads those that are not in its lists, one call each. So one released after months, or closed
+  while the sync was down, is right after the next run. Its `live_at` is the merge of the first PR into a live branch after it.
+- **Open release.** An open PR from a development branch into a live one holds everything that waits there. One from another branch, such as
+  `release/1.4`, holds the waiting PRs whose merge commit is among its commits.
+- **Merges back.** A PR from a live branch into another is `back_merge`. So is a merged one from a branch of any name when each commit it
+  brought is a merge or already live. A squashed one from another branch cannot be recognised and counts as a normal change.
+- **Merged into another PR's branch.** It goes with that PR (`carried`) until that is live. Without one it is `elsewhere`.
+- **A squashed release.** If the release PR itself is squashed, the commits of development never reach the live branch, so GitHub
+  and the board go on listing them. Release with a merge commit.
+- **Idle open PRs** are always sent, as with `send_body`.
+
+`worker/scripts/check_not_live.py` compares a copy of the board with GitHub, PR by PR. `scripts/not-live-demo.py` runs the connector against
+a made-up GitHub and a local board.
+
 Can it be merged (GitHub issue #105): each open PR sends `merge_state`: `draft`, `checks_failed`, `checks_running` and
 `changes_requested` as in the table, `conflict`, `ready`, or `unknown`. The check-runs and reviews do not show a conflict, nor a
 check that reports as a commit status (Woodpecker, Jenkins). So for the PRs that pass the rows above, one GraphQL query per repo
@@ -1030,6 +1057,8 @@ The line also has `skipped`, how many records were left out, when there were any
 - `[github] change_scope`: send what each merged, not yet live PR changes (see [GitHub pull requests](#github-pull-requests));
   default false. `[github] change_scope_cache`: the file that keeps each answer by merge commit; default
   `github-change-scope.json`, relative to the config file.
+- `[github] not_live`: send what is not on a live branch yet, however old (see [Not live yet](#not-live-yet)); default false.
+  `[github.development_branches]`: per repo, its development branches, when they are not called `development`.
 - `[general] routing_file`: a TOML file of `[[routing]]` rules (see [Routing rules](#routing-rules));
   a relative path is relative to the config file. `[[routing]]`: rules in the config itself, each
   `from`, `to` and `words`.

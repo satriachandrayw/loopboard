@@ -7,6 +7,7 @@ from . import commands
 from . import evidence as ev
 from . import filing_format as ff
 from . import kinds
+from . import not_live
 from . import question_links
 from . import status as st
 from . import writing_standard as ws
@@ -151,10 +152,11 @@ NAMED_AT_SQL = (
     f"else not ({_twin(kinds.sql_today('o', 'request'))} or {_twin(kinds.sql_own('o', 'request'))}) end) end as named_at")
 # Every column of an item but UNREAD, which no read of a task uses: its source's whole text above all, sent with every board.
 # Whether there is a text is all that is asked (`has_text`, text_source_item).
-UNREAD = ("body", "done_means", "issue_ref", "catch_all")
+UNREAD = ("body", "done_means", "issue_ref", "catch_all", "release_base", "release_opened_at", "release_role", "release_pull")
 LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing", "title", "url", "status_category", "raw_status", "owner", "waiting_on",
                 "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
-                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind", "ask_options")
+                "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind", "ask_options",
+                "release_project_id", "release_state")
 HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
 # Whether the source of a gateway record ever sent a sign of life (kinds.for_screen).
 LIFE_SQL = "case when i.record_kind is not null then i.source in (select source from items where beat_at is not null) end as life"
@@ -1288,32 +1290,38 @@ def release_ask(name: str, project_key: str) -> dict:
     return _ask("release", f"Release {name} to its live branch?", REPLY, f"release {project_key.lower()}")
 
 
-def release_rows(tasks: list[dict], names: dict[str, str]) -> list[dict]:
-    """One Release row per project over the merged-not-live links of its open tasks (load_tasks
-    rows), oldest first. `id` is the project id."""
+def release_rows(tasks: list[dict], waiting: list[dict], names: dict[str, str]) -> list[dict]:
+    """One Release row per project whose repo is released, over what waits for it (`waiting`, not_live.waiting), wherever its
+    tasks sit, plus the merged-not-live links of the open tasks (load_tasks rows) whose source never said how they stand to a
+    release. Its `items` list everything, oldest first, then what users will not notice (`why`); only the others are counted,
+    and a project with nothing else gets no row. `id` is the project id."""
     by_project: dict[str, list[dict]] = {}
     pids: dict[str, int] = {}
+    for i in waiting:
+        pids[i["project_key"]] = i["project_id"]
+        by_project.setdefault(i["project_key"], []).append(i)
     for row in tasks:
-        links = _merged_links(row["items"])
-        if not links:
-            continue
-        pk = row["task"]["project_key"]
-        pids[pk] = row["task"]["project_id"]
-        by_project.setdefault(pk, []).extend(links)
+        if links := [i for i in _merged_links(row["items"]) if i["release_state"] is None]:
+            pk = row["task"]["project_key"]
+            pids[pk] = row["task"]["project_id"]
+            by_project.setdefault(pk, []).extend(links)
     out = []
     for pk, links in by_project.items():
-        links.sort(key=lambda i: (i["merged_at"], i["id"]))
+        links.sort(key=lambda i: (not_live.apart(i) is not None, i["merged_at"], i["id"]))
+        counted = [i for i in links if not_live.apart(i) is None]
+        if not counted:
+            continue
         name = names.get(pk, pk)
-        n = len(links)
         a = release_ask(name, pk)
         out.append({
             "kind": "release", "id": pids[pk], "ref": f"release:{pk}",
-            "title": f"{name}: {n} merged, waiting for the release",
+            "title": f"{name}: {len(counted)} merged, waiting for the release",
             "project_key": pk, "epic_key": None, "url": None, "waiting_on": None,
-            "waiting_since": links[0]["merged_at"], "reasons": ["merged, not live"],
+            "waiting_since": counted[0]["merged_at"], "reasons": ["merged, not live"],
             **{k: v for k, v in a.items() if k != "url"},
-            "context": ", ".join(i["title"] for i in links),
-            "items": [{"ref": item_ref(i), "title": i["title"], "url": i["url"], "project_key": pk} for i in links],
+            "context": ", ".join(i["title"] for i in counted),
+            "items": [{"ref": item_ref(i), "title": i["title"], "url": i["url"], "project_key": pk,
+                       **({"why": why} if (why := not_live.apart(i)) else {})} for i in links],
         })
     return out
 
@@ -1482,7 +1490,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
                 continue
             r = r if a is r else {**r, **a}
         kept.append(r)
-    rows = kept + release_rows(open_tasks, {p["key"]: p["name"] for p in projects})
+    rows = kept + release_rows(open_tasks, await not_live.waiting(repo, pid), {p["key"]: p["name"] for p in projects})
     kinds = ("epic", "task", "release")
     # The answer-kind groups keep their order; only the date inside each group flips for sort=desc.
     sign = -1 if sort == "desc" else 1
@@ -1901,9 +1909,9 @@ async def _detail_ask(repo, row, now, asked=None):
         i = next(x for x in d.asks if x["kind"] == "input")
         choices = next((x["ask_options"] for x in row["items"] if (x["source"], x["external_id"]) == (i["source"], i["ref"])), None)
         a = {**on, **({"choices": json.loads(choices)} if choices else {})}
-    if a is None and _merged_links(row["items"]):
-        p = await repo.first("select name from projects where key = ?", (t["project_key"],))
-        a = release_ask(p["name"], t["project_key"])
+    if a is None and (merged := _merged_links(row["items"])):  # the project whose repo is released, not the task's (#119)
+        p = await repo.first("select key, name from projects where id = ?", (merged[0]["release_project_id"] or t["project_id"],))
+        a = release_ask(p["name"], p["key"])
     # The link goes with an ask that has no code and no form to answer it with: an issue assigned to him.
     return a and {k: v for k, v in a.items() if k != "url" or (v and a["auto"] and (a["answer_how"] or "").startswith(ASSIGNED))}
 
@@ -1967,8 +1975,8 @@ async def project_status(repo, *, project_key, now) -> dict | None:
     """What a project's status page shows: what waits on the owner, the week's update, forgotten work per epic and
     the rest, over the project's open tasks (derived todo, in progress or review). Mirror tasks of decisions and
     tasks of canceled epics are left out; tasks of parked (Backlog) epics are only counted, except one that waits
-    on the owner, which lists as the Inbox lists it. None for an unknown project. Six queries whatever the size:
-    the project, its open tasks and their links, its epics, each task's newest progress line, and the mirrors."""
+    on the owner, which lists as the Inbox lists it. None for an unknown project. Seven queries whatever the size:
+    the project, what of its repos is not live (not_live.view), its open tasks and their links, its epics, each task's newest progress line, and the mirrors."""
     p = await repo.first("select id, key, name from projects where key = ?", (project_key,))
     if p is None:
         return None
@@ -2031,6 +2039,7 @@ async def project_status(repo, *, project_key, now) -> dict | None:
     counts = {g: sum(1 for s in srows if s["group"] == g) for g in st.GROUPS}
     forgotten = st.forgotten_by_epic(srows, titles)
     update, more = st.update_lines(srows, now)
+    released = (await not_live.view(repo, project_key=project_key, with_rows=False, projects=[p]))["projects"][0]
     return redact({
         "project": {"key": p["key"], "name": p["name"]}, "forget_days": st.FORGET_DAYS,
         "headline": st.headline(counts, forgotten),
@@ -2039,6 +2048,7 @@ async def project_status(repo, *, project_key, now) -> dict | None:
         "not_started": [{"key": s["task"]["key"], "summary": s["task"]["summary"]} for s in srows
                         if s["group"] == "not_started"],
         "release": counts["release"], "parked_epics": len(parked),
+        "not_live": {k: released[k] for k in ("waiting", "in_release", "open", "since")},
     })
 
 

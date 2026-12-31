@@ -45,6 +45,14 @@ Can it be merged (GitHub issues #105, #110; an open pull request with the label 
 says whether an open pull request can be merged now, or what it needs first. A payload without it keeps the stored one; null reads
 as unknown. An open pull request's link carries it. A change of it alone counts as a sync change in the activity.
 
+Not live yet (GitHub issue #119): `release` says how a pull request stands to the release of its repo: `{project, base, opened_at,
+state, role, pull}`. `project` (required, a known key, else 422) is the repo's own project, whatever project the item is filed in; `base` its
+target branch; `opened_at` when it was opened. `state`, for a merged one: `waiting` (on a development branch, not on a live one), `live`,
+`carried` (merged into another pull request's branch, and goes where that goes) or `elsewhere` (merged into a branch nothing carries on).
+`role`: `release` (an open one that brings development to the live branch) or `back_merge` (it only brings the live branch back). `pull`:
+the number of the open release pull request a waiting one is in. It is sent whole each time; a payload without it keeps the stored one. It
+is on no event. See [GET /api/not-live](#get-apinot-live).
+
 Nothing to release (GitHub issue #46): `change_scope` is stored on the item (a payload without it keeps the
 stored one). A merged item (`merged_at`) in `review` with no `live_at`, whose scope is `docs`, `tests` or
 `docs_tests`, gets `live_at` = `merged_at` in the same write. So it counts as done, like any live pull request,
@@ -101,7 +109,8 @@ response counts `records_moved`. A Worker older than this field refuses it (422)
 **Which items have a task.** The response's `on_task` lists the sent `own_task` items that are on a task, however they got
 there (not the ignored ones). It is always there, also for a request with no items.
 
-**How far a source got.** A request with no items, no `contexts` and no `still_open` also gets `last_good_at`: when the
+**How far a source got.** A request with no items, no `contexts` and no `still_open` also gets `not_live`, the ids of the source's pull
+requests that the board holds as open or not live (its connector reads those again, however old; `[]` for other sources), and `last_good_at`: when the
 source's last good or partly good run was (epoch seconds, from its [run reports](contract.md)), or null when it never
 reported one. A connector that has lost its place starts from there.
 
@@ -458,13 +467,12 @@ merge its open pull request (it names the pull request, or the task has only one
 "Merge PR ...?" row; answered, that row comes back.
 `context` is the task description or epic goal, unchanged (a Release row lists its items' titles). `auto` is true when the question was computed rather than
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
-`release` rows: `[{ref, title, url, project_key}]` of the merged-not-live links, oldest first.
+`release` rows: `[{ref, title, url, project_key, why?}]` of what waits for the release, oldest first, those with a `why` last.
 `reasons` (`waiting on you`, `awaiting your approval`, `awaiting your confirmation`,
 `merged, not live`, `blocked: needs your input`, `an agent asked you`, `assigned to you`) stays for older clients.
 
-Merged-not-live work always folds: every open task's links merged into a non-live branch are
-items of its project's Release row, whether or not the task also has a row of its own and whatever
-its `not_before`.
+Merged-not-live work always folds into the Release row of the project whose repo is released, whether or not its task
+also has a row of its own and whatever its `not_before`.
 
 Task rows: open tasks waiting on a human, awaiting confirmation, blocked on input, or merged but
 not live (the last only with an own ask, e.g. a stored question). The task's own ask ignores its merged-not-live links and flag; first match wins:
@@ -498,7 +506,10 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    the Backlog); the agent fills in its question. (Epic rows still show `decide`,
    `No question recorded yet.`, `Ask your agent about this task:`, `missing_question: true`.)
 
-Release rows: one per project with merged-not-live links on open tasks; `id` is the project id,
+Release rows: one per project whose repo has something waiting (`release.state` `waiting`), whatever project its tasks sit in and
+whether it has a task at all (GitHub issue #119). Merges back and changes to docs or tests only are items with a `why` (as in
+[GET /api/not-live](#get-apinot-live)) and are not counted; a project with nothing else gets no row. A pull request whose source never sent
+`release` counts as before: a merged-not-live link of an open task, for the task's project. `id` is the project id,
 `ref` `release:<PROJECT_KEY>`, title `<Project name>: N merged, waiting for the release`, question
 `Release <Project name> to its live branch?`, `Reply to your agent:`, reply
 `release <project key lowercased>`, `waiting_on` null, `waiting_since` the oldest merge.
@@ -515,6 +526,28 @@ task closes. A reply code with no decision row lists as before. Release rows are
 
 Order: groups decide, review, release, confirm, later; oldest `waiting_since` first in each. With
 `project`, only that project.
+
+### GET /api/not-live
+
+Everything that is not on the live branch yet, per project whose repo is released (GitHub issue #119). Scope `read`. `?project=KEY` gives
+one project (404 when unknown); `?rows=false` leaves `repos` out. Two D1 queries.
+
+`{projects, waiting, tracked}`. `waiting` is the sum over the projects. `tracked` is false while no pull request has said how it stands to
+its release: the list then follows the older rule and may miss an old one. Projects: the one that waits longest first, then those with only
+open pull requests, those with nothing last. Each is
+`{key, name, waiting, in_release, open, apart, elsewhere, since, open_since, repos}`: `waiting` counts the merged ones users will get (`in_release` of
+them are in an open release pull request), `open` the open ones, `apart` what users will not notice, `elsewhere` those merged into a branch nothing carries on; `since` and `open_since` are the oldest of each, or null.
+Each of `repos` is `{repo, releases, merged, open, apart}`, every list oldest first:
+
+- `releases`: the open release pull requests, each with `merged`, what is in it;
+- `merged`: merged and waiting, in no release pull request;
+- `open`: the open ones. `state` is `draft`, `checks` (running), `ready`, `on_hold`, `needs_work` (`need`: `conflict`, `checks_failed`,
+  `changes_requested` or `agent`) or `unread` (whether it can be merged could not be read);
+- `apart`: the merged ones not counted as waiting, with `why`: `back_merge`, `docs`, `tests`, `docs_tests`, or `elsewhere` (merged into a branch that
+  nothing carries on, so it is not on development).
+
+A row is `{ref, number, title, url, state, at, base, task, need?, why?, release_pull?}`: `at` is when it was merged, or opened; `task` is
+`{key, title, project_key}` or null. One leaves the list once its source says it is live, or a deploy of it is reported.
 
 ### GET /api/stalled
 
@@ -770,10 +803,11 @@ Response:
   `more_moved` counts the rest;
 - `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
   tasks (`epic` null for tasks with no epic), most first, then the oldest first; tasks oldest first;
-- `not_started` `[{key, summary}]`, `release` (count) and `parked_epics` (count of the project's epics in the
+- `not_live` `{waiting, in_release, open, since}` of the project's own repos ([GET /api/not-live](#get-apinot-live));
+- `not_started` `[{key, summary}]`, `release` (count of tasks) and `parked_epics` (count of the project's epics in the
   Backlog column).
 
-Text goes through the same secret redaction as a task's activity. Six D1 queries whatever the project's size.
+Text goes through the same secret redaction as a task's activity. Seven D1 queries whatever the project's size.
 
 ### GET /api/projects/{project_key}/context
 
