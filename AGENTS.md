@@ -56,7 +56,8 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
   migration must be expand-only: it applies before the new code ships, so the code that is live must keep
   working with it. The private wrangler config lives only outside the repo and in the `production`
   environment's secrets (never commit it). Agents never deploy or run remote migrations by hand.
-  `.woodpecker/ci.yml` still runs the checks and the `development` preview, but never deploys `main`.
+  No preview is uploaded for any branch. GitHub reads the workflow file from the pushed commit, so a push to
+  `development` is checked only once that branch has main's `.github/workflows/ci.yml`.
 - The owner's sync runs the connectors from `main`, so a connector change is live once merged.
 
 ## Public repo

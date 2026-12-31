@@ -35,7 +35,7 @@ def test_a_push_cannot_start_it():
 
 
 def test_no_other_workflow_deploys_it_and_it_never_deploys_the_board():
-    for f in [*FLOWS.glob("*.yml"), *(ROOT / ".woodpecker").glob("*.yml")]:
+    for f in FLOWS.glob("*.yml"):
         if f.name != "deploy-gateway.yml":
             text = f.read_text()
             assert "deploy-gateway" not in text and "GATEWAY_WRANGLER_LOCAL" not in text, f.name

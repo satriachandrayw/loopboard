@@ -150,23 +150,18 @@ the Loopboard URL, tenant and repo mappings, and export the token named by `toke
 `uv run loopboard sync kanban --config connectors/config.toml`. See
 [connectors.md](connectors.md) for the contract and mappings, and [api.md](api.md) for the API.
 
-## Development branch and previews
+## Development branch
 
 Cards land on the long-lived `development` branch; the owner merges `development` into `main`
-once per epic. Every push to `development` runs the test gate and the local acceptance check,
-then the `preview` CI step (`scripts/preview-ci.sh`) uploads a Worker version under the stable
-preview alias `development` and prints a clickable link in the step log.
+once per epic.
 
-- A preview never changes production: it does not deploy, so live traffic keeps the current
-  version. Only a push to `main` deploys (`scripts/deploy-ci.sh`).
-- A preview shares the production D1 database and never applies migrations. Migrations ship only
-  from `main`, so the step refuses to run while `worker/migrations` on `development` has a file
-  that `main` does not have ("migration files on development that are not on main"). Merge the
-  epic into `main` first.
-- One-time owner setup: set `"preview_urls": true` in the private deploy config (the one in the
-  CI secret store). The step refuses with a plain message while it is off.
-- The step uses the same two secrets as deploy (`cloudflare_api_token`, `loopboard_wrangler_local`)
-  and not the read token.
+- Checks run on GitHub Actions (`.github/workflows/ci.yml`): the test gate, then the local
+  acceptance checks. GitHub reads the workflow file from the pushed commit, so a push to
+  `development` is checked only once that branch has `main`'s workflow file. Until then a push
+  there runs nothing, and no result does not mean the checks passed.
+- No preview is uploaded. To look at a branch, run it on your own machine
+  (see [Local development](#local-development)).
+- Only a push to `main` deploys (`scripts/deploy-ci.sh`) and applies migrations.
 
 ## Rollout (not part of the v1a build)
 
