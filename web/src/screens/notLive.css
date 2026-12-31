@@ -7,8 +7,9 @@
 .nl-row + .nl-row, .nl-projects li + li, .nl-release .nl-list, .nl-under { border-top: 1px solid var(--line); }
 .nl-main { flex: 1; min-width: 0; }
 .nl-title { font-size: 15px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.nl-title svg { display: inline; width: 14px; height: 14px; margin-left: 4px; vertical-align: -1px; color: var(--mute); }
 .nl-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 0; font-size: 13px; color: var(--mute); }
-.nl-meta a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.nl-meta a { padding: 12px 8px; margin: -12px -8px; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .nl-age { flex: none; min-width: 52px; font-size: 13px; text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nl-tag { flex: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--mute); white-space: nowrap; }
 .nl-tag.nl-ready { border-color: var(--green); color: var(--green); }
@@ -19,12 +20,14 @@
 .nl-fold { grid-template-columns: minmax(0, 1fr) 16px; }
 
 .nl-projects { margin-top: 16px; }
-.nl-proj { display: grid; grid-template-columns: auto minmax(0, 1fr) 120px 120px 16px; align-items: center; gap: 12px; min-height: 60px;
+.nl-proj { display: grid; grid-template-columns: auto minmax(0, 340px) 150px minmax(120px, 1fr) 16px; align-items: start; gap: 12px; min-height: 60px;
   padding: 10px 14px; color: var(--text); text-decoration: none; }
 .nl-proj:hover { background: var(--accent); text-decoration: none; }
 .nl-pname { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.nl-proj .sp-chev { align-self: center; }
 .nl-num { font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .nl-num b { font-size: 17px; color: var(--text); }
+.nl-num .sp-sub b { font-size: 14px; }
 .nl-none { margin: 14px 0 0; font-size: 14px; color: var(--mute); }
 
 /* The way in from a project's status page. */
@@ -37,7 +40,7 @@
   .nl-proj .nl-num { grid-row: 2; grid-column: 2; }
   .nl-proj .nl-open { grid-column: 3; }
   .nl-proj .sp-chev { grid-row: 1 / 3; grid-column: 4; }
-  .nl-row, .nl-rhead { flex-wrap: wrap; gap: 6px 12px; }
-  .nl-row .nl-main, .nl-rhead .nl-main { flex-basis: 100%; }
-  .nl-age { min-width: 0; text-align: left; }
+  .nl-tagged, .nl-rhead { flex-wrap: wrap; gap: 6px 12px; }
+  .nl-tagged .nl-main, .nl-rhead .nl-main { flex-basis: 100%; }
+  .nl-tagged .nl-age { min-width: 0; text-align: left; }
 }

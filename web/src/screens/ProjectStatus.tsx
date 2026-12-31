@@ -16,6 +16,7 @@ import './notLive.css'
 
 function Headline({ s }: { s: ProjectStatusResponse }) {
   const p = headlineParts(s.headline)
+  if (!p && s.not_live?.waiting) return <p className="sp-head" data-testid="status-headline"><b>{waitsText(s.not_live.waiting, s.not_live.in_release)}</b></p>
   if (!p) return <p className="sp-head" data-testid="status-headline">Nothing waits and nothing is forgotten</p>
   const parts = [p.moving && <b key="m">{p.moving}</b>, p.you && <b key="y">{p.you}</b>,
     p.forgotten && <b key="f" className="sp-red">{p.forgotten}</b>].filter(Boolean)
@@ -180,8 +181,8 @@ export default function ProjectStatus() {
       <h2 className="sp-lbl">Not live yet</h2>
       <a className="sp-panel nl-link" href={navHref({ screen: 'not-live', project: s.project.key })}>
         <span className="sp-fname nl-main">
-          {n.waiting ? waitsText(n.waiting) : 'Everything merged is live'}
-          <span className="sp-sub">{[n.since !== null && `oldest ${days(n.since, now)}`, n.in_release > 0 && `${n.in_release} in an open release`,
+          {n.waiting ? waitsText(n.waiting, n.in_release) : 'Everything merged is live'}
+          <span className="sp-sub">{[n.since !== null && `oldest ${days(n.since, now)}`,
             n.open > 0 && `${n.open} open`].filter(Boolean).join(' · ')}</span>
         </span>
         <ChevronRight className="sp-chev" aria-hidden="true" />

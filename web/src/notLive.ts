@@ -1,7 +1,6 @@
 // The words of the Not live page (GitHub issue #119), worked out from GET /api/not-live only.
 import type { NotLiveProject, NotLivePull, NotLiveRepo } from './types'
 
-const pulls = (n: number) => `${n} pull ${n === 1 ? 'request' : 'requests'}`
 
 const STATE: Record<NotLivePull['state'], string> = {
   merged: '', draft: 'Draft', checks: 'Checks running', ready: 'Ready to merge', on_hold: 'On hold', needs_work: 'Needs work', unread: 'Open',
@@ -33,14 +32,19 @@ export const byStage = (rows: NotLivePull[]): NotLivePull[] =>
 
 export const isLost = (p: NotLivePull) => p.why === 'elsewhere'
 export const nothing = (p: NotLiveProject) => !p.waiting && !p.open && !p.apart && !p.elsewhere
-export const waitsText = (n: number) => `${pulls(n)} merged, ${n === 1 ? 'waits' : 'wait'} for a release`
+// `inRelease`: how many of them are in an open release already, so that release is what is left to merge.
+export function waitsText(n: number, inRelease = 0): string {
+  const what = `${n} merged pull ${n === 1 ? 'request' : 'requests'}`
+  if (n && inRelease >= n) return `${what} ${n === 1 ? 'is' : 'are'} in an open release`
+  return `${what} ${n === 1 ? 'waits' : 'wait'} for a release${inRelease ? `, ${inRelease} of them in an open one` : ''}`
+}
 export const repoName = (r: Pick<NotLiveRepo, 'repo'>) => r.repo.split('/').pop() ?? r.repo
 
 // The line under a project's numbers: only what is there.
 export function restText(p: NotLiveProject): string {
   return [
-    p.in_release > 0 && `${p.in_release} in an open release`,
-    p.elsewhere > 0 && `${p.elsewhere} not on development`,
-    p.apart > 0 && `${p.apart} counted apart`,
+    p.in_release > 0 && (p.in_release === p.waiting ? 'All waiting are in an open release' : `${p.in_release} of the waiting in an open release`),
+    p.elsewhere > 0 && `${p.elsewhere} merged, but not on development`,
+    p.apart > 0 && `${p.apart} more: tests, docs or merged back`,
   ].filter(Boolean).join(' · ')
 }

@@ -341,7 +341,8 @@ refuses the field (422), so deploy the Worker first. An older Worker is noticed 
   `release/1.4`, holds the waiting PRs whose merge commit is among its commits.
 - **Merges back.** A PR from a live branch into another is `back_merge`. So is a merged one from a branch of any name when each commit it
   brought is a merge or already live. A squashed one from another branch cannot be recognised and counts as a normal change.
-- **Merged into another PR's branch.** It goes with that PR (`carried`) until that is live. Without one it is `elsewhere`.
+- **Merged into another PR's branch.** It goes with that PR (`carried`) until that is live. Without one it is `elsewhere`. Such a PR
+  is found when it is in the window or already on the board; no compare can show an older one.
 - **A squashed release.** If the release PR itself is squashed, the commits of development never reach the live branch, so GitHub
   and the board go on listing them. Release with a merge commit.
 - **Idle open PRs** are always sent, as with `send_body`.

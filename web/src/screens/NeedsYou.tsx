@@ -73,7 +73,7 @@ function ReleaseItems({ row }: { row: NeedsYouRow }) {
           </li>
         ))}
       </ul>
-      {row.project_key && <a className="more" href={navHref({ screen: 'not-live', project: row.project_key })}>All that is not live yet ›</a>}
+      {row.project_key && <a className="more" href={navHref({ screen: 'not-live', project: row.project_key })}>{`See ${row.title.split(': ')[0]}: not live yet ›`}</a>}
     </>
   )
 }

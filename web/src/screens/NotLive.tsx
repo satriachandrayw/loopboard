@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, ChevronRight } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react'
 import ProjectBar from '../components/ProjectBar'
 import TokenPrompt from '../components/TokenPrompt'
 import { nowSeconds, taskHref } from '../format'
@@ -14,21 +14,26 @@ import { useWideRoot } from '../useWideRoot'
 import './projectStatus.css'
 import './notLive.css'
 
+const ageText = (p: NotLivePull, now: number) => {
+  const d = days(p.at, now)
+  return p.state === 'merged' ? (d === 'today' ? d : `${d} ago`) : d === 'today' ? 'opened today' : `open ${d}`
+}
+
 function Pull({ p, project, now, note }: { p: NotLivePull; project: string; now: number; note?: string | null }) {
   const t = tag(p)
   const elsewhere = p.task && p.task.project_key !== project
   return (
-    <li className="nl-row">
+    <li className={`nl-row${t ? ' nl-tagged' : ''}`}>
       <div className="nl-main">
-        {p.url ? <a className="nl-title" href={p.url} target="_blank" rel="noopener noreferrer">{p.title}</a> : <span className="nl-title">{p.title}</span>}
+        {p.url ? <a className="nl-title" href={p.url} target="_blank" rel="noopener noreferrer">{p.title}<ArrowUpRight aria-hidden="true" /></a> : <span className="nl-title">{p.title}</span>}
         <p className="nl-meta">
           <span>{p.number}</span>
-          {p.task ? <a href={taskHref(p.task.key)} title={p.task.title}>{elsewhere ? `${p.task.key}, in another project` : p.task.key}</a> : <span>no task</span>}
+          {p.task && <a href={taskHref(p.task.key)} title={p.task.title}>{elsewhere ? `${p.task.key}, in another project` : p.task.key}</a>}
           {note && <span>{note}</span>}
         </p>
       </div>
       {t && <span className={`nl-tag nl-${t.tone}`}>{t.word}</span>}
-      <time className="nl-age" dateTime={new Date(p.at * 1000).toISOString()} title={`${p.state === 'merged' ? 'Merged' : 'Opened'} ${shortDate(p.at)}`}>{days(p.at, now)}</time>
+      <time className="nl-age" dateTime={new Date(p.at * 1000).toISOString()} title={`${p.state === 'merged' ? 'Merged' : 'Opened'} ${shortDate(p.at)}`}>{ageText(p, now)}</time>
     </li>
   )
 }
@@ -53,13 +58,13 @@ function Release({ r, project, now }: { r: NotLiveRelease; project: string; now:
     <div className="sp-panel nl-release">
       <div className="nl-rhead">
         <div className="nl-main">
-          {r.url ? <a className="nl-title" href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> : <span className="nl-title">{r.title}</span>}
+          {r.url ? <a className="nl-title" href={r.url} target="_blank" rel="noopener noreferrer">{r.title}<ArrowUpRight aria-hidden="true" /></a> : <span className="nl-title">{r.title}</span>}
           <p className="nl-meta"><span>{`Release ${r.number}`}</span><span>{`opened ${shortDate(r.at)}`}</span></p>
         </div>
         {t && <span className={`nl-tag nl-${t.tone}`}>{t.word}</span>}
       </div>
       {r.merged.length ? <ul className="nl-list">{r.merged.map((p) => <Pull key={p.ref} p={p} project={project} now={now} />)}</ul>
-        : <p className="sp-empty">Nothing in it that users will notice</p>}
+        : <p className="sp-empty">Nothing in it changes the app for users</p>}
     </div>
   )
 }
@@ -68,11 +73,11 @@ function Apart({ rows, project, now }: { rows: NotLivePull[]; project: string; n
   const [open, setOpen] = useState(false)
   const Chev = open ? ChevronDown : ChevronRight
   return (
-    <section className="sp-sec" aria-label="Counted apart">
-      <h2 className="sp-lbl">Counted apart</h2>
+    <section className="sp-sec" aria-label="Not in the count">
+      <h2 className="sp-lbl">{`Not in the count · ${rows.length}`}</h2>
       <div className="sp-panel">
         <button type="button" className="sp-fbtn nl-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="sp-fname">{`${rows.length} that users will not notice`}<span className="sp-sub">Tests, docs, and the live branch merged back</span></span>
+          <span className="sp-fname">{`${rows.length} with no change for users`}<span className="sp-sub">Tests, docs, and the live branch merged back</span></span>
           <Chev className="sp-chev" aria-hidden="true" />
         </button>
         {open && <ul className="nl-list nl-under">{rows.map((p) => <Pull key={p.ref} p={p} project={project} now={now} note={why(p.why)} />)}</ul>}
@@ -99,7 +104,7 @@ function OneProject({ p, now, wide }: { p: NotLiveProject; now: number; wide: bo
       {releases.length > 0 && (
         <Stage title="In an open release" n={p.in_release}>{releases.map((r) => <Release key={r.ref} r={r} {...row} />)}</Stage>
       )}
-      {merged.length > 0 && <Stage title="Merged, waiting for a release" n={merged.length}><Rows rows={merged} note={inRepo} {...row} /></Stage>}
+      {merged.length > 0 && <Stage title="Merged, waiting for a release" n={merged.length} sub={merged.length > 1 ? 'Oldest first' : undefined}><Rows rows={merged} note={inRepo} {...row} /></Stage>}
       {!releases.length && !merged.length && (
         <section className="sp-sec" aria-label="Merged, waiting for a release">
           <h2 className="sp-lbl">Merged, waiting for a release</h2>
@@ -115,7 +120,7 @@ function OneProject({ p, now, wide }: { p: NotLiveProject; now: number; wide: bo
     </>
   )
   const opened = (
-    <Stage title="Open pull requests" n={open.length}>
+    <Stage title="Open pull requests" n={open.length} sub={open.length > 1 ? 'Ready to merge first' : undefined}>
       {open.length ? <Rows rows={open} note={inRepo} {...row} /> : <p className="sp-panel sp-empty">No open pull requests</p>}
     </Stage>
   )
@@ -132,7 +137,7 @@ function ProjectRow({ p, now }: { p: NotLiveProject; now: number }) {
         <span className="nl-pname">{p.name}{rest && <span className="sp-sub">{rest}</span>}</span>
         <span className="nl-num">
           {p.waiting > 0 ? <><b>{p.waiting}</b>{' waiting'}</> : 'none waiting'}
-          <span className="sp-sub">{p.since !== null ? `oldest ${days(p.since, now)}` : ' '}</span>
+          <span className="sp-sub">{p.since !== null ? <b>{`oldest ${days(p.since, now)}`}</b> : ' '}</span>
         </span>
         <span className="nl-num nl-open">
           {p.open > 0 ? <><b>{p.open}</b>{' open'}</> : 'none open'}
@@ -172,12 +177,12 @@ export default function NotLive() {
     <main className="screen status-page not-live" ref={setRoot}>
       {project && <ProjectBar project={project} name={one?.name} screen="not-live" />}
       <div className="sp-body">
-        {project && <a className="nl-all" href={navHref({ screen: 'not-live' })}><ArrowLeft aria-hidden="true" />All projects</a>}
-        <h1 className="sp-title">Not live yet</h1>
+        {project && <a className="nl-all" href={navHref({ screen: 'not-live' })}><ArrowLeft aria-hidden="true" />Not live yet, all projects</a>}
+        <h1 className="sp-title">{project ? `${one?.name ?? project}: not live yet` : 'Not live yet'}</h1>
         {error && <p className="error" role="alert">{error}</p>}
         {projects && (
           <p className="sp-head" data-testid="not-live-headline">
-            {waiting ? <><b>{waitsText(waiting)}</b>{since != null && <span className="sp-mute">{` · oldest since ${shortDate(since)}`}</span>}</> : 'Nothing merged waits for a release'}
+            {waiting ? <><b>{waitsText(waiting, one ? one.in_release : projects.reduce((a, p) => a + p.in_release, 0))}</b>{since != null && <span className="sp-mute">{`. Oldest: ${shortDate(since)}, ${days(since, now)}`}</span>}</> : 'Nothing merged waits for a release'}
           </p>
         )}
         {data?.tracked === false && <p className="nl-sub" role="note">Older pull requests may be missing: the GitHub sync does not report releases yet.</p>}

@@ -43,11 +43,11 @@ function EmptyBoard({ project, onNew }: { project: string; onNew: () => void }) 
 }
 
 // The epics board; with an epic in the URL, that epic's task board.
-export default function Board() {
-  return useRoute().epic ? <TasksBoard /> : <EpicsBoard />
+export default function Board({ notLive }: { notLive?: number | null }) {
+  return useRoute().epic ? <TasksBoard /> : <EpicsBoard notLive={notLive} />
 }
 
-function EpicsBoard() {
+function EpicsBoard({ notLive }: { notLive?: number | null }) {
   const { project } = useRoute()
   const projects = useProjects()
   const [waiting, setWaiting] = useState('')
@@ -136,7 +136,7 @@ function EpicsBoard() {
         </label>
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
         {/* The bottom bar has no room for a fifth tab, so on phones and tablets Sources, Not live yet and For agents open from here. */}
-        {bottom && !project && <a className="chip not-live-link" href={navHref({ screen: 'not-live' })}><Package aria-hidden="true" />Not live yet</a>}
+        {bottom && !project && <a className="chip not-live-link" href={navHref({ screen: 'not-live' })}><Package aria-hidden="true" />{`Not live yet${notLive ? ` ${notLive}` : ''}`}</a>}
         {bottom && reported && <a className="chip sources-link" href={navHref({ screen: 'sources' })}><Plug aria-hidden="true" />Sources</a>}
         {!narrow && pluginChips}
         {bottom && <a className="chip gaps-link" href={navHref({ screen: 'gaps' })}><Bot aria-hidden="true" />For agents</a>}

@@ -55,9 +55,9 @@ def token() -> str:
 
 def shop() -> FakeGitHub:
     gh = FakeGitHub("example/shop", now=NOW)
-    done = [(41, 24, "SHOP-1: take payment by QR code"), (43, 20, "SHOP-2: show the delivery cost before checkout"),
-            (44, 19, "Fix the total when a coupon and a gift card are used together"), (47, 12, "SHOP-3: let customers save their address"),
-            (49, 9, "BOOKS-1: send each order to the bank statement import"), (52, 6, "Faster product photos on slow phones"),
+    done = [(41, 24, "[SHOP-1] Take payment by QR code"), (43, 20, "[SHOP-2] Show the delivery cost before checkout"),
+            (44, 19, "Fix the total when a coupon and a gift card are used together"), (47, 12, "[SHOP-3] Let customers save their address"),
+            (49, 9, "[BOOKS-1] Send each order to the bank statement import"), (52, 6, "Faster product photos on slow phones"),
             (55, 3, "Say why a card was refused, in the customer's language and with what they can do next"), (56, 1, "Sort sizes from small to large")]
     for n, days, title in done:
         gh.open(n, f"work-{n}", "development", days=days + 2, title=title).merge(n, days=days)
@@ -69,7 +69,7 @@ def shop() -> FakeGitHub:
         gh.open(n, f"work-{n}", "development", days=days, title=title).merge(n, days=days)
         gh.prs[n]["files"] = files
     gh.branches["feature/loyalty"] = "root"
-    gh.open(42, "work-42", "feature/loyalty", days=23, title="Loyalty points on the receipt").merge(42, days=22)
+    gh.open(42, "work-42", "feature/loyalty", days=11, title="Loyalty points on the receipt").merge(42, days=10)
     for n, days, title, kw in (
             (57, 1, "Remember the last delivery area", {}), (58, 2, "Search by product code", {}), (59, 4, "Refund part of an order", {}),
             (60, 30, "Try a new checkout in one page", {"draft": True}), (61, 8, "Move the shop to the new mail sender", {"labels": ["on-hold"]}),
@@ -82,7 +82,7 @@ def shop() -> FakeGitHub:
 
 def books() -> FakeGitHub:
     gh = FakeGitHub("example/books", now=NOW)
-    for n, days, title in ((11, 9, "BOOKS-1: import the bank statement"), (12, 6, "BOOKS-2: send a monthly summary"), (13, 4, "Round tax per line, as the tax office does")):
+    for n, days, title in ((11, 9, "[BOOKS-1] Import the bank statement"), (12, 6, "[BOOKS-2] Send a monthly summary"), (13, 4, "Round tax per line, as the tax office does")):
         gh.open(n, f"work-{n}", "development", days=days + 1, title=title).merge(n, days=days)
     return gh.open(14, "development", "main", days=2, title="Release: bank import and monthly summary")
 

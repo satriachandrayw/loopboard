@@ -55,7 +55,7 @@ export default function App() {
   else if (route.screen === 'projects') screen = <ChooseProject />
   else if (route.screen === 'epic' && route.key) screen = <EpicDetail key={route.key} epicKey={route.key} />
   else if (route.screen === 'task' && route.key) screen = <TaskDetail key={route.key} taskKey={route.key} />
-  else screen = <Board />
+  else screen = <Board notLive={nav.notLive} />
   return (
     <PluginsContext value={plugins}>
     <SourcesContext value={nav.sources}>
