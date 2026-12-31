@@ -77,6 +77,11 @@ class IngestClient:
         at = res.get("last_good_at")
         return "last_good_at" in res, at if isinstance(at, int) else None
 
+    def held(self, source: str) -> set[str] | None:
+        """The changes of a source the board holds as open or as waiting for a release. None from an older Worker."""
+        res = self._post_with_retry(json.dumps({"source": source, "items": []}).encode(), self._headers())
+        return set(res["not_live"]) if isinstance(res.get("not_live"), list) else None
+
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
 

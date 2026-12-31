@@ -300,26 +300,40 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
             filing_hints: bool = False, send_labels: bool = False,
             route: routing.Route = routing.identity, scope_cache: dict | None = None,
             send_body: bool = False, skips: Skips | None = None,
-            graphql: Callable[[str, dict], Any] | None = None, sleep: Callable[[float], None] = time.sleep) -> list[Item]:
+            graphql: Callable[[str, dict], Any] | None = None, sleep: Callable[[float], None] = time.sleep,
+            held: set[str] | None = None, development: dict[str, list[str]] | None = None) -> list[Item]:
     """`graphql` reads which open PRs can be merged (_mark_mergeable); without it those are sent as `unknown`.
     `route` may move a PR to another project by its title, head branch and labels (routing rules). With
     `scope_cache` (a dict, kept between runs by the caller), a merged PR not live yet gets its `change_scope`.
     `send_body` sends each PR's body, and also every open PR older than the window: its task is still open, and
-    would otherwise never get its text. A PR that cannot be read is noted in `skips` and the others are returned;
+    would otherwise never get its text. `held` (what the board still holds as open or waiting; None: off) adds what is not
+    live yet, however old (not_live.py); `development` names a repo's development branches. A PR that cannot be read is noted in `skips` and the others are returned;
     a repo that cannot be listed, a refused login or a rate limit fails the run."""
     skips = Skips() if skips is None else skips
     cutoff = now - lookback_days * 86400
     items: list[Item] = []
     listings: dict[str, list[dict]] = {}
+    from . import not_live  # it builds on this module
+    read: list[not_live.Repo] = []
     for repo, project in repos.items():
         prs = _fetch_pulls(fetch_json, repo, cutoff, skips)
-        if send_body:
+        if send_body or held is not None:
             seen = {pr["number"] for pr in prs}
             prs += [pr for pr in _fetch_idle_open(fetch_json, repo, cutoff, skips) if pr["number"] not in seen]
+        older: set[int] = set()
+        if held is not None:
+            try:
+                r = not_live.read_repo(fetch_json, repo, prs, project=project, live=live_branches.get(repo, []),
+                                       dev=(development or {}).get(repo), held=held, cutoff=cutoff, skips=skips)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise SourceError("unexpected GitHub response") from None
+            read.append(r)
+            prs, older = list(r.prs.values()), r.older
         listings[repo] = prs
         for pr in prs:
             try:
-                if _epoch(pr["updated_at"]) < cutoff and not (send_body and pr.get("state") == "open"):
+                if _epoch(pr["updated_at"]) < cutoff and pr["number"] not in older \
+                        and not ((send_body or held is not None) and pr.get("state") == "open"):
                     continue
                 checks = reviews = []
                 if pr.get("state") == "open" and not pr.get("draft"):
@@ -339,8 +353,11 @@ def collect(fetch_json: Callable[[str], Any], *, repos: dict[str, str], human, a
     if graphql is not None:
         items = _mark_mergeable(graphql, items, listings=listings, sleep=sleep)
     try:
-        items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now,
-                               skips=skips)
+        if held is not None:
+            items = not_live.mark(fetch_json, items, read, cutoff=cutoff, now=now, skips=skips)
+        else:
+            items = _mark_released(fetch_json, items, listings, live_branches=live_branches, cutoff=cutoff, now=now,
+                                   skips=skips)
         return items if scope_cache is None else _mark_scope(fetch_json, items, listings, scope_cache, skips)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("unexpected GitHub response") from None
@@ -404,11 +421,11 @@ def _mark_released(fetch_json, items: list[Item], listings: dict[str, list[dict]
     return items
 
 
-def _missing_from(fetch_json, repo: str, live: str, base: str) -> set[str] | None:
-    """SHAs of commits on `base` that `live` lacks, or None if GitHub cannot compare the branches."""
+def _missing_from(fetch_json, repo: str, live: str, base: str) -> dict[str, dict] | None:
+    """The commits on `base` that `live` lacks, by SHA, or None if GitHub cannot compare the branches."""
     q = urllib.parse.quote
     url = f"{API}/repos/{repo}/compare/{q(live, safe='/')}...{q(base, safe='/')}?per_page={COMPARE_PER_PAGE}"
-    shas: set[str] = set()
+    found: dict[str, dict] = {}
     for page in range(1, MAX_PAGES + 1):
         try:
             data = fetch_json(f"{url}&page={page}")
@@ -419,9 +436,9 @@ def _missing_from(fetch_json, repo: str, live: str, base: str) -> set[str] | Non
         commits = data.get("commits") if isinstance(data, dict) else None
         if not isinstance(commits, list):
             raise SourceError("unexpected GitHub response")
-        shas.update(c["sha"] for c in commits)
+        found.update((c["sha"], c) for c in commits)
         if len(commits) < COMPARE_PER_PAGE:
-            return shas
+            return found
     raise SourceError("too many commits to compare")
 
 

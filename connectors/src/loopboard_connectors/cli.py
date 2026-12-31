@@ -153,6 +153,10 @@ def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
             raise ConfigError("[github] filing_hints must be true or false")
         send_labels = labels_flag(gcfg)
         send_body = body_flag(gcfg, "github")
+        track = switch(gcfg, "github", "not_live")  # GitHub issue #119; only once the Worker that accepts `release` is live
+        development = gcfg.get("development_branches", {})
+        if not isinstance(development, dict) or not all(isinstance(v, list) and all(isinstance(b, str) for b in v) for v in development.values()):
+            raise ConfigError("[github.development_branches] values must be lists of strings")
         scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
@@ -163,12 +167,23 @@ def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
         fetch_json = github.default_fetch_json(gtoken)
         graphql = graphql or github.default_graphql(gtoken)
     human = cfg.get("general", {}).get("human", "owner")
+    client = None if args.dry_run else IngestClient(url, token, post=post)
+    held = None
+    if track:
+        try:
+            held = client.held("github") if client else set()
+        except IngestRejected as e:
+            _fail(rep, "github", f"ingest rejected (HTTP {e.status})")
+            return 3
+        if held is None:
+            _fail(rep, "github", "[github] not_live needs a newer Loopboard: deploy it first, or set not_live to false")
+            return 2
     try:
         items = github.collect(fetch_json, repos=repos, human=human, agent_logins=agents,
                                live_branches=live, lookback_days=lookback,
                                now=int(time.time()) if now is None else now, filing_hints=hints,
                                send_labels=send_labels, route=route, scope_cache=scope_cache, send_body=send_body,
-                               skips=rep.skips, graphql=graphql)
+                               skips=rep.skips, graphql=graphql, held=held, development=development)
     except SourceError as e:
         _fail(rep, "github", _scrub(str(e), token, gtoken))
         return 1
@@ -176,8 +191,7 @@ def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
         _write_scope_cache(scope_path, scope_cache)
     totals = {k: 0 for k in COUNTS}
     posts = 0
-    if items and not args.dry_run:
-        client = IngestClient(url, token, post=post)
+    if items and client:
         try:
             totals = client.send("github", items, skips=rep.skips)
         except IngestRejected as e:

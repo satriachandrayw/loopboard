@@ -253,6 +253,9 @@ class Item:
     change_scope: str | None = None
     # Whether an open GitHub pull request can be merged now, or what it needs first (github.py, MERGE STATE).
     merge_state: str | None = None
+    # How a GitHub pull request stands to its repo's release (with `not_live = true`; not_live.py): `{project, base,
+    # opened_at, state, role, pull}`, without the parts that do not apply.
+    release: dict | None = None
 
     def to_payload(self) -> dict:
         d = asdict(self)
@@ -261,7 +264,7 @@ class Item:
                   "task_description", "task_done_when", "claims", "decision_codes", "asked_codes",
                   "own_chat", "decision_answers", "uncoded_asks", "task_refs", "branch",
                   "closes", "labels", "body", "progress", "beat_at", "beat_note", "beat_idle", "wait",
-                  "follow_up", "about", "standing", "change_scope", "merge_state", "cards", "settled_cards"):
+                  "follow_up", "about", "standing", "change_scope", "merge_state", "release", "cards", "settled_cards"):
             if d[k] is None:
                 del d[k]
         return d
