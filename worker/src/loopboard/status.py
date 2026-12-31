@@ -45,7 +45,7 @@ def group(task: dict, items: list[dict], derived, line: dict | None, now: int, *
         return "you"
     if only_release(items):
         return "release"
-    if task.get("not_started"):
+    if task.get("not_started") or derived.optional:
         return "not_started"
     if now - last_real_progress(task, items, line) > FORGET_SECONDS:
         return "forgotten"

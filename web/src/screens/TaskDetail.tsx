@@ -194,7 +194,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
     ? oneAsk : null
   const askTitle = (a: Ask, i: number, n: number) => (
-    <><User aria-hidden="true" />{[answeredNow(a) ? 'Answered here' : a.waits_for ? 'For later' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
+    <><User aria-hidden="true" />{[answeredNow(a) ? 'Answered here' : a.optional ? 'Optional' : a.waits_for ? 'For later' : 'Waiting on you', codeName(a.reply_code, a.decision?.answer_at),
       a.decision?.asked_at ? shortTime(a.decision.asked_at) : null, n > 1 ? `${i + 1} of ${n}` : null]
       .filter(Boolean).join(' · ')}</>
   )
@@ -238,7 +238,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
               <AnswerBox ask={shownAsk} here={t.key} controls={!embedded} compact={!wide && !embedded} title={
-                <><User aria-hidden="true" />{[shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
+                <><User aria-hidden="true" />{[shownAsk.optional ? 'Optional' : shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
@@ -270,7 +270,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               loading={loadingEarlier} onEarlier={() => void loadEarlier()}
               syncHidden={t.sync_hidden ?? 0} showingSync={sync} onSyncChanges={(show) => { setEarlier([]); setSync(show) }}
               // Not the review his Merge, Close or Send back already answered (loopboard#57): nothing waits on him above.
-              ask={ask?.reply_code && !pendingHoldsNext(t, plan?.pending ?? null) ? { code: ask.reply_code, at: askedAt, in: ask.decision?.answer_at?.source } : null} />
+              ask={ask?.reply_code && !ask.optional && !pendingHoldsNext(t, plan?.pending ?? null) ? { code: ask.reply_code, at: askedAt, in: ask.decision?.answer_at?.source } : null} />
           </div>
           {wide && <aside className="tp-side" aria-label="Details, decisions, epic and notes">{details}{sidebar}</aside>}
         </div>

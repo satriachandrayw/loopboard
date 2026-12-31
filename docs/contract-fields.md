@@ -86,6 +86,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | `context` | `record.question.details` |
 | `context_source` | `record.question.details_from` |
 | `context_drafted` | `record.question.details_drafted` |
+| `optional` | `record.question.optional` |
 | `asked_in` | `record.question.asked_in` |
 
 | Field of `asked_in` | Place in the contract |

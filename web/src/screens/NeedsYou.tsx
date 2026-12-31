@@ -78,6 +78,18 @@ function ReleaseItems({ row }: { row: NeedsYouRow }) {
   )
 }
 
+// Why the folded rows of Later are not to answer now. With optional ones the phone says it in counts too: their titles would fill it.
+function laterLine(group: NeedsYouRow[], wide: boolean): string {
+  const optional = group.filter((r) => r.optional).length
+  if (optional) {
+    const after = group.filter((r) => !r.optional && r.waits_for).length
+    const date = group.length - optional - after
+    return [after && `${after} waiting for other work`, date && `${date} not due yet`, `${optional} optional`].filter(Boolean).join(' · ')
+  }
+  if (wide) return `${group.length} ${group.some((r) => r.waits_for) ? 'waiting for a date or for other work' : 'not due yet'}`
+  return group.map((r) => `${r.ref} ${r.title}${r.waits_for ? `, after ${r.waits_for.map((w) => w.key).join(', ')}` : ''}`).join(' · ')
+}
+
 interface RowProps {
   row: NeedsYouRow
   wide: boolean
@@ -154,6 +166,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   // Code, who asked and when; the Release row, how long its oldest work has waited.
   const by = release ? ['Release', when && `oldest merged ${when}`]
     : [isDecision(r) && r.decision ? codeName(r.reply_code, r.decision.answer_at) : KIND_LABEL[r.ask_kind], r.decision?.asked_in?.name, when, r.more_questions ? moreQuestions(r.more_questions) : null]
+  if (r.optional) by.unshift('Optional')
   // A source on the gateway: its one-answer question reads like any question answered here.
   const plain = plainQuestion(r.decision)
   const source = r.decision?.answer_at?.gateway ? r.decision.answer_at.source : undefined
@@ -161,11 +174,11 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   const confirmBtn = <button type="button" className="nr-btn" disabled={busy} onClick={() => onConfirm(r.ref)}>Confirm done</button>
   const rest = { ...ask, question: null, missing_question: false }
   return (
-    <li className={`card ask${selected ? ' sel' : ''}`} onClick={select}>
+    <li className={`card ask${selected ? ' sel' : ''}${r.optional ? ' optional' : ''}`} onClick={select}>
       <Strip row={r} href={titleHref} n={n} />
       <div className="nr-body">
         <div className="nr-main">
-          <p className="nr-by">{by.filter(Boolean).join(' · ')}</p>
+          <p className={`nr-by${r.ask_kind === 'later' ? ' quiet' : ''}`}>{by.filter(Boolean).join(' · ')}</p>
           <Question ask={{ ...ask, question: release ? `${n} merged, waiting for the release` : ask.question }} how={confirmRow} />
           {r.waits_for && (
             <p className="nr-after">{'Waits for '}{r.waits_for.map((w, i) => (
@@ -190,6 +203,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
           {opened && (
             <>
               {release && r.question && <p className="nr-ask">{r.question}</p>}
+              {r.optional && <p className="s">Optional: no work waits for this answer.</p>}
               {!release && (
                 <p className="meta">
                   <span className="src">{r.kind}</span>{` ${workOf(r)}${r.kind === 'task' && r.epic_key ? ` · ${r.epic_key}` : ''}`}
@@ -409,8 +423,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
               {g === 'later' ? (
                 <>
                   <button type="button" className="collapsed" aria-expanded={laterOpen} onClick={() => setLaterOpen(!laterOpen)}>
-                    {`${laterOpen ? '▾' : '▸'} ${wide ? `${group.length} ${group.some((r) => r.waits_for) ? 'waiting for a date or for other work' : 'not due yet'}`
-                      : group.map((r) => `${r.ref} ${r.title}${r.waits_for ? `, after ${r.waits_for.map((w) => w.key).join(', ')}` : ''}`).join(' · ')}`}
+                    {`${laterOpen ? '▾' : '▸'} ${laterLine(group, wide)}`}
                   </button>
                   {laterOpen && <ul className="rows">{group.map(row)}</ul>}
                 </>

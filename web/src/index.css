@@ -556,6 +556,7 @@ table.t a { color: var(--text); }
 .split .r { flex: 1; min-width: 0; }
 .split .card.ask { cursor: pointer; }
 .card.sel { border-color: var(--you-line); box-shadow: 0 0 0 1px var(--you-line) inset; }
+.card.sel.optional { border-color: var(--mute); box-shadow: 0 0 0 1px var(--mute) inset; }
 .split .r .top { border-bottom: 0; }
 .split .r .top, .split .r .body { max-width: none; margin-left: 0; margin-right: 0; width: auto; }
 .split .r .tcols { display: flex; gap: 14px; }
@@ -850,6 +851,7 @@ table.t a { color: var(--text); }
 .nr-body { display: flex; align-items: center; gap: 12px; padding: 10px 12px 12px; }
 .nr-main { flex: 1; min-width: 0; }
 .nr-by { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--you); overflow-wrap: anywhere; }
+.nr-by.quiet { color: var(--mute); }
 .card.ask .nr-main .q { margin: 2px 0 0; font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
 .card.ask .q::before { content: none; }
 .nr-btn { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--you); border-radius: 8px; background: var(--tint-you);

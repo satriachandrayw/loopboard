@@ -97,11 +97,11 @@ export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: Ta
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
 // Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started' | 'pr_need' | 'waits_for'>,
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started' | 'pr_need' | 'waits_for' | 'optional'>,
   links: TaskLink[], pending: TaskPending | null = null): Next {
   const ask = t.ask
   // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
-  const open = t.open_asks ?? []
+  const open = (t.open_asks ?? []).filter((a) => !a.optional)
   if (open.length > 1 && !pendingHoldsNext(t, pending)) {
     // Two cards on one Paperclip issue go by the issue's name, so it is said once.
     const codes = [...new Set(open.map((a) => codeName(a.reply_code, a.decision?.answer_at)).filter(Boolean))]
@@ -118,6 +118,9 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
   // His question comes after other work (loopboard#105): nothing for him until that is done.
   if (t.waits_for?.length) {
     return { who: 'source', name: 'Later', text: `Your question waits for ${t.waits_for.map((w) => `${w.key} (${w.summary})`).join(', ')}` }
+  }
+  if (t.optional || ask?.optional) {
+    return { who: 'source', name: 'Later', text: ask?.reply_code ? `Optional: answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below if you want to` : 'Optional question, nothing waits for it' }
   }
   if (ask && ask.ask_kind !== 'release') {
     if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below` }

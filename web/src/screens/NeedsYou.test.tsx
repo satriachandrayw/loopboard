@@ -275,3 +275,21 @@ it('test_a_later_row_names_the_task_it_waits_for', async () => {
   expect(screen.getByRole('link', { name: 'DEMO-1' }).getAttribute('href')).toBe('#/task/DEMO-1')
   expect(document.querySelector('.nr-after')!.textContent).toBe('Waits for DEMO-1 Playtest')
 })
+
+// A question its agent marked as optional (loopboard#122).
+it('test_optional_rows_say_so_and_the_folded_line_stays_true', async () => {
+  const optional = { optional: true, waiting_on: null, reasons: ['optional question'] }
+  stubApi({ '/api/needs-you': [ROWS[0], needsRow('DEMO-5', 'later'), needsRow('DEMO-6', 'later', { waits_for: [{ key: 'DEMO-1', summary: 'Playtest' }] }),
+    needsRow('DEMO-7', 'later', optional), needsRow('DEMO-8', 'later', optional)] })
+  render(<NeedsYou />)
+  const toggle = await screen.findByRole('button', { name: '▸ 1 waiting for other work · 1 not due yet · 2 optional' })
+  expect(document.querySelector('.top .s')!.textContent).toBe('1 to answer now · 4 later · oldest first in each group')
+  fireEvent.click(toggle)
+  const li = screen.getByText('Question DEMO-7?').closest('li')!
+  expect(li.querySelector('.nr-by.quiet')!.textContent).toMatch(/^Optional · /)
+  openRow(li)
+  expect(within(li).getByText('Optional: no work waits for this answer.')).toBeTruthy()
+  const later = screen.getByText('Question DEMO-5?').closest('li')!
+  expect(later.querySelector('.nr-by.quiet')!.textContent).not.toContain('Optional')
+  expect(screen.getByText('Question DEMO-1?').closest('li')!.querySelector('.nr-by.quiet')).toBeNull()
+})

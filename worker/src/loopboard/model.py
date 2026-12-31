@@ -151,6 +151,8 @@ class DecisionIn(BaseModel):
     context: str | None = None
     context_source: str | None = None
     context_drafted: StrictBool | None = None
+    # Nothing waits for the answer: it stands under Later and counts nowhere. Not sent: required, so one never stays behind by accident.
+    optional: StrictBool | None = None
     # Where it was asked (an Orca chat or worker, a Telegram topic, a job); a payload without it keeps the stored one.
     asked_in: AskedInIn | None = None
 

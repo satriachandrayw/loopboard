@@ -994,7 +994,7 @@ def _answer_on_items(items, named, *, source, stmts, out, touched, actor, via, n
 DECISION_EVENT = "insert into decision_events(decision_id, at, actor, via, kind, payload) "
 DECISION_COLS = ("project_id", "task_id", "epic_id", "question", "answer_how", "options", "pick", "status",
                  "answer", "answered_by", "answered_via", "answered_at", "target", "outcome_evidence",
-                 "link_how", "context", "context_source", "context_drafted", "asked_kind", "asked_name", "asked_ref")
+                 "link_how", "context", "context_source", "context_drafted", "optional", "asked_kind", "asked_name", "asked_ref")
 SEQ = "(select coalesce(max(seq), 0) + 1 from decisions)"
 CANDIDATES_SQL = (
     "select i.source, i.external_id, i.record_kind, i.title, i.task_id, i.status_category, i.merged_at, i.live_at, i.filing, "
@@ -1261,7 +1261,7 @@ async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, 
                "pick": f["pick"], "status": status, "answer": f["answer"], "answered_by": f["answered_by"],
                "answered_via": raw["answered_via"], "answered_at": raw["answered_at"], "target": target,
                "outcome_evidence": f["outcome_evidence"], "link_how": how, "context": f["context"],
-               "context_source": f["context_source"], "context_drafted": int(f["context_drafted"]),
+               "context_source": f["context_source"], "context_drafted": int(f["context_drafted"]), "optional": int(bool(raw["optional"])),
                **_asked_cols(f["asked"])}
         cols = [*DECISION_COLS, "source", "external_id", "created_at", "updated_at", "status_at"]
         stmts.append((f"insert into decisions(reply_code, {', '.join(cols)}, seq) values "
@@ -1310,7 +1310,7 @@ def _asked_cols(asked: dict | None) -> dict:
 
 def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now, strict=False) -> bool:
     """One existing decision. A refused move changes nothing but its counter and one rejected event.
-    Returns whether its status changed. `strict` (the gateway): a record that can never be used is refused as a whole,
+    Returns whether its status, or whether it is optional, changed. `strict` (the gateway): a record that can never be used is refused as a whole,
     with the reason; one that only comes late is not a fault."""
     code = cur["reply_code"]
 
@@ -1347,6 +1347,8 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now, st
             return refuse("done needs outcome_evidence" if new == "done"
                           else "failed needs a reason in outcome_evidence")
         changes = {"status": new, "status_at": (raw["closed_at"] if new != "open" else None) or now}
+        if new == "open" and int(bool(raw["optional"])) != cur["optional"]:
+            changes["optional"] = int(bool(raw["optional"]))
         if new == "answered":
             kind = "decision.answered"
             changes.update(answer=f["answer"], answered_by=f["answered_by"], answered_via=raw["answered_via"],
@@ -1357,7 +1359,8 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now, st
             changes["outcome_evidence"] = f["outcome_evidence"]
     elif old == "open":
         for k, v in (("question", it.question), ("answer_how", it.answer_how), ("pick", f["pick"]),
-                     ("target", f["target"]), ("options", json.dumps(f["options"]) if f["options"] else None)):
+                     ("target", f["target"]), ("options", json.dumps(f["options"]) if f["options"] else None),
+                     ("optional", int(bool(raw["optional"])))):
             if v is not None and v != cur[k]:
                 changes[k] = v
         # A sent context replaces the stored one with its source and mark (a drafted one gives way to the
@@ -1386,4 +1389,4 @@ def _update_decision(cur, it, f, raw, stmts, out, *, source, actor, via, now, st
     stmts.append(ev(kind, {"from": old, **changes}))
     cur.update(changes)
     out["decisions_updated"] += 1
-    return "status" in changes
+    return "status" in changes or "optional" in changes

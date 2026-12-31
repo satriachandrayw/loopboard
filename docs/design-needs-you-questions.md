@@ -13,6 +13,7 @@ The Needs you list shows only a reason ("waiting on you", "review · you", "merg
 - Nothing can be set to wait on a human without a question and how to answer.
 - Merged-not-live work folds into one Release row per project.
 - Asks that aren't due yet sit under Later until their date.
+- Questions an agent marked as optional sit under Later too, and are not counted (the owner, 31 Dec 2026; loopboard#122).
 
 ## Non-goals
 

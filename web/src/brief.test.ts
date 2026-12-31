@@ -295,3 +295,12 @@ it('test_next_names_what_the_pull_request_needs_and_what_a_question_waits_for', 
   const held = task({ waiting_on: 'human:owner', waits_for: [{ key: 'DEMO-1', summary: 'Playtest' }] })
   expect(nextOf(held, [])).toEqual({ who: 'source', name: 'Later', text: 'Your question waits for DEMO-1 (Playtest)' })
 })
+
+it('test_an_optional_question_is_nobodys_next_step', () => {
+  const ask = { reply_code: 'D-5', ask_kind: 'later', question: 'Rounder corners?', optional: true }
+  expect(nextOf(task({ optional: true, ask } as never), []))
+    .toEqual({ who: 'source', name: 'Later', text: 'Optional: answer D-5 below if you want to' })
+  // Beside a required one only that one is named; beside work its agent keeps the next step.
+  expect(nextOf(task({ ask: { reply_code: 'D-6', ask_kind: 'decide' }, open_asks: [ask, { reply_code: 'D-6' }] } as never), []).text).toBe('answer D-6 below')
+  expect(nextOf(task({ waiting_on: 'agent:coder', ask: null, open_asks: [ask] } as never), []).who).toBe('agent')
+})

@@ -17,7 +17,7 @@ from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
 from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
                      moved_at, not_taken, open_items, untouched, untriaged, worked_by, change_need,
-                     merge_need, merge_unread, waits_with_change)
+                     merge_need, merge_unread, only_optional, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
 from .merged_questions import ORPHAN
@@ -50,15 +50,17 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              "(select d.status from decisions d where d.reply_code = t.reply_code) as reply_status, "
              "(select json_group_array(l.name) from task_labels tl join labels l on l.id = tl.label_id "
              "where tl.task_id = t.id) as label_names, "
+             # 1 while that question is open and its agent marked it as optional (loopboard#122)
+             "(select 1 from decisions d where d.reply_code = t.reply_code and d.status = 'open' and d.optional = 1) as optional, "
              # the oldest question card pending on the task's issue (loopboard#5) and how many are; null without one
              "(select json_object('reply_code', d.reply_code, 'question', d.question, 'answer_how', d.answer_how, "
-             "'url', json_extract(d.card, '$.url'), 'source', d.source, 'open', count(*) over (), 'own', d.card is null) "
+             "'url', json_extract(d.card, '$.url'), 'source', d.source, 'open', sum(d.optional = 0) over (), 'own', d.card is null, 'optional', d.optional) "
              # a card, or an ask whose own task was merged away (loopboard#106), which goes first: it has no other row
              f"from decisions d where d.task_id = t.id and d.status = 'open' and (d.card is not null or {ORPHAN}) "
-             "order by d.card is not null, d.created_at, d.id limit 1) as card_ask, "
+             "order by d.optional, d.card is not null, d.created_at, d.id limit 1) as card_ask, "
              # an open question to the owner about the task from anywhere else (a D-code): it has its own row, so the
              # issue's card and its assignment get none
-             "exists (select 1 from decisions d where d.task_id = t.id and d.status = 'open' and d.card is null "
+             "exists (select 1 from decisions d where d.task_id = t.id and d.status = 'open' and d.optional = 0 and d.card is null "
              f"and d.reply_code != coalesce(t.reply_code, '') and not {ORPHAN}) as asked_elsewhere, "
              # when he last answered a question card of the task here (loopboard#73); far ahead while it is on its way
              "(select max(case d.status when 'answered' then 9000000000000 else d.status_at end) from decisions d "
@@ -108,7 +110,7 @@ NOTE_SQL = ("(select json_object('state', case when m.not_sent_at is not null th
 # one. Same column, same select.
 FOLLOW_UPS_SQL = ("json((select json_group_array(json_object('code', d.reply_code, 'question', d.question, "
                   "'asked_at', d.created_at, 'ask_task', (select a.key from tasks a where a.reply_code = d.reply_code "
-                  "and a.id != m.task_id order by a.id limit 1))) from decisions d where d.status = 'open' "
+                  "and a.id != m.task_id order by a.id limit 1))) from decisions d where d.status = 'open' and d.optional = 0 "
                   "and d.created_at > m.created_at and d.card is null and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
 PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
                "else 'delivered' end, 'runner', m.runner, 'at', m.created_at, 'follow_ups', " + FOLLOW_UPS_SQL + ") "
@@ -189,7 +191,7 @@ async def thresholds(repo) -> dict:
 # For a question's own task: the task the question is about. And the open questions about a task (loopboard#108).
 WORK_SQL = ("(select k.key from decisions d join tasks k on k.id = d.task_id where d.reply_code = t.reply_code and k.id != t.id) as work_key, "
             "(select json_group_array(json_object('code', d.reply_code, 'question', d.question, 'target', d.target)) from decisions d "
-            "where d.task_id = t.id and d.status = 'open' and d.card is null) as asks_about")
+            "where d.task_id = t.id and d.status = 'open' and d.optional = 0 and d.card is null) as asks_about")
 
 
 async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_parked=True, open_only=False,
@@ -238,6 +240,11 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     # waiter is back when that ends, and a note goes by the task's records, never by this name.
     tasks = [{**t, "waiting_on": w} if (w := worked_by(t, by_task.get(t["id"], [])) or waits_with_change(t, by_task.get(t["id"], [])))
              else t for t in tasks]
+    # A question he may leave waits on nobody (loopboard#122). Only shown: made required, it waits on him again.
+    for t in tasks:
+        if only_optional(t, by_task.get(t["id"], [])):
+            t["waiting_on"] = None
+            by_task[t["id"]] = [{**i, "waiting_on": None} for i in by_task.get(t["id"], [])]
     if with_holds:
         tasks = await _hold(repo, tasks)
     rows = [{"task": t, "items": by_task.get(t["id"], []),
@@ -354,7 +361,7 @@ def _epic_rows(epics, tasks) -> list[dict]:
 
 
 def _epic_row(e, tasks) -> dict:
-    items = [i for t in tasks if t["derived"].status != "canceled" for i in t["items"]]
+    items = [i for t in tasks if t["derived"].status != "canceled" and not t["derived"].optional for i in t["items"]]
     return {"epic": e, "tasks": tasks, "items": items}
 
 
@@ -388,7 +395,7 @@ def _waiting_since(epic, items, tasks) -> int:
     if op:
         return max([epic["last_activity_at"]] + [link_at(i) for i in op])
     return max([epic["last_activity_at"]] + [task_activity(t["task"], t["items"]) for t in tasks
-                                             if t["derived"].status in OPEN_TASK_STATUSES])
+                                             if t["derived"].status in OPEN_TASK_STATUSES and not t["derived"].optional])
 
 
 def _marker(out: dict, n) -> dict:
@@ -478,9 +485,9 @@ def fold_card(card: dict, rows, fold: dict[str, str]) -> dict:
     if not fold:
         return card
     gone = [r for r in rows if r["task"]["key"] in fold]
-    p = card["progress"]
-    card["progress"] = {"done": p["done"] - sum(1 for r in gone if r["derived"].status == "done"),
-                        "total": p["total"] - len(gone)}
+    p, counted = card["progress"], [r for r in gone if not r["derived"].optional]  # an optional one was never in it
+    card["progress"] = {"done": p["done"] - sum(1 for r in counted if r["derived"].status == "done"),
+                        "total": p["total"] - len(counted)}
     if card.get("needs_input"):
         card["needs_input"] = [{**a, "task_key": fold.get(a["task_key"], a["task_key"])} for a in card["needs_input"]]
     up = card.get("next_up")
@@ -615,6 +622,7 @@ def task_view(task, items, derived, *, project_key, epic_key, now, th, parked=Fa
         **card_facts(items),
         **({"pr_need": need} if (need := change_need(task, items)) else {}),
         **({"waits_for": task["held_by"]} if task.get("held_by") else {}),
+        **({"optional": True} if derived.optional else {}),
     }, decisions_open)
 
 
@@ -759,7 +767,7 @@ async def decision_counts(repo) -> dict:
             "select 'n' as k, d.task_id, d.epic_id, t.epic_id as task_epic, t.status as task_status, count(*) as n, "
             "null as id, null as reply_code, null as question, null as answer_how, null as created_at, null as source "
             "from decisions d left join tasks t on t.id = d.task_id "
-            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) group by d.task_id, d.epic_id, t.epic_id, t.status "
+            f"where d.status in ({_qs(len(OPEN_DECISIONS))}) and not (d.status = 'open' and d.optional = 1) group by d.task_id, d.epic_id, t.epic_id, t.status "
             f"union all {DECISION_ASKS_SQL}",
             OPEN_DECISIONS):
         if r["k"] == "ask":
@@ -782,7 +790,7 @@ DECISION_ASKS_SQL = (
     "select 'ask' as k, d.task_id, null, null, null, null, d.id, d.reply_code, d.question, d.answer_how, d.created_at, "
     "case when d.answer_url is not null then d.source end "
     "from decisions d join tasks t on t.id = d.task_id "
-    "where d.status = 'open' and coalesce(t.reply_code, '') != d.reply_code")
+    "where d.status = 'open' and d.optional = 0 and coalesce(t.reply_code, '') != d.reply_code")
 
 
 def _newest_ask(asks: dict[int, dict], r) -> None:
@@ -841,7 +849,7 @@ async def decision_views(
                 too_late[did] = late
             events.setdefault(did, []).append({**ev, "payload": json.loads(ev["payload"])})
     return [{**{k: r[k] for k in DECISION_FIELDS}, "options": json.loads(r["options"] or "[]"),
-             "context_drafted": bool(r["context_drafted"]),
+             "context_drafted": bool(r["context_drafted"]), **({"optional": True} if r["optional"] else {}),
              **({"answered_via": "chat"} if r["answered_via"] == kinds.IN_CHAT and r["answer_url"] is not None else {}),
              "asked_at": r["created_at"], "asked_in": asked_in(r), "delivered_at": delivered.get(r["id"]) or answer_arrived(r), "too_late_at": too_late.get(r["id"]),
              "answer_at": at_its_source(r) or answer_at(r["target"], card_url(r) or r["answer_at_url"], r["source"]),
@@ -1143,7 +1151,7 @@ def _computed(task, items, flags):
     into the Release row): a stored question, else the standard question; None when nothing here
     waits on the human."""
     settled = task.get("reply_status") not in (None, "open") and card_ask(task) is not None  # answered, and another is open
-    if task.get("question") and not settled:
+    if task.get("question") and not settled and not task.get("optional"):
         return _ask(task.get("ask_kind") or "decide", task["question"], task.get("answer_how"),
                     task.get("reply_code"), auto=False)
     if "awaiting_confirmation" in flags:
@@ -1176,6 +1184,16 @@ def _computed(task, items, flags):
     if human or "blocked_needs_input" in flags:
         return _missing(task["key"])
     return None
+
+
+def optional_ask(task: dict) -> dict | None:
+    """The task's open question that its agent marked as optional (loopboard#122): its own, or that of a task merged into it. It
+    lists under Later, and only when the task asks nothing else."""
+    if task.get("optional") and task.get("question"):
+        c = task
+    elif not (c := json.loads(task.get("card_ask") or "{}")).get("optional"):
+        return None
+    return {**_ask("later", c["question"], c["answer_how"], c["reply_code"], auto=False), "optional": True}
 
 
 def review_ask(a: dict) -> bool:
@@ -1229,6 +1247,8 @@ def resolve_ask(task: dict, items: list[dict], flags: list[str], now: int):
     stored question waits for, named as `waits_for` (loopboard#105)."""
     rest = [i for i in items if not _merged(i)]
     a = _computed(task, rest, [f for f in flags if f != "merged_not_live"])
+    if (a is None or a["missing_question"]) and (o := optional_ask(task)) is not None:
+        return {**o, **({"waits_for": task["held_by"]} if task.get("held_by") else {})}
     if a is not None and a["missing_question"] and _merged_links(items):
         if not any(effective_category(i) not in ("done", "canceled") for i in live_links(rest)):
             a = None
@@ -1250,7 +1270,7 @@ def waits_on_you(task: dict, items: list[dict], derived, now: int) -> bool:
     if derived.status not in OPEN_TASK or not _task_reasons(task, derived):
         return False
     a = resolve_ask(task, items, derived.flags, now)
-    if a is None or a["missing_question"] or a.get("waits_for"):
+    if a is None or a["missing_question"] or a.get("waits_for") or a.get("optional"):
         return False
     return a["reply_code"] != task.get("reply_code") or task.get("reply_status") in (None, "open")
 
@@ -1343,6 +1363,8 @@ def _task_reasons(t, d) -> list[str]:
         reasons.append("assigned to you")
     if any(a["kind"] == "input" for a in d.asks):  # an item blocked on his input; a question or PR has its own row
         reasons.append("blocked: needs your input")
+    if optional_ask(t) is not None and not reasons:
+        reasons.append("optional question")
     return reasons
 
 
@@ -1497,7 +1519,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
     kinds = ("epic", "task", "release")
     # The answer-kind groups keep their order; only the date inside each group flips for sort=desc.
     sign = -1 if sort == "desc" else 1
-    rows.sort(key=lambda r: (ASK_ORDER.index(r["ask_kind"]), sign * r["waiting_since"], kinds.index(r["kind"]),
+    rows.sort(key=lambda r: (ASK_ORDER.index(r["ask_kind"]), bool(r.get("optional")), sign * r["waiting_since"], kinds.index(r["kind"]),
                              r["id"]))
     return rows, known, {r["task"]["key"]: r for r in open_tasks}
 
@@ -1886,8 +1908,9 @@ def open_asks(derived, ask: dict | None, decisions: list[dict]) -> list[dict]:
         out[ask["reply_code"]] = ask  # the page's own ask, as it shows it
     for v in decisions:
         if v["status"] == "open" and v["reply_code"] not in out:
-            out[v["reply_code"]] = {**_ask("decide", v["question"], v["answer_how"], v["reply_code"], auto=False),
-                                    "decision": v}
+            o = v.get("optional")
+            out[v["reply_code"]] = {**_ask("later" if o else "decide", v["question"], v["answer_how"], v["reply_code"], auto=False),
+                                    **({"optional": True} if o else {}), "decision": v}
     out = {k: {kk: vv for kk, vv in a.items() if kk != "url"} for k, a in out.items()}
     return sorted(out.values(), key=lambda a: (a["decision"].get("asked_at") or 0, _code_order(a["reply_code"])))
 

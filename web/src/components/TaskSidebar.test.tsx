@@ -119,3 +119,18 @@ it('test_each_decision_says_where_it_was_asked_and_nothing_when_unknown', () => 
   expect(within(items[0] as HTMLElement).getByText('Asked by the Orca worker “Build the demo fix”').className).toBe('side-dec-src')
   expect(items[1].querySelector('.side-dec-src')).toBeNull()
 })
+
+it('test_an_optional_open_decision_is_counted_apart_and_not_amber', () => {
+  render(<TaskSidebar task={task({ decisions: [dec(1, 'open', { optional: true }), dec(2, 'open')] })} epic={epic} notes={null} layout="side" />)
+  const panel = screen.getByRole('region', { name: 'Decisions' })
+  expect(panel.querySelector('.panel-aside')!.textContent).toBe('1 open · 1 optional')
+  const line = within(panel).getByText('Optional: answer it if you want to')
+  expect(line.className).not.toContain('tone-you')
+  expect(within(panel).getByText('Open: waiting on you')).toBeTruthy()
+})
+
+it('test_the_one_line_of_an_optional_decision_does_not_call_it_closed', () => {
+  const { container } = render(<TaskSidebar task={task({ decisions: [dec(1, 'open', { optional: true })] })} epic={epic} notes={null} layout="rows" />)
+  expect(container.textContent).toContain('1 optional')
+  expect(container.textContent).not.toContain('0 closed')
+})

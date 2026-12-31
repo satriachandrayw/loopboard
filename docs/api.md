@@ -469,7 +469,7 @@ merge its open pull request (it names the pull request, or the task has only one
 stored; `missing_question` only for the "no question recorded" fallback. `items` is null except on
 `release` rows: `[{ref, title, url, project_key, why?}]` of what waits for the release, oldest first, those with a `why` last.
 `reasons` (`waiting on you`, `awaiting your approval`, `awaiting your confirmation`,
-`merged, not live`, `blocked: needs your input`, `an agent asked you`, `assigned to you`) stays for older clients.
+`merged, not live`, `blocked: needs your input`, `an agent asked you`, `assigned to you`, `optional question`) stays for older clients.
 
 Merged-not-live work always folds into the Release row of the project whose repo is released, whether or not its task
 also has a row of its own and whatever its `not_before`.
@@ -480,6 +480,7 @@ not live (the last only with an own ask, e.g. a stored question). The task's own
    while a task that `blocks` this one ([relations](#post-apirelations)) is open, and the row then has
    `waits_for: [{key, summary}]`, those tasks. A task that an agent called done but nobody confirmed is still open; one that
    is done or canceled holds nothing. Such a row does not count in `to_answer`, and its task is not `waits_on_you`;
+   so does a question its agent marked as optional, with `optional: true` ([Decisions](#decisions));
 2. a stored `question` → its `ask_kind` (default `decide`), `answer_how`, `reply_code`; without one, the oldest open
    question card on its Paperclip issue ([Cards](#post-apiingest)) → `decide`, the card's question, `url` the card,
    and `more_questions` when others wait on the same issue. No card row while another open decision (a D-code) is
@@ -524,7 +525,7 @@ A task or epic row whose `reply_code` has a decision (see [Decisions](#decisions
 `open` (answered, picked up, done, failed, moot, expired, dropped) is left out at once, before its
 task closes. A reply code with no decision row lists as before. Release rows are never affected.
 
-Order: groups decide, review, release, confirm, later; oldest `waiting_since` first in each. With
+Order: groups decide, review, release, confirm, later; oldest `waiting_since` first in each, in later the optional ones last. With
 `project`, only that project.
 
 ### GET /api/not-live
@@ -1026,8 +1027,8 @@ Ingest: an item with `question` and `reply_code` may carry `decision`, an object
 (`KEY-n` or `KEY-En`), `options`, `pick`, `target`, `status` (`open, answered, done, failed, moot,
 expired, dropped`; default `open`), `answer`, `answered_by`, `answered_via` (`loopboard` or
 `telegram`), `answered_at` (integer epoch seconds; ISO 8601 and booleans are refused),
-`outcome_evidence`, `context`, `context_source`, `context_drafted` (a boolean; other types are 422) and
-`asked_in`. Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
+`outcome_evidence`, `context`, `context_source`, `context_drafted` (a boolean; other types are 422),
+`asked_in` and `optional` (a boolean, likewise). Unknown keys, an unknown `status` or `answered_via`, and `picked_up` are 422.
 Content is lenient and never an error: `options` are stripped, blanks dropped, each cut to 80
 characters, the first 6 kept; `pick` is kept when it is one of the options or an option letter
 (`^[a-z]{1,2}$`), else dropped; `answer` and `outcome_evidence` are cut to 300 characters;
@@ -1053,6 +1054,15 @@ job), one line cut to 120 characters; `ref` is its reference (the Orca chat id, 
 Telegram thread id, the job id), cut to 100. A sent `asked_in` that differs from the stored one replaces it at
 any status, with no event and without touching the decision's card; a payload without it keeps the stored
 one. Reads show `kind` and `name` only.
+
+Optional questions (loopboard#122): `optional: true` says that nothing waits for the answer. While such a decision is open, its row in
+Needs you is `ask_kind` `later` with `optional: true` (the last ones in Later) and `reasons` `["optional question"]`, and it is in no
+count of what waits on the owner: not in `to_answer`, `on_you`, `needs_input`, `decision_ask` or `decisions_open`. Its ask task shows no
+waiter and `optional: true`, never stalls, and its epic's column, stage, progress and next step leave it out. The task it is about
+does not wait on the owner because of it; that task's `open_asks` lists it, marked. It is answered like any other. A payload without
+the field, or with `false`, makes it required again, and the stored waiter shows; so a source sends the field for as long as it holds.
+Views carry `optional` only when it is true. On a task that also asks something else, the other question has the row.
+`worker/scripts/check_optional_questions.py` checks all this on a copy of the board. Deploy the Worker before a connector sends it.
 
 Statuses: `open, answered, picked_up, done, failed, moot, expired, dropped` (`picked_up` has no writer
 yet). `open` moves to `answered`, `moot`, `expired` or `dropped`; `answered` moves to `done` (needs

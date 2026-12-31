@@ -84,6 +84,15 @@ class TaskDerived:
     # waits on the human with nothing to answer (a stale waiter, listed as "waiting on you, no question").
     asks: list[dict] = field(default_factory=list)
     stale_wait: bool = False
+    # An open task that is only a question he may leave (only_optional): no work, so its epic counts without it.
+    optional: bool = False
+
+
+def only_optional(task: dict, items: list[dict]) -> bool:
+    """The task is an open question its agent marked as optional, and nothing else (`optional`, reads.TASKS_SQL; loopboard#122):
+    nobody has to act on it."""
+    return bool(task.get("optional") and task.get("question")) and all(
+        kinds.is_(i, "question") or effective_category(i) == "done" for i in live_links(items))
 
 
 def live_links(items: list[dict]) -> list[dict]:
@@ -275,7 +284,7 @@ def card_ask(task: dict) -> dict | None:
     two: the task page still shows both)."""
     raw = task.get("card_ask")
     c = json.loads(raw) if isinstance(raw, str) else raw
-    if not c or task.get("asked_elsewhere") and not c.get("own"):
+    if not c or c.get("optional") or task.get("asked_elsewhere") and not c.get("own"):
         return None
     return c
 
@@ -331,7 +340,7 @@ def task_asks(task: dict, items: list[dict]) -> list[dict]:
     # A question whose decision was answered here (or moved on) waits on the agent now, as in Needs you.
     asked = task.get("question") and task.get("reply_status", "open") in (None, "open")
     # One that waits for another task is not his to answer yet (loopboard#105).
-    if asked and (human or needs) and not task.get("held_by"):
+    if asked and (human or needs) and not task.get("held_by") and not task.get("optional"):
         return [_ask(task, "question", task["question"])]
     if (c := card_ask(task)) is not None:
         return [{**_ask(task, "card", c["question"]), "source": c["source"], "url": c["url"]}]
@@ -351,7 +360,7 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
     d = _derive_task(task, items, merged_into_key)
     if d.status not in OPEN_STATUSES:
         return d
-    d.asks = task_asks(task, items)
+    d.asks, d.optional = task_asks(task, items), only_optional(task, items)
     if d.asks:
         at = d.flags.index("blocked") + 1 if "blocked" in d.flags else len(d.flags)
         d.flags.insert(at, "blocked_needs_input")
@@ -421,7 +430,7 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
 
 def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
     """The epic column over its derived tasks (spec "Epics on top of tasks")."""
-    live = [t for t in tasks if t.status != "canceled"]
+    live = [t for t in tasks if t.status != "canceled" and not t.optional]
     stats = [t.status for t in live]
     d = Derived("todo", done=stats.count("done"), total=len(live))
 

@@ -43,6 +43,7 @@ def epic_next(rows: list[dict], *, skip_sent: bool = False) -> dict | None:
     step the pages show, loopboard#57): a task whose Merge, Close or Send back is still with its agent asks nothing
     more, since the owner answered its review (rows loaded `with_notes` carry `pending_flight`). The derived epic
     waiter (epic_state) leaves it off, so the stored and the shown waiter stay one rule."""
+    rows = [r for r in rows if not r["derived"].optional]  # a question he may leave is nobody's next step
     asking = [r for r in rows if r["derived"].asks and not (skip_sent and r["task"].get("pending_flight"))]
     if asking:
         r = min(asking, key=lambda r: (_waiting_since(r), r["task"]["id"]))

@@ -32,7 +32,7 @@ _STUCK = (
     "and not (coalesce(question, '') != '' "
     "and coalesce((select d.status from decisions d where d.reply_code = tasks.reply_code), 'open') = 'open') "
     # A list, read once: `decisions` has no index on task_id.
-    "and id not in (select d.task_id from decisions d where d.status = 'open' and d.task_id is not null) "
+    "and id not in (select d.task_id from decisions d where d.status = 'open' and d.optional = 0 and d.task_id is not null) "
     f"then not {_BY_HAND} else 0 end")
 _NAMED = (f"select i.waiting_on from items i where {_OPEN} and coalesce(i.waiting_on, '') != '' and {{which}} "
           f"order by ({kinds.sql_is('i', *kinds.WORKING)} and i.status_category = 'in_progress') desc, i.last_activity_at desc, i.id desc limit 1")

@@ -204,7 +204,7 @@ def every_kind_of_record(k: Kit):
     form = {"version": "v1", "type": "questions", "cut": False, "questions": [
         {"id": "q", "prompt": "Which?", "mode": "multi", "required": True, "other": True, "options": [{"id": "a", "label": "A", "note": "n"}]}]}
     asked = dict(text="Send it?", code="D-1", status="open", how_to_answer="Here", options=[{"id": "accept", "label": "Yes"}, {"id": "reject", "label": "No"}],
-                 pick="accept", details="Why", details_from="chat", details_drafted=True, asked_at=now,
+                 pick="accept", details="Why", details_from="chat", details_drafted=True, optional=False, asked_at=now,
                  asked_in={"kind": "chat", "name": "Desk", "address": "chat:7"}, form=form)
     records = [
         k.changed("w", 1, "f", **work), k.changed("r", 1, "f", kind="run"), k.changed("i", 1, "f", kind="request"), k.changed("u", 1, "f", kind="follow_up"),

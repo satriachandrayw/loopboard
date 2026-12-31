@@ -522,6 +522,7 @@ when `decision_status` is present; the key is omitted otherwise. Other decision 
 | `context_source` | `context_source` | one line, whitespace collapsed, cut to 200 characters; sent only with a `context` |
 | `context_drafted` | `context_drafted` | a boolean (true: drafted afterwards from the chat, not by the asker); otherwise dropped; sent only with a `context` |
 | `asked_in` | `asked_in` | where it was asked, `{kind, name, ref}`: `kind` one of `orca_chat`, `orca_worker`, `telegram`, `job` (otherwise the whole value is dropped); `name` one line cut to 120 characters, `ref` cut to 100; sent with or without a `context` |
+| `optional` | `optional` | `true` when nothing waits for the answer: the board shows the question under Later and does not count it. Left out or `false`: a required question. Any other value is dropped, and the question is required. Sent only when true, because a Worker older than the field refuses it (422): the run then skips that question, reports it and sends the others |
 
 Content is lenient so one old row never stalls a sync: every dropped or cut value is counted, and the
 connector prints `decision_fields_dropped: <n>` on stderr. History files from the asks writer

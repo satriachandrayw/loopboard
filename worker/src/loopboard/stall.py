@@ -37,7 +37,8 @@ def epic_stalled(epic: dict, items: list[dict], tasks: list[dict], derived: Deri
         limit = min(threshold_hours(thresholds, i["source"]) for i in op)
         newest = max(link_at(i) for i in op)
         return now - newest > limit * 3600
-    open_tasks = [moved_at(t["task"], live_links(t["items"])) for t in tasks if t["derived"].status in OPEN_TASK_STATUSES]
+    open_tasks = [moved_at(t["task"], live_links(t["items"])) for t in tasks
+                  if t["derived"].status in OPEN_TASK_STATUSES and not t["derived"].optional]
     if open_tasks:
         limit = float(thresholds.get(PLANNED_SOURCE, PLANNED_STALL_HOURS))
         newest = max([epic["last_activity_at"]] + open_tasks)
@@ -51,7 +52,7 @@ def task_stalled(task: dict, items: list[dict], derived: TaskDerived, now: int,
     among its links' sources, or the `planned` threshold (7 days by default) without links.
     Work of a parked (Backlog) epic never stalls. A scheduled wait decides first (GitHub issue #7,
     waits.wake_stalled): a booked check never stalls, one overdue with nothing moved since does."""
-    if parked:
+    if parked or derived.optional:
         return False
     if derived.status not in OPEN_TASK_STATUSES:
         return False

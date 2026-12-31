@@ -26,7 +26,7 @@ DECISION_STATUSES = ("open", "answered", "done", "failed", "moot", "expired", "d
 DECISION_VIAS = ("loopboard", "telegram")
 DECISION_KEYS = ("decision_status", "task", "options", "pick", "target", "answer", "answered_by",
                  "answered_via", "answered_at", "outcome_evidence", "context", "context_source",
-                 "context_drafted", "asked_in")
+                 "context_drafted", "asked_in", "optional")
 TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-E?\d{1,6}$")
 PROJECT_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 TARGET = re.compile(r"^(thread|kanban:[^\s]{1,100}|paperclip:[^\s]{1,100}|github:[\w.-]+/[\w.-]+#\d{1,9})$")
@@ -120,7 +120,7 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
     """Build the decision object from the flat decision keys. Lenient on content (a bad or long value is
     cut or dropped and counted in stats["decision_fields_dropped"]), strict on vocabulary (an unknown
     decision_status or answered_via skips the ask). None when the ask has no decision key."""
-    present = [k for k in DECISION_KEYS if ask.get(k) is not None]
+    present = [k for k in DECISION_KEYS if ask.get(k) is not None and not (k == "optional" and ask[k] is False)]
     if not present:
         return None
     code = ask.get("code")
@@ -221,6 +221,12 @@ def _decision(ask: dict, stats: dict | None = None) -> dict | None:
             d["context_source"] = " ".join(source.split())
         if drafted is not None:
             d["context_drafted"] = drafted
+    # Sent only when true, so other payloads stay as they were (an older Worker refuses the key). Anything else is a required question.
+    optional = ask.get("optional")
+    if optional is True:
+        d["optional"] = True
+    elif optional is not None and optional is not False:
+        drop()
     asked = _asked_in(ask.get("asked_in"), drop)
     if asked is not None:
         d["asked_in"] = asked

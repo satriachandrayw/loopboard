@@ -106,6 +106,7 @@ def decision(r: dict, q: dict) -> DecisionIn:
         status=q["status"], answer=q.get("answer"), answered_by=q.get("answered_by"), answered_via=kinds.stored_via(q.get("answered_via")),
         answered_at=at["answered_at"], created_at=at["asked_at"], closed_at=at["closed_at"], outcome_evidence=q.get("outcome"),
         context=q.get("details"), context_source=q.get("details_from"), context_drafted=bool(q.get("details_drafted")),
+        optional=bool(q.get("optional")),
         asked_in=place and {"kind": kinds.stored_place(place["kind"]), "name": place.get("name"), "ref": place.get("address")})
 
 

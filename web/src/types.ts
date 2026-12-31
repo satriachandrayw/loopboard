@@ -85,6 +85,8 @@ export interface Ask {
   choices?: string[]
   // A stored question that waits for these open tasks (loopboard#105): it is `later` until they are done.
   waits_for?: WaitsFor[]
+  // Its agent marked it as optional (loopboard#122): it is `later` and counts nowhere as waiting on you.
+  optional?: true
   // A standard Confirm done only: what should be true, the agent's last words and the linked documents.
   proof?: {
     criteria: string[]
@@ -399,6 +401,8 @@ export interface TaskView {
   // An open decision for the owner linked to the open task (GitHub issue #35): the newest one and how many are open.
   // It makes the task wait on him (`waits_on_you`) whatever its stored waiter; absent without one.
   decision_ask?: DecisionAsk
+  // The task is only a question you may leave (loopboard#122).
+  optional?: true
   // The heartbeat (design F § The heartbeat marker): present once a Kanban or Orca link of the task carries a beat
   // (connectors' `send_beat`); absent, the page keeps the links-only Running / Not running marker.
   agent_state?: AgentState
@@ -624,6 +628,7 @@ export interface Decision {
   context_source?: string | null
   // True when the context was drafted afterwards from the chat message that asked.
   context_drafted?: boolean
+  optional?: true
   // Where it was asked (an Orca chat or worker, a Telegram topic, a job), null when not known. Absent from older
   // servers.
   asked_in?: AskedInPlace | null

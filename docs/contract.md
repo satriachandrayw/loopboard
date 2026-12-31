@@ -412,7 +412,8 @@ The owner answered a question where the record lives, not on the board. The firs
 #### question
 
 A question's record has `state` `todo` and waits on the owner while `status` is `open`. With any other `status`, send it
-with the state `done`, or `canceled` when nobody answered, and without `waits_on`. Link it `about` its record, or set
+with the state `done`, or `canceled` when nobody answered, and without `waits_on`. One with `optional` is sent the same way, `waits_on` too:
+the board decides where it stands, and it moves up when you send it without `optional`. Link it `about` its record, or set
 `task` or `epic`.
 
 <!-- table: question -->
@@ -427,6 +428,7 @@ with the state `done`, or `canceled` when nobody answered, and without `waits_on
 | `details` |  | text, 1 to 1,000 characters | why it is asked and what the choices mean. Markdown allowed |
 | `details_from` |  | text, 1 to 200 characters | where the details come from, one line |
 | `details_drafted` |  | `true` or `false` | `true`: the details were written afterwards, not by the asker |
+| `optional` |  | `true` or `false` | `true`: nothing waits for the answer. The board shows it under Later and does not count it. Left out: the owner is needed |
 | `asked_at` |  | time | when it was asked |
 | `asked_in` |  | object: [asked_in](#asked_in) | where it was asked |
 | `answer` |  | text, 1 to 300 characters | the answer in words |

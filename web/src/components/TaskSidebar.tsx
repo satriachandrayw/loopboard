@@ -23,18 +23,20 @@ const answered = (d: Decision) => d.status !== 'open' && !!d.answer?.trim()
 const movedWords = (n: number) =>
   `${n === 1 ? 'Its open question shows' : `${n} open questions show`} under ${n === 1 ? 'its task' : 'their tasks'} in Tasks`
 
-// Open decisions first, then the rest in the order the task gives them (newest first).
+// Open decisions first (one he may leave after the others), then the rest in the order the task gives them (newest first).
 function ordered(decisions: Decision[]): Decision[] {
-  return [...decisions.filter((d) => d.status === 'open'), ...decisions.filter((d) => d.status !== 'open')]
+  return [...decisions.filter((d) => d.status === 'open' && !d.optional), ...decisions.filter((d) => d.status === 'open' && d.optional), ...decisions.filter((d) => d.status !== 'open')]
 }
 
 function counts(decisions: Decision[]) {
-  const open = decisions.filter((d) => d.status === 'open').length
+  const optional = decisions.filter((d) => d.status === 'open' && d.optional).length
+  const open = decisions.filter((d) => d.status === 'open').length - optional
   const ans = decisions.filter(answered).length
-  return { open, ans, closed: decisions.length - open - ans }
+  return { open, optional, ans, closed: decisions.length - open - optional - ans }
 }
 
 function decisionLine(d: Decision): { text: string; you: boolean } {
+  if (d.status === 'open' && d.optional) return { text: 'Optional: answer it if you want to', you: false }
   if (d.status === 'open') return { text: 'Open: waiting on you', you: true }
   // Only the owner answers in Loopboard or by Telegram, so an answer with a channel and no name is his.
   if (answered(d)) {
@@ -54,8 +56,8 @@ function noteDocs(t: TaskDetailResponse): DocLink[] {
 export function DecisionsPanel({ decisions, list: only, moved = 0, here }: { decisions: Decision[]; list?: Decision[]; moved?: number; here?: string }) {
   const [all, setAll] = useState(false)
   const list = ordered(only ?? decisions)
-  const { open, ans, closed } = counts(decisions)
-  const aside = [open && `${open} open`, ans && `${ans} answered`, closed && `${closed} closed`].filter(Boolean).join(' · ')
+  const { open, optional, ans, closed } = counts(decisions)
+  const aside = [open && `${open} open`, optional && `${optional} optional`, ans && `${ans} answered`, closed && `${closed} closed`].filter(Boolean).join(' · ')
   const rest = list.slice(SHOWN)
   const shown = all ? list : list.slice(0, SHOWN)
   return (
@@ -68,7 +70,7 @@ export function DecisionsPanel({ decisions, list: only, moved = 0, here }: { dec
             const Icon = d.status === 'open' ? CircleHelp : CircleCheck
             return (
               <li key={d.id} className="side-dec">
-                <Icon className={`side-dec-icon${d.status === 'open' ? ' tone-you' : ''}`} aria-hidden="true" />
+                <Icon className={`side-dec-icon${line.you ? ' tone-you' : ''}`} aria-hidden="true" />
                 <div className="side-dec-text">
                   <p className="side-dec-q"><b className="side-dec-code">{codeName(d.reply_code, d.answer_at)}</b>{` ${d.question}`}</p>
                   <p className={`side-dec-line${line.you ? ' tone-you' : ''}`}>{line.text}</p>
@@ -154,11 +156,11 @@ export default function TaskSidebar({ task: t, epic, notes, layout }: {
   }
   if (layout === 'side') return <>{panels.decisions}{panels.epic}{panels.notes}</>
 
-  const { open: nOpen, ans, closed } = counts(decisions)
+  const { open: nOpen, optional, ans, closed } = counts(decisions)
   const firstOpen = ordered(decisions)[0]
   const decValue = decisions.length === 0 ? 'No decisions'
-    : [nOpen === 1 ? `${codeName(firstOpen.reply_code, firstOpen.answer_at)} open` : nOpen ? `${nOpen} open` : '', ans ? `${ans} answered` : '',
-      !nOpen && !ans ? `${closed} closed` : ''].filter(Boolean).join(' · ')
+    : [nOpen === 1 ? `${codeName(firstOpen.reply_code, firstOpen.answer_at)} open` : nOpen ? `${nOpen} open` : '', optional ? `${optional} optional` : '', ans ? `${ans} answered` : '',
+      !nOpen && !optional && !ans ? `${closed} closed` : ''].filter(Boolean).join(' · ')
   const epicValue = t.epic_key ? [shortEpicKey(t.epic_key), epic?.title].filter(Boolean).join(' ') : noEpicText(t)
   const roles = [...new Set(docs.map((d) => DOC_ROLE_NAME[d.role] ?? cap(d.role)))]
   const names: Record<Which, string> = { decisions: 'Decisions', epic: 'Epic', notes: 'Notes' }

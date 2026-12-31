@@ -185,6 +185,13 @@ async def test_a_question_becomes_a_decision_on_the_task_it_is_about(board):
     assert [r["reply_code"] for r in rows] == ["K-1"]
 
 
+async def test_a_question_he_may_leave_stands_under_later(board):
+    await send(board, work(1, addresses=["desk:W"]), question(2, links=[link("about", "desk:W")], optional=True))
+    assert [(r["reply_code"], r["ask_kind"], r["optional"]) for r in await get(board, "/api/needs-you")] == [("K-1", "later", True)]
+    await send(board, question(3, links=[link("about", "desk:W")]))
+    assert [(r["reply_code"], r["ask_kind"]) for r in await get(board, "/api/needs-you")] == [("K-1", "decide")]
+
+
 async def test_a_question_before_the_thing_it_is_about(board):
     await send(board, question(1, links=[link("about", "desk:W")]))
     d = await decision(board)

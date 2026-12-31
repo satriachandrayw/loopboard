@@ -58,7 +58,7 @@ def _state(i: dict) -> str:
 def epic_stage(epic: dict, rows: list[dict], column: str) -> str:
     """The stage the pages show (module docstring)."""
     work = work_links(rows)
-    opened = [r for r in rows if r["derived"].status in OPEN_TASK]
+    opened = [r for r in rows if r["derived"].status in OPEN_TASK and not r["derived"].optional]
     if column in SHUT or not work and (epic["stage"] in EARLY or not opened):
         return epic["stage"]
     if column != "review":

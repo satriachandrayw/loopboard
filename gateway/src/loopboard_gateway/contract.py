@@ -757,6 +757,10 @@ SCHEMA = json.loads(r"""{
      "type": "boolean",
      "description": "`true`: the details were written afterwards, not by the asker"
     },
+    "optional": {
+     "type": "boolean",
+     "description": "`true`: nothing waits for the answer. The board shows it under Later and does not count it. Left out: the owner is needed"
+    },
     "asked_at": {
      "$ref": "#/$defs/time",
      "description": "when it was asked"

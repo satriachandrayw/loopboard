@@ -161,3 +161,14 @@ it('test_beside_the_needs_you_list_a_second_paperclip_card_brings_its_link', asy
   await waitFor(() => expect(container.querySelectorAll('.at-btn')).toHaveLength(1))
   expect(container.querySelector('.at-btn')!.getAttribute('href')).toBe('https://paperclip.example.test/OPS-1#2')
 })
+
+it('test_an_optional_question_says_so_and_keeps_its_form', async () => {
+  const d = dec('D-14', 14, { optional: true })
+  const optional = { ...askOf(d), ask_kind: 'later', optional: true }
+  stubApi(routes({ open: [] }, { 'GET /api/tasks/DEMO-41': () => task([], { waiting_on: 'agent:coder', open_asks: [optional], decisions: [d] }) }))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  await waitFor(() => expect(document.querySelectorAll('form.answer-form')).toHaveLength(1))
+  expect(card('D-14').querySelector('.panel-h h2')!.textContent).toMatch(/^Optional · D-14/)
+  expect(document.body.textContent).not.toContain('Waiting on you')
+  expect(within(card('D-14')).getByRole('button', { name: 'Send answer' })).toBeTruthy()
+})

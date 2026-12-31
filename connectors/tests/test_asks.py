@@ -339,6 +339,24 @@ def test_open_decision_on_a_closed_ask_keeps_default_project():
     assert m(a(project="nobody", status="answered", decision_status="open")).project_key == "INBOX"
 
 
+# --- optional ---
+
+def test_optional_is_sent_only_when_true():
+    plain = m(a(decision_status="open"))
+    assert m(a(decision_status="open", optional=True)).decision == {"status": "open", "optional": True}
+    assert m(a(decision_status="open", optional=False)) == plain == m(a(decision_status="open", optional=None))
+    assert m(a(optional=False)) == m(a()) and m(a()).decision is None
+    # The rest is as for any other question: the board decides where it stands.
+    assert m(a(decision_status="open", optional=True)).waiting_on == plain.waiting_on
+
+
+@pytest.mark.parametrize("value", ["yes", 1, 0, [], "true"])
+def test_another_value_of_optional_is_dropped_and_the_question_is_required(value):
+    stats = {}
+    assert m(a(decision_status="open", optional=value), stats=stats).decision == {"status": "open"}
+    assert stats["decision_fields_dropped"] == 1
+
+
 # --- decision context ---
 
 def test_context_maps_into_the_decision_with_its_source_and_mark():
