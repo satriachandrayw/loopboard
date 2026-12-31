@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Plug } from 'lucide-react'
+import { Bot, Package, Plug } from 'lucide-react'
 import type { DragEvent } from 'react'
 import { apiGet, apiPatch, AuthError } from '../api'
 import { usePhoneView } from '../boardList'
@@ -135,7 +135,8 @@ function EpicsBoard() {
           </select>
         </label>
         <button type="button" className="btn" onClick={() => setCreating(true)}>+ New epic</button>
-        {/* The bottom bar has no room for a fifth tab, so on phones and tablets Sources and For agents open from here. */}
+        {/* The bottom bar has no room for a fifth tab, so on phones and tablets Sources, Not live yet and For agents open from here. */}
+        {bottom && !project && <a className="chip not-live-link" href={navHref({ screen: 'not-live' })}><Package aria-hidden="true" />Not live yet</a>}
         {bottom && reported && <a className="chip sources-link" href={navHref({ screen: 'sources' })}><Plug aria-hidden="true" />Sources</a>}
         {!narrow && pluginChips}
         {bottom && <a className="chip gaps-link" href={navHref({ screen: 'gaps' })}><Bot aria-hidden="true" />For agents</a>}

@@ -48,8 +48,9 @@ export default function BottomNav({ nav, route }: { nav: Nav; route: Route }) {
   const last = useLastProject()
   // A plugin's page opens from All work here, so it stays under that tab.
   const allWork = (route.screen === 'board' && !route.project && !route.epic) || route.screen === 'plugin'
+    || (route.screen === 'not-live' && !route.project)
   const inProject = (route.screen === 'board' && Boolean(route.project || route.epic)) || route.screen === 'epic'
-    || route.screen === 'status' || route.screen === 'projects'
+    || route.screen === 'status' || route.screen === 'projects' || (route.screen === 'not-live' && Boolean(route.project))
   return (
     <nav aria-label="Bottom navigation" className="bottom-nav border-t border-border bg-card">
       <ul className="mx-auto flex max-w-[560px]">

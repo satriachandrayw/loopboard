@@ -58,6 +58,7 @@ export function screenName(hash: string): string {
   if (r.screen === 'inbox') return 'Inbox'
   if (r.screen === 'gaps') return 'For agents'
   if (r.screen === 'stalled') return 'Stalled'
+  if (r.screen === 'not-live') return 'Not live yet'
   if (r.screen === 'plugin') return pluginById(r.key)?.name ?? 'All work'
   if ((r.screen === 'epic' || r.screen === 'task') && r.key) return r.key
   if (r.epic) return `${r.epic} tasks`

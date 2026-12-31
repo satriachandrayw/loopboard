@@ -95,7 +95,7 @@ export const projectStatus = (key = 'DEMO', name = 'Demo') => ({
   headline: { moving: 1, waits_on_you: 0, forgotten: 1, top_epic: { key: `${key}-E1`, title: 'Epic 1', count: 1 } },
   needs: [], update: [{ key: `${key}-2`, text: 'It moved.', at: 1, by: 'bot' }], more_moved: 0,
   forgotten: [{ epic: { key: `${key}-E1`, title: 'Epic 1' }, count: 1, oldest_at: 1, tasks: [{ key: `${key}-1`, summary: 'Old', last_at: 1 }] }],
-  not_started: [], release: 0, parked_epics: 0,
+  not_started: [], release: 0, parked_epics: 0, not_live: { waiting: 0, in_release: 0, open: 0, since: null },
 })
 
 // matchMedia answering min-width / max-width queries for a given viewport width.

@@ -101,6 +101,8 @@ export interface ReleaseItem {
   title: string
   url: string | null
   project_key: string
+  // Not counted: users will not notice it (`back_merge`, `docs`, `tests`, `docs_tests`; #119).
+  why?: string
 }
 
 export interface AnswerAt {
@@ -914,7 +916,38 @@ export interface ProjectStatusResponse {
   not_started: { key: string; summary: string }[]
   release: number
   parked_epics: number
+  // What is not live of the project's own repos (#119). Absent from older servers.
+  not_live?: { waiting: number; in_release: number; open: number; since: number | null }
 }
+
+// GET /api/not-live (#119): what is not on the live branch yet, per project whose repo is released.
+export interface NotLivePull {
+  ref: string
+  number: string
+  title: string
+  url: string | null
+  state: 'merged' | 'draft' | 'checks' | 'ready' | 'on_hold' | 'needs_work' | 'unread'
+  need?: string
+  why?: string
+  at: number // merged, or opened
+  base: string | null
+  task: { key: string; title: string; project_key: string } | null
+}
+export interface NotLiveRelease extends NotLivePull { merged: NotLivePull[] }
+export interface NotLiveRepo { repo: string; releases: NotLiveRelease[]; merged: NotLivePull[]; open: NotLivePull[]; apart: NotLivePull[] }
+export interface NotLiveProject {
+  key: string
+  name: string
+  waiting: number
+  in_release: number
+  open: number
+  apart: number
+  elsewhere: number
+  since: number | null
+  open_since: number | null
+  repos?: NotLiveRepo[]
+}
+export interface NotLiveResponse { projects: NotLiveProject[]; waiting: number; tracked: boolean }
 
 // GET /api/projects/{key}/epics (navigation D2, issue #41): every epic of one project.
 export interface ProjectEpic {

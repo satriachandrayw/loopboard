@@ -3,7 +3,7 @@ import { apiGet } from './api'
 import { isOpenItem, nowSeconds, REFRESH_EVENT, UNFILED_WINDOW } from './format'
 import { useLiveRefresh } from './liveRefresh'
 import { SOURCES_REFRESH_MS } from './sources'
-import type { BoardResponse, NeedsYouPage, NeedsYouRow, Project, Source, StalledRow, UnfiledRow } from './types'
+import type { BoardResponse, NeedsYouPage, NeedsYouRow, NotLiveResponse, Project, Source, StalledRow, UnfiledRow } from './types'
 
 export interface NavEpic { key: string; title: string; column: string }
 export interface NavProject {
@@ -19,12 +19,13 @@ export interface Nav {
   unfiled: number | null // /api/unfiled rows that are open and active within 14 days
   inbox: number | null // needs + unfiled; null when either is null
   stalled: number | null // /api/stalled rows, without the untouched ones
+  notLive?: number | null // merged and waiting for a release, over all projects (#119)
   projects: NavProject[] | null
   sources: Source[] // /api/sources; empty until read, and when the read failed
 }
 
 const OPEN = ['todo', 'in_progress', 'review']
-const EMPTY: Omit<Nav, 'sources'> = { needs: null, unfiled: null, inbox: null, stalled: null, projects: null }
+const EMPTY: Omit<Nav, 'sources'> = { needs: null, unfiled: null, inbox: null, stalled: null, notLive: null, projects: null }
 
 // One read; any failure (auth, network, a non-list body) is null, so only what it feeds is hidden.
 async function read<T>(path: string): Promise<T | null> {
@@ -83,7 +84,8 @@ export function useNav(): Nav {
       read<NeedsYouPage | NeedsYouRow[]>('/api/needs-you?limit=1'),
       read<UnfiledRow[]>('/api/unfiled'),
       read<StalledRow[]>('/api/stalled'),
-    ]).then(([projects, board, needsRows, unfiledRows, stalledRows]) => {
+      read<NotLiveResponse>('/api/not-live?rows=false'),
+    ]).then(([projects, board, needsRows, unfiledRows, stalledRows, notLive]) => {
       if (!live) return
       const now = nowSeconds()
       const ur = rows(unfiledRows)
@@ -98,6 +100,7 @@ export function useNav(): Nav {
         unfiled,
         inbox: needs === null || unfiled === null ? null : needs + unfiled,
         stalled: sr ? sr.filter((r) => !r.untouched).length : null, // the fold's quiet issues are no alarm (loopboard#64)
+        notLive: typeof notLive?.waiting === 'number' ? notLive.waiting : null,
         projects: buildProjects(rows(projects), board),
       })
     })

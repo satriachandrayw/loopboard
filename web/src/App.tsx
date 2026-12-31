@@ -13,6 +13,7 @@ import EpicDetail from './screens/EpicDetail'
 import Gaps from './screens/Gaps'
 import Inbox from './screens/Inbox'
 import ChooseProject from './screens/ChooseProject'
+import NotLive from './screens/NotLive'
 import ProjectStatus from './screens/ProjectStatus'
 import Sources from './screens/Sources'
 import Stalled from './screens/Stalled'
@@ -35,7 +36,7 @@ export default function App() {
   useRedirects()
   const route = useRoute()
   // The project last opened, for the Projects tab (navigation D2): any screen of a project counts.
-  const opened = route.screen === 'status' || route.screen === 'board' ? route.project
+  const opened = route.screen === 'status' || route.screen === 'board' || route.screen === 'not-live' ? route.project
     : (route.screen === 'epic' || route.screen === 'task') && route.key ? projectOfKey(route.key) : ''
   useEffect(() => { if (opened) rememberProject(opened) }, [opened])
   const narrow = useNarrow()
@@ -46,6 +47,7 @@ export default function App() {
   let screen
   if (route.screen === 'inbox') screen = <Inbox nav={nav} />
   else if (route.screen === 'stalled') screen = <Stalled />
+  else if (route.screen === 'not-live') screen = <NotLive key={route.project} />
   else if (route.screen === 'sources') screen = <Sources />
   else if (route.screen === 'gaps') screen = <Gaps />
   else if (route.screen === 'plugin' && route.key) screen = <PluginScreen key={route.key} id={route.key} />

@@ -1,5 +1,5 @@
 """A small GitHub with real branches: commits have parents, a merge makes one, and compare is worked out from them. For
-test_github_not_live.py."""
+test_github_not_live.py and scripts/not-live-demo.py."""
 import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -19,6 +19,7 @@ class FakeGitHub:
         self.commits = {"root": {"parents": [], "at": now - 400 * DAY}}
         self.branches = dict.fromkeys(branches, "root")
         self.prs, self.brought, self.calls = {}, {}, []
+        self.running = set()  # numbers of pull requests whose checks still run
 
     def commit(self, branch, days, *parents):
         self.n += 1
@@ -89,7 +90,8 @@ class FakeGitHub:
                 return cut([self.told(s) for s in sorted(shas)])
             return []
         if path.endswith("/check-runs"):
-            return {"total_count": 0, "check_runs": []}
+            runs = [{"status": "queued"} for n in self.running if self.prs[n]["head"]["sha"] == path.split("/")[2]]
+            return {"total_count": len(runs), "check_runs": runs}
         raise AssertionError(url)
 
     def told(self, sha):

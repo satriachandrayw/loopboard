@@ -2,7 +2,7 @@
 import { pluginById } from './plugins'
 
 // `projects`: the project picker, before any project was opened on the device (navigation D2, issue #41).
-export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources' | 'gaps' | 'plugin'
+export type Screen = 'inbox' | 'board' | 'stalled' | 'epic' | 'task' | 'status' | 'projects' | 'sources' | 'gaps' | 'not-live' | 'plugin'
 export type InboxTab = 'needs' | 'unfiled'
 // The lists for agents (loopboard#107), a page of their own: nothing on them waits for the owner.
 export type GapsTab = 'evidence' | 'format'
@@ -54,7 +54,7 @@ function split(hash: string): Split | null {
   }
 }
 
-const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources', 'gaps', 'plugin']
+const SCREENS: Screen[] = ['inbox', 'board', 'stalled', 'epic', 'task', 'status', 'projects', 'sources', 'gaps', 'not-live', 'plugin']
 
 const FALLBACK: Route = { screen: 'board', key: null, project: '', epic: '', tab: 'needs', sel: null }
 
@@ -86,7 +86,7 @@ export function navHref(r: Partial<Route> & { screen: Screen }): string {
   const params: Record<string, string | null | undefined> =
     r.screen === 'board' ? { project: r.project, epic: r.epic }
     : r.screen === 'projects' || r.screen === 'sources' ? {}
-    : r.screen === 'stalled' || r.screen === 'status' ? { project: r.project }
+    : r.screen === 'stalled' || r.screen === 'status' || r.screen === 'not-live' ? { project: r.project }
     : r.screen === 'gaps' ? { project: r.project, tab: r.tab }
     : { project: r.project, tab: r.tab, sel: r.sel }
   const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v as string)}`).join('&')
@@ -106,6 +106,6 @@ export function redirectFor(hash: string): string | null {
   if (head === 'inbox' && (s.query.tab === 'evidence' || s.query.tab === 'format')) { // where they were until loopboard#107
     return navHref({ screen: 'gaps', tab: s.query.tab, project: s.query.project })
   }
-  if (head === 'gaps' || head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects' || head === 'sources') return null
+  if (head === 'gaps' || head === 'inbox' || head === 'board' || head === 'stalled' || head === 'status' || head === 'projects' || head === 'sources' || head === 'not-live') return null
   return BOARD
 }

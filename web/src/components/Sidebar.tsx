@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { Bot, Clock, Inbox, LayoutGrid, Monitor, Moon, Plug, Sun } from 'lucide-react'
+import { Bot, Clock, Inbox, LayoutGrid, Monitor, Moon, Package, Plug, Sun } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -30,7 +30,7 @@ function Count({ n, you, word }: { n: number | null; you?: boolean; word?: strin
 // The projects, one row each with its open epics' count. A project opens its status page; its epics are one tap
 // further, behind the project bar's Epics button (navigation D2, issue #41). Projects no longer expand into epics.
 export function Tree({ projects, route }: { projects: NavProject[]; route: Route }) {
-  const inProject = route.screen === 'status' || (route.screen === 'board' && Boolean(route.project))
+  const inProject = route.screen === 'status' || route.screen === 'not-live' || (route.screen === 'board' && Boolean(route.project))
   return (
     <ul>
       {projects.map((p) => {
@@ -99,6 +99,7 @@ export default function Sidebar({ nav, route, onNavigate }: Props) {
         {link('board', navHref({ screen: 'board' }), 'All work', LayoutGrid, null,
           route.screen === 'board' && !route.project && !route.epic, () => setProject(''))}
         {link('stalled', navHref({ screen: 'stalled' }), 'Stalled', Clock, nav.stalled, route.screen === 'stalled')}
+        {link('not-live', navHref({ screen: 'not-live' }), 'Not live yet', Package, nav.notLive ?? null, route.screen === 'not-live' && !route.project)}
         {anyReported(nav.sources) && link('sources', navHref({ screen: 'sources' }), 'Sources', Plug, quietSources(nav.sources).length || null, route.screen === 'sources')}
         {link('gaps', navHref({ screen: 'gaps' }), 'For agents', Bot, null, route.screen === 'gaps')}
       </nav>

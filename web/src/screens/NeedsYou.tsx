@@ -18,6 +18,7 @@ import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref
 import { useLiveRefresh } from '../liveRefresh'
 import { selectedHref, sortOf } from '../inboxLinks'
 import { navHref } from '../nav'
+import { why } from '../notLive'
 import { useBumpOn, useNudgeOn } from '../nudgeFlag'
 import { NUDGE } from '../runnerQueueCopy'
 import { setProject, useHash, useProjects, useRoute } from '../project'
@@ -62,14 +63,18 @@ function pageHref(r: NeedsYouRow): string | null {
 
 function ReleaseItems({ row }: { row: NeedsYouRow }) {
   return (
-    <ul className="rel-items">
-      {(row.items ?? []).map((i) => (
-        <li key={i.ref} className="lnk">
-          <span className="src">{i.ref.split(':')[0]}</span>
-          {i.url ? <a href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a> : <span>{i.title}</span>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="rel-items">
+        {(row.items ?? []).map((i) => (
+          <li key={i.ref} className="lnk">
+            <span className="src">{i.ref.split(':')[0]}</span>
+            {i.url ? <a href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a> : <span>{i.title}</span>}
+            {why(i.why) && <span className="s">{`${why(i.why)}, not counted`}</span>}
+          </li>
+        ))}
+      </ul>
+      {row.project_key && <a className="more" href={navHref({ screen: 'not-live', project: row.project_key })}>All that is not live yet ›</a>}
+    </>
   )
 }
 
@@ -140,7 +145,7 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
     if (!open && wide) show()
   }
   const release = r.kind === 'release'
-  const n = r.items?.length ?? 0
+  const n = r.items?.filter((i) => !i.why).length ?? 0
   // The task the decision belongs to, when its row is the ask's own task (loopboard#58): several asks of one task
   // each list as a row, and this names the task they share.
   const forTask = r.kind === 'task' && r.decision?.task_key && r.decision.task_key !== workOf(r) ? r.decision.task_key : null

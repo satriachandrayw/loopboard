@@ -84,7 +84,7 @@ function EpicsList({ project, name, onClose }: { project: string; name: string; 
 }
 
 // The projects (D2's picker): each opens the same screen for that project; the theme sits at its foot.
-export function Picker({ project, screen, onClose }: { project: string; screen: 'status' | 'board'; onClose: () => void }) {
+export function Picker({ project, screen, onClose }: { project: string; screen: 'status' | 'board' | 'not-live'; onClose: () => void }) {
   const projects = useProjects()
   return (
     <Over label="Projects" side="left" onClose={onClose}>
@@ -110,7 +110,7 @@ export function Picker({ project, screen, onClose }: { project: string; screen: 
 
 // The slim bar of a project screen (navigation D2, GitHub issue #41): the project picker on the left and one
 // Epics button on the right, nothing else.
-export default function ProjectBar({ project, name, screen }: { project: string; name?: string; screen: 'status' | 'board' }) {
+export default function ProjectBar({ project, name, screen }: { project: string; name?: string; screen: 'status' | 'board' | 'not-live' }) {
   const [open, setOpen] = useState<'picker' | 'epics' | null>(null)
   const close = useCallback(() => setOpen(null), [])
   const label = name || project

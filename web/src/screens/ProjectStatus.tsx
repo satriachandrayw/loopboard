@@ -7,10 +7,12 @@ import { nowSeconds, taskHref } from '../format'
 import { navHref } from '../nav'
 import { useRoute } from '../project'
 import { dayWords, headlineParts, keyNumber, shortDate, stuckText, waitedWords } from '../status'
+import { days, waitsText } from '../notLive'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
 import type { ProjectStatusResponse, StatusForgotten, StatusNeed } from '../types'
 import './projectStatus.css'
+import './notLive.css'
 
 function Headline({ s }: { s: ProjectStatusResponse }) {
   const p = headlineParts(s.headline)
@@ -88,7 +90,8 @@ function Rest({ s }: { s: ProjectStatusResponse }) {
         {`${s.not_started.length} not started`}
       </button>
     ),
-    s.release > 0 && (
+    // An older server has no `not_live`; a newer one says it in its own panel.
+    s.release > 0 && !s.not_live && (
       <a key="r" href={navHref({ screen: 'inbox', project, tab: 'needs' })}>{`${s.release} waiting for the release`}</a>
     ),
     s.parked_epics > 0 && (
@@ -170,6 +173,21 @@ export default function ProjectStatus() {
     </section>
   )
   const rest = s && <Rest s={s} />
+  // What of the project's own repos is not live (GitHub issue #119): one line, and the page with all of it behind it.
+  const n = s?.not_live
+  const notLive = n && (n.waiting > 0 || n.open > 0) && (
+    <section className="sp-sec" aria-label="Not live yet">
+      <h2 className="sp-lbl">Not live yet</h2>
+      <a className="sp-panel nl-link" href={navHref({ screen: 'not-live', project: s.project.key })}>
+        <span className="sp-fname nl-main">
+          {n.waiting ? waitsText(n.waiting) : 'Everything merged is live'}
+          <span className="sp-sub">{[n.since !== null && `oldest ${days(n.since, now)}`, n.in_release > 0 && `${n.in_release} in an open release`,
+            n.open > 0 && `${n.open} open`].filter(Boolean).join(' · ')}</span>
+        </span>
+        <ChevronRight className="sp-chev" aria-hidden="true" />
+      </a>
+    </section>
+  )
   // The project's wiki context (issue #42): under the update on a wide page, last on a narrow one.
   const context = s && <ContextPanel project={s.project.key} />
 
@@ -183,10 +201,10 @@ export default function ProjectStatus() {
         {s && (wide ? (
           <div className="sp-cols wide">
             <div className="sp-col">{update}{context}</div>
-            <div className="sp-col">{needs}{forgotten}{rest}</div>
+            <div className="sp-col">{needs}{notLive}{forgotten}{rest}</div>
           </div>
         ) : (
-          <div className="sp-cols">{needs}{update}{forgotten}{rest}{context}</div>
+          <div className="sp-cols">{needs}{notLive}{update}{forgotten}{rest}{context}</div>
         ))}
       </div>
     </main>
