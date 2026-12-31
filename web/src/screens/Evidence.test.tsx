@@ -27,7 +27,7 @@ it('test_evidence_rows_grouped_by_stage', async () => {
   const groups = await screen.findAllByRole('region')
   expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Backlog', 'In progress', 'Review'])
   const review = within(groups[2])
-  expect(review.getByRole('link', { name: /DEMO-4/ }).getAttribute('href')).toBe('#/task/DEMO-4')
+  expect(review.getByRole('link', { name: /DEMO-4/ }).getAttribute('href')).toBe('#/task/DEMO-4/summary-demo-4')
   expect(review.getByText('No design or plan note linked')).toBeTruthy()
   expect(review.getByText('No pull request linked')).toBeTruthy()
   expect(within(groups[0]).getByText('No tracker issue linked')).toBeTruthy()

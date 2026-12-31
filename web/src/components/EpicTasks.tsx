@@ -23,7 +23,7 @@ function TaskRow({ task: t, narrow, now, lines = [] }: { task: EpicTask; narrow:
   return (
     <li className="et-row" data-key={t.key}>
       {/* Named by its summary; the status word, key, agent and sign describe it. */}
-      <a className={`et-link${narrow ? ' narrow' : ''}`} href={taskHref(t.key)} aria-labelledby={`${id}-s`}
+      <a className={`et-link${narrow ? ' narrow' : ''}`} href={taskHref(t.key, t.summary)} aria-labelledby={`${id}-s`}
         aria-describedby={`${id}-p ${id}-m`}>
         {!narrow && pill}
         <span className="et-body">

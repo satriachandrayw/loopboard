@@ -33,7 +33,7 @@ it('test_epic_page_keeps_backlog_tasks_behind_one_control', async () => {
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   await userEvent.click(toggle)
   expect(keys()).toEqual(['Todo1', 'DEMO-3', 'In progress1', 'DEMO-2', 'Backlog1', 'DEMO-1'])
-  expect(document.querySelector('.et-row[data-key="DEMO-1"] a')!.getAttribute('href')).toBe('#/task/DEMO-1')
+  expect(document.querySelector('.et-row[data-key="DEMO-1"] a')!.getAttribute('href')).toBe('#/task/DEMO-1/idea-without-a-goal')
 })
 
 it('test_epic_page_without_backlog_tasks_has_no_control', async () => {

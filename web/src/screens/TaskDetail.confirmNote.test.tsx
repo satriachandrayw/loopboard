@@ -136,7 +136,7 @@ const row = needsRow('DEMO-41', 'confirm', { title: 'Fix the copy', question: co
   reasons: ['awaiting your confirmation'], answer_how: HOW, waiting_on: 'agent:builder' })
 
 it('test_the_needs_you_row_leads_to_the_task_page', async () => {
-  for (const [width, href] of [[390, '#/task/DEMO-41'], [1440, '#/inbox?tab=needs&sel=DEMO-41']] as const) {
+  for (const [width, href] of [[390, '#/task/DEMO-41/fix-the-copy'], [1440, '#/inbox?tab=needs&sel=DEMO-41']] as const) {
     resetNudgeFlag()
     mockWidth(width)
     stubApi({ '/api/needs-you': [row], ...routes(task(), unlinked) })

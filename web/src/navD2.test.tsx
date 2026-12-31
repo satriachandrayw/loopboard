@@ -61,7 +61,7 @@ it.each([390, 1133])('test_the_walk_takes_3_taps_to_an_epic_page_and_4_to_its_bo
   const list = await screen.findByRole('dialog', { name: 'Epics' })
   // 3: an epic opens its page
   await tap(await within(list).findByRole('link', { name: /Quiet epic/ }))
-  expect(window.location.hash).toBe('#/epic/DEMO-E1')
+  expect(window.location.hash).toBe('#/epic/DEMO-E1/quiet-epic')
   expect(await screen.findByRole('heading', { level: 1, name: 'Quiet epic' })).toBeTruthy()
   expect(taps).toBe(3)
   // 4: its Board button opens its board
@@ -71,7 +71,7 @@ it.each([390, 1133])('test_the_walk_takes_3_taps_to_an_epic_page_and_4_to_its_bo
   expect(taps).toBe(4)
   // the board's Epic page button comes back, and the path's project goes up to the status
   await userEvent.click(screen.getByRole('link', { name: 'Epic page' }))
-  expect(window.location.hash).toBe('#/epic/DEMO-E1')
+  expect(window.location.hash).toBe('#/epic/DEMO-E1/quiet-epic')
   const up = await within(await screen.findByRole('navigation', { name: 'Breadcrumb' })).findByRole('link', { name: 'Demo' })
   await userEvent.click(up)
   expect(window.location.hash).toBe('#/status?project=DEMO')

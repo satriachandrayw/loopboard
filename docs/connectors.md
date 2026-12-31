@@ -649,7 +649,8 @@ the start of the title still wins over both. A web link counts in both forms Orc
 `file` with a ref that starts with `url:` (what `orca bot item link --ref url:<address>` makes).
 
 **Its task page.** An item that links the page of exactly one Loopboard task, under the configured `[loopboard] url`
-(`<url>/#/task/<KEY-n>` or `<url>/tasks/<KEY-n>`), sends that key as `task_key`. An item that links several task
+(`<url>/#/task/<KEY-n>` or `<url>/tasks/<KEY-n>`, with or without the title's words after it, as in
+`<url>/#/task/<KEY-n>/fix-the-page`), sends that key as `task_key`. An item that links several task
 pages, or several issues, names no task. An item with no project of its own takes the task's project when the repo map
 has it. Link the page when the item is made: an item that has a task keeps it.
 

@@ -144,7 +144,7 @@ it('test_filters_restored_from_url_on_reload', async () => {
   const path = await screen.findByRole('navigation', { name: 'Breadcrumb' })
   expect(await within(path).findByRole('link', { name: 'Demo' })).toBeTruthy()
   expect(within(path).getByRole('link', { name: 'Demo' }).getAttribute('href')).toBe('#/status?project=DEMO')
-  expect(within(path).getByRole('link', { name: 'E1 Epic 1' }).getAttribute('href')).toBe('#/epic/DEMO-E1')
+  expect(within(path).getByRole('link', { name: 'E1 Epic 1' }).getAttribute('href')).toBe('#/epic/DEMO-E1/epic-1')
   expect(await screen.findByText('Task 1')).toBeTruthy()
 })
 

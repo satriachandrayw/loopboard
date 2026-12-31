@@ -14,6 +14,7 @@ import { announceChange, epicHref, nowSeconds, onYou, TASK_COLUMNS, taskHref, wa
 import { useLiveRefresh } from '../liveRefresh'
 import { sentToAgent } from '../pendingSend'
 import { navHref } from '../nav'
+import { useNamePage } from '../pageName'
 import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
@@ -128,6 +129,10 @@ export default function TasksBoard() {
     if (key && from && from !== target) void move(key, target)
   }
 
+  const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
+  const epicTitle = allLanes.find((l) => l.epic?.key === epic)?.epic?.title ?? null
+  useNamePage('board', epic, epic, needsAuth ? null : epicTitle)
+
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
 
   const now = nowSeconds()
@@ -140,11 +145,9 @@ export default function TasksBoard() {
     const shown = ts.filter((t) => !t.in_backlog)
     return backlogOpen ? [...shown, ...ts.filter((t) => t.in_backlog)] : shown
   }
-  const allLanes = data && Array.isArray(data.lanes) ? data.lanes : []
   const lanes = epic ? allLanes.filter((l) => l.epic?.key === epic) : allLanes
   const epicLane = epic ? lanes[0] : undefined
   const projectName = projects?.find((p) => p.key === project)?.name ?? project
-  const epicTitle = allLanes.find((l) => l.epic?.key === epic)?.epic?.title ?? null
   const waitingOnYou = epicLane
     ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
     : 0
@@ -162,14 +165,14 @@ export default function TasksBoard() {
           <nav className="tp-crumbs" aria-label="Breadcrumb">
             <a className="tp-proj" href={navHref({ screen: 'status', project })}>{projectName}</a>
             <span className="tp-sep" aria-hidden="true">/</span>
-            <a className="td-epic" href={epicHref(epic)}>
+            <a className="td-epic" href={epicHref(epic, epicTitle)}>
               <span className="ekey">{shortEpicKey(epic)}</span>
               {epicTitle && <span className="etitle">{epicTitle}</span>}
             </a>
             <span className="tp-sep" aria-hidden="true">/</span>
             <span className="tp-key">Board</span>
           </nav>
-          <a className="tp-board epic-page-link" href={epicHref(epic)}><FileText aria-hidden="true" />Epic page</a>
+          <a className="tp-board epic-page-link" href={epicHref(epic, epicTitle)}><FileText aria-hidden="true" />Epic page</a>
         </header>
       ) : <Breadcrumb screen="board" project={project} projects={projects} />}
       {narrow && (

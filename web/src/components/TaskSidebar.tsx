@@ -96,7 +96,7 @@ function EpicPanel({ epicKey, epic, none }: { epicKey: string | null; epic: Epic
       {epicKey ? (
         <div className="panel-body">
           <p className="side-epic-title">
-            <Layers aria-hidden="true" /><a href={epicHref(epicKey)}>{epic?.title || epicKey}</a>
+            <Layers aria-hidden="true" /><a href={epicHref(epicKey, epic?.title)}>{epic?.title || epicKey}</a>
           </p>
           {goal && <p className="side-goal">{goal}</p>}
         </div>

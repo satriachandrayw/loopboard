@@ -125,7 +125,7 @@ it('test_task_opened_from_its_epic_goes_back_to_the_epic_and_epic_from_task_goes
   await screen.findByRole('heading', { name: 'Task 7' })
   expect(backControl().textContent).toBe('Back to DEMO-E1')
   await user.click(backControl())
-  await waitFor(() => expect(window.location.hash).toBe('#/epic/DEMO-E1'))
+  await waitFor(() => expect(window.location.hash).toBe('#/epic/DEMO-E1/epic-1'))
   // The epic was opened from a link, so it now offers its parent, the project board.
   await waitFor(() => expect(backControl().textContent).toBe('Back to DEMO board'))
 })

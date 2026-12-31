@@ -103,7 +103,7 @@ export default function TaskCard({ task, nowSeconds, draggable }: Props) {
           <AgentMarker marker={cardMarker(task, nowSeconds)} now={nowSeconds} />
         </span>
       </div>
-      <h3 className="ti"><a href={taskHref(task.key)}>{task.summary}</a></h3>
+      <h3 className="ti"><a href={taskHref(task.key, task.summary)}>{task.summary}</a></h3>
       <QuietMark task={task} />
       {goal && <CardGoal goal={goal} />}
       <dl className="card-facts">

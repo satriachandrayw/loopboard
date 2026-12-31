@@ -5,6 +5,7 @@ import { codeName } from '../decisionCopy'
 import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
+import CopyLink from '../components/CopyLink'
 import PaperNote from '../components/PaperNote'
 import PrList from '../components/PrList'
 import { QuietNote } from '../components/QuietSources'
@@ -23,6 +24,7 @@ import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
 import { orderAsks } from '../openAsks'
+import { useNamePage } from '../pageName'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
 import { paperPanels } from '../paperNote'
@@ -107,6 +109,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // A question's own card has no agent and no actions: its page opens the open task it is about (loopboard#108).
   const work = embedded ? undefined : data?.work_key
   useEffect(() => { if (work) window.location.replace(taskHref(work)) }, [work])
+  useNamePage('task', taskKey, data?.key, embedded || work || needsAuth ? null : data?.summary)
   const queueLoad = queue.load
   const refresh = useCallback(async () => { await reread(); announceChange() }, [reread])
   // Re-read when the tab shows again, and every LIVE_REFRESH_MS while something can still change by itself.
@@ -198,7 +201,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   const details = t && (
     <TaskDetails task={t} badge={badge} notes={notes} onChanged={refresh} onAuth={() => setNeedsAuth(true)}
       epicChip={t.epic_key && (
-        <a className="td-epic" href={epicHref(t.epic_key)}>
+        <a className="td-epic" href={epicHref(t.epic_key, epic?.title)}>
           <EpicChip epicKey={t.epic_key} title={epic?.title ?? t.epic_key} color={badge} />
         </a>
       )} />
@@ -214,7 +217,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             {t.epic_key && (
               <>
                 <span className="tp-sep" aria-hidden="true">/</span>
-                <a className="td-epic" href={epicHref(t.epic_key)}>
+                <a className="td-epic" href={epicHref(t.epic_key, epic?.title)}>
                   <span className="ekey">{shortEpicKey(t.epic_key)}</span>
                   {epic?.title && <span className="etitle">{epic.title}</span>}
                 </a>
@@ -224,6 +227,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <span className="tp-key">{t.key}</span>
           </nav>
         )}
+        {t && <CopyLink href={taskHref(t.key, t.summary)} />}
       </header>
       {error && <p className="error tp-error" role="alert">{error}</p>}
       {t && (

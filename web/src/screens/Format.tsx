@@ -16,7 +16,7 @@ function Title({ r }: { r: FormatRow }) {
     const text = <><span className="key">{r.ref}</span>{` ${r.title}`}</>
     return r.url ? <a className="ti" href={r.url} target="_blank" rel="noreferrer">{text}</a> : <span className="ti">{text}</span>
   }
-  return <a className="ti" href={r.kind === 'epic' ? epicHref(r.ref) : taskHref(r.ref)}><span className="key">{r.ref}</span>{` ${r.title}`}</a>
+  return <a className="ti" href={r.kind === 'epic' ? epicHref(r.ref, r.title) : taskHref(r.ref, r.title)}><span className="key">{r.ref}</span>{` ${r.title}`}</a>
 }
 
 // Open tasks, epics and pull requests that miss part of the filing template, newest first per kind.

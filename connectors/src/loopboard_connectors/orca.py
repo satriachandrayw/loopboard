@@ -153,7 +153,8 @@ def own_issues(raws, *, aliases: dict) -> dict:
     return {n: i for n, refs in linked.items() if len(refs) == 1 for i in refs if counts[i] == 1}
 
 
-TASK_PAGE = re.compile(r"/(?:#/task|tasks)/([A-Z][A-Z0-9]{1,9}-[0-9]{1,6})/?")
+# What follows the key is the title's words, for people only (loopboard#120).
+TASK_PAGE = re.compile(r"/(?:#/task|tasks)/([A-Z][A-Z0-9]{1,9}-[0-9]{1,6})(?:/.*)?")
 
 
 def linked_task(raw, *, board: str | None, aliases: dict) -> str | None:

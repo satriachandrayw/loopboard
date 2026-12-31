@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { SquareKanban } from 'lucide-react'
 import { apiPost, AuthError } from '../api'
 import BackLink from '../components/BackLink'
+import CopyLink from '../components/CopyLink'
 import EpicBrief from '../components/EpicBrief'
 import EpicDetails from '../components/EpicDetails'
 import { confirmFailedWords, questionPlaces } from '../epicPage'
@@ -11,10 +12,11 @@ import TaskActivity from '../components/TaskActivity'
 import { shortEpicKey } from '../components/TaskChips'
 import { DecisionsPanel, NotesPanel } from '../components/TaskSidebar'
 import TokenPrompt from '../components/TokenPrompt'
-import { announceChange, nowSeconds } from '../format'
+import { announceChange, epicHref, nowSeconds } from '../format'
 import { projectBadgeColor } from '../labelColor'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
+import { useNamePage } from '../pageName'
 import { useProjects } from '../project'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
@@ -62,6 +64,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
   const [adding, setAdding] = useState(false)
   const notes = useNoteConfig()
   const { data, needsAuth, setNeedsAuth, error, setError, load } = useApi<EpicDetailResponse>(`/api/epics/${k}`, 'Could not load the epic.')
+  useNamePage('epic', epicKey, data?.epic?.key, needsAuth ? null : data?.epic?.title)
   // Confirms the tasks an agent marked done, one by one, through the route the task page uses: the flag on the epic
   // comes from them, and the epic's own confirm-done only counts for an epic with no tasks (#40).
   // A failed confirm does not stop the others; the page reloads either way, so a task that did confirm no longer
@@ -119,6 +122,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
             </span>
           </nav>
         )}
+        {epic && <CopyLink href={epicHref(epic.key, epic.title)} />}
         {epic && (
           <a className="tp-board" href={navHref({ screen: 'board', project: epic.project_key, epic: epic.key })}>
             <SquareKanban aria-hidden="true" />Board

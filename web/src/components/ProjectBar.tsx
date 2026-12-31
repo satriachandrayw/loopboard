@@ -39,7 +39,7 @@ function EpicRow({ e, onGo }: { e: ProjectEpic; onGo: () => void }) {
   const open = OPEN_COLUMNS.has(e.column)
   return (
     <li>
-      <a className="el-row" href={epicHref(e.key)} onClick={onGo} title={`${e.key}: ${e.title}`}>
+      <a className="el-row" href={epicHref(e.key, e.title)} onClick={onGo} title={`${e.key}: ${e.title}`}>
         <span className="el-body">
           <span className="el-title">{e.title}</span>
           <span className="el-line">

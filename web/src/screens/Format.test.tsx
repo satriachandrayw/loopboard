@@ -26,9 +26,9 @@ it('test_format_rows_grouped_by_kind', async () => {
   render(<Format embedded />)
   const groups = await screen.findAllByRole('region')
   expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Tasks', 'Epics', 'Pull requests'])
-  expect(within(groups[0]).getByRole('link', { name: /DEMO-9/ }).getAttribute('href')).toBe('#/task/DEMO-9')
+  expect(within(groups[0]).getByRole('link', { name: /DEMO-9/ }).getAttribute('href')).toBe('#/task/DEMO-9/title-demo-9')
   expect(within(groups[0]).getByText(/Likely duplicate of DEMO-2/)).toBeTruthy()
-  expect(within(groups[1]).getByRole('link', { name: /DEMO-E3/ }).getAttribute('href')).toBe('#/epic/DEMO-E3')
+  expect(within(groups[1]).getByRole('link', { name: /DEMO-E3/ }).getAttribute('href')).toBe('#/epic/DEMO-E3/title-demo-e3')
   expect(within(groups[2]).getByRole('link', { name: /acme\/app#51/ }).getAttribute('href')).toBe(
     'https://github.com/acme/app/pull/51')
   expect(groups[0].textContent).toContain('filed 2d ago')

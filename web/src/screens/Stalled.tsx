@@ -24,9 +24,9 @@ function Row({ r }: { r: StalledRow }) {
       <div className="h">
         <span className="ti">
           {r.kind === 'epic' ? (
-            <a href={epicHref(r.ref)}>{r.title}</a>
+            <a href={epicHref(r.ref, r.title)}>{r.title}</a>
           ) : r.kind === 'task' ? (
-            <a href={taskHref(r.ref)}>{r.title}</a>
+            <a href={taskHref(r.ref, r.title)}>{r.title}</a>
           ) : r.url ? (
             <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
           ) : (

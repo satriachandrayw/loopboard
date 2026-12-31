@@ -70,7 +70,7 @@ function ForgottenRow({ g }: { g: StatusForgotten }) {
         <ul className="sp-tasks">
           {g.tasks.map((t) => (
             <li key={t.key}>
-              <a href={taskHref(t.key)}>
+              <a href={taskHref(t.key, t.summary)}>
                 <span className="sp-ttext">{t.summary}</span>
                 <span className="sp-sub">{`${t.key} · last move ${shortDate(t.last_at)}`}</span>
               </a>
@@ -109,7 +109,7 @@ function Rest({ s }: { s: ProjectStatusResponse }) {
         <ul className="sp-panel sp-tasks sp-started">
           {s.not_started.map((t) => (
             <li key={t.key}>
-              <a href={taskHref(t.key)}>
+              <a href={taskHref(t.key, t.summary)}>
                 <span className="sp-ttext">{t.summary}</span>
                 <span className="sp-sub">{t.key}</span>
               </a>

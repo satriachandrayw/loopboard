@@ -71,7 +71,7 @@ export default function Card({ card, nowSeconds, onMove }: Props) {
         <ChangeTypeTag v={card} />
         <span className="pbadge" style={{ background: badge }} aria-hidden="true">{card.project_key.slice(0, 1)}</span>
       </div>
-      <h3 className="ti"><a href={epicHref(card.key)}>{card.title}</a></h3>
+      <h3 className="ti"><a href={epicHref(card.key, card.title)}>{card.title}</a></h3>
       {card.goal?.trim() && <CardGoal goal={card.goal} />}
       {(card.format_missing ?? []).length > 0 && <div className="meta"><FormatChip missing={card.format_missing} v={card} /></div>}
       {total > 0 && (

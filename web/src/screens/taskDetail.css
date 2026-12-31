@@ -382,6 +382,8 @@ section.panel-you { border-color: var(--you); }
   font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tp-board:hover { background: var(--accent); text-decoration: none; }
 .tp-board svg { width: 15px; height: 15px; color: var(--mute); }
+.tp-copy { cursor: pointer; }
+.tp-copy.copied svg { color: var(--text); }
 .epic-detail .tp-crumbs .td-epic { gap: 6px; }
 .epic-detail .tp-crumbs .ekey { flex: none; font-size: 12px; font-weight: 600; }
 .ep-head .td-title { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
@@ -454,4 +456,6 @@ a.act-key:hover { color: var(--td-blue); }
   .ep-head .td-title { font-size: 19px; }
   .epic-detail .tp-crumbs .td-epic .etitle { display: block; }
   .tp-board { height: 36px; padding: 0 10px; }
+  .tp-copy.idle { width: 40px; padding: 0; justify-content: center; }
+  .tp-copy.idle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

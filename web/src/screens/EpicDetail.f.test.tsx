@@ -155,7 +155,7 @@ it('test_each_open_task_row_shows_its_status_word_its_sign_and_its_agent', async
   expect([word('Agent working'), sign('Agent working'), agent('Agent working')]).toEqual(['In progress', 'Working · Coder', null])
   expect([sign('Note delivered'), agent('Note delivered')]).toEqual(['Delivered to Coder · 6m', null])
   expect([word('Done, to confirm'), sign('Done, to confirm')]).toEqual(['Review', 'awaiting your confirmation'])
-  expect(rowOf('Plain todo').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-1')
+  expect(rowOf('Plain todo').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-1/plain-todo')
   expect(rowOf('Plain todo').querySelector('.et-key')!.textContent).toBe('DEMO-1')
 })
 
@@ -192,7 +192,7 @@ it('test_tasks_closed_at_the_source_fold_under_their_own_count_and_stay_out_of_t
   await userEvent.click(within(p).getByRole('button', { name: 'Closed, not done' }))
   expect(rowOf('Dropped idea').querySelector('.et-pill')!.textContent).toBe('Canceled')
   expect(rowOf('Dropped idea').querySelector('.row-sign')).toBeNull()
-  expect(rowOf('Dropped too').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-22')
+  expect(rowOf('Dropped too').querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-22/dropped-too')
 })
 
 it('test_an_epic_with_only_closed_tasks_does_not_say_no_tasks_yet', async () => {
@@ -228,7 +228,7 @@ it('test_the_epic_board_has_an_epic_page_button_back', async () => {
   '/api/projects': PROJECTS })
   render(<TasksBoard />)
   await screen.findByText('Plain todo')
-  expect(screen.getByRole('link', { name: 'Epic page' }).getAttribute('href')).toBe('#/epic/DEMO-E1')
+  expect(screen.getByRole('link', { name: 'Epic page' }).getAttribute('href')).toBe('#/epic/DEMO-E1/demo-rollout')
   window.location.hash = ''
 })
 
@@ -284,9 +284,9 @@ it('test_details_panel_sits_first_beside_the_page_when_wide_and_before_the_side_
   const wide = await open()
   const aside = wide.container.querySelector<HTMLElement>('aside.tp-side')!
   expect(aside.firstElementChild!.getAttribute('aria-label')).toBe('Details')
-  // the path bar and its Board button keep their place: Back, path, Board, and nothing after
+  // the path bar and its Board button keep their place: Back, path, Copy link, Board, and nothing after
   expect([...wide.container.querySelector('.tp-bar')!.children].map((c) => c.className.split(' ')[0]))
-    .toEqual(['td-back', 'tp-crumbs', 'tp-board'])
+    .toEqual(['td-back', 'tp-crumbs', 'tp-board', 'tp-board'])
   cleanup()
   const narrow = await open(detail(), 390)
   const order = [...narrow.container.querySelector('.tp-main')!.children].map((el) => el.getAttribute('aria-label') ?? el.className)

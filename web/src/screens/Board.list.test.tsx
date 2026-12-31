@@ -59,7 +59,7 @@ it('test_phone_epic_row_carries_key_progress_signs_and_waiting', async () => {
   expect(row.querySelector('.wait-human')!.textContent).toBe('2h')
   const stalled = (screen.getByText('Epic 3')).closest('.blist-r') as HTMLElement
   expect(within(stalled).getByText('Stalled').className).toContain('flag-red')
-  expect(screen.getByRole('link', { name: 'Epic 4' }).getAttribute('href')).toBe('#/epic/DEMO-E4')
+  expect(screen.getByRole('link', { name: 'Epic 4' }).getAttribute('href')).toBe('#/epic/DEMO-E4/epic-4')
 })
 
 it('test_phone_group_header_counts_exactly_the_rows_showing_on_you', async () => {
@@ -199,7 +199,7 @@ it('test_phone_epic_task_board_is_one_list_with_every_open_card', async () => {
   expect(build.querySelector('.key')!.textContent).toBe('3')
   expect(build.querySelector('.row-sign')!.textContent).toBe('Stalled')
   expect(build.querySelector('.wait-agent')!.textContent).toContain('coder')
-  expect(screen.getByRole('link', { name: 'Build it' }).getAttribute('href')).toBe('#/task/DEMO-3')
+  expect(screen.getByRole('link', { name: 'Build it' }).getAttribute('href')).toBe('#/task/DEMO-3/build-it')
   // one epic: no lane headings
   expect(document.querySelectorAll('.blist-lane')).toHaveLength(0)
 })

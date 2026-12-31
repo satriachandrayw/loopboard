@@ -10,7 +10,7 @@ const TABS: Partial<Record<Screen, (InboxTab | GapsTab)[]>> = { inbox: ['needs',
 
 export interface Route {
   screen: Screen
-  key: string | null // epic or task key for #/epic/<KEY> and #/task/<KEY>, a plugin's id for #/plugin/<id>
+  key: string | null // epic or task key for #/epic/<KEY>[/<words>] and #/task/<KEY>[/<words>], a plugin's id for #/plugin/<id>
   project: string // '' = all projects; the project of #/status?project=<KEY>
   epic: string // '' unless screen is 'board'
   tab: InboxTab | GapsTab
@@ -41,12 +41,13 @@ interface Split {
 }
 
 // `#/a/b?x=1` -> { path: ['a','b'], query: {x:'1'} }; null on a malformed escape.
+// What follows the second part (`#/task/<KEY>/<words of the title>`) is for people and is never read.
 function split(hash: string): Split | null {
   const h = hash.startsWith('#') ? hash.slice(1) : hash
   const qi = h.indexOf('?')
   const query = parseQuery(qi < 0 ? '' : h.slice(qi + 1))
   if (query === null) return null
-  const path = (qi < 0 ? h : h.slice(0, qi)).split('/').filter((s) => s !== '')
+  const path = (qi < 0 ? h : h.slice(0, qi)).split('/').filter((s) => s !== '').slice(0, 2)
   try {
     return { path: path.map((s) => decodeURIComponent(s)), query }
   } catch {

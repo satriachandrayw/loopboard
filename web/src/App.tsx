@@ -4,6 +4,7 @@ import BottomNav from './components/BottomNav'
 import Sidebar from './components/Sidebar'
 import SidebarResizer from './components/SidebarResizer'
 import { redirectFor } from './nav'
+import { usePageName } from './pageName'
 import { projectOfKey, rememberProject } from './projectNav'
 import { PluginsContext, usePluginsOn } from './plugins/on'
 import PluginScreen from './plugins/PluginScreen'
@@ -24,8 +25,7 @@ import { useBottomNav, useNarrow } from './useNarrow'
 import { useNav } from './useNav'
 
 // Old and unknown hashes are replaced by their canonical route, on load and on every change.
-function useRedirects(): void {
-  const hash = useHash()
+function useRedirects(hash: string): void {
   useEffect(() => {
     const to = redirectFor(window.location.hash)
     if (to !== null && to !== window.location.hash) window.location.replace(to)
@@ -33,7 +33,8 @@ function useRedirects(): void {
 }
 
 export default function App() {
-  useRedirects()
+  const hash = useHash()
+  useRedirects(hash)
   const route = useRoute()
   // The project last opened, for the Projects tab (navigation D2): any screen of a project counts.
   const opened = route.screen === 'status' || route.screen === 'board' || route.screen === 'not-live' ? route.project
@@ -41,6 +42,7 @@ export default function App() {
   useEffect(() => { if (opened) rememberProject(opened) }, [opened])
   const narrow = useNarrow()
   const nav = useNav()
+  usePageName(route, hash, nav.projects)
   const plugins = usePluginsOn()
   const sidebar = useSidebarWidth()
   const bottom = useBottomNav()

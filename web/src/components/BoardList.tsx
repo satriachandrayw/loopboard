@@ -84,7 +84,7 @@ function EpicRow({ card, nowSeconds, onMove }: { card: Card; nowSeconds: number;
   return (
     <article className="blist-r" onClick={open(epicHref(card.key))}>
       <div className="blist-main">
-        <p className="blist-t"><a href={epicHref(card.key)}>{card.title}</a></p>
+        <p className="blist-t"><a href={epicHref(card.key, card.title)}>{card.title}</a></p>
         <div className="blist-m">
           <span className="key" title={card.key}>{shortKey(card.key)}</span>
           {total > 0 && <span className="blist-pg">{`${done}/${total}`}</span>}
@@ -108,7 +108,7 @@ function TaskRow({ task, nowSeconds }: { task: TaskView & { parked?: boolean }; 
   return (
     <article className="blist-r" onClick={open(taskHref(task.key))}>
       <div className="blist-main">
-        <p className="blist-t"><a href={taskHref(task.key)}>{task.summary}</a></p>
+        <p className="blist-t"><a href={taskHref(task.key, task.summary)}>{task.summary}</a></p>
         <div className="blist-m">
           <span className="key" title={task.key}>{shortKey(task.key)}</span>
           {/* a scheduled wait's sign repeats the waiting line, which also says when: keep the line */}

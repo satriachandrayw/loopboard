@@ -56,8 +56,8 @@ const workOf = (r: NeedsYouRow) => {
 export const needsYouHref = (ref: string) => navHref({ screen: 'inbox', tab: 'needs', sel: ref })
 
 function pageHref(r: NeedsYouRow): string | null {
-  if (r.kind === 'task') return taskHref(workOf(r))
-  if (r.kind === 'epic') return epicHref(r.ref)
+  if (r.kind === 'task') return taskHref(workOf(r), workOf(r) === r.ref ? r.title : null)
+  if (r.kind === 'epic') return epicHref(r.ref, r.title)
   return null
 }
 

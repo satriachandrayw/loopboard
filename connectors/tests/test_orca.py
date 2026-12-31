@@ -328,14 +328,14 @@ def one(*links, board=BOARD, **over):
     return by_id(items)["helper#1"]
 
 
-@pytest.mark.parametrize("path", ["/#/task/OTHER-7", "/#/task/OTHER-7/", "/tasks/OTHER-7"])
+@pytest.mark.parametrize("path", ["/#/task/OTHER-7", "/#/task/OTHER-7/", "/tasks/OTHER-7", "/#/task/OTHER-7/fix-the-page"])
 def test_an_item_names_the_one_task_whose_page_it_links(path):
     it = one(page(path), url("acme/app/issues/3"))
     assert (it.task_key, it.project_key, it.claims) == ("OTHER-7", "DEMO", ["github-issues:acme/app#3"])
 
 
 def test_the_same_page_linked_twice_is_one_task():
-    assert one(page("/#/task/OTHER-7"), page("/tasks/OTHER-7")).task_key == "OTHER-7"
+    assert one(page("/#/task/OTHER-7"), page("/tasks/OTHER-7"), page("/#/task/OTHER-7/fix-the-page")).task_key == "OTHER-7"
 
 
 @pytest.mark.parametrize("links", [

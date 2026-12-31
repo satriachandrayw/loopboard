@@ -53,7 +53,7 @@ it('test_card_keeps_drag_click_keyboard_and_title_link', async () => {
   const article = container.querySelector('article')!
   expect(article.getAttribute('draggable')).toBe('true')
   const title = screen.getByRole('link', { name: 'Task 7' })
-  expect(title.getAttribute('href')).toBe('#/task/DEMO-7')
+  expect(title.getAttribute('href')).toBe('#/task/DEMO-7/task-7')
   await userEvent.click(article)
   expect(window.location.hash).toBe('#/task/DEMO-7')
   title.focus()

@@ -33,7 +33,7 @@ it('test_sidebar_holds_only_decisions_epic_notes', () => {
   const epicPanel = screen.getByRole('region', { name: 'Epic' })
   expect(epicPanel.querySelector('.panel-aside')!.textContent).toBe('E6')
   const a = within(epicPanel).getByRole('link', { name: 'Company risk check' })
-  expect(a.getAttribute('href')).toBe('#/epic/DEMO-E6')
+  expect(a.getAttribute('href')).toBe('#/epic/DEMO-E6/company-risk-check')
   expect(within(epicPanel).getByText('A public lookup of companies with a risk read.').className).toBe('side-goal')
 })
 

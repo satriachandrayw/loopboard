@@ -68,7 +68,7 @@ it('test_first_line_key_stage_project_and_progress', () => {
 it('test_title_links_to_epic_detail', () => {
   show({ key: 'DEMO-E1', title: 'Linked epic' })
   const a = screen.getByText('Linked epic').closest('a')!
-  expect(a.getAttribute('href')).toBe('#/epic/DEMO-E1')
+  expect(a.getAttribute('href')).toBe('#/epic/DEMO-E1/linked-epic')
 })
 
 it('test_format_age', () => {

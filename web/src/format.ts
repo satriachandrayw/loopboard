@@ -1,3 +1,4 @@
+import { detailHref } from './readableLink'
 import { toTaskItself } from './runnerQueueCopy'
 import { CARRIED, linkWords } from './sourceWords'
 import type { LinkSummary } from './types'
@@ -85,7 +86,8 @@ export const FLAG_TEXT: Record<string, string> = {
 // Blocked is red; the rest are neutral (amber is reserved for the On you tag).
 export const RED_FLAGS = new Set(['blocked'])
 
-export const epicHref = (key: string) => `#/epic/${encodeURIComponent(key)}`
+// With the title at hand, the link carries its words (readableLink.ts).
+export const epicHref = (key: string, title?: string | null) => detailHref('epic', key, title)
 
 export const REVIEW_LIMIT = 3
 
@@ -97,7 +99,7 @@ export const COLUMN_RULES: Record<string, string> = {
   done: 'Live, not just merged. Hides after 7 days.',
 }
 
-export const taskHref = (key: string) => `#/task/${encodeURIComponent(key)}`
+export const taskHref = (key: string, title?: string | null) => detailHref('task', key, title)
 
 export const TASK_COLUMNS: [string, string][] = [
   ['todo', 'Todo'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done'],

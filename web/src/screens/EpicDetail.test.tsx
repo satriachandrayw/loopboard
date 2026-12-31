@@ -42,7 +42,7 @@ it('test_epic_detail_lists_tasks_and_add_task', async () => {
   expect(tasks.querySelector('.panel-t')!.textContent).toBe('Tasks · 1 of 2 done')
   expect([...tasks.querySelectorAll('.et-row')].map((r) => r.getAttribute('data-key'))).toEqual(['DEMO-1', 'DEMO-2', 'DEMO-4'])
   const prog = tasks.querySelector('.et-row[data-key="DEMO-2"]')!
-  expect(prog.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-2')
+  expect(prog.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-2/t-prog')
   expect(prog.querySelector('.et-pill')!.textContent).toBe('In progress')
   await userEvent.click(screen.getByRole('button', { name: 'Add task' }))
   expect((screen.getByLabelText(/^Project/) as HTMLSelectElement).value).toBe('DEMO')

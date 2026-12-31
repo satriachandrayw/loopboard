@@ -53,7 +53,7 @@ it('test_needs_you_task_row_links_to_task', async () => {
   render(<NeedsYou />)
   await screen.findByText('Sign off')
   const a = screen.getByText('Sign off').closest('a')!
-  expect(a.getAttribute('href')).toBe('#/task/DEMO-3')
+  expect(a.getAttribute('href')).toBe('#/task/DEMO-3/sign-off')
   expect(a.getAttribute('target')).toBeNull()
 })
 
@@ -63,7 +63,7 @@ it('test_stalled_task_row_links_to_task', async () => {
   ] })
   render(<Stalled />)
   await screen.findByText('Plan step')
-  expect(screen.getByText('Plan step').closest('a')!.getAttribute('href')).toBe('#/task/DEMO-3')
+  expect(screen.getByText('Plan step').closest('a')!.getAttribute('href')).toBe('#/task/DEMO-3/plan-step')
   const row = screen.getByText('Plan step').closest('li')!
   expect(row.querySelector('.src')!.textContent).toBe('task')
   expect(row.textContent).toContain('DEMO-3')

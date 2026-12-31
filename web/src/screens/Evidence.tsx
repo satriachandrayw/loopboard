@@ -50,7 +50,7 @@ export default function Evidence({ embedded = false }: { embedded?: boolean }) {
                 {group.map((r) => (
                   <li key={r.key} className="card erow">
                     <div className="h">
-                      <a className="ti" href={taskHref(r.key)}><span className="key">{r.key}</span>{` ${r.summary}`}</a>
+                      <a className="ti" href={taskHref(r.key, r.summary)}><span className="key">{r.key}</span>{` ${r.summary}`}</a>
                     </div>
                     <div className="meta">
                       {`${who(r.owner)} · ${ageSince(r.since) ?? 'now'} ${EVIDENCE_STAGE_PHRASE[stage] ?? `in ${label.toLowerCase()}`}`}
