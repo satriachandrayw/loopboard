@@ -152,8 +152,8 @@ the Loopboard URL, tenant and repo mappings, and export the token named by `toke
 
 ## Development branch
 
-Cards land on the long-lived `development` branch; the owner merges `development` into `main`
-once per epic.
+`main` is the integration branch: finished work goes there after the owner's OK (see `AGENTS.md`).
+`development` is optional, and nothing is released from it.
 
 - Checks run on GitHub Actions (`.github/workflows/ci.yml`): the test gate, then the local
   acceptance checks. GitHub reads the workflow file from the pushed commit, so a push to
