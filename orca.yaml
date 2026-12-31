@@ -4,3 +4,11 @@ scripts:
     bash "$ORCA_WORKTREE_PATH/scripts/setup-workspace.sh"
 # The agent starts after a successful setup, so its first test run fails on the code, not on a missing package.
 setupAgentStartupPolicy: wait-for-setup
+# Opens a new workspace in a sandbox of the owner's pool. Only Orca's window can start it ("Run on"), and only on a computer that has
+# the pool's script below, which is not part of this repo. Anywhere else the start fails; leave "Run on" as it is there.
+environmentRecipes:
+  - id: sandbox-pool
+    name: Sandbox pool
+    checkoutMode: provisioned-root
+    create: python3 "${ORCA_POOL_RECIPE:-$HOME/.hermes/scripts/orca-pool-recipe.py}" create
+    destroy: python3 "${ORCA_POOL_RECIPE:-$HOME/.hermes/scripts/orca-pool-recipe.py}" destroy
