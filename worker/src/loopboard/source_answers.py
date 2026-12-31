@@ -229,7 +229,8 @@ async def _use(repo, source: str, c: dict, now: int) -> None:
                 event = {"from": d["status"], "status": new["status"], **{k: v for k, v in event.items() if v}}
             change = _change(d, new, now=now, event=event, actor=source, via=commands.VIA)
         done = await repo.batch([*change, *commands.history_stmts(d["history_task"], source, c, now=now, more={"decision": d["reply_code"]}),
-                                 *ask_tasks.task_stmts(d["reply_code"], actor=source, via=commands.VIA, now=now)])
+                                 *ask_tasks.task_stmts(d["reply_code"], actor=source, via=commands.VIA, now=now),
+                                 *ask_tasks.words_stmts([d["reply_code"]], actor=source, via=commands.VIA, now=now)])
         if not change or done[0] != 0:  # 0: the question moved since it was read, so think again
             await _epics(repo, d, actor=source, now=now)
             return

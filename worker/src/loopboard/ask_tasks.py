@@ -116,6 +116,50 @@ def epic_stmts(codes, *, actor: str, via: str, now: int) -> list:
     ]
 
 
+# --- The mirror task says what its question says now (loopboard#121) ---
+# The task keeps a copy of its question, how to answer it and its title (the ask item's), which the Inbox and the boards show. An
+# open one takes the source's newest words, each of the three on its own, except one changed by hand: a `task.updated` with that
+# field and without `follows`. The conditions are those of the index of migration 0043, so the look is short.
+_TITLE = "(select nullif(substr(trim(i.title, ' ' || char(9, 10, 13)), 1, 300), '') from items i where i.id = t.origin_item_id)"
+WORDS = {"question": "d.question", "answer_how": "d.answer_how", "summary": _TITLE}
+EDITED = ("exists (select 1 from events h where h.subject_id = t.id and h.subject_type = 'task' and h.kind = 'task.updated' "
+          "and json_extract(h.payload, '$.follows') is null and coalesce(json_extract(h.payload, '$.question'), "
+          "json_extract(h.payload, '$.answer_how'), json_extract(h.payload, '$.summary')) is not null "
+          "and json_extract(h.payload, '$.{field}') is not null)")
+# `case` keeps the order: the events are read only for words that differ.
+_BEHIND = {k: f"case when {new} is null or {new} is t.{k} then 0 else not {EDITED.format(field=k)} end" for k, new in WORDS.items()}
+_ASKING = f"from decisions d join tasks t on {MIRROR} where d.status = 'open' and t.status in ({_IN(OPEN_TASK)})"
+BEHIND = f"{_ASKING} and ({' or '.join(_BEHIND.values())})"
+
+
+def words_stmts(codes, *, actor: str, via: str, now: int) -> list:
+    """Bring the words of these decisions' open mirror tasks up to date: one event per task with what changed, then the task. No
+    clock moves. Set-based like epic_stmts and a no-op when nothing differs; they go after what writes the decisions and items."""
+    if not codes:
+        return []
+    behind = f"{BEHIND} and d.reply_code in (select value from json_each(?))"
+    arg = json.dumps(sorted(set(codes)))
+    payload = "json_object('why', 'its question ' || d.reply_code || ' was changed at its source', 'follows', d.reply_code)"
+    for k, new in WORDS.items():
+        payload = (f"json_patch({payload}, case when {_BEHIND[k]} then json_object('{k}', "
+                   f"json_object('from', coalesce(t.{k}, ''), 'to', {new})) else '{{}}' end)")
+    values = ", ".join(f"case when {_BEHIND[k]} then {new} else t.{k} end" for k, new in WORDS.items())
+    return [
+        ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
+         f"select ?, ?, ?, 'task', t.id, 'task.updated', {payload} {behind}", (now, actor, via, arg)),
+        (f"update tasks set ({', '.join(WORDS)}, updated_at) = (select {values}, ? {_ASKING} and t.id = tasks.id) "
+         f"where id in (select t.id {behind})", (now, arg)),
+    ]
+
+
+async def settle(repo, *, now: int) -> int:
+    """The cron's pass over every open question, for one whose source does not send it again."""
+    codes = [r["reply_code"] for r in await repo.query(f"select d.reply_code {BEHIND}")]
+    if codes:
+        await repo.batch(words_stmts(codes, actor="cron", via="cron", now=now))
+    return len(codes)
+
+
 def along_stmts(task_id: int, *, old, new, actor: str, via: str, now: int, only=None) -> list:
     """The questions' own tasks go along when the task they are about changes epic (loopboard#108), closed ones too: those that sat
     in the same epic of the same project until now. One that sat elsewhere was placed there. For after the task's own update.

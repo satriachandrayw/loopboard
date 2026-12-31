@@ -127,8 +127,8 @@ to that task.
   item's, and owner is the item's owner or else the source name. A `task.created` event is written.
   The task shows on Needs you as a `decide` row with that question and reply code.
 - A new ask that is already `done` or `canceled` is stored with `filing` `ignored` and no task.
-- A known ask is upserted as usual: it never gets a second task, and its task's question fields are
-  not rewritten. When it later arrives `done`, its task derives `done` from the link and leaves
+- A known ask is upserted as usual: it never gets a second task, and its open task takes its newest words
+  (below, "Ask task words"). When it later arrives `done`, its task derives `done` from the link and leaves
   Needs you.
 - The task made from an ask (its *ask task*: its origin item is the decision's own ask item and it
   carries the reply code) follows its decision's status, see [Decisions](#decisions).
@@ -1074,6 +1074,14 @@ carry the same reply code, and merged tasks, are left alone. Each move writes on
 event `{"from", "to", "reason", "decision"}`, `reason` naming the decision and its outcome
 (`Decision D-12 answered`, `Decision D-12 reopened`). Migration 0009 closed the ask tasks of the
 `hermes-asks` source whose decision had already closed, the same way (actor `migration`).
+
+Ask task words (loopboard#121): while the decision and its ask task are open, the task's `question`, `answer_how` and
+`summary` are the source's newest: the decision's `question` and `answer_how`, and the title of the ask's own item.
+Each of the three follows on its own, except one changed by hand: a `task.updated` with that field and no `follows`,
+from the owner or an agent. The rule runs on every ingest that sends the decision, changed or not, and in the
+15-minute cron for every open question, so a task that fell behind is put right without its source. A change writes one
+`task.updated` event with each field as `{"from", "to"}`, `why` and `follows` (the reply code), and moves no clock. The task page folds it with the sync changes.
+`worker/scripts/check_question_words.py` compares every card with its question on a copy of the board.
 
 Ask task project: an open ask task made before its decision's card was known, or whose decision is
 linked to another card later, moves to the card's project once, by itself, through the Worker's move

@@ -1299,6 +1299,7 @@ async def _upsert_decisions(repo, dctx, *, projects, stmts, out, touched, made, 
             touched.update(e for e in (cur.get("mirror_epic_id"), card) if e)
     stmts.extend(ask_tasks.project_stmts(to_move, actor=actor, via=via, now=now))
     stmts.extend(ask_tasks.epic_stmts(codes, actor=actor, via=via, now=now))
+    stmts.extend(ask_tasks.words_stmts(codes, actor=actor, via=via, now=now))
 
 
 def _asked_cols(asked: dict | None) -> dict:

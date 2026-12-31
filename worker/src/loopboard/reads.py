@@ -958,6 +958,7 @@ TASK_TEXT_KEYS = frozenset(("goal", "description", "done_when"))
 # Filing clean-up (issue #25): the work-type pass setting or re-setting a task's change type, and a task change whose
 # every value is the same before and after (next to plain notes of who set it or why, which change nothing alone).
 WORK_TYPE_KEYS = frozenset(("change_type", "change_type_source", "change_type_confidence"))
+WORDS_KEYS = frozenset(("question", "answer_how", "summary", "why", "follows"))
 NO_CHANGE_NOTES = frozenset(("change_type_source", "change_type_confidence", "why", "via_script"))
 CHANGES = ("default", "all")
 
@@ -1003,6 +1004,8 @@ def _sync_change(r: dict, items: dict) -> bool:
     p = r["payload"]
     keys = set(p)
     if r["kind"] == "task.updated" and r["subject_type"] == "task":
+        if p.get("follows") and keys <= WORDS_KEYS:  # its question's newest words (loopboard#121)
+            return True
         return keys == {"waiting_on"} or _source_task_text(p) or _filing_clean_up(r, p)
     if r["kind"] == "item.updated" and r["subject_type"] == "item":
         # An item's activity time moved, or whether its pull request can be merged, nothing else (issue #29, loopboard#105).
