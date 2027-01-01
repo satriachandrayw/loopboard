@@ -57,8 +57,9 @@ def _shown(p: Principal, q: dict | None, to: dict | None, why: str | None) -> di
 
 
 async def _read(request, repo, table, key, code, p, now):
-    _, q, to, why = await _state(request, repo, table, key, code, now)
-    return _shown(p, q, to, why)
+    s, q, to, why = await _state(request, repo, table, key, code, now)
+    said = await questions.thread(repo, "epic_id" if table == "epics" else "task_id", s["id"], now) if q else []
+    return {**_shown(p, q, to, why), "messages": [m for m in said if m["question"] == q["question"]]}
 
 
 async def _send(request, repo, table, key, body: QuestionMessageIn, p, now):

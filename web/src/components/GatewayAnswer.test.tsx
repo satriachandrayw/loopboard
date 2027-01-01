@@ -37,7 +37,7 @@ it('looks like any question answered here, and sends the choice by its id, once'
   const { f, onAnswered } = show()
   const box = await form()
   expect(within(box).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual([`Blue: Calm. ${RECOMMENDED}`, 'Red', ANSWER.other])
-  expect(box.textContent).toContain('Its code is K-1')
+  expect(box.textContent).toContain('Pick one, then Send answer.')
   await userEvent.click(within(box).getByLabelText('Red'))
   await userEvent.dblClick(send())
   expect(posts(f)).toEqual([{ url: PATH, body: { action: 'respond', expected_seq: 3, answers: [{ question: 'cover', options: ['x2'] }] } }])
@@ -45,21 +45,11 @@ it('looks like any question answered here, and sends the choice by its id, once'
   expect(onAnswered).toHaveBeenCalledTimes(1)
 })
 
-it('names the place to reply only when the question says where it was asked', async () => {
-  show(decision(FORM, { asked_in: { kind: 'chat', name: 'Front desk', topic: null } }))
-  expect((await form()).textContent).toContain('Or reply where it was asked with K-1')
-})
-
 it('asks one without a code with the form of a question card, which leads to the question', async () => {
   show(decision(FORM, { reply_code: 'q:0a1b' }))
   const box = await form(CARD.formLabel)
   expect(box.textContent).not.toContain('q:0a1b')
   expect(within(box).getByRole('link').getAttribute('href')).toBe(AT.url)
-})
-
-it('keeps the reply in Telegram for a source that had it before it moved', async () => {
-  show(decision(FORM, { answer_at: { ...AT, source: 'hermes-asks' } }))
-  expect((await form()).textContent).toContain('Or reply in Telegram with K-1')
 })
 
 it('takes his own words where the form allows them', async () => {

@@ -339,7 +339,7 @@ it('test_a_message_that_did_not_go_is_sent_again_with_one_tap', async () => {
 const ISSUE = { links_summary: { 'github-issues': { count: 1, state: 'todo', kind: 'request' } },
   links: [link(7, 'github-issues', 'Gift wrapping', 'backlog', { kind: 'request' })], reason: "Todo: linked items haven't started" }
 const ASK = { ask_kind: 'decide', question: 'What should it cost?', answer_how: 'Tell your agent.', reply_code: null, auto: false,
-  missing_question: false }
+  missing_question: false, in_words: true }
 const NONE = queue({ runner: null, target: null })
 const note = (p: HTMLElement) => p.querySelector('.ta-note')?.textContent ?? null
 
@@ -350,8 +350,8 @@ it('test_a_question_on_work_nobody_started_is_the_one_thing_to_do', async () => 
     const p = await ready('More')
     const box = screen.getByRole('region', { name: 'Your answer' })
     expect(box.querySelector('.q')!.textContent).toBe('What should it cost?')
-    // On the phone too: with no code there is no form, so the card itself says how to answer.
-    if (!ask.reply_code) expect(within(box).getByText('Tell your agent.')).toBeTruthy()
+    // While nothing can be sent from here the card itself says how to answer, on the phone too.
+    if (!ask.reply_code) expect(await within(box).findByText('Tell your agent.')).toBeTruthy()
     expect([labels(row(p)), note(p), reasons(p)]).toEqual([['More'], ACTIONS.untaken(true), []])
     expect(p.querySelector('.ta-main')).toBeNull()
     await userEvent.click(within(p).getByRole('button', { name: 'More' }))

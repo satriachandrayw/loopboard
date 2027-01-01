@@ -111,12 +111,9 @@ export const ANSWER = {
   stale: 'This decision changed. Reload to see it.',
   reload: 'Reload',
   justNow: 'just now',
-  hint: () => 'Pick one, then Send answer. Or reply in Telegram with',
-  hintText: () => 'Type your answer, then Send answer. Or reply in Telegram with',
-  // A source on the gateway: a reply reaches it only where it asked (named in the line above), with the question's code.
-  hintHere: (reply: string) => `Pick one, then Send answer.${reply}`,
-  hintTextHere: (reply: string) => `Type your answer, then Send answer.${reply}`,
-  replyThere: (asked: boolean) => (asked ? ' Or reply where it was asked with' : ' Its code is'),
+  // The answer is given here, so nothing beside the form sends him to a chat (loopboard#130).
+  hint: 'Pick one, then Send answer.',
+  hintText: 'Type your answer, then Send answer.',
   already: (by: string | null, via: string | null, answer: string) =>
     `${joinWords('Already answered', byCopy(by), viaCopy(via))}: ${answer}`,
   answered: (answer: string, by: string | null, via: string | null, when: string) =>

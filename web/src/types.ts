@@ -81,7 +81,9 @@ export interface Ask {
   decision?: Decision | null
   // Where it is answered. On the task page only for a Paperclip issue assigned to you.
   url?: string | null
-  // The choices of an Orca item's question that has no code: answered there (loopboard#108).
+  // Asked in words, so the board takes the answer (loopboard#130); the others have a button, or are answered at their source.
+  in_words?: true
+  // The choices of an Orca item's question that has no code (loopboard#108).
   choices?: string[]
   // A stored question that waits for these open tasks (loopboard#105): it is `later` until they are done.
   waits_for?: WaitsFor[]
@@ -94,6 +96,38 @@ export interface Ask {
     note: { text: string; at: number } | null
     links: { kind: string; title: string | null; ref: string }[]
   }
+}
+
+// Who gets what he writes about a question without a D-code: the agent responsible (null: nobody has the work), and the
+// front-desk agent when it reads the message first.
+export interface QuestionTo { agent: string | null; through: string | null }
+
+// One answer to such a question (`answer`), or what he wrote without answering (`ask`), and where it stands.
+export interface QuestionMessage extends QuestionTo {
+  id: number
+  kind: 'answer' | 'ask'
+  question: string
+  reply_code: string | null
+  text: string
+  created_at: number
+  delivered_at: number | null
+  acted_at: number | null
+  reply: string | null
+  reply_by: string | null
+  state: 'queued' | 'delivered' | 'acted' | 'not_sent'
+  not_sent_reason?: string
+}
+
+// GET /api/tasks/{key}/question, and the same of an epic.
+export interface QuestionRead {
+  question: string | null
+  code: string | null
+  answerable: boolean
+  choices: string[]
+  to: QuestionTo | null
+  can_send: boolean
+  why?: string
+  messages: QuestionMessage[]
 }
 
 export interface WaitsFor { key: string; summary: string }
@@ -319,6 +353,9 @@ export interface EpicDetailResponse {
   relations?: Relation[]
   events: EpicEvent[]
   decisions?: Decision[]
+  // The epic's own question, only while it waits on him, and what he wrote about it (loopboard#130).
+  ask?: Ask
+  question_messages?: QuestionMessage[]
   docs?: DocLink[]  // the epic's own doc links
   // Events, decisions and runner lines, newest first, each with the task it is about (`task_key`) and `sync` on the
   // sync changes the page folds (issue #40); absent from older servers.
@@ -696,7 +733,8 @@ export type ActivityRow =
       item?: ActivityItem
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
-        reply?: string | null; link?: string | null; not_sent_reason?: string | null; held_reason?: string | null; source?: string }
+        reply?: string | null; link?: string | null; not_sent_reason?: string | null; held_reason?: string | null; source?: string
+        about?: MessageAbout }
       // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
       // The epic read: the task the row is about (null for the epic's own rows).
@@ -767,6 +805,8 @@ export interface TaskDetailResponse extends TaskView {
   epic_docs?: DocLink[]
   // null for a decision task and a done or canceled one.
   evidence?: TaskEvidence | null
+  // What he answered or asked back about the task's questions without a D-code, newest first (loopboard#130).
+  question_messages?: QuestionMessage[]
 }
 
 // The runner queue (docs/design-runner-queue.md): what the owner sent back to the agent that owns a task.
@@ -780,7 +820,11 @@ export interface DecisionAsk {
   open: number
 }
 
+// A message that answers a question in words, or asks back about one: its `text` holds all the agent needs, this only his words.
+export interface MessageAbout { kind: 'answer' | 'ask'; question: string; text: string }
+
 export interface RunnerMessage {
+  about?: MessageAbout
   id: number
   runner: string // a queue of the board, or the source on the gateway
   source?: string // only a command handed to the gateway: the source it goes to

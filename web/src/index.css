@@ -665,6 +665,18 @@ table.t a { color: var(--text); }
 .ca-back svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--red); }
 .ca-back p { margin: 0; overflow-wrap: anywhere; }
 .nr-back { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: var(--red); }
+/* A question in words, answered here (loopboard#130): who gets the answer stands right above its button. */
+.qa-goes { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.qa-goes svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--mute); }
+.qa-link { align-self: flex-start; margin: 8px 0 0; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--acc); text-align: left; cursor: pointer; }
+.qa .btns .qa-link { margin: 0; }
+.qa-ask { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.qa-said { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.qm + .qm { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 1180px) {
+  .qa-link { min-height: 44px; }
+  .qa .answer-text textarea { font-size: 16px; }
+}
 .answer-done, .answer-stale { margin-top: 10px; }
 .answer-stale { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 

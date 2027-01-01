@@ -152,14 +152,14 @@ it('test_order_is_oldest_first_then_the_code_number', () => {
   expect(orderAsks(asks).map((a) => a.reply_code)).toEqual(['D-2', 'D-13', 'D-15', 'D-19'])
 })
 
-it('test_beside_the_needs_you_list_a_second_paperclip_card_brings_its_link', async () => {
+it('test_beside_the_needs_you_list_each_paperclip_card_brings_its_link', async () => {
   mockWidth(1133)
   const card = (n: number) => dec(`pc:0000000${n}`, n, { options: ['Yes', 'No'],
     answer_at: { source: 'paperclip', ref: 'OPS-1', url: `https://paperclip.example.test/OPS-1#${n}` } })
   stubApi({ '/api/health': { ok: true, principal: 'owner', answer_enabled: true }, '/api/tasks/DEMO-41': task([card(1), card(2)]) })
   const { container } = render(<TaskDetail taskKey="DEMO-41" embedded />)
-  await waitFor(() => expect(container.querySelectorAll('.at-btn')).toHaveLength(1))
-  expect(container.querySelector('.at-btn')!.getAttribute('href')).toBe('https://paperclip.example.test/OPS-1#2')
+  await waitFor(() => expect(container.querySelectorAll('.at-btn')).toHaveLength(2))
+  expect([...container.querySelectorAll('.at-btn')].map((a) => a.getAttribute('href'))).toEqual([1, 2].map((n) => `https://paperclip.example.test/OPS-1#${n}`))
 })
 
 it('test_an_optional_question_says_so_and_keeps_its_form', async () => {

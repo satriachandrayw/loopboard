@@ -20,8 +20,11 @@ export function resetAnswerFlag(): void {
   cached = null
 }
 
-export function useAnswerOn(): boolean {
-  const [on, setOn] = useState(false)
+export const useAnswerOn = (): boolean => useAnswerKnown() === true
+
+// The same, null until the server has said so.
+export function useAnswerKnown(): boolean | null {
+  const [on, setOn] = useState<boolean | null>(null)
   useEffect(() => {
     let cancelled = false
     void answerEnabled().then((v) => {

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Send } from 'lucide-react'
 import { answerEnabled } from '../answerFlag'
 import { errorBody, SEND_TIMEOUT_MS, withTimeout } from '../answerSend'
 import { ApiError, AuthError, apiGet, apiPost } from '../api'
@@ -6,11 +7,10 @@ import { announceChange } from '../format'
 import { ANSWER, ANSWER_AT, ANSWER_POSTED_TO, ANSWER_TEXT_MAX } from '../decisionCopy'
 import { optionIndex } from '../decisionPick'
 import { formatAge, nowSeconds } from '../format'
-import { repliesInTelegram } from '../sourceWords'
 import { CARD, giveFailed, optionLine, plainQuestion } from '../cardAnswer'
+import { WORDS } from '../questionAnswer'
 import type { Decision } from '../types'
 import CardAnswer, { AnswerCameBack } from './CardAnswer'
-import CopyCode from './CopyCode'
 import { RecommendedTag } from './DecisionTags'
 
 type Outcome =
@@ -32,8 +32,7 @@ export { SEND_TIMEOUT_MS }
 // how line. Anything else (no decision, not open, stale, switched off) reports false and the plain line stays.
 // `decision`: the view the list already carries (Needs you sends it inline, null when the code has no decision).
 // When it is given, no read is made. When it is not given, the view is read by code (TaskDetail, AnswerBox).
-// `hint` false leaves out the `Pick one…` line with its reply code (the task page's card on the phone, whose header
-// already names the code).
+// `hint` false leaves out the `Pick one…` line (the task page's card on the phone).
 // `choices` false: the caller already lists the options (a Decisions row).
 export default function AnswerControls({ code, decision, onAnswered, onLive, hint = true, choices = true }: {
   code: string; decision?: Decision | null; onAnswered?: () => void; onLive?: (live: boolean) => void; hint?: boolean; choices?: boolean
@@ -50,7 +49,6 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   // A source on the gateway: its one question with one answer is asked with this same form, and goes over by its ids.
   const plain = plainQuestion(view)
   const source = view?.answer_at?.gateway ? view.answer_at.source : undefined
-  const here = !!source && !repliesInTelegram(source)
   // What he chose is for the words he read: other words, or the same question open again after an answer, empty the form.
   const asked = plain && view ? JSON.stringify([view.question, plain]) : null
   const [read, setRead] = useState(asked)
@@ -224,12 +222,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
   return (
     <form className="answer-form" aria-label={ANSWER.formLabel} onSubmit={(e) => { e.preventDefault(); void send() }}>
       {view.card_form?.not_sent && <AnswerCameBack back={view.card_form.not_sent} source={source} />}
-      {hint && (
-        <p className="s answer-hint">
-          {here ? (hasOptions ? ANSWER.hintHere : ANSWER.hintTextHere)(ANSWER.replyThere(!!view.asked_in)) : hasOptions ? ANSWER.hint() : ANSWER.hintText()}
-          {' '}<span className="answer-code"><CopyCode code={code} /></span>
-        </p>
-      )}
+      {hint && <p className="s answer-hint">{hasOptions ? ANSWER.hint : ANSWER.hintText}</p>}
       {hasOptions && (
         <fieldset className="answer-options" disabled={sending}>
           <legend>{ANSWER.pickLegend}</legend>
@@ -259,6 +252,7 @@ export default function AnswerControls({ code, decision, onAnswered, onLive, hin
           <span className="s answer-count">{ANSWER.counter(trimmed.length)}</span>
         </div>
       )}
+      <p className="s qa-goes"><Send aria-hidden="true" /><span>{WORDS.asker}</span></p>
       <div className="btns">
         <button type="submit" className="copy" disabled={!valid || sending}>{sending ? ANSWER.sending : ANSWER.send}</button>
       </div>

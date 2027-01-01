@@ -217,14 +217,13 @@ it('test_phone_question_card_without_answer_controls_drops_the_how_line', async 
   expect(card.querySelector('.panel-t')!.textContent).toContain('D-7')
 })
 
-it('test_wide_question_card_keeps_hint_and_code_line', async () => {
+it('test_wide_question_card_keeps_hint', async () => {
   mockWidth(1133)
   stubApi(answering(true))
   const r = render(<TaskDetail taskKey="DEMO-41" />)
   const card = await screen.findByRole('region', { name: 'Your answer' })
   await within(card).findByRole('button', { name: 'Send answer' })
   expect(card.querySelector('.answer-hint')!.textContent).toContain('Pick one, then Send answer.')
-  expect(within(card).getByRole('button', { name: 'Copy D-7' })).toBeTruthy()
   r.unmount()
   resetAnswerFlag()
   const f = stubApi(answering(undefined, false))

@@ -4,14 +4,15 @@ import { apiGet, apiPost, ApiError, AuthError } from '../api'
 import { shortTime } from '../brief'
 import { cardMarker, prBarFromCounts } from '../cardFacts'
 import AgentMarker from '../components/AgentMarker'
-import AnswerBox, { ControlsHere, KIND_LABEL, Question } from '../components/AnswerBox'
+import AnswerBox, { canAskAbout, ControlsHere, KIND_LABEL, Question } from '../components/AnswerBox'
 import AnswerControls from '../components/AnswerControls'
 import AskedIn from '../components/AskedIn'
+import QuestionAnswer, { AskAbout, QuestionMessages } from '../components/QuestionAnswer'
 import QuestionLink from '../components/QuestionLink'
 import MiniPrBar from '../components/MiniPrBar'
 import Proof from '../components/Proof'
 import TokenPrompt from '../components/TokenPrompt'
-import { useAnswerOn } from '../answerFlag'
+import { useAnswerKnown } from '../answerFlag'
 import { CARD, placeWords, plainQuestion } from '../cardAnswer'
 import { codeName, moreQuestions, OPEN_AT_SOURCE } from '../decisionCopy'
 import { ageSince, announceChange, epicHref, nowSeconds, REFRESH_EVENT, taskHref } from '../format'
@@ -21,11 +22,13 @@ import { navHref } from '../nav'
 import { why } from '../notLive'
 import { useBumpOn, useNudgeOn } from '../nudgeFlag'
 import { NUDGE } from '../runnerQueueCopy'
+import { askedInWords, type Subject } from '../questionAnswer'
 import { setProject, useHash, useProjects, useRoute } from '../project'
 
 import { useWide } from '../useNarrow'
 import TaskDetail from './TaskDetail'
-import type { NeedsYouPage, NeedsYouRow } from '../types'
+import { useApi } from '../useApi'
+import type { EpicDetailResponse, NeedsYouPage, NeedsYouRow } from '../types'
 
 const GROUPS = ['decide', 'review', 'release', 'confirm', 'later'] as const
 
@@ -96,12 +99,18 @@ interface RowProps {
   selected: boolean
   busy: boolean
   onConfirm: (ref: string) => void
-  onAnswered: (row: NeedsYouRow) => void
+  onAnswered: (row: NeedsYouRow, said?: string) => void
 }
+
+// The task or epic a row's question is on. One with a D-code is written about on the task the row names.
+const subjectOf = (r: NeedsYouRow): Subject => ({ kind: r.kind === 'epic' ? 'epic' : 'task', key: r.decision ? workOf(r) : r.ref })
+
+// A Confirm done row. A question of its own on such a task is answered like any other.
+const confirms = (r: NeedsYouRow) => r.kind === 'task' && !r.in_words && !r.decision && r.reasons.includes('awaiting your confirmation')
 
 // A decision card: a task or epic ask with a reply code, not a release and not a Confirm done row.
 const isDecision = (r: NeedsYouRow) =>
-  r.kind !== 'release' && !!r.reply_code && !(r.kind === 'task' && r.reasons.includes('awaiting your confirmation'))
+  r.kind !== 'release' && !!r.reply_code && !confirms(r)
 
 // The strip on top of a row (design F): the PR bar and title of the task it is about, how much of it is live, and its
 // agent's marker. An epic has neither; the Release row's bar is its merged work.
@@ -123,18 +132,19 @@ function Strip({ row: r, href, n }: { row: NeedsYouRow; href: string | null; n: 
 }
 
 function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) {
-  // Whether the answer part is open: his own choice, else the selected row's on a wide screen.
+  const answerOn = useAnswerKnown()
+  // Whether the answer part is open: his own choice. The selected row's question is answered in the panel beside it (loopboard#130), so
+  // it opens by itself only for what that panel does not hold: the release, or with answering switched off.
   const [chosen, setChosen] = useState<boolean | null>(null)
-  const open = chosen ?? selected
+  const open = chosen ?? (selected && (r.kind === 'release' || answerOn === false))
   // Once opened it stays mounted (hidden), so what he typed is still there when he opens it again.
   const [opened, setOpened] = useState(open)
   if (open && !opened) setOpened(true)
   const [live, setLive] = useState(false)
-  const answerOn = useAnswerOn()
   const panelId = useId()
   // A Confirm done row (issue #36): with the nudge and the bump box on, it leads to the task page, whose box takes
   // what is missing (on a wide screen the split's task page). Switched off, the row is the one before.
-  const confirmRow = r.kind === 'task' && r.reasons.includes('awaiting your confirmation')
+  const confirmRow = confirms(r)
   const nudgeOn = useNudgeOn(confirmRow)
   const bumpOn = useBumpOn(confirmRow)
   const tell = nudgeOn && bumpOn
@@ -218,10 +228,13 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
                   {r.decision && <AskedIn decision={r.decision} className="s src-line" />}
                   {/* Only what he may want to change: a question on its own record, or linked by hand, already sits under its task. */}
                   {r.decision && (r.decision.link?.undo || !r.decision.task_key) && <QuestionLink decision={r.decision} className="s src-line" />}
-                  {isDecision(r) && (
+                  {askedInWords(r) ? (
+                    <QuestionAnswer key={r.question} subject={subjectOf(r)} onLive={setLive} onAnswered={(said) => onAnswered(r, said)} />
+                  ) : isDecision(r) && (
                     <AnswerControls key={r.reply_code!} code={r.reply_code!} decision={r.decision ?? null}
                       onAnswered={() => onAnswered(r)} onLive={setLive} />
                   )}
+                  {live && canAskAbout(r.decision) && <AskAbout subject={subjectOf(r)} code={r.decision.reply_code} />}
                 </Question>
               </ControlsHere.Provider>
               {release && <ReleaseItems row={r} />}
@@ -238,8 +251,19 @@ function Row({ row: r, wide, selected, busy, onConfirm, onAnswered }: RowProps) 
   )
 }
 
-function Detail({ row }: { row: NeedsYouRow }) {
-  if (row.kind === 'task') return <TaskDetail key={row.ref} taskKey={workOf(row)} embedded />
+// What he wrote about an epic's question, once it is answered.
+function EpicSaid({ epic }: { epic: string }) {
+  const { data, load } = useApi<EpicDetailResponse>(`/api/epics/${encodeURIComponent(epic)}`, '')
+  useEffect(() => {
+    const again = () => void load()
+    window.addEventListener(REFRESH_EVENT, again)
+    return () => window.removeEventListener(REFRESH_EVENT, again)
+  }, [load])
+  return <QuestionMessages messages={data?.question_messages} open={[data?.ask?.question ?? null]} />
+}
+
+function Detail({ row, answered, onAnswered }: { row: NeedsYouRow; answered: boolean; onAnswered: (said?: string) => void }) {
+  if (row.kind === 'task') return <TaskDetail key={row.ref} taskKey={workOf(row)} embedded onAnswered={onAnswered} />
   const age = ageSince(row.waiting_since)
   return (
     <section className="screen list task-detail">
@@ -248,7 +272,8 @@ function Detail({ row }: { row: NeedsYouRow }) {
         <h1 className="t">{row.title}</h1>
       </header>
       <div className="body">
-        <AnswerBox ask={row} controls={false} />
+        {answered ? <EpicSaid epic={row.ref} />
+          : <AnswerBox key={row.ref} ask={row} controls={row.kind === 'epic'} subject={row.kind === 'epic' ? subjectOf(row) : undefined} onAnswered={onAnswered} />}
         {row.kind === 'release' ? (
           <section className="card box">
             <h2 className="bh">Merged, waiting for the release</h2>
@@ -288,6 +313,9 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
   const [busy, setBusy] = useState(false)
   const [more, setMore] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
+  // The row he just answered: the panel stays on it, with his answer, until he picks another one.
+  const [done, setDone] = useState<NeedsYouRow | null>(null)
+  useEffect(() => setDone((d) => (d && selected && d.ref !== selected ? null : d)), [selected])
   const shown = useRef(0)
   shown.current = data?.rows?.length ?? 0
 
@@ -330,14 +358,15 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
   // Back on the tab: the same quiet reload (#35).
   useLiveRefresh(load)
   // An answered row leaves at once (the server hides answered decisions); the reload then confirms it.
-  const answered = (r: NeedsYouRow) => {
+  const answered = (r: NeedsYouRow, said?: string) => {
     setData((d) => d && {
       ...d,
       rows: d.rows.filter((x) => !(x.kind === r.kind && x.ref === r.ref)),
       total: Math.max(0, d.total - 1),
       toAnswer: r.ask_kind === 'later' ? d.toAnswer : Math.max(0, d.toAnswer - 1),
     })
-    setNotice(r.decision?.card_form ? `Answer queued for ${workOf(r)}. Its task shows when it is sent.` : `Answer saved for ${workOf(r)}.`)
+    setDone(r)
+    setNotice(said ? `${said} ${workOf(r)} shows the reply.` : r.decision?.card_form ? `Answer queued for ${workOf(r)}. Its task shows when it is sent.` : `Answer saved for ${workOf(r)}.`)
     // The answer's own event (AnswerControls) triggers the quiet reload; no second fetch here.
   }
   const pickProject = (key: string) => {
@@ -361,7 +390,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
   if (needsAuth) return <TokenPrompt onSaved={() => void load()} />
   const rows = data?.rows ?? []
   const total = data?.total ?? 0
-  const sel = wide ? (rows.find((r) => r.ref === selected) ?? rows.find((r) => r.ask_kind !== 'later') ?? null) : null
+  const sel = wide ? (rows.find((r) => r.ref === selected) ?? done ?? rows.find((r) => r.ask_kind !== 'later') ?? null) : null
 
   const confirm = async (ref: string) => {
     setBusy(true)
@@ -445,7 +474,7 @@ export default function NeedsYou({ selected, embedded = false }: { selected?: st
   return (
     <div className="split">
       <div className="l">{list}</div>
-      <div className="r">{sel && <Detail row={sel} />}</div>
+      <div className="r">{sel && <Detail row={sel} answered={sel === done} onAnswered={(said) => answered(sel, said)} />}</div>
     </div>
   )
 }

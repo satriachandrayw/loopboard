@@ -7,6 +7,7 @@ import AnswerBox from '../components/AnswerBox'
 import BackLink from '../components/BackLink'
 import CopyLink from '../components/CopyLink'
 import PaperNote from '../components/PaperNote'
+import { QuestionMessages } from '../components/QuestionAnswer'
 import PrList from '../components/PrList'
 import { QuietNote } from '../components/QuietSources'
 import TaskActivity from '../components/TaskActivity'
@@ -60,7 +61,8 @@ const rowKey = (r: ActivityRow) => `${r.type}${r.id}`
 // and the activity, with Details, Decisions, Epic and Notes beside them when the page is wide (as rows when narrow).
 // The actions (loopboard#55, design A3) are one panel under the brief, and the details a panel on the page: no `…`
 // button and no sheet. `embedded`: inside the Needs you split, so a <section> and always one column.
-export default function TaskDetail({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
+// `onAnswered`: an answer was sent from here, in words when it says who got it (the Needs you list takes the row off).
+export default function TaskDetail({ taskKey, embedded = false, onAnswered }: { taskKey: string; embedded?: boolean; onAnswered?: (said?: string) => void }) {
   const k = encodeURIComponent(taskKey)
   const [root, setRoot] = useState<HTMLElement | null>(null)
   const wide = useWideRoot(root) && !embedded
@@ -238,23 +240,23 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <QuietNote task={t} />
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
-              // With no code there is no form: on work nobody started (loopboard#129) the card says how to answer on the phone too.
-              <AnswerBox ask={shownAsk} here={t.key} controls={!embedded} compact={!wide && !embedded && !(plan?.note && !shownAsk.reply_code)} title={
+              <AnswerBox ask={shownAsk} here={t.key} subject={{ kind: 'task', key: t.key }} compact={!wide}
+                onAnswered={(said) => { onAnswered?.(said); void reread(); void queueLoad() }} title={
                 <><User aria-hidden="true" />{[shownAsk.optional ? 'Optional' : shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />
             )}
             {decisionAsks?.map((a, i) => (
-              // Beside the Needs you list the row answers the first; a second question answered at its source has no row of its own, so it
-              // brings its choices and link here.
-              <AnswerBox key={a.reply_code} ask={a} here={t.key} controls={!embedded || (i > 0 && a.decision?.answer_at?.page && !a.decision.answer_at.gateway)}
-                compact={!wide && !embedded} title={askTitle(a, i, decisionAsks.length)}
+              <AnswerBox key={a.reply_code} ask={a} here={t.key} subject={{ kind: 'task', key: t.key }}
+                compact={!wide} title={askTitle(a, i, decisionAsks.length)}
                 onAnswered={() => {
+                  onAnswered?.()
                   setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
                   void reread()
                   void queueLoad()
                 }} />
             ))}
+            <QuestionMessages messages={t.question_messages} open={[shownAsk?.question ?? null, ...(decisionAsks ?? []).map((a) => a.question)]} />
             {plan && (
               <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={nudge?.note ? noteHint : plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}

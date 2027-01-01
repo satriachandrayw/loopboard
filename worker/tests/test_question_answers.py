@@ -57,7 +57,7 @@ async def test_a_question_nobody_has_goes_to_the_front_desk_and_leaves_needs_you
     async with client_for(app) as c:
         assert await refs(c) == [key]
         assert await read(c, f"/api/tasks/{key}/question") == {
-            "question": Q, "code": "SHOP?", "answerable": True, "choices": [], "to": {"agent": None, "through": "reception"}, "can_send": True}
+            "question": Q, "code": "SHOP?", "answerable": True, "choices": [], "to": {"agent": None, "through": "reception"}, "can_send": True, "messages": []}
         r = await say(c, key, "The second one.\nThen the first.")
         assert r.status_code == 201, r.text
         assert (r.json()["text"], r.json()["state"], r.json()["through"]) == ("The second one.\nThen the first.", "queued", "reception")

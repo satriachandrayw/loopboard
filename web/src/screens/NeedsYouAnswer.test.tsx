@@ -7,7 +7,7 @@ import { clearToken } from '../token'
 import { mockWidth, needsRow, openRow, posts, stubApi, taskView, urls } from '../test/api'
 import { REFRESH_EVENT } from '../format'
 
-// Answer controls on the Needs-you list card (E21). The desktop split shows the decision read-only.
+// Answer controls on the Needs-you list card (E21). In the desktop split the panel beside the list answers the selected one.
 const ON = { '/api/health': { answer_enabled: true } }
 const OPEN = { id: 1, reply_code: 'DEMO-1', question: 'Which format?', status: 'open', task_key: 'DEMO-1',
   options: ['a) CSV', 'b) JSON'], pick: null, target: null, answer: null, answered_by: null, answered_via: null,
@@ -73,10 +73,12 @@ it('test_no_double_form_on_wide', async () => {
       ask: { ...decisionRow } } })
   render(<NeedsYou selected="DEMO-1" />)
   await screen.findByText('Task context.')
-  await waitFor(() => expect(document.querySelectorAll('.card.ask form.answer-form')).toHaveLength(1))
+  // the panel beside the list answers it; its row opens a form of its own only when he asks for it (loopboard#130)
+  await waitFor(() => expect(document.querySelectorAll('.r form.answer-form')).toHaveLength(1))
   expect(document.querySelectorAll('form.answer-form')).toHaveLength(1)
-  // the side panel shows the question read-only: no second Send answer
   expect(Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Send answer')).toHaveLength(1)
+  openRow(document.querySelector('.l li.card')!)
+  await waitFor(() => expect(document.querySelectorAll('.card.ask form.answer-form')).toHaveLength(1))
 })
 
 it('test_switch_off_shows_no_controls', async () => {

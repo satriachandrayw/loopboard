@@ -78,6 +78,8 @@ const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
     ['needs you', ['0 items waiting on you · oldest first', 'Nothing needs you right now.'],
       ['1 to answer now · 0 later · oldest first in each group', 'Decide', '1', 'Pick a color', 'Not running', 'Decide · 14:00', 'Blue or red?', 'Close',
         'task', 'DEMO-2', 'Created from orca:pinot#8', 'Open the Orca item, then finish it or give it back to an agent.', 'Context and details ›']],
+    // Its page, while answering is off, says the same (loopboard#130).
+    ['DEMO-2', ...goes('Answer it in Orca, item pinot#8.', 'Open the Orca item, then finish it or give it back to an agent.')],
   ],
   paperclip: [
     // The same question stood a second time under All details. What a tap costs there comes with its connector (slice 7).

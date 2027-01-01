@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { WORDS } from '../questionAnswer'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AnswerBox from './AnswerBox'
@@ -331,18 +332,19 @@ it('the task and epic Decisions rows get the same controls when the decision is 
 
 const ask = { ask_kind: 'decide', question: 'Which format?', answer_how: 'Reply in chat', reply_code: 'D-1' } as never
 
-it('with the controls on, the hint and the code chip replace the plain answer_how line', async () => {
+it('with the controls on, the hint replaces the plain answer_how line, and nothing sends him to a chat (loopboard#130)', async () => {
   stub()
   render(<AnswerBox ask={ask} />)
-  expect(await screen.findByText(/Pick one, then Send answer\. Or reply in Telegram with/)).toBeTruthy()
+  expect(await screen.findByText('Pick one, then Send answer.')).toBeTruthy()
   expect(screen.queryByText('Reply in chat')).toBeNull()
-  expect(screen.getAllByText('D-1')).toHaveLength(1)
+  expect(screen.getByText(WORDS.asker)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/telegram|in chat/i)
 })
 
 it('a text-only decision gets the typing hint', async () => {
   stub({}, dec({ options: [] }))
   render(<AnswerControls code="D-1" />)
-  expect(await screen.findByText(/Type your answer, then Send answer\. Or reply in Telegram with/)).toBeTruthy()
+  expect(await screen.findByText('Type your answer, then Send answer.')).toBeTruthy()
 })
 
 it('after an answer the hint and the Copy chip are gone', async () => {

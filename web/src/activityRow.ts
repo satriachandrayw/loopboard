@@ -9,7 +9,7 @@ import { isNudge } from './nudge'
 import { checkReply, notSent, notSentShort, verdictLine } from './paperNote'
 import { toolName, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
 import { CARRIED, plainItem, shortKind, sourceName } from './sourceWords'
-import type { ActivityRow, RecordKind, TaskLink } from './types'
+import type { ActivityRow, MessageAbout, RecordKind, TaskLink } from './types'
 
 export interface RowLine {
   line: string
@@ -57,6 +57,7 @@ const PROGRESS_KIND: Record<string, string> = { comment: 'Comment', report: 'Rep
 // the agent's row `Acted · <reply>`. `agent` names the agent the task's links name; without it, the runner.
 function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string | undefined): RowLine {
   const m = row.message!
+  if (m.about) return aboutLine(row, m.about, agent)
   const p = (row.payload ?? {}) as Record<string, unknown>
   const text = m.text?.trim() ?? ''
   const runner = m.runner ? toolName(m.runner) : 'the agent'
@@ -98,6 +99,20 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
     : m.source && m.held_reason ? messageWords(m.source).held(m.held_reason)
     : m.runner === CARRIED && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
+}
+
+// His answer to a question in words, or what he asked back about one (loopboard#130): his words, never the whole message.
+function aboutLine(row: Extract<ActivityRow, { type: 'event' }>, about: MessageAbout, agent: string | undefined): RowLine {
+  const p = (row.payload ?? {}) as Record<string, unknown>
+  const what = about.kind === 'answer' ? 'Answer' : 'Message'
+  const detail = [`Question: ${about.question}`]
+  const reply = typeof p.reply === 'string' && p.reply.trim() ? p.reply.trim() : null
+  const by = typeof p.reply_by === 'string' ? p.reply_by : agent ?? null
+  if (row.kind === 'task.message_delivered') return { line: `${what} delivered`, detail: [`${what}: ${about.text}`, ...detail], tag: null, wrap: false }
+  if (row.kind === 'task.message_acted') return { line: join(['Replied', reply]), detail: [...(reply ? [reply] : []), `${what}: ${about.text}`, ...detail], tag: by, wrap: false }
+  if (row.kind === 'task.message_not_sent') return { line: `${what} not delivered`, detail: [notSent(p.reason as string), `${what}: ${about.text}`, ...detail], tag: null, wrap: false }
+  if (row.kind === 'task.message_waits') return { line: `${what} still waits`, detail: [`${what}: ${about.text}`, ...detail], tag: null, wrap: false }
+  return { line: join([about.kind === 'answer' ? 'Answered' : 'Asked back', about.text]), detail, tag: 'You', wrap: about.kind === 'answer' }
 }
 
 // His Ask to validate to a Paperclip agent (loopboard#111), step by step; the panel above has the whole answer.
@@ -175,6 +190,10 @@ function lineOf(row: ActivityRow, { repos = 1, agent }: { repos?: number; agent?
   }
   if (isCardAnswerRow(row)) return cardAnswerLine(row as Extract<ActivityRow, { type: 'event' }>)
   if (row.type === 'event' && row.message?.kind === 'validate' && row.message.runner === CARRIED) return checkLine(row)
+  if (row.type === 'event' && (row.kind === 'epic.question_answered' || row.kind === 'epic.question_asked')) {
+    const e = (row.payload ?? {}) as Record<string, string>
+    return { line: join([row.kind === 'epic.question_answered' ? 'Answered' : 'Asked back', e.text]), detail: [`Question: ${e.about}`], tag: 'You', wrap: true }
+  }
   if (isNudge(row)) return nudgeLine(row as Extract<ActivityRow, { type: 'event' }>, agent)
   // A rewrite's row says so; opened, it shows the original text of each field it changed.
   const rewrite = row.kind === 'task.updated' ? rewriteOf(row.payload as Record<string, unknown> | null) : null

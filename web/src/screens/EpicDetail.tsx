@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { SquareKanban } from 'lucide-react'
+import { SquareKanban, User } from 'lucide-react'
 import { apiPost, AuthError } from '../api'
+import AnswerBox from '../components/AnswerBox'
+import { QuestionMessages } from '../components/QuestionAnswer'
 import BackLink from '../components/BackLink'
 import CopyLink from '../components/CopyLink'
 import EpicBrief from '../components/EpicBrief'
@@ -139,6 +141,12 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
             </div>
             <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now} places={places ?? undefined}
               onConfirm={(keys) => void confirm(keys)} />
+            {/* The epic's own question (loopboard#130), answered here like a task's. */}
+            {data.ask && (
+              <AnswerBox ask={data.ask} subject={{ kind: 'epic', key: epic.key }} compact={!wide} onAnswered={() => void load()}
+                title={<><User aria-hidden="true" />{['Waiting on you', data.ask.decision ? data.ask.reply_code : null].filter(Boolean).join(' · ')}</>} />
+            )}
+            <QuestionMessages messages={data.question_messages} open={[data.ask?.question ?? null]} />
             <EpicTasks tasks={tasks} closed={data.closed_tasks} done={epic.progress.done} total={epic.progress.total} narrow={!wide}
               onAdd={() => setAdding(true)} lines={places?.lines} now={now} />
             <TaskActivity rows={activity} total={activity.length} keys={wide ? 'full' : 'short'} newestFirst
