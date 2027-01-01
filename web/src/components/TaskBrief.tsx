@@ -35,9 +35,10 @@ export function What({ text }: { text: string | null }) {
 
 // The brief (design § The task page): the stage and the agent marker on the header line, then What, Now (with the
 // PR bar and the marker's note), Next and Last. Every line comes from the task, its links or its activity.
-export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(), pending = null, sent = [] }: {
+export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(), pending = null, sent = [], asked = 'below' }: {
   task: TaskDetailResponse; narrow?: boolean; now?: number
   pending?: TaskPending | null // a Merge, Close or Send back still with the agent (loopboard#57): it holds Next
+  asked?: 'above' | 'below' // where his question's card stands
   sent?: TaskPending[] // every such send, for the PR bar's colours (PrList's tags)
 }) {
   const [lastOpen, setLastOpen] = useState(false)
@@ -51,7 +52,7 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
   const beat = pendingHoldsNext(t, pending) ? null : beatWords(marker, next, now)
   const nowText = beat?.now ?? nowOf(t, links)
   // The agent's one next-step note already reads as Now: Next does not say it twice.
-  const nextText = beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text)
+  const nextText = (beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text))?.replace(/ below$/, ` ${asked}`)
   // A scheduled wait (#7): the source pill reads Waiting, and the text says when the next check is.
   const waitText = next.who === 'source' && t.wait ? waitNext(t.wait, nowText, now)
     : next.who === 'source' && (t.waits_for?.length || t.pr_need) ? next.text : null

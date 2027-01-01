@@ -69,7 +69,7 @@ it('test_the_panel_beside_the_list_answers_and_stays_with_the_answer', async () 
 
 it('test_the_task_page_shows_the_reply', async () => {
   stubApi({ ...HEALTH, '/api/tasks/DEMO-1': task({ ask: null, question_messages: [
-    said({ id: 3, state: 'acted', acted_at: 9, delivered_at: 8, reply: 'Opened the second shop.', agent: 'mira' }), said({ id: 2, kind: 'ask', text: 'Which shops?' })] }) })
+    said({ id: 3, state: 'acted', acted_at: 9, delivered_at: 8, reply: 'Opened the second shop.', agent: 'mira' }), said({ id: 2, kind: 'ask', text: 'Which shops?', state: 'acted', acted_at: 5, reply: 'Both.' })] }) })
   render(<TaskDetail taskKey="DEMO-1" />)
   const p = await screen.findByRole('region', { name: 'Your answer' })
   expect(within(p).getByText('Replied')).toBeTruthy()

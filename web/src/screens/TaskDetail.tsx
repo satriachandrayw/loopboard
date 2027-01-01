@@ -24,7 +24,7 @@ import { projectBadgeColor } from '../labelColor'
 import { keepShown, liveTask, useLiveRefresh } from '../liveRefresh'
 import { navHref } from '../nav'
 import { useNoteConfig } from '../noteLinks'
-import { orderAsks } from '../openAsks'
+import { askedInWords, orderAsks } from '../openAsks'
 import { useNamePage } from '../pageName'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
@@ -210,6 +210,29 @@ export default function TaskDetail({ taskKey, embedded = false, onAnswered }: { 
       )} />
   )
 
+  const cards = t && (
+    <>
+      {shownAsk && (
+        <AnswerBox ask={shownAsk} here={t.key} subject={{ kind: 'task', key: t.key }} compact={!wide}
+          onAnswered={(said) => { onAnswered?.(said); void reread(); void queueLoad() }} title={
+          <><User aria-hidden="true" />{[shownAsk.optional ? 'Optional' : shownAsk.waits_for ? 'For later' : 'Waiting on you', askedInWords(shownAsk) ? null : codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
+            .filter(Boolean).join(' · ')}</>
+        } />
+      )}
+      {decisionAsks?.map((a, i) => (
+        <AnswerBox key={a.reply_code} ask={a} here={t.key} subject={{ kind: 'task', key: t.key }}
+          compact={!wide} title={askTitle(a, i, decisionAsks.length)}
+          onAnswered={() => {
+            onAnswered?.()
+            setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
+            void reread()
+            void queueLoad()
+          }} />
+      ))}
+      <QuestionMessages messages={t.question_messages} open={[shownAsk?.question ?? null, ...(decisionAsks ?? []).map((a) => a.question)]} />
+    </>
+  )
+
   return (
     <Root className="screen task-detail task-page" ref={setRoot}>
       <header className="td-head tp-bar">
@@ -238,25 +261,10 @@ export default function TaskDetail({ taskKey, embedded = false, onAnswered }: { 
           <div className="tp-main">
             <h1 className="td-title">{t.summary}</h1>
             <QuietNote task={t} />
-            <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
-            {shownAsk && (
-              <AnswerBox ask={shownAsk} here={t.key} subject={{ kind: 'task', key: t.key }} compact={!wide}
-                onAnswered={(said) => { onAnswered?.(said); void reread(); void queueLoad() }} title={
-                <><User aria-hidden="true" />{[shownAsk.optional ? 'Optional' : shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
-                  .filter(Boolean).join(' · ')}</>
-              } />
-            )}
-            {decisionAsks?.map((a, i) => (
-              <AnswerBox key={a.reply_code} ask={a} here={t.key} subject={{ kind: 'task', key: t.key }}
-                compact={!wide} title={askTitle(a, i, decisionAsks.length)}
-                onAnswered={() => {
-                  onAnswered?.()
-                  setAnsweredHere((prev) => ({ ...prev, [a.reply_code!]: a }))
-                  void reread()
-                  void queueLoad()
-                }} />
-            ))}
-            <QuestionMessages messages={t.question_messages} open={[shownAsk?.question ?? null, ...(decisionAsks ?? []).map((a) => a.question)]} />
+            {/* Beside the Needs you list his answer comes first, so its button is in sight (loopboard#130). */}
+            {embedded && cards}
+            <TaskBrief asked={embedded ? 'above' : 'below'} task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
+            {!embedded && cards}
             {plan && (
               <TaskActions taskKey={taskKey} task={t} plan={plan} question={plan.review && plan.you && !plan.follow.length ? (folded ? ask!.question : QUEUE.mergeAsk(plan.review.pr)) : null}
                 q={nudge} agent={agent} nudgeHint={nudge?.note ? noteHint : plan.hint} offerContinue={bumpOn && t.stalled && !awaiting} missing={missing}

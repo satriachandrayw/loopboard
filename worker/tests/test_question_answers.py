@@ -201,6 +201,9 @@ async def test_a_blocked_card_is_answered_until_it_stands_another_way(make_app, 
         assert await refs(c) == []
         await repo.execute("update items set next_step = 'No access to the shop'")
         assert await refs(c) == [key]  # another reason is another question
+        assert (await read(c, f"/api/tasks/{key}/question"))["reason"] == "No access to the shop"
+        await say(c, key, "Ask for it", question=row["question"])
+        assert "Why it stopped: No access to the shop" in (await pulled(c, repo))[-1]["text"]
 
 
 async def test_choices_of_a_question_come_as_choices(make_app, client_for):

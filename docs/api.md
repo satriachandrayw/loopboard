@@ -1894,7 +1894,7 @@ nothing: the question stays open.
 Scope `read`. What the task asks him in words and who gets what he writes: `{"question", "code", "answerable", "choices", "to", "can_send", "why"?, "messages"}`. `messages` are
 the rows of `question_messages` about that question. `to` is
 `{"agent", "through"}`: the agent responsible (null when nobody has the task) and the front desk, when the message goes to it first.
-`answerable` is false when no question is recorded, or with `?code=<D-code>`, which reads the same for a message about that
+`reason` (only when there is one) says why the record behind the question stopped. `answerable` is false when no question is recorded, or with `?code=<D-code>`, which reads the same for a message about that
 decision. `why` says why nothing can be sent: `answers_off`, `nudge_off`, `no_road`, `closed` or `owner_only`. 404 unknown task.
 
 ### POST /api/tasks/{key}/question

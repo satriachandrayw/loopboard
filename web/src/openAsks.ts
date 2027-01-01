@@ -8,3 +8,6 @@ export function orderAsks(asks: Ask[]): Ask[] {
   return [...asks].sort((a, b) => (a.decision?.asked_at ?? 0) - (b.decision?.asked_at ?? 0)
     || codeNumber(a.reply_code) - codeNumber(b.reply_code))
 }
+
+// The board takes the answer itself: asked in words, with no decision behind it. One with none recorded takes only a message.
+export const askedInWords = (a: Pick<Ask, 'decision' | 'in_words' | 'missing_question'>): boolean => !a.decision && !!(a.in_words || a.missing_question)

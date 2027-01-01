@@ -1,6 +1,6 @@
 # Needs you: every row carries its question
 
-Status: approved by the owner, 16 Nov 2026. Public copy of the private design note.
+Status: approved by the owner, 16 Nov 2026; answering on the board since then, for every question in words since 2 Jan 2027 (loopboard#130). Public copy of the private design note.
 
 ## Problem
 
@@ -17,13 +17,13 @@ The Needs you list shows only a reason ("waiting on you", "review · you", "merg
 
 ## Non-goals
 
-- **No reply box in Loopboard.** The human answers where the work lives: a reply to their agent in chat, or a button Loopboard already has (Confirm done). Loopboard stays project management, not a control plane.
+- **Loopboard does not do the work.** It takes the owner's answer and hands it to the agent responsible; it never runs or dispatches anything. (Until 2 Jan 2027 this said "No reply box in Loopboard". The owner overruled it: Loopboard is where he watches the work and talks with the agent responsible.)
 - No change to stall rules, columns, derivation of task status, or the connectors.
 
 ## Decisions
 
 1. **Answer kinds:** Decide, Review, Release, Confirm, Later. The list groups rows by kind in that order (Later collapsed), oldest first inside each group.
-2. **Where the human answers:** outside Loopboard (chat reply code shown with a Copy button), except Confirm done, which stays a Loopboard button.
+2. **Where the human answers:** where the question is shown: in the Inbox row, in the panel beside it, and on the task or epic page. Choices when there are some, else a text box. The form says who gets the answer before he sends it: the agent responsible, or the front-desk agent when nobody has the work. He can write to that agent first without answering. Merge, Confirm done and questions answered at their source keep their own buttons; a release keeps its chat reply, as the board has no button for it. The chat line shows only while nothing can be sent from here. Routes: [api.md](api.md#answering-a-question-in-words).
 3. **Synced rows get a standard question** computed at read time, so PR and card rows never show without one:
    - an agent says done, no link proves it → Confirm: "The agent says this is done. Is it?" (Confirm done button), with what should be true, what the agent said and the linked proof, or that none is linked (GitHub issue #105);
    - merged into a non-live branch → folded into the project's Release row: "Release <project> to its live branch?", reply `release <project>`;
@@ -39,5 +39,4 @@ The Needs you list shows only a reason ("waiting on you", "review · you", "merg
 
 ## Rejected
 
-- A reply box on the detail screen (option b): turns Loopboard into a control surface and duplicates the chat path.
 - Leaving synced rows without a question until someone adds one: the list would keep showing rows nobody can act on.

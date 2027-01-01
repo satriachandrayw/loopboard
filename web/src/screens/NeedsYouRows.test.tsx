@@ -77,16 +77,17 @@ it('test_release_row_strip_and_review', async () => {
   expect(within(r).getByText('change 2')).toBeTruthy()
 })
 
-it('test_wide_opens_the_selected_row_and_answer_selects_another', async () => {
+it('test_wide_leaves_the_selected_row_to_the_panel_and_answer_opens_and_selects', async () => {
   mockWidth(1133)
   const two = row({ ref: 'DEMO-2', id: 2, reply_code: 'D-13', question: 'Second?', decision: decision('D-13'), card: card({ key: 'DEMO-2', title: 'Second card' }) })
   const detail = (n: number) => ({ ...taskView(n, 'todo'), merged_into: null, done_confirmed_at: null, created_at: 1, updated_at: 1, links: [], events: [], ask: null })
   stubApi({ '/api/needs-you': [row(), two], ...ON, '/api/tasks/DEMO-1': detail(1), '/api/tasks/DEMO-2': detail(2) })
   render(<NeedsYou selected="DEMO-1" />)
   const first = await li()
-  await waitFor(() => expect(first.querySelector('form')).not.toBeNull())
+  // the panel beside the list answers the selected one (loopboard#130)
+  expect(within(first).getByRole('button', { name: 'Answer' }).getAttribute('aria-expanded')).toBe('false')
   const second = screen.getByText('Second?').closest('li') as HTMLElement
-  expect(second.querySelector('form')).toBeNull()
+  expect(document.querySelector('.l form')).toBeNull()
   openRow(second)
   expect(window.location.hash).toContain('sel=DEMO-2')
   await waitFor(() => expect(second.querySelector('form')).not.toBeNull())

@@ -8,16 +8,13 @@ import { ANSWER } from './decisionCopy'
 import { REFRESH_EVENT } from './format'
 import { useLiveRefresh } from './liveRefresh'
 import { PAPER, notSent } from './paperNote'
-import type { Ask, QuestionMessage, QuestionRead, QuestionTo } from './types'
+import type { QuestionMessage, QuestionRead, QuestionTo } from './types'
 
 export interface Subject { kind: 'task' | 'epic'; key: string }
 export const QUESTION_TEXT_MAX = 1000
 
 export const questionPath = (s: Subject, code?: string) =>
   `/api/${s.kind}s/${encodeURIComponent(s.key)}/question${code ? `?code=${encodeURIComponent(code)}` : ''}`
-
-// The board takes the answer itself: asked in words, with no decision behind it. One with none recorded takes only a message.
-export const askedInWords = (a: Pick<Ask, 'decision' | 'in_words' | 'missing_question'>): boolean => !a.decision && !!(a.in_words || a.missing_question)
 
 const name = (agent: string) => personName(`agent:${agent}`)
 export const reader = (to: QuestionTo): string => name((to.through ?? to.agent)!)
@@ -28,6 +25,7 @@ export const WORDS = {
   goes: (to: QuestionTo, what: Subject['kind']): string => !to.through ? `Goes to ${name(to.agent!)}, the agent responsible for this ${what}.`
     : to.agent ? `Goes to ${name(to.through)}, who hands it to ${name(to.agent)}, the agent responsible for this ${what}.`
     : `No agent has this ${what} yet, so it goes to ${name(to.through)}, who hands it on.`,
+  stopped: (why: string) => `Why it stopped: ${why}`,
   asker: 'Goes to the agent that asked this.',
   // The way to write without answering.
   ask: (to: QuestionTo) => `Ask ${reader(to)} something first`,

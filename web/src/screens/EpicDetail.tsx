@@ -139,7 +139,7 @@ export default function EpicDetail({ epicKey }: { epicKey: string }) {
               <h1 className="td-title">{epic.title}</h1>
               <p className="ep-sub">{`${epic.key} · ${projects?.find((p) => p.key === epic.project_key)?.name ?? epic.project_key}`}</p>
             </div>
-            <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now} places={places ?? undefined}
+            <EpicBrief epic={epic} tasks={tasks} last={data.last ?? null} narrow={!wide} now={now} places={places ?? undefined} asks={!!data.ask}
               onConfirm={(keys) => void confirm(keys)} />
             {/* The epic's own question (loopboard#130), answered here like a task's. */}
             {data.ask && (

@@ -8,7 +8,8 @@ import CopyCode from './CopyCode'
 import DecisionContext from './DecisionContext'
 import Panel from './Panel'
 import QuestionAnswer, { AskAbout } from './QuestionAnswer'
-import { askedInWords, WORDS, type Subject } from '../questionAnswer'
+import { askedInWords } from '../openAsks'
+import { WORDS, type Subject } from '../questionAnswer'
 import type { Ask, Decision } from '../types'
 
 export const KIND_LABEL: Record<string, string> = {

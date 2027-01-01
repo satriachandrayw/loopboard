@@ -51,10 +51,11 @@ function TaskBar({ done, total }: { done: number; total: number }) {
 // The epic's brief (design F, issue #40): its column and stage with since when it is stalled on the header line,
 // then What, Now (the tasks per status, what waits on him, what is stalled and which tasks have had no progress),
 // Next (worked out from its tasks) and Last (its newest move). Every line comes from the epic read.
-export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm, places, now = nowSeconds() }: {
+export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm, places, asks = false, now = nowSeconds() }: {
   epic: Epic; tasks: EpicTask[]; last: EpicDetailResponse['last']; narrow?: boolean
   // Where the page shows each open question (loopboard#57): the brief names the ones a row shows, never repeats them.
   places?: QuestionPlaces
+  asks?: boolean // the epic itself asks him, in the card under the brief (loopboard#130)
   // Confirms the tasks the line above the button names (their keys).
   onConfirm?: (keys: string[]) => void; now?: number
 }) {
@@ -103,7 +104,7 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
           </span>
           <span className="eb-line">
             {you.length ? <span className="eb-you">{`${waitsWords(you.length)}: `}<Keys tasks={you} /></span>
-              : <span className="td-muted">{waitsWords(0)}</span>}
+              : asks ? <span className="eb-you">Its question waits on you</span> : <span className="td-muted">{waitsWords(0)}</span>}
             <span className="td-muted">{' · '}</span>
             {stalled.length ? <span className="eb-red">{`${stalledWords(stalled.length)}: `}<Keys tasks={stalled} /></span>
               : <span className="td-muted">{stalledWords(0)}</span>}
@@ -133,7 +134,8 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
               {' '}
               <a href={next.href} title={next.text} {...(next.external ? { target: '_blank', rel: 'noreferrer' } : {})}>{next.text}</a>
             </span>
-          ) : <span className="td-none">Nothing next</span>}
+          ) : asks ? <span className="eb-next"><span className="npill tone-you"><User aria-hidden="true" />You</span>{' answer the question below'}</span>
+            : <span className="td-none">Nothing next</span>}
         </BriefRow>
         <BriefRow name="Last">
           {narrow

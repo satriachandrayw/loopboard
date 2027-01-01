@@ -1,5 +1,6 @@
 // Task page F (docs/design-task-page-f.md): the brief's words, worked out from the task and its links only.
 // Every rule here is pure, and none makes text up: a field the task lacks gives null or a plain empty state.
+import { askedInWords } from './openAsks'
 import { codeName } from './decisionCopy'
 import { rowLine } from './activityRow'
 import { isCardAnswerRow } from './cardAnswer'
@@ -123,6 +124,7 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
     return { who: 'source', name: 'Later', text: ask?.reply_code ? `Optional: answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below if you want to` : 'Optional question, nothing waits for it' }
   }
   if (ask && ask.ask_kind !== 'release') {
+    if (askedInWords(ask)) return { who: 'you', name: 'You', text: 'answer the question below' }
     if (ask.reply_code) return { who: 'you', name: 'You', text: `answer ${codeName(ask.reply_code, ask.decision?.answer_at)} below` }
     return { who: 'you', name: 'You', text: ask.question ?? 'No question recorded' }
   }

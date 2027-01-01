@@ -39,7 +39,7 @@ async def _state(request: Request, repo, table: str, key: str, code: str | None,
     else:
         a = s["ask"]
         q = a and {"question": a["question"], "code": None if a["missing_question"] or a["auto"] else a["reply_code"],
-                   "answerable": not a["missing_question"], "choices": s["choices"]}
+                   "answerable": not a["missing_question"], "choices": s["choices"], **({"reason": why} if s["item"] and (why := questions.reason(s)) else {})}
     if not get_answer_enabled(request):
         return s, q, None, "answers_off"
     if not get_nudge_enabled(request):  # the same message as a nudge, so a runner that does not know it must not get one

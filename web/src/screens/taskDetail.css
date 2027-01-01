@@ -249,6 +249,8 @@ section.panel-you { border-color: var(--you); }
 .ta-btn.btn.ta-main { background: var(--text); border-color: var(--text); color: var(--panel); }
 /* While a question card waits for its Send answer (loopboard#73), that is the page's one filled button. */
 .tp-main:has(.answer-form.ca) .ta-btn.btn.ta-main, .split:has(.nr-panel:not([hidden]) .answer-form.ca) .ta-btn.btn.ta-main { background: var(--panel); border-color: var(--line); color: var(--text); }
+/* Right after his answer nothing else asks for a tap. */
+.tp-main:has(.qm) .ta-btn.btn.ta-main { background: var(--panel); border-color: var(--line); color: var(--text); }
 .ta-btn.btn.danger { background: var(--panel); color: var(--red); border-color: var(--red-line); }
 .ta-btn.btn:disabled { opacity: .45; }
 .ta-btn svg { flex: none; width: 16px; height: 16px; }

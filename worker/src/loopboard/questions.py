@@ -28,6 +28,12 @@ def _agent(who) -> str | None:
 
 # --- what is asked, and who gets what he says ---
 
+def reason(s: dict) -> str | None:
+    """Why the record behind the question stopped, in its own words, when the question does not say it."""
+    said = ((s["item"] or {}).get("next_step") or "").strip()
+    return said if said and said != s["ask"]["question"] else None
+
+
 async def subject(repo, table: str, key: str, now: int) -> dict | None:
     """The task or epic with what it asks him in words: `{table, id, key, title, goal, owner, epic_id, closed, ask, choices, item, links, row}`.
     `ask` is the question as its page shows it, None when it asks nothing in words."""
@@ -92,7 +98,7 @@ def message(s: dict, kind: str, question: str, code: str | None, text: str, to: 
     what = "epic" if s["table"] == "epics" else "task"
     lines = ["The owner answered a question on Loopboard." if kind == "answer" else
              "The owner writes about an open question on Loopboard. This is not the answer: the question stays open.",
-             f"Question{f' ({code})' if code else ''}: {question}", f"{'Answer' if kind == 'answer' else 'Message'}: {text}",
+             f"Question{f' ({code})' if code else ''}: {question}", *([f"Why it stopped: {why}"] if s["item"] and (why := reason(s)) else []), f"{'Answer' if kind == 'answer' else 'Message'}: {text}",
              f"{what.capitalize()}: {s['key']}, {s['title']}", *([f"Goal: {rq.cut(' '.join(s['goal'].split()), 300)}"] if s["goal"] else []), f"Page: {page}"]
     if to["through"] and to["agent"]:
         lines.append(f"Hand this to {to['agent']}, the agent responsible for this {what}.")

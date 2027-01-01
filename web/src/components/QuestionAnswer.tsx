@@ -81,13 +81,14 @@ export function QuestionMessages({ messages, open }: { messages?: QuestionMessag
   const [all, setAll] = useState(false)
   const rows = (messages ?? []).filter((m) => !open?.includes(m.question))
   if (!rows.length) return null
-  const [first, ...rest] = rows
+  // What he wrote before stays folded, unless the agent never answered it.
+  const first = rows[0]
+  const shown = all ? rows : rows.filter((m, i) => i === 0 || (i < 3 && !m.reply && m.state !== 'not_sent'))
   return (
     <Panel title={WORDS.title[first.kind]} className="pn" aside={<span className={`status ${TONE[first.state]}`}>{WORDS.state[first.state]}</span>}>
       <div className="panel-body">
-        <Message m={first} />
-        {all ? rest.map((m) => <Message key={m.id} m={m} />)
-          : rest.length > 0 && <button type="button" className="qa-link" onClick={() => setAll(true)}>{WORDS.earlier(rest.length)}</button>}
+        {shown.map((m) => <Message key={m.id} m={m} />)}
+        {shown.length < rows.length && <button type="button" className="qa-link" onClick={() => setAll(true)}>{WORDS.earlier(rows.length - shown.length)}</button>}
       </div>
     </Panel>
   )
@@ -149,6 +150,7 @@ export default function QuestionAnswer({ subject, choices = [], onLive, onAnswer
   return (
     <>
       <form className="answer-form ca qa" aria-label={WORDS.formLabel} onSubmit={(e) => { e.preventDefault(); if (fits(answer)) void send('answer', answer) }}>
+        {state.reason && <p className="ctx whole">{WORDS.stopped(state.reason)}</p>}
         {options.length > 0 && (
           <fieldset className="answer-options" disabled={sending}>
             <legend>{ANSWER.pickLegend}</legend>

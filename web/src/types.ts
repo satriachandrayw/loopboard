@@ -124,6 +124,7 @@ export interface QuestionRead {
   code: string | null
   answerable: boolean
   choices: string[]
+  reason?: string // why the card behind it stopped, in its own words
   to: QuestionTo | null
   can_send: boolean
   why?: string
