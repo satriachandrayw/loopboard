@@ -213,7 +213,8 @@ def outcome(d: dict, c: dict) -> tuple[dict, dict | None] | None:
 
 async def _use(repo, source: str, c: dict, now: int) -> None:
     if c["kind"] != "answer" or not c.get("record"):
-        task = await repo.first("select id from tasks where key = ?", ((c.get("task") or {}).get("key"),))
+        task = await repo.first("select task_id as id from source_messages where command = ?", (c["id"],)) or await repo.first(
+            "select id from tasks where key = ?", ((c.get("task") or {}).get("key"),))
         if task:
             await repo.batch(commands.history_stmts(task["id"], source, c, now=now))
         return

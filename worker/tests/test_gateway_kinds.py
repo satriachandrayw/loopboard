@@ -400,7 +400,7 @@ async def test_the_task_page_hears_what_the_source_declared(board):
     body = {"source": "desk", "commands": ["validate", "note"], "messages": [work(2)]}
     assert (await gateway.take_in(board, body, now=NOW))["results"][0]["result"] == "applied"
     q = await page()
-    assert (q["tracked_only"], q["runner"], q["declared"], q["source"], q["source_url"]) == (True, None, ["note", "validate"], "desk", f"{WEB}/W-1")
+    assert (q["tracked_only"], q["runner"], q["declared"], q["source"], q["source_url"]) == (False, "desk", ["note", "validate"], "desk", f"{WEB}/W-1")
     await gateway.take_in(board, {**body, "commands": [], "messages": [work(3)]}, now=NOW)
     assert (await page())["declared"] == []
 

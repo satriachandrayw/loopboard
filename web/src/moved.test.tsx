@@ -68,30 +68,21 @@ async function screens(reads: Reads, keys: string[]): Promise<Record<string, { w
 
 // Where the words do differ, and why: [the screen, only before, only after].
 type Except = [screen: string, before: string[], after: string[]]
-// Until commands go through the gateway (docs/gateway.md, Not yet) nothing can be sent to a moved source, and the page says so by
-// its name, where it said to whom a note goes.
-const cant = (name: string, what = 'Nudge') => ['Actions on this task', `Not available yet for ${name}: ${what}.`]
-const ASK = 'Nudge, Ask to validate'
+// What he sends goes to the source itself, where the board's own queue carried it before: the page names who carries it.
+const goes = (before: string, after: string): [string[], string[]] => [[before], [after]]
 const EXCEPT: Partial<Record<keyof typeof MOVED, Except[]>> = {
-  // The question keeps its place and its answer; the buttons wait. The heading is an ask's, as the panel can't answer it.
-  github: [['DEMO-1', ['Waiting on you · Look at PR app#7: the board could not read whether it can be merged.', 'Merge, Send back and Close go to Hermes. Loopboard never merges.'],
-    ['Waiting on you · merge app#7', 'Look at PR app#7: the board could not read whether it can be merged.', ...cant('GitHub', 'Merge, Send back, Close, Nudge, Ask to validate'), 'Open in GitHub ↗']]],
-  'hermes-asks': [['DEMO-1', ['Send to Hermes', 'Ask to validate', 'Goes to Hermes. Shows Delivered, then Acted.'],
-    ['Actions on this task', 'Confirm done', cant('Hermes', ASK)[1]]]],
-  kanban: [['DEMO-1', ['Send to Maker', 'Goes to Hermes. Shows Delivered, then Acted.'], cant('Kanban', ASK)]],
+  github: [['DEMO-1', ...goes('Merge, Send back and Close go to Hermes. Loopboard never merges.', 'Merge, Send back and Close go to GitHub. Loopboard never merges.')]],
+  kanban: [['DEMO-1', ...goes('Goes to Hermes. Shows Delivered, then Acted.', 'Goes to Kanban. Shows Delivered, then Acted.')]],
   orca: [
     // Work that waits on him is on the Needs you list, also when no question with a code was sent with it.
     ['needs you', ['0 items waiting on you · oldest first', 'Nothing needs you right now.'],
       ['1 to answer now · 0 later · oldest first in each group', 'Decide', '1', 'Pick a color', 'Not running', 'Decide · 14:00', 'Blue or red?', 'Close',
         'task', 'DEMO-2', 'Created from orca:pinot#8', 'Open the Orca item, then finish it or give it back to an agent.', 'Context and details ›']],
-    ['DEMO-1', ['Send to Pinot', 'Pinot is working: it reads this on its next step. Shows Delivered, then Acted.'], cant('Orca', ASK)],
-    ['DEMO-2', ['Send to Pinot', 'Goes to Orca. Shows Delivered, then Acted.'], cant('Orca', ASK)],
   ],
   paperclip: [
-    // The same question stood a second time under All details.
-    ['DEMO-1', ['Send to Builder', 'Ask to validate', 'Nudge sends Builder your note. Ask to validate asks Builder to check the finished work. Each starts one agent run on OPS-12 in Paperclip.',
-      'needs you', 'DEMO-1', 'Which day do we send it?', 'Answer in Paperclip'],
-    ['Actions on this task', 'Confirm done', cant('Paperclip')[1], 'Open in Paperclip ↗']],
+    // The same question stood a second time under All details. What a tap costs there comes with its connector (slice 7).
+    ['DEMO-1', ['Ask to validate', 'Nudge sends Builder your note. Ask to validate asks Builder to check the finished work. Each starts one agent run on OPS-12 in Paperclip.',
+      'needs you', 'DEMO-1', 'Which day do we send it?', 'Answer in Paperclip'], ['Confirm done', 'Goes to Paperclip. Shows Delivered, then Acted.']],
   ],
 }
 

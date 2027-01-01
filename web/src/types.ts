@@ -696,7 +696,7 @@ export type ActivityRow =
       item?: ActivityItem
       // A nudge (`comment`) also carries its runner, when it was delivered and acted on, and the agent's reply.
       message?: { kind: string; text: string | null; runner?: string; delivered_at?: number | null; acted_at?: number | null
-        reply?: string | null; link?: string | null; not_sent_reason?: string | null; source?: string }
+        reply?: string | null; link?: string | null; not_sent_reason?: string | null; held_reason?: string | null; source?: string }
       // Set on a sync change only while the read shows them (`changes=all`), and always on the epic read.
       sync?: boolean
       // The epic read: the task the row is about (null for the epic's own rows).
@@ -826,13 +826,13 @@ export interface NoteRoute {
 }
 
 export interface TaskMessagesResponse {
-  runner: 'hermes' | 'orca' | null
+  runner: string | null // a queue of the board, or a source on the gateway
   target: string | null
   tracked_only: boolean
   source_url: string | null
   // Whose work it is, when tracked only.
   source?: string
-  // Work of a gateway source: the commands it said it accepts. None can be sent yet.
+  // Work of a gateway source: the commands it said it accepts, in the contract's words. No other can be sent.
   declared?: string[]
   // An open PR on a task waiting on the owner: Merge, Send back and Close go to `runner`.
   review: TaskReview | null
@@ -862,9 +862,10 @@ export interface SourceStatus {
 export interface TaskReview {
   pr: string
   url: string | null
-  runner: 'hermes' | 'orca'
+  runner: string
   target: string
   relay: string | null
+  declared?: string[] // it goes to a source on the gateway, which takes only these
 }
 
 // GET /api/projects/{key}/status (docs/design-task-page-f.md, Part B).

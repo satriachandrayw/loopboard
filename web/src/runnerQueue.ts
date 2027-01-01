@@ -38,17 +38,19 @@ export const NUDGE_REPLACES: SendKind[] = ['send_back', 'revise']
 // A task with no agent record (the bump box's `unlinked`) takes only the nudge: the rest needs a record to act on.
 export function queueKinds(q: TaskMessagesResponse, part: 'all' | 'task' | 'review' | 'menu' = 'all'): SendKind[] {
   const runner = !!q.runner && !q.unlinked
+  // Of a source on the gateway only what it said it takes; the review may go to another one than the rest.
+  const takes = (said: string[] | undefined) => (k: SendKind) => !said || said.includes(k)
+  const mine = takes(q.declared)
   const all: SendKind[] = q.review
-    ? [...REVIEW_KINDS, 'validate', ...(runner ? (['revise', 'cancel'] as SendKind[]) : [])]
-    : runner ? ['validate', 'send_back', 'revise', 'cancel'] : []
+    ? [...REVIEW_KINDS.filter(takes(q.review.declared)), ...(['validate', ...(runner ? ['revise', 'cancel'] : [])] as SendKind[]).filter(mine)]
+    : runner ? (['validate', 'send_back', 'revise', 'cancel'] as SendKind[]).filter(mine) : []
   if (part === 'all') return all
-  if (part === 'review') return q.review ? REVIEW_KINDS : []
+  if (part === 'review') return q.review ? all.filter((x) => REVIEW_KINDS.includes(x)) : []
   const task = q.review ? all.filter((x) => !REVIEW_KINDS.includes(x)) : all
   return part === 'menu' ? task.filter((x) => !NUDGE_REPLACES.includes(x)) : task
 }
 
-// Whether a queue has anything to show at all (the bump box: an agent no runner reaches says why; a source on the
-// gateway, what can't be sent to it yet).
+// Whether a queue has anything to show at all (the bump box: an agent no runner reaches says why).
 export const queueShown = (q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
   !!q && !!(q.runner || q.tracked_only || q.review || q.no_runner || q.declared?.length || q.messages.length > 0)
 

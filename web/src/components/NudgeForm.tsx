@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Send } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import { continueWaiting } from '../nudge'
-import { NUDGE, QUEUE, TEXT_MAX } from '../runnerQueueCopy'
+import { NUDGE, QUEUE, refusal, TEXT_MAX, toolName } from '../runnerQueueCopy'
 import type { TaskMessagesResponse } from '../types'
 
 // The nudge's note (design F § The nudge), opened in place by the actions panel's Nudge (loopboard#55): a text box,
@@ -31,7 +31,7 @@ export default function NudgeForm({ taskKey, q, agent, hint, offerContinue = fal
   const typed = text.trim().length > 0 && text.trim() !== NUDGE.continueNote
   const held = waiting && !typed // the Continue already queued: only a note of his own goes now
   const ready = !held && !sending && text.trim().length > 0 && text.length <= TEXT_MAX
-  const runner = q.unlinked ? NUDGE.unlinkedRunner : q.note ? QUEUE.runner[q.note.runner] : q.runner ? (QUEUE.runner[q.runner] ?? q.runner) : agent
+  const runner = q.unlinked ? NUDGE.unlinkedRunner : q.note ? toolName(q.note.runner) : q.runner ? toolName(q.runner) : agent
   const label = held ? NUDGE.queuedFor(runner) : offerContinue && !typed && text.trim() ? NUDGE.continue : NUDGE.send
   const title = NUDGE.heading(agent)
 
@@ -45,11 +45,7 @@ export default function NudgeForm({ taskKey, q, agent, hint, offerContinue = fal
       await onSent()
     } catch (e) {
       if (e instanceof AuthError) onAuth()
-      else if (e instanceof ApiError && e.status === 403) setError(QUEUE.forbidden)
-      else if (e instanceof ApiError && e.status === 409) {
-        const why = (e.body as { detail?: string } | null)?.detail ?? ''
-        setError(QUEUE.refused[why] ?? QUEUE.failed)
-      } else setError(QUEUE.failed)
+      else setError(e instanceof ApiError ? refusal(e.status, e.body) : QUEUE.failed)
     } finally {
       setSending(false)
     }

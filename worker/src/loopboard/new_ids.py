@@ -20,7 +20,16 @@ OFF = {"status_category": "canceled", "raw_status": GONE, "waiting_on": None, "b
        "filing": "ignored", "task_id": None, "epic_id": None, "issue_ref": None}
 
 
-async def take_over(repo, items, *, source: str, touched: set, actor: str, via: str, now: int) -> int:
+# What the gateway keeps beside a record's own row, by the name the board knows it by.
+BESIDE = ("record_addresses", "record_links", "record_answers", "record_asks", "record_waits")
+
+
+def leave_stmts(source: str, names) -> list:
+    """These records are sent the old way again, so nothing of what the gateway said of them counts any more."""
+    return [(f"delete from {t} where source = ? and record in (select value from json_each(?))", (source, json.dumps(sorted(names)))) for t in BESIDE]
+
+
+async def take_over(repo, items, *, source: str, touched: set, actor: str, via: str, now: int, gateway: bool = False) -> int:
     """How many records moved to the id one of `items` has now, written before anything else reads the board, so the rest
     of the ingest finds each under that id. `touched` gets the epics whose tasks moved with them. One select, only when
     some item names a former id, and one batch, only when something is stored under it."""
@@ -35,10 +44,12 @@ async def take_over(repo, items, *, source: str, touched: set, actor: str, via: 
         old, ext, have = state.get(was), it.external_id, state.get(it.external_id)
         if old is None or old["raw_status"] == GONE:
             continue
-        if parse_ts(it.last_activity_at) < max(old["last_activity_at"], have["last_activity_at"] if have else 0):
+        if not gateway and parse_ts(it.last_activity_at) < max(old["last_activity_at"], have["last_activity_at"] if have else 0):
             continue  # an older message must not take back a record that has moved on since
         n += 1
         renamed[f"{source}:{was}"] = f"{source}:{ext}"
+        if old["record_kind"]:  # the record that brings the new name has all of this with it
+            stmts += leave_stmts(source, [was])
         keep, spare = old, have
         if have is not None and have["task_id"] and not old["task_id"]:
             keep, spare = have, old

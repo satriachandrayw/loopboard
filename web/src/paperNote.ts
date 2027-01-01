@@ -100,12 +100,19 @@ export const paperHint = (n: NoteRoute, last: RunnerMessage | null = null): stri
 
 // The task's newest note to Paperclip, and its newest Ask to validate there.
 const newest = (q: Pick<TaskMessagesResponse, 'messages'> | null, kind: RunnerMessage['kind']): RunnerMessage | null =>
-  (q?.messages ?? []).filter((m) => m.runner === CARRIED && m.kind === kind).reduce<RunnerMessage | null>(
+  (q?.messages ?? []).filter((m) => m.runner === CARRIED && !m.source && m.kind === kind).reduce<RunnerMessage | null>(
     (a, m) => (!a || m.id > a.id ? m : a), null)
 export const newestNote = (q: Pick<TaskMessagesResponse, 'messages'> | null): RunnerMessage | null => newest(q, 'comment')
 // The panels under the actions, the newest first.
 export const paperPanels = (q: Pick<TaskMessagesResponse, 'messages'> | null): RunnerMessage[] =>
   [newestNote(q), newest(q, 'validate')].filter((m): m is RunnerMessage => !!m).sort((a, b) => b.id - a.id)
+
+// What he sent last to a source on the gateway, when it did not go or still waits for a reason: only then is there something to
+// say that the activity does not show at a glance. An answer has a panel of its own.
+export function sentWithFault(q: Pick<TaskMessagesResponse, 'messages'> | null): RunnerMessage | null {
+  const last = (q?.messages ?? []).filter((m) => m.source && m.kind !== 'answer').reduce<RunnerMessage | null>((a, m) => (!a || m.id > a.id ? m : a), null)
+  return last && (last.state === 'not_sent' || (last.state === 'queued' && last.held_reason)) ? last : null
+}
 
 // Why a second Ask to validate would send nothing: one still waits to go, or was sent within the last day and has no answer.
 export function checkWaits(q: Pick<TaskMessagesResponse, 'messages'>, note: NoteRoute, agent: string, now: number): string | null {

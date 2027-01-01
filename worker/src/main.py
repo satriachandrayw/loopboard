@@ -3,7 +3,7 @@ import time
 
 from workers import WorkerEntrypoint, asgi
 
-from loopboard import ask_tasks, autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, named_issues, question_links, record_links, source_answers, task_fill, worktype
+from loopboard import ask_tasks, autofile, card_answers, closed_waits, cron, filing_format, gateway, merged_questions, named_issues, question_links, record_links, record_waits, source_answers, task_fill, worktype
 from loopboard.app import build_app, clef
 from loopboard.db import Repo
 
@@ -27,6 +27,8 @@ class Default(asgi.entrypoint(app)):
         await cron.run_stall_transitions(repo, now=int(time.time()))
         # An answer to a question card that waited over a day: not sent, and its question is open again (loopboard#73).
         await card_answers.expire(repo, now=int(time.time()))
+        # Gateway records that name a task, epic or project the board has by now.
+        await record_waits.retry(repo, now=int(time.time()))
         # What gateway records say they belong to, for what came or was filed since (docs/gateway.md).
         await record_links.settle(repo, actor="cron", via="cron", now=int(time.time()))
         # Tasks that still miss a part another of their records has (docs/design-source-text.md).

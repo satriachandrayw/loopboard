@@ -211,7 +211,7 @@ async def _hints(repo, b: Board, asked) -> None:
     linked = [i for i in b.items if i["task_id"] in b.tasks]
     for r in asked:
         said = kinds.mentions(f"{r.row['question']} {r.row['context'] or ''}")
-        first = [i["task_id"] for ref in said[:HINTS] for i in linked if str(i["external_id"]).endswith(ref) and kinds.named_by(ref, i)]
+        first = [i["task_id"] for ref in said[:HINTS] for i in linked if f"#{i['external_id']}".endswith(ref) and kinds.named_by(ref, i)]
         r.hints = list(dict.fromkeys(t for t in (*first, *there.get(r.row["asked_ref"], ())[:HINTS // 2]) if t in b.tasks))[:HINTS]
 
 

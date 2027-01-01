@@ -295,9 +295,13 @@ def card_answer_out(task: dict, item: dict) -> bool:
     return kinds.of(item).cards_on_record and (item.get("updated_at") or 0) <= (task.get("card_answered_at") or -1)
 
 
+def _asks_when_his(i: dict) -> bool:
+    return kinds.of(i).asks_when_his and not i.get("asks_by_code")
+
+
 def _only_his(i: dict) -> bool:
     """Work that is only assigned to him: it asks nothing in words of its own, so the board asks what happens next."""
-    return kinds.agent_work(i) and kinds.of(i).asks_when_his and not (effective_category(i) == "blocked" and (i.get("next_step") or "").strip())
+    return kinds.agent_work(i) and _asks_when_his(i) and not (effective_category(i) == "blocked" and (i.get("next_step") or "").strip())
 
 
 def assigned_issue(task: dict, items: list[dict]) -> dict | None:
@@ -307,7 +311,7 @@ def assigned_issue(task: dict, items: list[dict]) -> dict | None:
     if task.get("asked_elsewhere"):
         return None
     hold = held(items)
-    return next((i for i in live_links(items) if kinds.agent_work(i) and kinds.of(i).asks_when_his
+    return next((i for i in live_links(items) if kinds.agent_work(i) and _asks_when_his(i)
                  and _human(i.get("waiting_on")) and effective_category(i) != "done"
                  and not card_answer_out(task, i) and not (hold and _only_his(i))), None)
 

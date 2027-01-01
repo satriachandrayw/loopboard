@@ -58,14 +58,35 @@ TASK_TARGET = "task:"
 DESCRIPTION_MAX = 1500  # the task's description in a `task:` message's view, cut
 
 
+REVIEW_ROUTE = ("runner", "target", "source", "record", "declared")
+
+
 def scope(runner: str) -> str:
     return f"runner:{runner}"
 
 
 def _declared(i: dict) -> dict:
-    """The commands a gateway source said it accepts. The board can't send them yet (docs/gateway.md, Not yet), so the
-    page shows those as not available yet and no others. Absent for the sources that do not use the gateway."""
+    """The commands a gateway source said it accepts: the page shows those and no others. Absent for the sources that do not use
+    the gateway."""
     return {"declared": json.loads(i.get("declared") or "[]")} if i.get("record_kind") else {}
+
+
+def _takes(i: dict, *which: str) -> bool:
+    """Whether its source said it takes one of these commands (the contract's words), so the gateway carries them to it."""
+    return bool(set(which or [commands_word(k) for k in OWNER_KINDS]) & set(_declared(i).get("declared", ())))
+
+
+def commands_word(kind: str) -> str:
+    """The contract's word for one of the board's kinds of message."""
+    return "note" if kind == "comment" else kind
+
+
+def _by_gateway(i: dict) -> dict:
+    """Where a command about this record goes: to its source, with the record's own id. One session of an agent has none of its
+    own: what is said to it is said to the work it is for (`work_record`, task_links)."""
+    record = i.get("work_record") or i.get("record") or i["external_id"]
+    return {"runner": i["source"], "target": f"{i['source']}:{record}", "tracked_only": False, "source_url": i.get("url"), "source": i["source"],
+            "record": record, **_declared(i)}
 
 
 def owner_of(items: list[dict], origin_item_id) -> dict:
@@ -74,15 +95,19 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     newest runner link; an origin the board only follows, or only such links, make the task tracked only."""
     none = {"runner": None, "target": None, "tracked_only": False, "source_url": None}
     origin = next((i for i in items if i["id"] == origin_item_id), None)
+    if origin is not None and kinds.is_(origin, *kinds.WORKING) and _takes(origin):
+        return _by_gateway(origin)
     if origin is not None and kinds.tracked(origin):
         return {**none, "tracked_only": True, "source_url": origin.get("url"), "source": origin["source"], **_declared(origin)}
     if origin is not None and kinds.queue(origin):
         return {**none, "runner": kinds.queue(origin), "target": kinds.queue_target(origin)}
-    ranked = sorted((i for i in items if kinds.queue(i)),
+    ranked = sorted((i for i in items if kinds.queue(i) or kinds.is_(i, *kinds.WORKING) and _takes(i)),
                     key=lambda i: (i["status_category"] not in ("done", "canceled"), i["last_activity_at"], i["id"]),
                     reverse=True)
     if ranked:
         i = ranked[0]
+        if not kinds.queue(i):
+            return _by_gateway(i)
         return {**none, "runner": kinds.queue(i), "target": kinds.queue_target(i)}
     paper = [i for i in items if kinds.tracked(i)]
     if paper:
@@ -91,6 +116,8 @@ def owner_of(items: list[dict], origin_item_id) -> dict:
     said = [i for i in items if kinds.is_(i, "question", "change") and _declared(i).get("declared")]
     if said:
         i = max(said, key=lambda i: (i["id"] == origin_item_id, i["last_activity_at"], i["id"]))
+        if _takes(i):
+            return _by_gateway(i)
         return {**none, "source_url": i.get("url"), "source": i["source"], **_declared(i)}
     return none
 
@@ -119,7 +146,7 @@ def in_review(i: dict) -> bool:
     not merged or closed). The same rule tags a PR "Your review" on the task page; a PR whose checks run waits on
     `source:CI`, and one whose checks failed waits on its agent. One on hold waits on nobody."""
     from .derive import on_hold
-    return (kinds.reviewed_here(i) and not on_hold(i) and not i.get("merged_at") and i["status_category"] == "review"
+    return ((kinds.reviewed_here(i) or kinds.is_(i, "change") and _takes(i, "merge")) and not on_hold(i) and not i.get("merged_at") and i["status_category"] == "review"
             and str(i.get("waiting_on") or "").startswith("human:"))
 
 
@@ -135,13 +162,17 @@ def review_of(items: list[dict], task: dict) -> dict | None:
         return None
     p = max(prs, key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]))
     ref = f"{p['source']}:{p['external_id']}"
-    open_runs = sorted((i for i in items if kinds.queue(i) and not kinds.is_(i, "question")
+    open_runs = sorted((i for i in items if (kinds.queue(i) and not kinds.is_(i, "question") or kinds.is_(i, *kinds.WORKING) and _takes(i, "merge"))
                         and i["status_category"] not in CLOSED),
                        key=lambda i: (i["id"] == task.get("origin_item_id"), i["last_activity_at"], i["id"]),
                        reverse=True)
     if open_runs:
         r = open_runs[0]
+        if not kinds.queue(r):
+            return {"pr": ref, "url": p.get("url"), **{k: v for k, v in _by_gateway(r).items() if k in REVIEW_ROUTE}, "relay": None}
         return {"pr": ref, "url": p.get("url"), "runner": kinds.queue(r), "target": kinds.queue_target(r), "relay": None}
+    if _takes(p, "merge"):  # the change's own source merges it
+        return {"pr": ref, "url": p.get("url"), **{k: v for k, v in _by_gateway(p).items() if k in REVIEW_ROUTE}, "relay": None}
     paper = next((i for i in items if kinds.tracked(i) and kinds.of(i).queue), None)
     return {"pr": ref, "url": p.get("url"), "runner": kinds.FALLBACK, "target": ref,
             "relay": f"{paper['source']}:{paper['external_id']}" if paper else None}
@@ -219,9 +250,12 @@ def bump_read(task: dict, links: list[dict], owner: dict, agents: dict[str, str]
 
 
 async def task_links(repo, task: dict) -> list[dict]:
-    return await repo.query("select id, source, external_id, record_kind, url, status_category, last_activity_at, merged_at, "
+    return await repo.query("select id, source, external_id, record, record_kind, url, status_category, last_activity_at, merged_at, "
                             "waiting_on, raw_status, updated_at, filing, live_at, owner, labels, case when record_kind is not null then "
-                            "(select commands from source_commands c where c.source = items.source) end as declared "
+                            "(select commands from source_commands c where c.source = items.source) end as declared, "
+                            "case when record_kind = 'run' then (select coalesce(w.record, w.external_id) from record_addresses a join record_links l "
+                            "on l.address = a.address and l.source = a.source and l.type = 'worked_by' join items w on w.source = l.source and w.external_id = l.record "
+                            "where a.source = items.source and a.record = items.external_id order by l.id limit 1) end as work_record "
                             "from items where task_id = ? or id = ?", (task["id"], task["origin_item_id"]))
 
 
@@ -303,6 +337,18 @@ async def views(repo, where: str, args=(), *, order="m.id", limit=None, base: st
     bumps = sorted({r["task_id"] for r in rows if str(r["target"] or "").startswith(TASK_TARGET) and r["task_id"]})
     notes = await task_notes(repo, bumps)  # no read at all unless a `task:` message is among them
     return [view(r, base=base, notes=notes, now=now) for r in rows]
+
+
+async def brief(repo, task_id: int, base: str) -> dict:
+    """The task as a source on the gateway gets it with a command (docs/contract.md, task)."""
+    from .reads import acceptance_criteria, end_check
+    t = await repo.first("select key, summary, goal, description, done_when from tasks where id = ?", (task_id,))
+    check = end_check(t["done_when"])
+    notes = (await task_notes(repo, [task_id])).get(task_id, [])
+    out = {"key": t["key"], "summary": t["summary"], "goal": t["goal"], "description": cut(t["description"], DESCRIPTION_MAX),
+           "done_when": acceptance_criteria(t["done_when"]) + ([f"Check: {check}"] if check else []), "url": f"{base.rstrip('/')}/#/task/{t['key']}",
+           "notes": [{"title": n["title"], "ref": n["ref"]} for n in notes]}
+    return {k: v for k, v in out.items() if v}
 
 
 def validate_waits(col: str, now: int) -> tuple[str, tuple]:

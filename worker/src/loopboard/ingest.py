@@ -52,7 +52,7 @@ WAITER_KEYS = ("status_category", "raw_status", "owner", "waiting_on")
 STORED = PLAIN + ("last_activity_at", "merged_at", "live_at", "project_id", "epic_id", "filing", "task_id",
                   "closes", "labels", "named_key", "body", "done_means", "beat_at", "beat_note", "beat_idle",
                   "wait_known", "wait_until", "wait_event", "issue_ref", "ask_options",
-                  "release_project_id", "release_base", "release_opened_at", "release_state", "release_role", "release_pull")
+                  "record_kind", "catch_all", "record", "release_project_id", "release_base", "release_opened_at", "release_state", "release_role", "release_pull")
 # The source's own text (docs/design-source-text.md): stored on the item, never copied into its events.
 TEXT_KEYS = ("body", "done_means")
 # The run's heartbeat (docs/design-task-page-f.md § The heartbeat marker): stored on the item, never an event,
@@ -62,7 +62,7 @@ BEAT_KEYS = ("beat_at", "beat_note", "beat_idle")
 WAIT_KEYS = ("wait_known", "wait_until", "wait_event")
 # Where it is on its way to the live branch (GitHub issue #119): `merged_at` and `live_at` tell the activity what happened.
 RELEASE_KEYS = ("release_project_id", "release_base", "release_opened_at", "release_state", "release_role", "release_pull")
-QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + RELEASE_KEYS + ("issue_ref", "record_kind", "catch_all", "ask_options")  # the issue an Orca item claims (#49): never an event either
+QUIET_KEYS = BEAT_KEYS + WAIT_KEYS + RELEASE_KEYS + ("issue_ref", "record_kind", "catch_all", "record", "ask_options")  # the issue an Orca item claims (#49): never an event either
 EVENT = "insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
 MAX_FUTURE_SECONDS = 3600
 
@@ -77,10 +77,18 @@ class Sent:
     place: dict | None = None  # the task its links lead to: {id, key, project_id, epic_id, project_key}
     catch_all: bool = False
     keep: frozenset = field(default_factory=frozenset)
+    request: str | None = None  # the one request of today's source it was made for (issue_links.py)
+    awaits: bool = False  # that request is not on the board yet
+    choices: list | None = None  # of the question without a code it waits on
+    record: str | None = None  # its source's own id, when the board knows it by another name (gateway.py, _name)
 
     def cleared(self, it) -> dict:
         """The item's columns whose empty value counts here; today's sources only ever add to them."""
-        out = {"record_kind": self.kind, "catch_all": 1 if self.catch_all else None}
+        out = {"record_kind": self.kind, "catch_all": 1 if self.catch_all else None, "record": self.record}
+        if "links" not in self.keep:
+            out["issue_ref"] = self.request
+        if "asked_here" not in self.keep:
+            out["ask_options"] = json.dumps(self.choices, ensure_ascii=False) if self.choices else None
         times = lambda *names: {n: parse_ts(v) if (v := getattr(it, n)) else None for n in names}  # noqa: E731
         if "change" not in self.keep:
             out |= times("merged_at", "live_at")
@@ -237,7 +245,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
 
     # What is stored under an id a record had before goes on under its id of now (#90), before anything reads it.
     touched: set[int] = set()
-    taken_over = await new_ids.take_over(repo, items, source=source, touched=touched, actor=actor, via=via, now=now)
+    taken_over = await new_ids.take_over(repo, items, source=source, touched=touched, actor=actor, via=via, now=now, gateway=sent is not None)
     # Current state per external_id; updated in memory as the batch is applied in order.
     state: dict[str, dict | None] = {}
     for part in chunks(sorted({it.external_id for it in items})):
@@ -307,7 +315,8 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             new["closes"] = json.dumps(sorted(set(it.closes)))
         # The change type rules read the source's labels (docs/design-filing-format.md); a payload without
         # labels keeps the stored ones.
-        if "labels" in given and it.labels is not None:
+        # None at all is the same as none stored: a source that moves would else write a line of history on every record.
+        if "labels" in given and it.labels is not None and (it.labels or stored is not None and stored["labels"] is not None):
             new["labels"] = json.dumps(list(dict.fromkeys(it.labels)))
         # The key the source named (the title prefix the connector split off): the format check reads it.
         if it.task_key or it.epic_key:
@@ -320,6 +329,10 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
                        release_opened_at=parse_ts(r.opened_at) if r.opened_at else None, release_pull=r.pull)
         if sent is not None:
             new |= sent.cleared(it)
+        elif stored is not None and stored["record_kind"]:
+            # Its source went back from the gateway to today's way: what the gateway said about it is over.
+            new.update(record_kind=None, catch_all=None, record=None)
+            stmts += new_ids.leave_stmts(source, [it.external_id])
         # A merged pull request that only changes docs or tests has nothing to release (#46): live at its merge.
         # An unknown scope (none sent, none stored) keeps today's rule.
         now_ = {k: new[k] if k in new else stored and stored[k]
@@ -392,7 +405,7 @@ async def _ingest_once(repo, *, source: str, items: list[ItemIn], actor: str, vi
             task = _join(it, source=source, claimed=claimed, project_id=projects[it.project_key]["id"])
         epic = key_epic or (epics.get(it.epic_key) if eligible and task is None else None)
         own = eligible and bool(it.own_task) and task is None and epic is None and it.project_key \
-            and not keeps_project and not _waits_for_issue(it, source=source, claimed=claimed, stored=stored, now=now)
+            and not keeps_project and not _waits_for_issue(it, source=source, claimed=claimed, stored=stored, now=now, sent=sent)
         if follow:
             task = _follow_up_target(it, tasks=tasks, claimed=claimed, state=state, made=made,
                                      standing_ext=standing_ext) or (sent and sent.place)
@@ -682,9 +695,11 @@ def _linked_issue_task(it, *, source, claimed, issue_tasks):
     return _task_of_all([row], source=source, project_id=row["task_project_id"]) if row else None
 
 
-def _waits_for_issue(it, *, source, claimed, stored, now) -> bool:
+def _waits_for_issue(it, *, source, claimed, stored, now, sent=None) -> bool:
     """A new Orca item whose one issue the board has not seen yet stays unfiled until the issue arrives or the wait is
-    over (#70), so the pair gets the same task whichever syncs first."""
+    over (#70), so the pair gets the same task whichever syncs first. A gateway record (`sent`) the same."""
+    if sent is not None:
+        return sent.awaits and (stored is None or now - stored["created_at"] < issue_links.ISSUE_WAIT_SECONDS)
     issue = issue_links.claimed_issue(it, source)
     return bool(issue) and issue_links.CLAIM_PREFIX + issue not in claimed \
         and (stored is None or now - stored["created_at"] < issue_links.ISSUE_WAIT_SECONDS)

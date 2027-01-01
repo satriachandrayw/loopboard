@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError as WrongShape
 
-from . import ask_tasks, contexts, kinds, record_links, source_answers, source_runs
+from . import ask_tasks, contexts, issue_links, kinds, record_links, record_waits, source_answers, source_runs
 from .cards import SEQ
 from .decisions import OPTION_MAX
 from .ingest import DECISION_EVENT, EVENT, Sent, ingest_items
@@ -24,6 +24,9 @@ ACTOR = VIA = "gateway"
 # a number that does not rise), and the change is worked out again.
 USED = ("insert into gateway_records(source, record, seq, message) values (?, ?, ?, ?) on conflict(source, record) "
         "do update set seq = case when seq = ? then excluded.seq else -1 end, message = excluded.message")
+# The same guard for a record that is used once more: nothing may have come since.
+STILL = ("insert into gateway_records(source, record, seq, message) select source, record, seq, message from gateway_records where source = ? and record = ? "
+         "and seq != ? on conflict(source, record) do update set seq = -1")
 TRIES = 4
 # The record's field -> the item's, for those where a field that is left out is cleared.
 PLAIN = {"source_state": "raw_status", "owner": "owner", "waits_on": "waiting_on", "blocked_reason": "blocked_reason",
@@ -118,10 +121,50 @@ def _used(source: str, record: str, m: dict, was: int):
     return USED, (source, record, m["seq"], m["id"], was)
 
 
-async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
+async def _name(repo, source: str, r: dict) -> tuple[str, list[str]]:
+    """(the name the board knows the record by, the other names of rows that are this record). The name is its id, unless it says
+    `shown_as`. So a source that moves to the gateway with ids that stay keeps the ids people see, and its rows: one that the old
+    script stored under an address of the record (`<source>:<name>`) is this record."""
+    rid, name = r["id"], r.get("shown_as")
+    if r["kind"] in ("question", "context") or not name:
+        return rid, []
+    mine = [name, *(a.removeprefix(f"{source}:") for a in r.get("addresses") or () if a.startswith(f"{source}:"))]
+    rows = await repo.query("select external_id, record, record_kind from items where source = ? and (record = ? or external_id in (select value from json_each(?)))",
+                            (source, rid, json.dumps(mine)))
+    of = {x["external_id"]: x["record"] or x["external_id"] if x["record_kind"] else rid for x in rows}  # whose each name is now
+    name = mine[0] if of.get(mine[0], rid) == rid else rid
+    return name, [n for n in dict.fromkeys([*mine, *of]) if of.get(n) == rid and n != name]
+
+
+async def _request(repo, r: dict) -> tuple[str | None, bool]:
+    """(the one request of today's source the record was made for, whether the board does not have it yet)."""
+    asked = {q for k in r.get("links") or () if k["type"] == "requested_by" and (q := kinds.request_of(k["to"]))}
+    if len(asked) != 1:
+        return None, False
+    [one] = asked
+    return one, not await repo.query("select 1 from items where source = ? and external_id = ?", (issue_links.SOURCE, one))
+
+
+async def use_again(repo, source: str, m: dict, *, now: int) -> None:
+    """A record that waited (record_waits.py), as if it had come now. Not when a newer message about it has."""
+    try:
+        name = await _changed(repo, source, m, None, now)
+    except Exception as e:
+        if not _moved(e):
+            raise
+        return
+    await record_links.settle(repo, touched=[(source, {**m["record"], "id": name})], actor=ACTOR, via=VIA, now=now)
+
+
+async def _changed(repo, source: str, m: dict, was: int | None, now: int) -> str:
+    """`was`: the number of the last message used about it; None for one that is used once more. Returns the record's name here."""
     r = m["record"]
     if r["kind"] == "context":
-        return await _context(repo, source, m, was, now)
+        await _context(repo, source, m, was, now)
+        return r["id"]
+    rid = r["id"]
+    name, before = await _name(repo, source, r)
+    r = {**r, "id": name}
     unread = frozenset(r.get("not_read") or ())
     place = await record_links.home(repo, source, r, unread)
     known = {r["project"]} if r.get("project") and await repo.query("select 1 from projects where key = ?", (r["project"],)) else set()
@@ -139,13 +182,19 @@ async def _changed(repo, source: str, m: dict, was: int, now: int) -> None:
     if r["kind"] == "question" and not known and place:  # it belongs where the thing it is about is
         r, known = {**r, "project": place["project_key"]}, {place["project_key"]}
     it = item(r, source=source, at=min(m["at"], now), projects=known)
+    it.former_ids = before or None
+    request, awaits = await _request(repo, r)
+    choices = next((a["options"] for a in r.get("asked_here") or () if a.get("open") and a.get("options")), None)
+    used = _used(source, rid, m, was) if was is not None else (STILL, (source, rid, m["seq"]))
     stmts = record_links.store_stmts(source, r, unread)
     if it.question is not None:
         stmts.append(("update decisions set answer_url = ? where source = ? and external_id = ? and answer_url is not ?",
                       (it.url or "", source, r["id"], it.url or "")))
         stmts += [(f"update decisions set said = ?, seq = {SEQ} where source = ? and external_id = ? and said is not ?", (said, source, r["id"], said)), *more]
     await ingest_items(repo, source=source, items=[it], actor=ACTOR, via=VIA, now=now, sent=Sent(
-        kind=r["kind"], place=place, catch_all=bool(r.get("catch_all")), keep=unread, stmts=[*stmts, _used(source, r["id"], m, was)]))
+        kind=r["kind"], place=place, catch_all=bool(r.get("catch_all")), keep=unread, request=request, awaits=awaits, choices=choices,
+        record=rid if rid != name else None, stmts=[*stmts, *record_waits.stmts(source, name, m), used]))
+    return name
 
 
 async def _context(repo, source: str, m: dict, was: int, now: int) -> None:
@@ -169,11 +218,14 @@ async def _close(repo, source: str, ids: list[str], m: dict, now: int) -> None:
         seqs = await _seq(repo, source, part)
         use = [i for i in part if seqs.get(i, -1) < m["seq"]]
         rows = {r["external_id"]: r for r in await repo.query(
-            f"select id, external_id, status_category, epic_id from items where source = ? and external_id in ({_qs(len(use))})", [source, *use])} if use else {}
+            "select id, external_id, status_category, epic_id from items where source = ?1 and external_id in (select value from json_each(?2)) and record is null "
+            "union all select id, external_id, status_category, epic_id from items where source = ?1 and record in (select value from json_each(?2))",
+            (source, json.dumps(use)))} if use else {}
         stmts = [_used(source, i, m, seqs.get(i, -1)) for i in use]
         if use:
             stmts.append(("delete from project_contexts where source = ? and record in (select value from json_each(?))", (source, json.dumps(use))))
             stmts.append((source_answers.GONE, (source, json.dumps(use))))
+            stmts.append(("delete from record_waits where source = ? and record in (select value from json_each(?))", (source, json.dumps([*use, *rows]))))
         for q in await repo.query(f"select reply_code, status from decisions where source = ? and external_id in ({_qs(len(use))}) and answer_url is not null "
                                   "and status = 'open'", [source, *use]) if use else ():
             stmts += [(f"update decisions set status = 'moot', outcome_evidence = 'Gone from its source', status_at = ?, updated_at = ?, seq = {SEQ} "
@@ -194,9 +246,10 @@ async def _close(repo, source: str, ids: list[str], m: dict, now: int) -> None:
     await recompute_epics(repo, touched, actor=ACTOR, via=VIA, now=now)
 
 
-async def _use(repo, source: str, m: dict, was: int, now: int) -> None:
+async def _use(repo, source: str, m: dict, was: int, now: int) -> str | None:
+    """The name of the record it changed, as the board knows it."""
     if m["type"] == "record.changed":
-        await _changed(repo, source, m, was, now)
+        return await _changed(repo, source, m, was, now)
     elif m["type"] == "record.gone":
         await _close(repo, source, [m["record"]["id"]], m, now)
     elif m["type"] == "listing":
@@ -222,6 +275,7 @@ async def take_in(repo, body: dict, *, now: int) -> dict:
     await _declared(repo, source, body.get("commands"))
     single = {m["id"]: m["record"]["id"] if "record" in m else "" for m in body["messages"] if m["type"] != "listing"}
     seqs = await _seq(repo, source, sorted(set(single.values())))
+    names: dict[str, str | None] = {}
     for m in body["messages"]:
         said = {"id": m["id"], "result": "applied"}
         about = single.get(m["id"])  # None for a listing, which reads the numbers of its records itself
@@ -231,7 +285,7 @@ async def take_in(repo, body: dict, *, now: int) -> dict:
                     said["result"] = "already"
                     break
                 try:
-                    await _use(repo, source, m, seqs.get(about, -1), now)
+                    names[m["id"]] = await _use(repo, source, m, seqs.get(about, -1), now)
                 except Exception as e:
                     if not _moved(e) or n == TRIES - 1:
                         raise
@@ -249,7 +303,7 @@ async def take_in(repo, body: dict, *, now: int) -> dict:
     changed = {m["id"] for m, said in zip(body["messages"], results) if m["type"] == "record.changed" and said["result"] == "applied"}
     if changed:
         try:
-            await record_links.settle(repo, touched=[(source, m["record"]) for m in body["messages"] if m["id"] in changed], actor=ACTOR, via=VIA, now=now)
+            await record_links.settle(repo, touched=[(source, {**m["record"], "id": names[m["id"]]}) for m in body["messages"] if m["id"] in changed], actor=ACTOR, via=VIA, now=now)
         except Exception as e:  # noqa: BLE001 - the records are on the board; the cron does this part again
             print(json.dumps({"level": "error", "at": "gateway", "source": source, "step": "links", "error": f"{type(e).__name__}: {e}"[:500]}))
     return {"results": results}

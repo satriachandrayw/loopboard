@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { apiPost, ApiError, AuthError } from '../api'
 import { fmtWib } from '../format'
 import { queueKinds, queueShown, useQueue } from '../runnerQueue'
-import { QUEUE, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
+import { QUEUE, refusal, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import type { RunnerMessage, TaskMessagesResponse } from '../types'
 
 const STATE_CLASS: Record<RunnerMessage['state'], string> = { queued: 'st-todo', delivered: 'st-in_progress', acted: 'st-done',
@@ -61,11 +61,7 @@ export function QueueForm({ taskKey, kinds, onSent, onAuth, label = QUEUE.headin
       await onSent()
     } catch (e) {
       if (e instanceof AuthError) onAuth()
-      else if (e instanceof ApiError && e.status === 403) setError(QUEUE.forbidden)
-      else if (e instanceof ApiError && e.status === 409) {
-        const why = (e.body as { detail?: string } | null)?.detail ?? ''
-        setError(QUEUE.refused[why] ?? QUEUE.failed)
-      } else setError(QUEUE.failed)
+      else setError(e instanceof ApiError ? refusal(e.status, e.body) : QUEUE.failed)
     } finally {
       setSending(false)
     }

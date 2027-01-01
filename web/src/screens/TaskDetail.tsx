@@ -27,7 +27,7 @@ import { orderAsks } from '../openAsks'
 import { useNamePage } from '../pageName'
 import { agentName, confirmHow, nudgeAgent, nudgeHint, nudgeShown } from '../nudge'
 import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
-import { paperPanels } from '../paperNote'
+import { paperPanels, sentWithFault } from '../paperNote'
 import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
 import { QUEUE } from '../runnerQueueCopy'
@@ -189,6 +189,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
   // Answered here, unless the question is open again since (loopboard#73: the answer was not sent).
   const answeredNow = (a: Ask) => !!a.reply_code && a.reply_code in answeredHere
     && (a.decision?.seq ?? 0) <= (answeredHere[a.reply_code].decision?.seq ?? 0)
+  const fault = sentWithFault(q)
   const cardAnswers = shownAnswers(q, new Set((serverAsks ?? []).map((a) => a.reply_code)))
   const listed = new Set((decisionAsks ?? []).map((a) => a.reply_code))
   const shownAsk = oneAsk && !(oneAsk.reply_code && (listed.has(oneAsk.reply_code) || (decisionAsks && oneAsk.decision?.status === 'open')))
@@ -262,6 +263,7 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               <PaperNote key={m.command ?? m.id} note={m} issueUrl={(m.source ? askedBy(t.decisions, m.decision_code)?.answer_at?.url : q?.source_url) ?? null}
                 asked={askedBy(t.decisions, m.decision_code)} />
             ))}
+            {fault && <PaperNote key={fault.command} note={fault} issueUrl={q?.source_url ?? null} />}
             {paperPanels(q).map((m) => <PaperNote key={m.id} note={m} issueUrl={q?.note?.url ?? q?.source_url ?? null} />)}
             <PrList links={t.links} sent={sentPrs} />
             {!wide && details}

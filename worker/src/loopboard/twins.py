@@ -5,9 +5,14 @@ question with two possible twins, or a code that two questions fit, is joined to
 """
 import json
 import re
+from collections import namedtuple
 
 WINDOW = 120  # seconds. On live data twins were at most 48 s apart, and another question with the same choices at least 6 minutes.
 CUT = 60  # the register cuts a long choice: from this length on, the start decides
+
+WEEKS = 14 * 86400  # how long one may wait for its twin
+
+Ask = namedtuple("Ask", "chat at options")
 
 _LETTER = re.compile(r"^\s*[(\[]?[a-z0-9][)\].:]\s+", re.I)
 _PICK = re.compile(r"\s*[(\[](?:recommended|my pick|pick)[)\]]\s*$", re.I)

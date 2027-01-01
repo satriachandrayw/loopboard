@@ -140,6 +140,34 @@ function byName(source: string): PlaceWords {
     short: (r) => known(r)?.[0] ?? null,
   }
 }
+// The same for a message he sent from a task (a nudge, Send back, Ask to validate and so on) to a source on the gateway.
+const MESSAGE_HELD: Record<string, (place: string) => string> = {
+  source_down: (p) => `${p} is not answering. Your message waits and goes out once it does, within 24 hours.`,
+  login_refused: (p) => `${p} refused the login that brings messages. Yours waits until that is fixed, for at most 24 hours.`,
+  agent_busy: () => 'The agent is busy. Your message goes out after that.',
+  unsure: (p) => `${p} has not confirmed your message, so it may be there already. The next run looks for it first and never sends it twice.`,
+}
+const MESSAGE_NOT_SENT: Record<string, [short: string, long: (place: string) => string]> = {
+  agent_paused: ['the agent is paused', (p) => `The agent is paused in ${p}. Resume it there, then send it again.`],
+  agent_off: ['no working agent', (p) => `The agent can\u2019t work any more. Give the work to another one in ${p}, then send it again.`],
+  record_paused: ['the work is paused', (p) => `The work is paused in ${p}. Resume it there, then send it again.`],
+  record_done: ['the work is done', () => 'The work was already done, so nothing was sent.'],
+  record_canceled: ['the work is canceled', () => 'The work was already canceled, so nothing was sent.'],
+  record_not_found: ['the work is not there any more', (p) => `The work is not in ${p} any more.`],
+  text_not_allowed: ['the text is not allowed', (p) => `${p} does not allow this text. Say it in other words.`],
+  too_old: ['waited over 24 hours', () => 'It waited more than 24 hours, so it may be out of date. If it still fits, send it again.'],
+  unknown_command: ['it does not take this', (p) => `${p} can\u2019t take this from here.`],
+  refused: ['it was not accepted', (p) => `${p} did not accept it.`],
+}
+export function messageWords(source: string): Pick<PlaceWords, 'held' | 'short'> & { notSent: (reason: unknown, evidence?: string | null) => string } {
+  const p = siteName(source)
+  const known = (r: unknown) => (Object.hasOwn(MESSAGE_NOT_SENT, String(r)) ? MESSAGE_NOT_SENT[String(r)] : undefined)
+  return {
+    held: (r) => (r ? MESSAGE_HELD[r]?.(p) ?? `It still waits to go to ${p}.` : undefined),
+    notSent: (r, evidence) => known(r)?.[1](p) ?? (evidence ? `${p} says: ${evidence}` : 'It could not be sent.'),
+    short: (r) => known(r)?.[0] ?? null,
+  }
+}
 // Why nothing was sent although he pressed Send; his choice stays in the form.
 export const GIVE = {
   noAnswer: 'Loopboard can\u2019t reach the service that sends answers, so it may not be saved. Your choice is kept here: send it again in a minute.',

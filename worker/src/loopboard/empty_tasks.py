@@ -16,6 +16,7 @@ EMPTY = (
     "and not exists (select 1 from items i where i.task_id = tasks.id) "
     "and not exists (select 1 from decisions d where d.task_id = tasks.id) "
     "and not exists (select 1 from runner_messages m where m.task_id = tasks.id) "
+    "and not exists (select 1 from source_messages m where m.task_id = tasks.id) "
     "and not exists (select 1 from doc_links l where l.subject_type = 'task' and l.subject_id = tasks.id and l.added_by != 'auto-file') "
     "and not exists (select 1 from relations r where (r.from_type = 'task' and r.from_id = tasks.id) "
     "or (r.to_type = 'task' and r.to_id = tasks.id)) "

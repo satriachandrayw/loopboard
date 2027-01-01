@@ -11,13 +11,14 @@ A record of a source that sends no addresses is found by its page (`items.url`),
 import json
 from datetime import UTC, datetime
 
-from . import ask_tasks, empty_tasks, kinds
+from . import ask_tasks, empty_tasks, kinds, twins
 from .ingest import EVENT, Sent, answer_stmts, ingest_items, link_stmts
 from .model import ItemIn, parse_ts
 from .recompute import recompute_epics
 
 TOGETHER = ("delivered_by", "delivers", "worked_by", "requested_by")  # both on one task
 CODE = "code:"
+RECENT = 86400  # a question of today's sources that is over still goes where it was asked this long after it was asked
 _WEB = ("http://", "https://")
 
 # `<source> <record>` of the record that answers to an address: the first that claimed it, else the one item with that
@@ -27,11 +28,13 @@ OWNER = ("coalesce((select a.source || ' ' || a.record from record_addresses a w
          "(select d.source || ' ' || d.external_id from decisions d where {x} like 'code:%' and d.reply_code = substr({x}, 6)))")
 _TASK = ("t.id as task_id, t.key as task_key, t.project_id as task_project_id, t.epic_id as task_epic_id, "
          "(select key from projects where id = t.project_id) as task_project_key, t.status as task_status")
-RECORDS_SQL = ("select i.id, i.source, i.external_id, i.record_kind, i.filing, i.catch_all, i.task_id as filed_to, " + _TASK +
+# `made_from`: the piece of work its task was made from, as `<source> <record>`.
+_MADE_FROM = (f"(select o.source || ' ' || o.external_id from items o where o.id = t.origin_item_id and {kinds.sql_is('o', 'work')}) as made_from")
+RECORDS_SQL = ("select i.id, i.source, i.external_id, i.record_kind, i.filing, i.catch_all, i.task_id as filed_to, " + _MADE_FROM + ", " + _TASK +
                " from (select distinct value from json_each(?)) j cross join items i on i.source = substr(j.value, 1, instr(j.value, ' ') - 1) "
                "and i.external_id = substr(j.value, instr(j.value, ' ') + 1) left join tasks t on t.id = i.task_id")
 QUESTIONS_SQL = ("select d.id, d.reply_code, d.source, d.external_id, d.status, d.task_id, d.epic_id, d.project_id, d.link_how, d.asked_ref, "
-                 "d.answer_url, (select key from projects where id = d.project_id) as project_key, "
+                 "d.answer_url, " + kinds.sql_place("d") + " as place, (select key from projects where id = d.project_id) as project_key, "
                  "(select t.epic_id from tasks t where t.reply_code = d.reply_code limit 1) as ask_epic_id "
                  "from (select distinct value from json_each(?)) j cross join decisions d on d.reply_code = j.value")
 LINKS_SQL = f"select l.id, l.source || ' ' || l.record as me, l.type, l.address, l.seen_in, {OWNER.format(x='l.address')} as other from record_links l "
@@ -64,6 +67,16 @@ def store_stmts(source: str, r: dict, unread) -> list:
                  (source, rid, links)),
                 ("insert or ignore into record_links(source, record, type, address, seen_in) select ?, ?, json_extract(value, '$[0]'), "
                  "json_extract(value, '$[1]'), json_extract(value, '$[2]') from json_each(?) order by key", (source, rid, links))]
+    if "asked_here" not in unread:
+        asked = json.dumps([{**a, "at": parse_ts(a["at"]), "options": json.dumps(a.get("options") or [], ensure_ascii=False)} for a in r.get("asked_here") or ()],
+                           ensure_ascii=False)
+        out += [("update record_asks set open = 0 where source = ? and record = ? and open = 1 and address not in "
+                 "(select json_extract(value, '$.address') from json_each(?))", (source, rid, asked)),
+                ("insert into record_asks(address, source, record, place, at, options, open) select json_extract(value, '$.address'), ?, ?, "
+                 "json_extract(value, '$.in'), json_extract(value, '$.at'), json_extract(value, '$.options'), coalesce(json_extract(value, '$.open'), 0) "
+                 "from json_each(?) where true on conflict(address) do update set open = excluded.open, record = excluded.record "
+                 "where source = excluded.source and (open != excluded.open or record != excluded.record)", (source, rid, asked))] if asked != "[]" else [
+                     ("update record_asks set open = 0 where source = ? and record = ? and open = 1", (source, rid))]
     if r.get("answers"):
         out.append(("insert or ignore into record_answers(source, record, ref, address, text, at, by) select ?, ?, json_extract(value, '$.id'), "
                     "json_extract(value, '$.to'), json_extract(value, '$.text'), json_extract(value, '$.at'), json_extract(value, '$.by') "
@@ -84,9 +97,12 @@ async def _records(repo, refs) -> dict[str, dict]:
     return {f"{r['source']} {r['external_id']}": r for r in rows}
 
 
-def _one_task(rows) -> dict | None:
-    """The task of all these records that have one, when it is one and the same."""
-    tasks = {t["id"]: t for r in rows if (t := _task(r)) is not None}
+def _one_task(rows, me: str | None = None) -> dict | None:
+    """The task of all these records that have one, when it is one and the same. `me`: a piece of work (`<source> <record>`). It
+    does not join the task that was made from another piece of work of its source: two items that share a change stay two tasks."""
+    def other(r) -> bool:
+        return me is not None and r["made_from"] not in (None, me) and r["made_from"].partition(" ")[0] == me.partition(" ")[0]
+    tasks = {t["id"]: t for r in rows if (t := _task(r)) is not None and not other(r)}
     return next(iter(tasks.values())) if len(tasks) == 1 else None
 
 
@@ -120,7 +136,7 @@ async def home(repo, source: str, r: dict, unread) -> dict | None:
                     and x["seen_in"] in ("", asked)]
             hit = hit or next((t for x in told if (t := _task(x))), None)
         return hit or (await _catch_all(repo, source) if kind == "follow_up" else None)
-    return _one_task(of("out", *TOGETHER) + of("in", *TOGETHER))
+    return _one_task(of("out", *TOGETHER) + of("in", *TOGETHER), me if kind == "work" else None)
 
 
 async def _catch_all(repo, source: str) -> dict | None:
@@ -157,23 +173,34 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
         asked_where = ("and (d.reply_code in (select substr(value, 6) from json_each(?) where value like 'code:%') "
                        "or d.asked_ref in (select value from json_each(?)) or exists (select 1 from json_each(?) j "
                        "where j.value = d.source || ' ' || d.external_id))")
-        asked_args = (named, json.dumps(sorted({*json.loads(named), *[a["address"] for a in await repo.query(
-            f"select a.address from {rows} m join record_addresses a on a.source = m.s and a.record = m.r", (mine,))]})), mine)
+        places = {*json.loads(named), *[a["address"] for a in await repo.query(
+            f"select a.address from {rows} m join record_addresses a on a.source = m.s and a.record = m.r", (mine,))]}
+        asked_args = (named, json.dumps(sorted(places | {kinds.bare_place(a) for a in places})), mine)
     links = await repo.query(LINKS_SQL + where, args)
-    # Questions of a gateway source without a place: where they were asked, and what they are about.
-    lost = await repo.query(f"select d.reply_code, d.source || ' ' || d.external_id as me, {OWNER.format(x='d.asked_ref')} as other from decisions d "
-                            f"where d.answer_url is not null and d.task_id is null and d.epic_id is null and d.status = 'open' {asked_where}", asked_args)
+    # Questions without a place: where they were asked, and what they are about. One of today's sources counts while it is open or
+    # was asked within a day, or when an agent's run asked it; what a person undid stays.
+    lost = await repo.query(f"select reply_code, me, {OWNER.format(x='place')} as other from (select d.id, d.reply_code, d.source || ' ' || d.external_id as me, "
+                            f"{kinds.sql_place('d')} as place from decisions d where d.task_id is null and d.epic_id is null and "
+                            "(d.answer_url is not null and d.status = 'open' or d.answer_url is null and d.link_how != 'manual' and "
+                            f"(d.asked_kind = '{kinds.CHAT}' and (d.status = 'open' or d.created_at >= ?) or d.asked_kind = '{kinds.RUN}' and d.created_at >= ?)) "
+                            f"{asked_where}) order by id", (now - RECENT, now - twins.WEEKS, *asked_args))
+    twin_of = await _twins(repo, now)
     answers = await repo.query(
-        "select n.id, n.source || ':' || n.record as item, n.source, n.ref, n.text, n.at, n.by, "
+        "select n.id, n.source || ':' || n.record as item, n.source, n.ref, n.text, n.at, n.by, n.address, "
         f"case when n.address like 'code:%' then substr(n.address, 6) end as code, {OWNER.format(x='n.address')} as other "
-        "from record_answers n where n.used = 0 order by n.at, n.id limit 500")
-    recs = await _records(repo, [x for k in links for x in (k["me"], k["other"])] + [q["other"] for q in lost])
+        "from record_answers n where n.used = 0 and not (n.at < ? and exists (select 1 from record_asks k where k.address = n.address)) "
+        "order by n.at desc, n.id desc limit 500", (now - twins.WEEKS,))
+    answers.reverse()  # the newest 500, for some wait for a question that never comes; the first of them counts
+    for a in answers:
+        a["code"] = a["code"] or twin_of.get(a["address"], {}).get("code")
+    recs = await _records(repo, [x for k in links for x in (k["me"], k["other"])] + [q["other"] for q in lost] + [x["me"] for x in twin_of.values()])
     about = {k["me"] for k in links if k["type"] == "about"} | {a["other"] for a in answers if a["code"] is None and a["other"]}
     at_source = {r["ref"]: r["reply_code"] for r in (await repo.query(AT_SOURCE_SQL, (json.dumps(sorted(about)),)) if about else [])}
     for a in answers:
         a["code"] = a["code"] or at_source.get(a["other"])
     asks = [k for k in links if k["type"] == "asks" and k["address"].startswith(CODE)]
-    want = {k["address"][len(CODE):] for k in asks} | {q["reply_code"] for q in lost} | set(at_source.values()) | {a["code"] for a in answers if a["code"]}
+    want = {k["address"][len(CODE):] for k in asks} | {q["reply_code"] for q in lost} | set(at_source.values()) | {a["code"] for a in answers if a["code"]} \
+        | {x["code"] for x in twin_of.values()}
     known = {q["reply_code"]: q for q in (await repo.query(QUESTIONS_SQL, (json.dumps(sorted(want)),)) if want else [])}
     by_ref = {f"{q['source']} {q['external_id']}": q for q in known.values()}
     stmts, epics, n = [], set(), 0
@@ -188,7 +215,7 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
         r = recs.get(ref)
         if r is None or r["filing"] != "unfiled" or kinds.is_(r, "question", "context"):
             continue
-        t = _one_task([recs[p] for p in partners if p in recs])
+        t = _one_task([recs[p] for p in partners if p in recs], ref if kinds.is_(r, "work") else None)
         if t:
             stmts += _file(r, t, actor=actor, via=via, now=now, only="and filing = 'unfiled'")
             epics.add(t["epic_id"])
@@ -209,12 +236,16 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
             epics |= {t["epic_id"], r["task_epic_id"]}
             n += 1
     # 3. A question without a place: what it is about, where it was asked, who says it was asked for them.
-    for q, other, why in (
-            *((by_ref.get(k["me"]), k["other"], "about") for k in links if k["type"] == "about"),
-            *((known.get(x["reply_code"]), x["other"], "asked in") for x in lost if x["other"]),
-            *((q, k["me"], "asked by") for k in asks if (q := known.get(k["address"][len(CODE):])) and k["seen_in"] in ("", q["asked_ref"]))):
+    asked_in = [(known.get(x["reply_code"]), x["other"], "asked in") for x in lost if x["other"]]
+    asked_by = [(q, k["me"], "asked by", k["seen_in"]) for k in asks if (q := known.get(k["address"][len(CODE):])) and k["seen_in"] in ("", q["place"])]
+    # A record that names it now comes before one that heard of it in a chat.
+    asked_by = [*(x[:3] for x in asked_by if not x[3]), *((known.get(x["code"]), x["me"], "asked without its code on") for x in twin_of.values()),
+                *(x[:3] for x in asked_by if x[3])]
+    today = lambda rows, yes: [x for x in rows if x[0] is not None and (x[0]["answer_url"] is None) == yes]  # noqa: E731
+    for q, other, why in (*((by_ref.get(k["me"]), k["other"], "about") for k in links if k["type"] == "about"),
+                          *today(asked_in, False), *asked_by, *today(asked_in, True)):
         t = _task(recs.get(other))
-        if q is None or t is None or q["task_id"] is not None or q["epic_id"] is not None:
+        if q is None or t is None or q["task_id"] is not None or q["epic_id"] is not None or q["answer_url"] is None and q["link_how"] == "manual":
             continue
         if q["project_id"] not in (None, t["project_id"]) and q["link_how"] != "project":
             continue
@@ -242,6 +273,25 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
     n += await _ask(repo, actor=actor, via=via, now=now)
     await recompute_epics(repo, epics - {None}, actor=actor, via=via, now=now)
     return n
+
+
+async def _twins(repo, now: int) -> dict[str, dict]:
+    """The questions asked on a record without their code, each with the question it is (twins.py), by its own address. A question it
+    was joined to once stays."""
+    rows = await repo.query("select address, source || ' ' || record as me, place, at, options, code from record_asks where at >= ? order by at, address", (now - twins.WEEKS,))
+    new = [r | {"chat": kinds.bare_place(r["place"]), "choices": json.loads(r["options"])} for r in rows if r["code"] is None]
+    new = [r for r in new if r["choices"]]
+    if new:
+        taken = {r["code"] for r in rows}
+        places = json.dumps(sorted({p for r in new for p in (r["chat"], r["place"])}))
+        there = [{**d, "asked_ref": kinds.bare_place(d["asked_ref"])} for d in await repo.query(
+            twins.SQL.format(mirror_epic=ask_tasks.MIRROR_EPIC, chat=kinds.CHAT), (new[0]["at"] - twins.WINDOW, new[-1]["at"] + twins.WINDOW, places))]
+        found = twins.join([twins.Ask(r["chat"], r["at"], r["choices"]) for r in new], [d for d in there if d["reply_code"] not in taken])
+        for n, code in found.items():
+            new[n]["code"] = code
+        if found:
+            await repo.batch([("update record_asks set code = ? where address = ? and code is null", (code, new[n]["address"])) for n, code in found.items()])
+    return {r["address"]: {"me": r["me"], "code": r["code"]} for r in (*rows, *new) if r["code"]}
 
 
 # A gateway question that came before its place has no item and no task of its own yet, and those are what Needs you lists.

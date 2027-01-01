@@ -4,7 +4,7 @@
 import { personName } from './activity'
 import type { Marker } from './brief'
 import { newestNote, paperHint } from './paperNote'
-import { NUDGE, QUEUE } from './runnerQueueCopy'
+import { NUDGE, toolName } from './runnerQueueCopy'
 import { CARRIED, sourceName, statusAt } from './sourceWords'
 import type { ActivityRow, TaskLink, TaskMessagesResponse } from './types'
 
@@ -16,11 +16,10 @@ export const agentName = (marker: Marker | null): string | undefined =>
 // read's `agent`), else its runner (Orca, Hermes).
 export function nudgeAgent(marker: Marker | null, q: Pick<TaskMessagesResponse, 'runner' | 'agent'> | null): string {
   return agentName(marker) ?? (q?.agent ? personName(`agent:${q.agent}`) : undefined)
-    ?? ((q?.runner && (QUEUE.runner[q.runner] ?? q.runner)) || 'the agent')
+    ?? ((q?.runner && toolName(q.runner)) || 'the agent')
 }
 
 const CLOSED = new Set(['done', 'canceled'])
-const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
 
 // The line under the box: the agent is working; every agent record is closed, so the runner reopens one (state c);
 // no record at all, so an agent finds or starts the work (the bump box); else where it goes (an agent stopped to wait for the owner
@@ -33,14 +32,14 @@ export function nudgeHint(marker: Marker | null, q: Pick<TaskMessagesResponse, '
   if (marker?.state === 'running' || marker?.state === 'working') return NUDGE.working(agent)
   const open = links.some((l) => !!l.agent && !CLOSED.has(l.category))
   if ((marker?.state === 'not_running' || marker?.state === 'not_working') && !open) return NUDGE.notWorking(agent)
-  return NUDGE.goesTo(q.runner ? runnerName(q.runner) : agent)
+  return NUDGE.goesTo(q.runner ? toolName(q.runner) : agent)
 }
 
 // The box shows while the switch is on, for a session that may send, on a task an agent owns. A task tracked only
 // (Paperclip), or (bump box) one whose agent no runner reaches, shows it disabled with why and where its work
 // stands; with no runner and no reason at all there is nothing to act on, so no box.
 export const nudgeShown = (on: boolean, q: TaskMessagesResponse | null): q is TaskMessagesResponse =>
-  on && !!q && q.can_send && (!!q.runner || q.tracked_only || !!q.no_runner)
+  on && !!q && q.can_send && (!!q.runner || q.tracked_only || !!q.no_runner) && (!q.declared || q.declared.includes('note'))
 
 // The box is disabled: nothing would carry a note (a Paperclip issue takes one while `note` is there and it is open).
 export const nudgeClosed = (q: TaskMessagesResponse): boolean => q.note ? !!q.note.closed : (q.tracked_only && !q.runner) || !!q.no_runner

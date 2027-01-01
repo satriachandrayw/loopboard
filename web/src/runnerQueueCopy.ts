@@ -1,4 +1,5 @@
 // Words and limits of the runner queue panel (components/RunnerQueue.tsx).
+import { siteName } from './sourceWords'
 import type { RunnerMessage, RunnerMessageKind, TaskReview } from './types'
 
 export const TEXT_MAX = 500
@@ -18,15 +19,18 @@ export const QUEUE = {
     comment: 'Send' } as Record<SendKind, string>,
   validateHint: 'The agent checks each done-when outcome and the one check at the end (met, not met or can\u2019t tell, with evidence) and replies here.',
   replyHeading: 'Agent\u2019s reply',
+  // The panel of one that did not go, or still waits: `Your nudge to Orca`.
+  sentTo: (kind: RunnerMessageKind, place: string) => `${{ comment: 'Your nudge', validate: 'Your request to validate', send_back: 'Your Send back',
+    revise: 'Your request for a revision', cancel: 'Your Cancel', merge: 'Your Merge', close: 'Your Close', answer: 'Your answer' }[kind]} to ${place}`,
   prName: (pr: string) => pr.replace(/^[\w-]+:/, ''),
   reviewLink: (pr: string) => `Review PR ${QUEUE.prName(pr)} ↗`,
   // Where the PR actions go, in plain words: no record ids (loopboard#55).
-  goesTo: (runner: string) => `Goes to ${QUEUE.runner[runner] ?? runner}. The agent reopens its own record when it acts.`,
+  goesTo: (runner: string) => `Goes to ${toolName(runner)}. The agent reopens its own record when it acts.`,
   // The review's question as the actions panel heads it when no question card asks it in words.
   mergeAsk: (pr: string) => `Merge PR ${QUEUE.prName(pr)}?`,
   reviewGoesTo: (r: TaskReview, agent?: string) => r.relay
     ? 'Merge, Send back and Close go to Hermes, which passes them on to the Paperclip issue. Loopboard never merges.'
-    : `Merge, Send back and Close go to ${agent && agent !== NOBODY ? `${agent} through ` : ''}${QUEUE.runner[r.runner] ?? r.runner}. Loopboard never merges.`,
+    : `Merge, Send back and Close go to ${agent && agent !== NOBODY && agent !== toolName(r.runner) ? `${agent} through ` : ''}${toolName(r.runner)}. Loopboard never merges.`,
   tracked: 'Tracked only: Paperclip runs this work, so nothing is sent from here.',
   answerAt: 'Answer at its source ↗',
   noMessages: 'Nothing sent back yet.',
@@ -38,8 +42,23 @@ export const QUEUE = {
     issue_canceled: 'The Paperclip issue is canceled, so no note was sent.',
     no_agent: 'No agent has the Paperclip issue, so nobody would answer. Nothing was sent.',
     validate_waits: 'You asked already and the answer is not in yet. Nothing more was sent.',
-    nudge_off: 'Nudges are not switched on yet.' } as Record<string, string>,
+    nudge_off: 'Nudges are not switched on yet.',
+    switched_off: 'The tool that does this work is switched off in Loopboard, so nothing was sent. Your text is kept here.',
+    not_accepted: 'The tool that does this work does not take this from here, so nothing was sent.' } as Record<string, string>,
+  // Nobody knows whether it was kept: the same words sent again are the same message, so it never arrives twice.
+  noAnswer: 'Loopboard can\u2019t reach the service that sends messages, so it may not be saved. Your text is kept here: send it again in a minute.',
   forbidden: 'Only you can send work back.',
+}
+
+// Who carries a message, by name: a queue of the board, or a source on the gateway.
+export const toolName = (runner: string): string => QUEUE.runner[runner] ?? siteName(runner)
+
+// Why a send was refused (its status and body), or `fallback`.
+export function refusal(status: number, body: unknown, fallback: string = QUEUE.failed): string {
+  if (status === 403) return QUEUE.forbidden
+  const why = (body as { detail?: string } | null)?.detail ?? ''
+  if (status === 503 && why === 'no_answer') return QUEUE.noAnswer
+  return status === 409 ? QUEUE.refused[why] ?? fallback : fallback
 }
 
 // The nudge box (design F § The nudge, plan slice 3): pinned copy.
@@ -96,9 +115,6 @@ export const ACTIONS = {
   label: { nudge: 'Nudge', validate: 'Ask to validate', send_back: 'Send back', revise: 'Ask for revision', merge: 'Merge',
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
   noAgent: 'No agent is named on this task, so there is no one to send it to.',
-  // Work of a source on the gateway, which takes this command but gets none from Loopboard yet.
-  notYet: (place: string, what: string[]) => `Not available yet for ${place}: ${what.join(', ')}.`,
-  openAt: (place: string) => `Open in ${place} ↗`,
   own: 'Actions on this task',
   closed: 'This task is closed, so there is nothing to send its agent.',
   unlinked: 'Ask to validate works once an agent\u2019s work is linked to this task. Until then, send a nudge.',

@@ -2,7 +2,7 @@
 // until it acts. The task page reads it from the queue it already loads, the epic page's rows from the task view's
 // `pending` (the Worker's PENDING_SQL); both say it in the same words, and the same action is not offered again.
 import { canReply } from './decisionCopy'
-import { QUEUE } from './runnerQueueCopy'
+import { toolName } from './runnerQueueCopy'
 import type { NeedsInputAsk, RunnerMessage, TaskPending } from './types'
 
 export const PENDING_KINDS = ['merge', 'close', 'send_back'] as const
@@ -55,7 +55,7 @@ export function pastSentReview<T extends { pending?: TaskPending; flags: string[
   return { needs_input: keep, flags: keep.length ? t.flags : t.flags.filter((f) => f !== 'blocked_needs_input') }
 }
 
-export const runnerName = (runner: string) => QUEUE.runner[runner] ?? runner
+export const runnerName = toolName
 
 export interface FollowUp { reply_code: string; question: string; asked_at: number }
 

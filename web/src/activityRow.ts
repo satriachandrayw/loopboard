@@ -4,10 +4,10 @@
 // `wrap`: an answer the owner gave is never cut, so its row may wrap.
 import { canReply, codeName } from './decisionCopy'
 import { actorName, describeActivity, personName, rewriteOf, runnerName } from './activity'
-import { isCardAnswerRow, placeWords } from './cardAnswer'
+import { isCardAnswerRow, messageWords, placeWords } from './cardAnswer'
 import { isNudge } from './nudge'
 import { checkReply, notSent, notSentShort, verdictLine } from './paperNote'
-import { QUEUE, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
+import { toolName, toTaskItself, UNLINKED_GOES } from './runnerQueueCopy'
 import { CARRIED, plainItem, shortKind, sourceName } from './sourceWords'
 import type { ActivityRow, RecordKind, TaskLink } from './types'
 
@@ -59,7 +59,7 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   const m = row.message!
   const p = (row.payload ?? {}) as Record<string, unknown>
   const text = m.text?.trim() ?? ''
-  const runner = QUEUE.runner[m.runner ?? ''] ?? m.runner ?? 'the agent'
+  const runner = m.runner ? toolName(m.runner) : 'the agent'
   const who = agent || runner
   const said = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   // A note to Paperclip (loopboard#72): sent with a link to its comment, not sent and why, or the agent's reply.
@@ -72,6 +72,13 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   if (m.runner === CARRIED && row.kind === 'task.message_acted') {
     const reply = said(p.reply)
     return { line: join(['Replied', reply]), detail: [reply, `Note: ${text}`].filter((d): d is string => !!d), tag: said(p.reply_by) ?? who, wrap: false }
+  }
+  // One through the gateway that still waits, or did not go.
+  if (m.source && row.kind === 'task.message_not_sent') {
+    return { line: join(['Nudge not sent', messageWords(m.source).short(p.reason)]), detail: [messageWords(m.source).notSent(p.reason, said(p.evidence)), `Nudge: ${text}`], tag: null, wrap: false }
+  }
+  if (m.source && row.kind === 'task.message_waits') {
+    return { line: 'Nudge still waits', detail: [messageWords(m.source).held(said(p.reason)) ?? '', `Nudge: ${text}`].filter(Boolean), tag: null, wrap: false }
   }
   if (row.kind === 'task.message_delivered') {
     return { line: join([`Delivered to ${who}`, said(p.evidence)]), detail: [`Nudge: ${text}`], tag: null, wrap: false }
@@ -86,8 +93,9 @@ function nudgeLine(row: Extract<ActivityRow, { type: 'event' }>, agent: string |
   // Where it went in plain words: the runner, or for a task with no agent record what happens to the note (issue #77);
   // never the record's id (loopboard#55).
   const target = said(p.target)
-  const goes = toTaskItself(target) ? UNLINKED_GOES : target ? `Goes to ${runner}` : null
-  const waits = m.acted_at ? null : m.not_sent_reason ? `Not sent: ${notSent(m.not_sent_reason)}`
+  const goes = toTaskItself(target) ? UNLINKED_GOES : target || m.source ? `Goes to ${runner}` : null
+  const waits = m.acted_at ? null : m.not_sent_reason ? `Not sent: ${m.source ? messageWords(m.source).notSent(m.not_sent_reason) : notSent(m.not_sent_reason)}`
+    : m.source && m.held_reason ? messageWords(m.source).held(m.held_reason)
     : m.runner === CARRIED && m.delivered_at ? 'Sent, waiting for a reply' : m.delivered_at ? `Delivered, waiting for ${who} to act` : 'Waiting to be delivered'
   return { line: join(['Nudge', text]), detail: [text, goes, waits].filter((d): d is string => !!d), tag: 'You', wrap: false }
 }

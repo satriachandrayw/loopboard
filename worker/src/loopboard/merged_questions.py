@@ -54,6 +54,7 @@ GOODS = {
                "relations o where o.kind = relations.kind and o.from_type = 'task' and o.from_id = ? and o.to_type = relations.to_type "
                "and o.to_id = relations.to_id)"),
     "messages": ("runner_messages", "task_id", "task_id = ?"),
+    "sent": ("source_messages", "task_id", "task_id = ?"),
 }
 
 

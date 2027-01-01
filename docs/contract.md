@@ -204,6 +204,7 @@ you name it in `not_read`.
 | `state` |  | `backlog`, `todo`, `in_progress`, `blocked`, `review`, `done`, `canceled` | where it stands. The first five are open. Needed for every kind but `context` |
 | `waits_on` |  | who | who has the next step. Needed while the record is open; see [Who it waits on](#who-it-waits-on) |
 | `url` |  | text, at most 500 characters, must match `^https?://\S+$` | page a person opens. Without it, the first web address in `addresses` |
+| `shown_as` |  | text, 1 to 200 characters | the id people know it by, when that is not `id`, such as `helper#142`. It may change; `id` never does |
 | `addresses` |  | list, at most 20, each address | names this record answers to, so others can link to it; see [Links](#links-by-address) |
 | `links` |  | list, at most 100, each [link](#links-by-address) | what it has to do with other records |
 | `project` |  | text, must match `^[A-Z][A-Z0-9]{1,9}$` | the board's project key. Needed for kind `context` |
@@ -224,10 +225,11 @@ you name it in `not_read`.
 | `sign_of_life` |  | object: [sign_of_life](#sign_of_life) | last time an agent was seen working on it |
 | `wait` |  | object: [wait](#wait) | a planned wait. `{}` means it waits and nothing is booked |
 | `answers` |  | list, at most 20, each [given_answer](#given_answer) | answers the owner gave here to questions of any source |
+| `asked_here` |  | list, at most 10, each [asked_here](#asked_here) | questions an agent asked here without naming their code; see [asked_here](#asked_here) |
 | `change` |  | object: [change](#change) | only for kind `change` |
 | `question` |  | object: [question](#question) | needed for kind `question`, and only used there |
 | `context` |  | object: [context](#context) | needed for kind `context`, and only used there |
-| `not_read` |  | list, at most 20, each `url`, `addresses`, `links`, `project`, `epic`, `task`, `refs`, `source_state`, `owner`, `blocked_reason`, `next_step`, `last_activity_at`, `text`, `done_when`, `labels`, `progress`, `sign_of_life`, `wait`, `answers`, `change` | names of fields this run could not read. The board keeps what it had for them |
+| `not_read` |  | list, at most 20, each `url`, `addresses`, `links`, `project`, `epic`, `task`, `refs`, `source_state`, `owner`, `blocked_reason`, `next_step`, `last_activity_at`, `text`, `done_when`, `labels`, `progress`, `sign_of_life`, `wait`, `answers`, `asked_here`, `change` | names of fields this run could not read. The board keeps what it had for them |
 <!-- end -->
 
 - **Leave out a field that has no value.** Do not send `null`: it is a wrong value.
@@ -243,8 +245,8 @@ you name it in `not_read`.
   ten lines, the oldest lines first and the newest last, all with the same `version`: each message is used in its order,
   so every line arrives. Remember how far you read only once the answers are there, or a failed run loses lines.
 - **Pick an id that stays.** If a record can move at the source, from one agent or list to another, leave that name out of
-  the id and use the number or code that stays. Under another id it is another record. (Today's Orca connector has the
-  bot's name in its ids and tells the board of the other ones; see [connectors.md](connectors.md#an-item-that-changes-bot).)
+  the id and use the number or code that stays. Under another id it is another record. If people know it by the longer name,
+  send that in `shown_as`: the board shows it, and `id` stays what you and the gateway go by.
 
 ### Text and times
 
@@ -396,6 +398,22 @@ The owner answered a question where the record lives, not on the board. The firs
 | `at` | yes | time | when it was given |
 | `by` | yes | text, at most 80 characters, must match `^human:\S.*$` | `human:<name>` |
 | `id` | yes | text, 1 to 80 characters | the source's own id for the answer |
+<!-- end -->
+
+#### asked_here
+
+An agent wrote a question on the record and registered the same question elsewhere, with a code, but did not write the code down.
+The board looks for that question: asked in the same place, at most two minutes apart, with the same choices. When exactly one
+fits, it belongs to this record, and an answer in `answers` to this `address` closes it. Otherwise nothing happens.
+
+<!-- table: asked_here -->
+| Field | Needed | Holds | Meaning |
+| --- | --- | --- | --- |
+| `address` | yes | address | an address of its own, such as `ask:142-7`. An answer in `answers` names it in `to` |
+| `in` | yes | address | the place where it was asked, as in the `asked_in.address` of the question with the code |
+| `at` | yes | time | when it was asked |
+| `options` |  | list, at most 10, each text, 1 to 300 characters | the words of its choices |
+| `open` |  | `true` or `false` | `true`: the record waits for the answer to it now |
 <!-- end -->
 
 #### change
@@ -827,8 +845,8 @@ you declared in `can_look_up`.
 
 1. Look there for this command's `id`, for example in the text or in a request id you gave it. Do this every time.
 2. If it is there, do not act. Report `delivered`.
-3. If it is not there, check that it may still go: before `expires_at`, the record still open, and at least a minute of
-   your hold left. If the hold is too short, leave the command: a later run gets it. Otherwise act, and put the `id`
+3. If it is not there, check that it may still go: before `expires_at`, the record still open (or finished, when your source
+   opens it again by itself for such a message), and at least a minute of your hold left. If the hold is too short, leave the command: a later run gets it. Otherwise act, and put the `id`
    with it. Give the action a time limit that ends before your hold does.
 4. Report `delivered`.
 

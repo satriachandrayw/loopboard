@@ -2,6 +2,7 @@
 // person wrote (runner messages, agent replies, decision answers) and who did it.
 import { codeName } from './decisionCopy'
 import { activityText, fmtWib } from './format'
+import { messageWords } from './cardAnswer'
 import { notSentShort } from './paperNote'
 import { itemKind, originName } from './sourceWords'
 import type { ActivityRow, Decision } from './types'
@@ -276,7 +277,11 @@ export function describeActivity(row: ActivityRow): ActivityLine {
       if (str(p.evidence) && !str(p.link)) out.texts.push({ label: 'Note', body: p.evidence as string })
       break
     case 'task.message_not_sent':
-      out.what = ['Not sent', notSentShort(p.reason)].filter(Boolean).join(': ')
+      out.what = ['Not sent', (row.message?.source ? messageWords(row.message.source).short : notSentShort)(p.reason)].filter(Boolean).join(': ')
+      break
+    case 'task.message_waits':
+      out.what = 'Your message still waits'
+      if (row.message?.source && str(p.reason)) out.texts.push({ body: messageWords(row.message.source).held(p.reason as string)! })
       break
     case 'task.message_acted':
       out.what = str(p.reply) ? 'Agent replied' : 'Agent acted on it'

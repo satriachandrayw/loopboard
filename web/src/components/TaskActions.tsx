@@ -4,7 +4,7 @@ import { Ban, ChevronDown, ChevronUp, CircleCheck, GitMerge, GitPullRequestClose
 import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
 import { nowSeconds, TASK_COLUMNS } from '../format'
-import { ACTIONS, QUEUE, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
+import { ACTIONS, QUEUE, refusal, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import { reasonsOf, type Action, type ActionId, type ActionPlan } from '../taskActions'
 import type { TaskDetailResponse, TaskMessagesResponse } from '../types'
 import { runnerName, sentStep } from '../pendingSend'
@@ -42,11 +42,7 @@ function NoteForm({ taskKey, kind, onSent, onAuth, onClose }: {
       onClose()
     } catch (e) {
       if (e instanceof AuthError) onAuth()
-      else if (e instanceof ApiError && e.status === 403) setError(QUEUE.forbidden)
-      else if (e instanceof ApiError && e.status === 409) {
-        const why = (e.body as { detail?: string } | null)?.detail ?? ''
-        setError(QUEUE.refused[why] ?? QUEUE.failed)
-      } else setError(QUEUE.failed)
+      else setError(e instanceof ApiError ? refusal(e.status, e.body) : QUEUE.failed)
     } finally {
       setSending(false)
     }
@@ -96,9 +92,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
 
   const refused = (e: unknown, fallback: string) => {
     if (e instanceof AuthError) { onAuth(); return }
-    if (e instanceof ApiError && e.status === 403) setError(QUEUE.forbidden)
-    else if (e instanceof ApiError && e.status === 409) setError(QUEUE.refused[(e.body as { detail?: string } | null)?.detail ?? ''] ?? fallback)
-    else setError(fallback)
+    setError(e instanceof ApiError ? refusal(e.status, e.body, fallback) : fallback)
   }
   const once = async (id: ActionId, run: () => Promise<void>) => {
     if (inFlight.current) return

@@ -483,7 +483,7 @@ async def test_any_other_command_gets_its_history_the_same_way(desk):
     [c] = await desk.take()
     await desk.report(c, "acted", reply="On it", reply_by="Desk bot")
     [m] = await desk.sent()
-    assert (m["kind"], m["state"], m["reply"]) == ("note", "acted", "On it") and await desk.history() == ["queued", "delivered", "acted"]
+    assert (m["kind"], m["state"], m["reply"]) == ("comment", "acted", "On it") and await desk.history() == ["queued", "delivered", "acted"]
 
 
 async def test_switched_off_on_the_board(desk):

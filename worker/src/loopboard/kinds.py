@@ -52,6 +52,8 @@ class Source:
     wait: str = "a scheduled check"
     site: str | None = None
     answered: str | None = None
+    # People write its work as a number ("Item 12"), the last part of its id.
+    numbered: bool = False
 
 
 TODAY = {
@@ -60,7 +62,7 @@ TODAY = {
     "kanban": Source("work", takes=ALL_COMMANDS, queue="hermes", asks_when_his=False, decided_as_card=True, posted_to=True,
                      link_how="card_id", item="Kanban card", place="Kanban", wait="scheduled"),
     "orca": Source("work", takes=ALL_COMMANDS, queue="orca", asks_when_his=False, one_request=True, item="Orca item",
-                   place="Orca"),
+                   place="Orca", numbered=True),
     "paperclip": Source("work", shows_life=False, takes=MESSAGES, queue="paperclip", cards_on_record=True, ids_are_keys=True, name="Paperclip",
                         answered="Answered on its card in Paperclip"),
     "hermes-asks": Source("question", takes=ALL_COMMANDS, queue="hermes", site="Hermes"),
@@ -256,6 +258,36 @@ def target_pull(target) -> tuple[str, str] | None:
     return (repo.rsplit("/", 1)[-1], n) if word == "github" else None
 
 
+_REQUEST = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/([0-9]+)/?")
+
+
+def request_of(address: str) -> str | None:
+    """The id a request of today's source has on the board, from the page a gateway record links; None for any other address."""
+    m = _REQUEST.fullmatch(address)
+    return f"{m[1]}#{m[2]}" if m else None
+
+
+def sql_place(a: str) -> str:
+    """Where a question was asked, as a contract address. One that came the old way holds the bare id (`PLACES`)."""
+    return (f"case when {a}.answer_url is not null then {a}.asked_ref "
+            + " ".join(f"when {a}.asked_kind = '{mine}' then '{theirs}:' || {a}.asked_ref" for mine, theirs in PLACES.items()) + " end")
+
+
+def bare_place(address: str) -> str:
+    """The address of a place without its word, as today's questions hold it."""
+    word, _, ref = address.partition(":")
+    return ref if word in PLACES.values() else address
+
+
+_CHANGE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([0-9]+)/?")
+
+
+def change_at(address: str | None) -> str | None:
+    """What the board calls the change at this page (`github:acme/app#7`), else the address itself."""
+    m = address and _CHANGE.fullmatch(address)
+    return f"{_names('change')[0]}:{m[1]}#{m[2]}" if m else address
+
+
 def stored_place(word: str) -> str:
     return next(mine for mine, theirs in PLACES.items() if theirs == word)
 
@@ -300,17 +332,17 @@ def mentions(text: str | None) -> list[str]:
 def named_by(ref: str, i: dict) -> bool:
     """Whether `ref` (from `opens_with` or `mentions`) names this record. A bare number is one item, never a request."""
     ext = str(i["external_id"])
-    item = of(i).one_request and "/" not in ext
+    item = words(i).numbered and "/" not in ext
     if ref.startswith("#"):
-        return item and ext.endswith(ref)
+        return item and f"#{ext}".endswith(ref)
     return ext == ref and (item or is_(i, "change", "request")) or is_(i, "change", "request") and ext.endswith("/" + ref)
 
 
 def sql_named_by(a: str, ref: str) -> str:
     """`named_by` as SQL, for a column or value `ref`."""
-    items = _list(n for n, s in TODAY.items() if s.one_request)
-    return (f"(({a}.source in ({items}) and {a}.record_kind is null and instr({a}.external_id, '/') = 0 or {sql_is(a, 'change', 'request')}) "
-            f"and {a}.external_id like '%' || {ref} and ({a}.external_id = {ref} or substr({ref}, 1, 1) = '#' and {a}.source in ({items}) "
+    items = _list(n for n, s in TODAY.items() if s.numbered)
+    return (f"(({a}.source in ({items}) and instr({a}.external_id, '/') = 0 or {sql_is(a, 'change', 'request')}) "
+            f"and '#' || {a}.external_id like '%' || {ref} and ({a}.external_id = {ref} or substr({ref}, 1, 1) = '#' and {a}.source in ({items}) "
             f"or {a}.external_id like '%/' || {ref}))")
 
 

@@ -11,6 +11,7 @@ from loopboard.app import (get_bump_agents, get_now, get_nudge_enabled, get_pape
                            get_repo)
 from loopboard.auth import Principal, require
 from loopboard.recompute import recompute_epics
+from loopboard.routes.gateway import binding
 
 router = APIRouter()
 
@@ -205,6 +206,8 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
         if "pr" not in route:
             route = {**route, "pr": None, "url": None, "relay": None}
     who = f"human:{p.name}"
+    if route.get("declared") is not None:
+        return await _by_gateway(repo, request, t, route, body, who=who, awaiting=body.kind == "comment" and _awaiting(request, t, links), p=p, now=now)
     row = (route["runner"], body.kind, t["id"], route["target"], route["pr"], route["url"], route["relay"], body.text, who, now)
     into = "insert into runner_messages(runner, kind, task_id, target, pr, pr_url, relay, text, created_by, created_at) "
     if body.kind == "validate" and route["runner"] == rq.CARRIED:
@@ -231,6 +234,25 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
         await repo.batch(queued)
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request), now=now)
     return out
+
+
+async def _by_gateway(repo, request: Request, t: dict, route: dict, body: MessageIn, *, who: str, awaiting: bool, p: Principal, now: int):
+    """Work of a source on the gateway: the gateway takes the command first and keeps the only line it waits in. What it said no to
+    is not on the board, and after no reply the same press is the same command (commands.new_id)."""
+    kind = rq.commands_word(body.kind)
+    if kind not in route["declared"]:
+        raise HTTPException(409, "not_accepted")
+    c = {"kind": kind, "from": who, "record": route["record"], "text": body.text, "about": route["url"] if route["pr"] else None}
+    c["id"] = await commands.new_id(repo, route["source"], t["id"], c)
+    c["task"] = await rq.brief(repo, t["id"], _base(request))
+    status, got = await commands.give(binding(request), route["source"], {k: v for k, v in c.items() if v is not None})
+    if status != 200:
+        raise HTTPException(status if status in (409, 503) else 409, got["error"])
+    history = [*commands.history_stmts(t["id"], route["source"], got, now=now, actor=p.name), rq.moved_stmt(t["id"], now)]
+    await repo.batch([*(rq.reopen_stmts(t, got["id"], actor=p.name, now=now) if awaiting else ()), *history])
+    if awaiting:
+        await recompute_epics(repo, {t["epic_id"]} - {None}, actor=p.name, via="api", now=now)
+    return next(m for m in await commands.messages(repo, t) if m["command"] == got["id"])
 
 
 @router.get("/api/runners/{runner}/messages")

@@ -95,11 +95,21 @@ DECISIONS_SQL = ("select d.*, p.key as project_key, t.key as task_key, coalesce(
 # {state: queued | delivered, runner, at}; `at` is when it was delivered, else when it was queued. One to Paperclip
 # that was not sent reads `not_sent`, `at` when that was settled (loopboard#72). A column of the tasks select
 # (load_tasks `with_notes`), so it costs no extra D1 call.
+# What he sent to a source on the gateway (`source_messages`) counts the same, here and below.
+_SENT = ("(select m.id, m.created_at, m.kind, m.task_id, {runner} as runner, {target} as target, m.pr, m.delivered_at, m.not_sent_at from {table} m "
+         "where m.task_id = t.id and m.acted_at is null and m.kind {kinds})")
+
+
+def _sent_sql(kinds_: str) -> str:
+    return (f"(select * from {_SENT.format(table='runner_messages', runner='m.runner', target='m.target', kinds=kinds_)} union all "
+            f"select * from {_SENT.format(table='source_messages', runner='m.source', target=_RECORD, kinds=kinds_)})")
+
+
+_RECORD = "m.source || ':' || coalesce(m.record, '')"
 NOTE_SQL = ("(select json_object('state', case when m.not_sent_at is not null then 'not_sent' "
             "when m.delivered_at is null then 'queued' else 'delivered' end, "
-            "'runner', m.runner, 'at', coalesce(m.not_sent_at, m.delivered_at, m.created_at)) from runner_messages m "
-            "where m.task_id = t.id and m.kind = 'comment' and m.acted_at is null order by m.id desc limit 1) "
-            "as note_flight")
+            f"'runner', m.runner, 'at', coalesce(m.not_sent_at, m.delivered_at, m.created_at)) from {_sent_sql("= 'comment'")} m "
+            "order by m.created_at desc, m.id desc limit 1) as note_flight")
 # A review action in flight (loopboard#57): the task's newest Merge, Close or Send back the agent has not acted on
 # yet, as {kind, state: queued | delivered, runner, at}; `at` is when the owner sent it. A column of the same tasks
 # select (load_tasks `with_notes`), so it costs no extra D1 call either.
@@ -114,9 +124,8 @@ FOLLOW_UPS_SQL = ("json((select json_group_array(json_object('code', d.reply_cod
                   "and d.created_at > m.created_at and d.card is null and (d.task_id = m.task_id or d.target in (m.pr, m.target))))")
 PENDING_SQL = ("(select json_object('kind', m.kind, 'state', case when m.delivered_at is null then 'queued' "
                "else 'delivered' end, 'runner', m.runner, 'at', m.created_at, 'follow_ups', " + FOLLOW_UPS_SQL + ") "
-               "from runner_messages m "
-               "where m.task_id = t.id and m.kind in ('merge', 'close', 'send_back') and m.acted_at is null "
-               "order by m.id desc limit 1) as pending_flight")
+               f"from {_sent_sql("in ('merge', 'close', 'send_back')")} m where m.not_sent_at is null "
+               "order by m.created_at desc, m.id desc limit 1) as pending_flight")
 # When the task's newest runner progress line was written (status.last_real_progress, the forgotten rule, GitHub
 # issue #40): the owner's own lines and lines on ignored or canceled links do not count, as on the status page. A
 # column of the tasks select (load_tasks `with_line_at`, the epic page only), so it costs no extra D1 call.
@@ -154,7 +163,7 @@ NAMED_AT_SQL = (
     f"else not ({_twin(kinds.sql_today('o', 'request'))} or {_twin(kinds.sql_own('o', 'request'))}) end) end as named_at")
 # Every column of an item but UNREAD, which no read of a task uses: its source's whole text above all, sent with every board.
 # Whether there is a text is all that is asked (`has_text`, text_source_item).
-UNREAD = ("body", "done_means", "issue_ref", "catch_all", "release_base", "release_opened_at", "release_role", "release_pull")
+UNREAD = ("body", "done_means", "issue_ref", "catch_all", "record", "release_base", "release_opened_at", "release_role", "release_pull")
 LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing", "title", "url", "status_category", "raw_status", "owner", "waiting_on",
                 "blocked_reason", "next_step", "last_activity_at", "merged_at", "live_at", "stalled_since", "created_at", "updated_at", "task_id", "branch",
                 "closes", "labels", "named_key", "beat_at", "beat_note", "beat_idle", "wait_known", "wait_until", "wait_event", "change_scope", "merge_state", "record_kind", "ask_options",
@@ -162,7 +171,13 @@ LINK_COLUMNS = ("id", "source", "external_id", "project_id", "epic_id", "filing"
 HAS_TEXT_SQL = "trim(coalesce(i.body, ''), ' ' || char(9, 10, 13)) != '' as has_text"
 # Whether the source of a gateway record ever sent a sign of life (kinds.for_screen).
 LIFE_SQL = "case when i.record_kind is not null then i.source in (select source from items where beat_at is not null) end as life"
-LINKS_SQL = f"select {', '.join('i.' + c for c in LINK_COLUMNS)}, {HAS_TEXT_SQL}, {NAMED_AT_SQL}, {LIFE_SQL} from items i join tasks t on t.id = i.task_id"
+# Whether a gateway record that waits for an answer asks it with a question the board has: that question asks him then, and once he
+# answered it the agent has the next step, whatever the record still says.
+ASKS_SQL = ("case when i.record_kind is not null and i.blocked_reason = 'needs_input' then "
+            "exists (select 1 from record_links l join decisions d on d.reply_code = substr(l.address, 6) where l.source = i.source and l.record = i.external_id "
+            "and l.type = 'asks' and l.seen_in = '' and l.address like 'code:%') "
+            "or exists (select 1 from record_asks k where k.source = i.source and k.record = i.external_id and k.open = 1 and k.code is not null) end as asks_by_code")
+LINKS_SQL = f"select {', '.join('i.' + c for c in LINK_COLUMNS)}, {HAS_TEXT_SQL}, {NAMED_AT_SQL}, {LIFE_SQL}, {ASKS_SQL} from items i join tasks t on t.id = i.task_id"
 # A task derive_task may call open: not canceled, and with no live link or a live link that is not done. It
 # only skips tasks derive_task would call done or canceled, so callers still filter on the derived status.
 _LIVE_LINK = "l.task_id = t.id and l.filing != 'ignored' and l.status_category != 'canceled'"
@@ -1090,6 +1105,8 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         "select id, kind, text, runner, delivered_at, acted_at, reply, link, not_sent_reason from runner_messages "
         "where id in (select value from json_each(?))",
         (json.dumps(sorted(mids)),))} if mids else {}
+    sent = await commands.rows(repo, {r["payload"]["command"] for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
+                                      and isinstance(r.get("payload"), dict) and r["payload"].get("command")})
     out = []
     for r in rows:
         if r["type"] == "progress":
@@ -1099,7 +1116,7 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
         elif r["type"] == "event" and r["subject_type"] == "item" and r["subject_id"] in by_id:
             r = {**r, "item": _item_context(by_id[r["subject_id"]])}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("command") and r["kind"].startswith("task.message_"):
-            r = {**r, "message": commands.shown(r["payload"])}
+            r = {**r, "message": commands.shown(r["payload"], sent.get(r["payload"]["command"]))}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
             r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
@@ -1405,8 +1422,8 @@ async def _attach_proof(repo, asks: list[tuple[dict, dict]]) -> None:
         return
     ids = (json.dumps(sorted(of)),)
     notes = {r["task_id"]: r for r in await repo.query(
-        "select task_id, reply, acted_at from runner_messages where task_id in (select value from json_each(?)) "
-        "and coalesce(reply, '') != '' order by acted_at, id", ids)}
+        "select task_id, reply, acted_at from (select task_id, reply, acted_at from runner_messages union all select task_id, reply, acted_at from source_messages) "
+        "where task_id in (select value from json_each(?)) and coalesce(reply, '') != '' order by acted_at", ids)}
     links: dict[int, list[dict]] = {}
     for r in await repo.query("select subject_id, kind, title, ref, role from doc_links where subject_type = 'task' "
                               "and subject_id in (select value from json_each(?)) order by id", ids):

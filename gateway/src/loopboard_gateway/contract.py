@@ -245,6 +245,12 @@ SCHEMA = json.loads(r"""{
      "pattern": "^https?://\\S+$",
      "description": "page a person opens. Without it, the first web address in `addresses`"
     },
+    "shown_as": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "the id people know it by, when that is not `id`, such as `helper#142`. It may change; `id` never does"
+    },
     "addresses": {
      "type": "array",
      "items": {
@@ -366,6 +372,14 @@ SCHEMA = json.loads(r"""{
      "maxItems": 20,
      "description": "answers the owner gave here to questions of any source"
     },
+    "asked_here": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/asked_here"
+     },
+     "maxItems": 10,
+     "description": "questions an agent asked here without naming their code; see [asked_here](#asked_here)"
+    },
     "change": {
      "$ref": "#/$defs/change",
      "description": "only for kind `change`"
@@ -401,6 +415,7 @@ SCHEMA = json.loads(r"""{
        "sign_of_life",
        "wait",
        "answers",
+       "asked_here",
        "change"
       ]
      },
@@ -636,6 +651,42 @@ SCHEMA = json.loads(r"""{
     "at",
     "by",
     "id"
+   ]
+  },
+  "asked_here": {
+   "type": "object",
+   "properties": {
+    "address": {
+     "$ref": "#/$defs/address",
+     "description": "an address of its own, such as `ask:142-7`. An answer in `answers` names it in `to`"
+    },
+    "in": {
+     "$ref": "#/$defs/address",
+     "description": "the place where it was asked, as in the `asked_in.address` of the question with the code"
+    },
+    "at": {
+     "$ref": "#/$defs/time",
+     "description": "when it was asked"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+     },
+     "maxItems": 10,
+     "description": "the words of its choices"
+    },
+    "open": {
+     "type": "boolean",
+     "description": "`true`: the record waits for the answer to it now"
+    }
+   },
+   "required": [
+    "address",
+    "in",
+    "at"
    ]
   },
   "change": {

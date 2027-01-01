@@ -20,7 +20,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | Field today | Place in the contract |
 | --- | --- |
 | `external_id` | `record.id` |
-| `former_ids` | none. A connector for the gateway picks an id that stays when the item changes hands, so nothing has to say what it was before |
+| `former_ids` | none. A connector for the gateway picks an id that stays when the item changes hands, and sends the name people see in `record.shown_as`. While its source moves, the names the board may still have are in `record.addresses`, as `<source>:<name>` |
 | `title` | `record.title` |
 | `url` | `record.url`; the item's own page is also in `record.addresses` |
 | `status_category` | `record.state`, the same seven words |
@@ -50,7 +50,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | `asked_codes` | `record.links`: `asks` with `in`. **Fits badly** (1) |
 | `own_chat` | `record.addresses`: the chat's address. **Fits badly** (2) |
 | `decision_answers` | `record.answers`, field by field below |
-| `uncoded_asks` | none yet. A connector for the gateway has to name the code itself |
+| `uncoded_asks` | `record.asked_here`. Changed: each has an address, and his answer to it is in `record.answers` with that address |
 | `task_refs` | `record.refs` |
 | `branch` | `record.change.branch` |
 | `closes` | `record.links`: `closes`. Changed: the address of the request instead of its number |

@@ -270,20 +270,25 @@ it('test_a_tracked_only_task_says_where_to_answer_it', async () => {
 })
 
 
-// Work of a source on the gateway: an action it declared is there, as not available yet; one it did not is not there.
+// Work of a source on the gateway: an action its source takes is there and works as any other; one it does not take is not there.
 const DESK = task('in_progress', { links_summary: { 'desk work': { count: 1, state: 'in_progress', source: 'desk', kind: 'work', agent: true, acts: true } },
   links: [link(1, 'desk', 'Item', 'in_progress', { kind: 'work', agent: true, acts: true, owner: 'agent:coder' })] })
-const desk = (declared: string[], extra = {}) => queue({ runner: null, target: null, tracked_only: true, source: 'desk',
-  source_url: 'https://desk.example/1', declared, ...extra })
+const desk = (declared: string[], extra = {}) => queue({ ...(declared.length ? { runner: 'desk', target: 'desk:W-1', tracked_only: false } : { runner: null, target: null, tracked_only: true }),
+  source: 'desk', source_url: 'https://desk.example/1', declared, ...extra })
 
-it('test_gateway_work_shows_only_the_actions_its_source_declared', async () => {
-  stubApi(routes(DESK, desk(['note'])))
+it('test_gateway_work_shows_only_the_actions_its_source_takes', async () => {
+  const f = stubApi({ ...routes(DESK, desk(['note'])), 'POST /api/tasks/DEMO-41/messages': () => new Response(JSON.stringify({ detail: 'no_answer' }), { status: 503 }) })
   render(<TaskDetail taskKey="DEMO-41" />)
   const p = await ready('Nudge')
-  expect(labels(row(p))).toEqual(['Nudge (off)', 'Confirm done', 'More'])
-  expect(reasons(p)[0]).toContain('Not available yet for Desk: Nudge.')
-  expect(within(p).getByRole('link', { name: 'Open in Desk ↗' }).getAttribute('href')).toBe('https://desk.example/1')
+  expect(labels(row(p))).toEqual(['Nudge', 'Confirm done', 'More'])
+  expect(reasons(p)).toEqual([])
   expect(within(p).queryByRole('button', { name: 'Ask to validate' })).toBeNull()
+  await userEvent.click(within(p).getByRole('button', { name: 'Nudge' }))
+  await userEvent.type(within(p).getByRole('textbox'), 'Add a test')
+  await userEvent.click(within(p).getByRole('button', { name: 'Send' }))
+  expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/messages', body: { kind: 'comment', text: 'Add a test' } }])
+  expect((await within(p).findByRole('alert')).textContent).toBe(QUEUE.noAnswer)
+  expect((within(p).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Add a test')
 })
 
 it('test_gateway_work_with_nothing_declared_shows_no_action_and_no_link_without_a_page', async () => {
@@ -293,18 +298,27 @@ it('test_gateway_work_with_nothing_declared_shows_no_action_and_no_link_without_
   expect(labels(row(p))).toEqual(['Confirm done', 'More'])
   expect([reasons(p), within(p).queryByRole('link')]).toEqual([[], null])
   expect(p.textContent).toContain(ACTIONS.own)
-  cleanup()
-  stubApi(routes(DESK, desk(['note'], { source_url: null })))
-  render(<TaskDetail taskKey="DEMO-41" />)
-  const q = await ready('Nudge')
-  expect(reasons(q)).toHaveLength(1)
-  expect(within(q).queryByRole('link')).toBeNull()
 })
 
-it('test_a_change_of_gateway_work_offers_merge_only_when_declared', async () => {
-  const t = { ...DESK, links: [...DESK.links, link(2, 'desk', 'Change', 'review', { kind: 'change' })] }
-  stubApi(routes(t, desk(['merge'])))
+it('test_a_review_offers_what_the_source_of_the_work_takes', async () => {
+  const pr = { pr: 'github:a/b#2', url: 'https://x.test/2', runner: 'desk', target: 'desk:W-1', relay: null }
+  const t = { ...DESK, waiting_on: 'human:owner', links: [...DESK.links, link(2, 'github', 'Change', 'review', { kind: 'change' })] }
+  stubApi(routes(t, desk(['note', 'merge'], { review: { ...pr, declared: ['note', 'merge'] } })))
   render(<TaskDetail taskKey="DEMO-41" />)
   const p = await ready('Merge')
-  expect(labels(row(p))).toEqual(['Merge (off)', 'Confirm done', 'More'])
+  expect(labels(row(p))).toEqual(['Merge', 'Nudge', 'More'])
+  expect(p.textContent).toContain('go to Coder through Desk')
 })
+
+// A message that did not go, or still waits for a reason, says so under the actions. One that arrived is only in the activity.
+it.each([[{ state: 'not_sent', not_sent_reason: 'record_canceled' }, 'The work was already canceled'], [{ state: 'queued', held_reason: 'unsure' }, 'never sends it twice'],
+  [{ state: 'not_sent', not_sent_reason: 'own_word', evidence: 'the shelf is full' }, 'Desk says: the shelf is full'], [{ state: 'queued' }, null], [{ state: 'delivered', delivered_at: 5 }, null]])(
+  'test_what_became_of_a_message_to_the_gateway %o', async (more, words) => {
+    const m = { id: 9, runner: 'desk', source: 'desk', command: 'm_1', kind: 'comment', target: 'desk:W-1', text: 'Add a test', created_at: 1_770_000_000, delivered_at: null, acted_at: null, reply: null, ...more }
+    stubApi(routes(DESK, desk(['note'], { messages: [m] })))
+    render(<TaskDetail taskKey="DEMO-41" />)
+    await ready('Nudge')
+    const panel = screen.queryByText('Your nudge to Desk')?.closest('.panel')
+    if (words) expect(panel!.textContent).toContain(words)
+    else expect(panel ?? null).toBeNull()
+  })

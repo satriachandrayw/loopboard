@@ -3,6 +3,7 @@
 #   board.sh seed    throw the local database away and fill a new one (about a minute)
 #   board.sh start   the stand-in on 8811 and the Worker on 8810; returns once the owner is signed in
 #                    PLUGINS=sandboxes board.sh start   the same, with that plugin on
+#                    NUDGE=true board.sh start          the same, with the nudge box on
 #   board.sh stop    end both, with everything they started
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,7 +45,7 @@ case "${1:-}" in
     run access uv run --python 3.13 python "$HERE/access.py" "$STATE/access"
     for _ in $(seq 20); do [ -s "$STATE/access/owner.jwt" ] && break; sleep 0.5; done
     run dev env NODE_EXTRA_CA_CERTS="$STATE/access/ca.pem" uv run --python 3.13 pywrangler dev --port 8810 --persist-to "$STATE/data/d1" \
-      --var ACCESS_TEAM_DOMAIN:localhost:8811 --var ACCESS_AUD:verify --var DECISIONS_ANSWER_ENABLED:true --var PAPERCLIP_ANSWERS:DEMO --var "PLUGINS:${PLUGINS:-}"
+      --var ACCESS_TEAM_DOMAIN:localhost:8811 --var ACCESS_AUD:verify --var DECISIONS_ANSWER_ENABLED:true --var PAPERCLIP_ANSWERS:DEMO --var "NUDGE_ENABLED:${NUDGE:-false}" --var "PLUGINS:${PLUGINS:-}"
     for _ in $(seq 60); do
       if health | grep '"ok":true'; then echo "ready: http://localhost:8810"; exit 0; fi
       sleep 1

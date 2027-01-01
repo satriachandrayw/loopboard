@@ -175,13 +175,13 @@ export function activityText(kind: string, payload?: Record<string, unknown> | n
     case 'decision.answered': return 'Decision answered'
     case 'task.message_queued': {
       const sent = QUEUED_WORDS[str(p.kind) ?? ''] ?? 'Sent to the agent'
-      const runner = str(p.runner)
+      const runner = str(p.runner) ?? str(p.source) // a source on the gateway carries its own
       if (runner === CARRIED && p.kind === 'comment') return 'Note to Paperclip'
       if (runner === CARRIED && p.kind === 'answer') return 'Answer queued for Paperclip'
       if (toTaskItself(p.target)) return sent // no runner holds the task: none is named (issue #77)
       return runner ? `${sent} (${RUNNER_NAME[runner] ?? runner})` : sent
     }
-    case 'task.message_delivered': return str(p.link) ? 'Sent to Paperclip' : 'Delivered to the agent'
+    case 'task.message_delivered': return str(p.link) && !str(p.source) ? 'Sent to Paperclip' : 'Delivered to the agent'
     case 'task.message_not_sent': return 'Not sent'
     case 'task.message_waits': return 'Still waits'
     case 'task.message_acted': return str(p.reply) ? 'Agent replied' : 'Agent acted on it'
