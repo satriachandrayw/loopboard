@@ -269,9 +269,12 @@ def state_of(row: dict) -> str:
 
 VIEW_SQL = ("select m.*, t.key as task_key, t.summary as task_summary, t.done_when as task_done_when, "
             "t.goal as task_goal, t.description as task_text, "
-            "(select p.key from projects p where p.id = t.project_id) as task_project, d.reply_code as decision_code "
+            "(select p.key from projects p where p.id = t.project_id) as task_project, d.reply_code as decision_code, "
+            "q.kind as about_kind, q.question as about_question, q.text as about_text, "
+            "e.key as epic_key, e.title as epic_title, e.goal as epic_goal "
             "from runner_messages m left join tasks t on t.id = m.task_id "
-            "left join decisions d on d.id = m.decision_id ")
+            "left join decisions d on d.id = m.decision_id "
+            "left join question_messages q on q.message_id = m.id left join epics e on e.id = q.epic_id ")
 VIEW_KEYS = ("id", "runner", "kind", "target", "pr", "pr_url", "relay", "task_key", "task_summary", "decision_code", "text", "created_by",
              "created_at", "delivered_at", "delivered_evidence", "acted_at", "acted_evidence", "reply")
 
@@ -310,6 +313,12 @@ def view(row: dict, *, base: str = "", notes: dict | None = None, now: int | Non
         out["task_description"] = cut(row["task_text"], DESCRIPTION_MAX)
         out["task_url"] = f"{base.rstrip('/')}/#/task/{row['task_key']}"
         out["task_notes"] = (notes or {}).get(row["task_id"], [])  # doc-link refs only, never the notes' text
+    if row.get("epic_key"):
+        # About an epic itself (loopboard#130): the same keys, with the epic in the task's place, so a runner needs to know nothing new.
+        out |= {"task_key": row["epic_key"], "task_summary": row["epic_title"], "task_goal": row["epic_goal"], "task_description": None,
+                "task_url": f"{base.rstrip('/')}/#/epic/{row['epic_key']}", "task_notes": []}
+    if row.get("about_kind"):  # his answer to a question in words, or what he wrote about it: `text` says it all in one piece
+        out["about"] = {"kind": row["about_kind"], "question": row["about_question"], "text": row["about_text"]}
     out["state"] = state_of(row)
     if row["runner"] == CARRIED:  # only these rows carry the keys, so every other message reads as before
         out.update(note_state(row, now))

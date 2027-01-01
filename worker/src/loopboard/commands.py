@@ -136,11 +136,14 @@ async def rows(repo, ids) -> dict[str, dict]:
     if not ids:
         return {}
     return {r["command"]: r for r in await repo.query("select command, delivered_at, acted_at, reply, case when not_sent_at is not null then reason end as not_sent_reason, "
-                                                      "case when delivered_at is null and not_sent_at is null then reason end as held_reason from source_messages "
+                                                      "case when delivered_at is null and not_sent_at is null then reason end as held_reason, "
+                                                      "(select json_object('kind', q.kind, 'question', q.question, 'text', q.text) from question_messages q where q.command = source_messages.command) as about "
+                                                      "from source_messages "
                                                       "where command in (select value from json_each(?))", (json.dumps(sorted(ids)),))}
 
 
 def shown(p: dict, row: dict | None = None) -> dict:
     """What an activity row of a command carries about it."""
     now = {k: v for k, v in (row or {}).items() if k != "command"} if p["kind"] in OURS else {}
-    return {"kind": ours(p["kind"]), "text": p.get("text"), "source": p["source"], "runner": p["source"], **now}
+    about = now.pop("about", None)
+    return {"kind": ours(p["kind"]), "text": p.get("text"), "source": p["source"], "runner": p["source"], **now, **({"about": json.loads(about)} if about else {})}

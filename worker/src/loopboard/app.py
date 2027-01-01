@@ -34,7 +34,7 @@ class ApiHeaders:
 
 def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, fetch_certs=None,
               answer_enabled=None, evidence_since=None, format_since=None, obsidian=None,
-              nudge_enabled=None, bump_agents=None, telegram_topic_url=None, paperclip_notes=None,
+              nudge_enabled=None, bump_agents=None, front_desk=None, telegram_topic_url=None, paperclip_notes=None,
               paperclip_answers=None, gateway=None, reader=None, plugins=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiHeaders)
@@ -51,6 +51,7 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     app.state.obsidian = obsidian
     app.state.nudge_enabled = nudge_enabled
     app.state.bump_agents = bump_agents
+    app.state.front_desk = front_desk
     app.state.telegram_topic_url = telegram_topic_url
     app.state.paperclip_notes = paperclip_notes
     app.state.paperclip_answers = paperclip_answers
@@ -94,6 +95,9 @@ def build_app(*, db=None, clock=None, access=None, jwks=None, verify_sig=None, f
     from loopboard.routes import card_answers as card_answers_routes
 
     app.include_router(card_answers_routes.router)
+    from loopboard.routes import questions as questions_routes
+
+    app.include_router(questions_routes.router)
     from loopboard.routes import filing as filing_routes
 
     app.include_router(filing_routes.router)
@@ -206,6 +210,19 @@ def get_bump_agents(request) -> dict[str, str] | None:
         return override
     env = request.scope.get("env")
     return parse_bump_agents(getattr(env, "BUMP_AGENTS", None))
+
+
+FRONT_DESK = "front-desk"
+
+
+def get_front_desk(request) -> str:
+    """The name of the agent that reads a message about a task nobody has, and hands it on (loopboard#130): FRONT_DESK_AGENT, as
+    `waiting_on` writes an agent's name, without `agent:`. Private config, as the agents' names are; unset or not a name, it reads
+    as the front desk."""
+    override = getattr(request.app.state, "front_desk", None)
+    value = override if override is not None else getattr(request.scope.get("env"), "FRONT_DESK_AGENT", None)
+    name = value.strip().lower().removeprefix("agent:") if isinstance(value, str) else ""
+    return name if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", name) else FRONT_DESK
 
 
 def parse_paperclip_notes(value) -> frozenset[str]:

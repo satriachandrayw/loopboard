@@ -227,6 +227,7 @@ What a runner reads today when it collects messages.
 | `task_key` | `command.task.key` |
 | `task_summary` | `command.task.summary` |
 | `task_criteria` | `command.task.done_when` |
+| `about` | none. Only on an answer to a question in words, or what he wrote about one: its question and his words apart. `command.text` says both |
 | `task_goal` | `command.task.goal` |
 | `task_description` | `command.task.description` |
 | `task_url` | `command.task.url` |

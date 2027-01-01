@@ -14,6 +14,7 @@ def as_before(v):
         out = {k: x for k, x in out.items() if k not in SAYS}
     if "kind" in out and "count" in out and "state" in out:  # one source in `links_summary`
         out = {k: x for k, x in out.items() if k not in {*SAYS, "source", "queue"}}
+    out.pop("in_words", None)  # an ask that is answered on the board (loopboard#130)
     if set(out) == {"source", "ref", "url", "page"}:  # `answer_at`
         del out["page"]
     if "reply_code" in out and "link_how" in out:  # a decision view: why it is linked came later (loopboard#108)

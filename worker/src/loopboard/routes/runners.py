@@ -5,9 +5,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopboard import card_answers, commands
+from loopboard import card_answers, commands, kinds, questions
 from loopboard import runner_queue as rq
-from loopboard.app import (get_bump_agents, get_now, get_nudge_enabled, get_paperclip_answers, get_paperclip_notes,
+from loopboard.app import (get_bump_agents, get_front_desk, get_now, get_nudge_enabled, get_paperclip_answers, get_paperclip_notes,
                            get_repo)
 from loopboard.auth import Principal, require
 from loopboard.recompute import recompute_epics
@@ -119,6 +119,12 @@ async def _task(repo, key: str) -> dict:
     return t
 
 
+def _agents(request: Request) -> dict[str, str] | None:
+    """BUMP_AGENTS, and the front-desk agent, which reads every message about a task itself (loopboard#130)."""
+    agents = get_bump_agents(request)
+    return agents if agents is None else {get_front_desk(request): kinds.FALLBACK, **agents}
+
+
 def _awaiting(request: Request, t: dict, links: list[dict]) -> bool:
     """A task waiting for the owner's Confirm done takes a note (issue #36) only while both the nudge and the bump box
     are on; with either off, every read and refusal is the one before."""
@@ -146,7 +152,7 @@ async def task_messages(key: str, request: Request, p: Principal = require("read
     links = await rq.task_links(repo, t)
     # With the bump box on (BUMP_AGENTS), a task no runner record owns names who its nudge reaches, or why nobody;
     # with the nudge on too, so does a task waiting for the owner's Confirm done (issue #36).
-    owner, bump = rq.bump_read(t, links, rq.owner_of(links, t["origin_item_id"]), get_bump_agents(request),
+    owner, bump = rq.bump_read(t, links, rq.owner_of(links, t["origin_item_id"]), _agents(request),
                                awaiting=_awaiting(request, t, links))
     msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50,
                           base=_base(request), now=now)
@@ -198,7 +204,7 @@ async def queue_message(key: str, body: MessageIn, request: Request, p: Principa
             route = {**route, "runner": note["runner"], "target": note["target"]}
         if route["runner"] is None and body.kind == "comment":
             # The bump box: a nudge on a task with no runner record goes to Hermes as the task itself.
-            bump = rq.bump_of(t, get_bump_agents(request), awaiting=_awaiting(request, t, links))
+            bump = rq.bump_of(t, _agents(request), awaiting=_awaiting(request, t, links))
             if bump is not None and bump["runner"]:
                 route = {**route, "runner": bump["runner"], "target": bump["target"]}
         if route["runner"] is None:
@@ -348,5 +354,7 @@ async def _ack_note(repo, m: dict, body: AckIn, request: Request, *, actor: str,
         if m["kind"] == "answer" and body.state != "acted":
             stmts += card_answers.settle_stmts(m, body.state, reason=body.reason, found=body.found, actor=actor, now=now)
         await repo.batch(stmts)
+        if body.state == "not_sent" and m["kind"] == "comment":
+            await questions.settle(repo, now=now)  # an answer among them: its question is open again
     [out] = await rq.views(repo, "m.id = ?", (mid,), base=_base(request), now=now)
     return out

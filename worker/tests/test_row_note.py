@@ -84,5 +84,5 @@ async def test_the_note_costs_no_extra_d1_call():
         await read(repo2)
         assert with_notes == len(db2.log)
         # a column of the tasks select, never its own query
-        notes = [sql for sql, _ in db.log if "runner_messages" in sql]
+        notes = [sql for sql, _ in db.log if "note_flight" in sql]
         assert len(notes) == 1 and "from tasks t join projects" in notes[0]

@@ -19,6 +19,7 @@ STAYS = {
                           "only the paperclip queue lists delivered messages or one kind"},
     "runner_queue.py": {"paperclip_down"},
     "routes/card_answers.py": {"get_paperclip_answers"},
+    "routes/questions.py": {"get_paperclip_notes"},
     "routes/decisions.py": {"get_paperclip_answers"},
     "routes/reads.py": {"get_paperclip_answers"},
     # A part of the Sandboxes report, as its script sends it.

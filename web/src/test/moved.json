@@ -1841,6 +1841,7 @@
       },
       "epic_key": null,
       "id": 1,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -2119,6 +2120,7 @@
       "task_key": null,
       "too_late_at": null
      },
+     "in_words": true,
      "missing_question": false,
      "question": "Send the letter on Friday?",
      "reply_code": "D-5"
@@ -2381,6 +2383,7 @@
        "task_key": null,
        "too_late_at": null
       },
+      "in_words": true,
       "missing_question": false,
       "question": "Send the letter on Friday?",
       "reply_code": "D-5"
@@ -2505,6 +2508,7 @@
       },
       "epic_key": null,
       "id": 1,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -2744,6 +2748,7 @@
       "task_key": null,
       "too_late_at": null
      },
+     "in_words": true,
      "missing_question": false,
      "question": "Send the letter on Friday?",
      "reply_code": "D-5"
@@ -2958,6 +2963,7 @@
        "task_key": null,
        "too_late_at": null
       },
+      "in_words": true,
       "missing_question": false,
       "question": "Send the letter on Friday?",
       "reply_code": "D-5"
@@ -3721,6 +3727,7 @@
       "decision": null,
       "epic_key": null,
       "id": 1,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -3939,6 +3946,7 @@
      "ask_kind": "decide",
      "auto": true,
      "decision": null,
+     "in_words": true,
      "missing_question": false,
      "question": "What should card t_1a2b3c do next?",
      "reply_code": "t_1a2b3c: <answer>"
@@ -4226,6 +4234,7 @@
       "decision": null,
       "epic_key": null,
       "id": 1,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -4437,6 +4446,7 @@
      "ask_kind": "decide",
      "auto": true,
      "decision": null,
+     "in_words": true,
      "missing_question": false,
      "question": "What should card t_1a2b3c do next?",
      "reply_code": "t_1a2b3c: <answer>"
@@ -4696,6 +4706,7 @@
       "decision": null,
       "epic_key": null,
       "id": 2,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -5413,6 +5424,7 @@
      "answer_how": "Open the Orca item, then finish it or give it back to an agent.",
      "ask_kind": "decide",
      "auto": true,
+     "in_words": true,
      "missing_question": false,
      "question": "Blue or red?",
      "reply_code": null
@@ -6312,6 +6324,7 @@
      "answer_how": "Answer it in Orca, item pinot#8.",
      "ask_kind": "decide",
      "auto": true,
+     "in_words": true,
      "missing_question": false,
      "question": "Blue or red?",
      "reply_code": null
@@ -6648,6 +6661,7 @@
       },
       "epic_key": null,
       "id": 2,
+      "in_words": true,
       "items": null,
       "kind": "task",
       "missing_question": false,
@@ -7531,6 +7545,7 @@
       "task_key": "DEMO-1",
       "too_late_at": null
      },
+     "in_words": true,
      "missing_question": false,
      "question": "Which day do we send it?",
      "reply_code": "q:6009490f4857"
@@ -7793,6 +7808,7 @@
        "task_key": "DEMO-1",
        "too_late_at": null
       },
+      "in_words": true,
       "missing_question": false,
       "question": "Which day do we send it?",
       "reply_code": "q:6009490f4857"

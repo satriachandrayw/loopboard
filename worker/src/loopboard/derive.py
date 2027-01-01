@@ -121,11 +121,34 @@ def untouched(items: list[dict]) -> bool:
     return found
 
 
+def answered_state(i: dict) -> str:
+    """How a record stood when he answered what the board asked about it: the same state is the same question."""
+    return f"{i['status_category']}|{(i.get('next_step') or '').strip()}"
+
+
+ANSWER_SETTLES = 24 * 3600  # a record that changes this long after his answer arrived, and still asks, asks anew
+
+
+def past_answers(task: dict, items: list[dict]) -> list[dict]:
+    """The records behind the task, each one he answered here (`answers`, reads.TASKS_SQL; loopboard#130) waiting on the agent that has his
+    answer instead of on him. It asks him again when it stands another way, or changed after the agent acted."""
+    told = {a["item"]: a for a in json.loads(task.get("answers") or "[]") if a["item"]}
+
+    def out(i: dict) -> bool:
+        a = told.get(i["id"])
+        if a is None or a["seen"] != answered_state(i):
+            return False
+        until = a["acted"] or (a["sent"] + ANSWER_SETTLES if a["sent"] else None)
+        return until is None or (i.get("updated_at") or 0) <= until
+    return [{**i, "waiting_on": told[i["id"]]["waits"]} if out(i) else i for i in items] if told else items
+
+
 def not_taken(task: dict, items: list[dict]) -> bool:
     """An open task that only untriaged issues stand behind and nobody took: it reads Not started, with no owner and
     no waiter. Taken: any other live link (a run, a card, a pull request, finished or not; a closed ask is no work), a
     question of its own, an owner it names itself, or a waiter other than the issue's triage default."""
-    if task.get("status") == "canceled" or task.get("done_over_links_at") or task.get("question"):
+    if task.get("status") == "canceled" or task.get("done_over_links_at") or task.get("question") \
+            or json.loads(task.get("answers") or "[]"):  # he answered its question, so somebody has it now (loopboard#130)
         return False
     if not untouched(items):
         return False

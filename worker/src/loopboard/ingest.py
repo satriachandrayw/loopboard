@@ -801,6 +801,10 @@ def _follow_waiting_on(items, *, source, moved, stmts, actor, via, now):
         if ext not in moved or it.status_category not in OPEN_CATEGORIES or not it.waiting_on:
             continue
         where = f"origin_item_id = {ITEM_ID} and waiting_on != ?"
+        if it.waiting_on.startswith("human:"):
+            # A request asks nothing itself: once he answered the task's question, it does not make the task wait on him again (loopboard#130).
+            where += (f" and not (exists (select 1 from items o where o.id = tasks.origin_item_id and {kinds.sql_is('o', 'request')}) and exists "
+                      "(select 1 from question_messages q where q.task_id = tasks.id and q.kind = 'answer' and q.returned_at is null))")
         stmts += [
             ("insert into events(at, actor, via, subject_type, subject_id, kind, payload) "
              "select ?, ?, ?, 'task', id, 'task.updated', "

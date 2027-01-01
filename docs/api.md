@@ -452,7 +452,7 @@ newest first; the date sorts inside each answer-kind group). What waits on the h
 question (docs/design-needs-you-questions.md). 200. Every row:
 `{kind: "task"|"epic"|"release", id, ref, title, project_key, epic_key, url, waiting_on, waiting_since,
 reasons, ask_kind: "decide"|"review"|"release"|"confirm"|"later", question, answer_how, reply_code,
-context, auto, missing_question, items, decision}`. `decision` is the row's decision as
+context, auto, missing_question, items, decision, in_words?}`. `decision` is the row's decision as
 `GET /api/decisions/{reply_code}` shows it (`seq`, `events` newest 20), or null when the row has no
 decision; read it inline instead of one GET per card.
 Without `limit` the body is the bare array of all rows (MCP and older clients). With `limit` the body is
@@ -1860,6 +1860,55 @@ on the same issue still waits to go, or was sent less than 24 hours ago and has 
 `comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
 On work of a source on the gateway the message goes there and not into a runner's queue ([gateway.md](gateway.md#what-he-sends)): 409 `not_accepted` (the
 source does not take it) or `switched_off`, and 503 `no_answer` when nobody knows whether the gateway has it: the same body sent again is then the same message.
+
+### Answering a question in words
+
+Every open question he is asked in words is answered on the board (loopboard#130). One with a decision (a D-code) is answered on it
+([POST /api/decisions/{reply_code}/answer](#post-apidecisionsreply_codeanswer)). The routes below take the rest: a question stored on a
+task or an epic, and one the board works out from a record (a blocked card, a card in review, an Orca item that needs input). Such
+an ask has `in_words: true` in `GET /api/needs-you`, `GET /api/tasks/{key}` and `GET /api/epics/{key}`. Merge and release rows,
+Confirm done, an issue that is only assigned to him and questions answered at their source are not in words: they keep their buttons.
+
+Who gets it, first match: the runner (or gateway source) whose record owns the task, as for a nudge; the agent of its Paperclip
+issue, where notes are on and the issue is open; else the front-desk agent, as a message about the task itself (`task:<KEY>`, also
+for an epic: `task:<EPIC_KEY>`), which names the agent responsible when there is one and otherwise asks to find one. The
+Worker var `FRONT_DESK_AGENT` names the front desk (an agent's name as `waiting_on` writes it, without `agent:`); blank, it is `front-desk`.
+It needs `DECISIONS_ANSWER_ENABLED` and `NUDGE_ENABLED`, and for the front desk `BUMP_AGENTS`.
+
+What goes out is a `comment` with everything in `text`: the question, his words, the task or epic with its goal and page, and what to
+do with it. Its view also has `about`: `{"kind": "answer" | "ask", "question", "text"}`. For an epic `task_key`, `task_summary`, `task_goal` and
+`task_url` are the epic's.
+
+An `answer` takes the question off the board at once: a stored question is cleared, and the task or epic waits on the agent responsible
+(on the front desk while `BUMP_AGENTS` does not map that agent to a runner). A sync of the request the task was made from does not make
+it wait on him again. A question worked out from a record stays away until that record stands another way, or changes after the
+agent acted. When the answer does not arrive (`not_sent`, or a Paperclip note older than 24 hours), the question is open again. An `ask` changes
+nothing: the question stays open.
+
+`GET /api/tasks/{key}` and `GET /api/epics/{key}` carry `question_messages` when there are any, the newest 20 first: `{"id", "kind", "question", "reply_code",
+"text", "agent", "through", "created_at", "delivered_at", "acted_at", "reply", "reply_by", "state", "not_sent_reason"?}`, `state` as in a message view.
+`GET /api/epics/{key}` also has `ask`, the epic's own question, while it waits on him.
+
+### GET /api/tasks/{key}/question
+
+Scope `read`. What the task asks him in words and who gets what he writes: `{"question", "code", "answerable", "choices", "to", "can_send", "why"?}`. `to` is
+`{"agent", "through"}`: the agent responsible (null when nobody has the task) and the front desk, when the message goes to it first.
+`answerable` is false when no question is recorded, or with `?code=<D-code>`, which reads the same for a message about that
+decision. `why` says why nothing can be sent: `answers_off`, `nudge_off`, `no_road`, `closed` or `owner_only`. 404 unknown task.
+
+### POST /api/tasks/{key}/question
+
+Scope `write`, and a human caller. Body `{"kind": "answer" | "ask", "text", "question", "code"?}`: `text` at most 1,000 characters, `question` the
+words he saw, `code` only with `ask`. 201 with the new row of `question_messages`. 409 `{"error", "now"}`: `already_answered`, `changed` (another question is
+open now), one of the reasons above, or what the gateway said; 503 `no_answer`; 422 bad body, or an `answer` where no question is recorded.
+
+### GET /api/epics/{key}/question
+
+The same for an epic's own question.
+
+### POST /api/epics/{key}/question
+
+The same for an epic's own question.
 
 ### GET /api/runners/{runner}/messages
 

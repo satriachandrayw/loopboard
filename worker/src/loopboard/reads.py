@@ -15,8 +15,8 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASSIGNED, assigned_how, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
-                     moved_at, not_taken, open_items, untouched, untriaged, worked_by, change_need,
+from .derive import (ASSIGNED, assigned_how, _input_text as input_text, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
+                     moved_at, not_taken, past_answers, open_items, untouched, untriaged, worked_by, change_need,
                      merge_need, merge_unread, only_optional, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
 from .heartbeat import agent_state
@@ -68,7 +68,13 @@ TASKS_SQL = ("select t.*, p.key as project_key, e.key as epic_key, e.next_step a
              "and d.status in ('answered', 'done')) as card_answered_at, "
              # the tasks that block this one, by key (loopboard#105): its question waits for the open ones (_hold)
              "(select json_group_array(b.key) from relations r join tasks b on b.id = r.from_id where r.kind = 'blocks' "
-             "and r.from_type = 'task' and r.to_type = 'task' and r.to_id = t.id) as blocker_keys "
+             "and r.from_type = 'task' and r.to_type = 'task' and r.to_id = t.id) as blocker_keys, "
+             "exists (select 1 from question_messages where task_id = t.id) as said, "
+             # what he answered here about a question with no decision (loopboard#130), oldest first (derive.past_answers)
+             "(select json_group_array(json_object('item', q.item_id, 'seen', q.seen, 'waits', q.waits_on, "
+             "'sent', coalesce((select m.delivered_at from runner_messages m where m.id = q.message_id), (select s.delivered_at from source_messages s where s.command = q.command)), "
+             "'acted', coalesce((select m.acted_at from runner_messages m where m.id = q.message_id), (select s.acted_at from source_messages s where s.command = q.command)))) "
+             "from (select * from question_messages where task_id = t.id and kind = 'answer' and returned_at is null order by id) q) as answers "
              "from tasks t join projects p on p.id = t.project_id left join epics e on e.id = t.epic_id "
              "left join tasks m on m.id = t.merged_into left join tasks dup on dup.id = t.likely_duplicate_of")
 # A decision as REST shows it (the `events` list is added).
@@ -247,6 +253,9 @@ async def load_tasks(repo, *, project_id=None, epic_ids=None, keys=None, with_pa
     by_task: dict[int, list[dict]] = {}
     for i in items:
         by_task.setdefault(i["task_id"], []).append(i)
+    for t in tasks:
+        if t["id"] in by_task:
+            by_task[t["id"]] = past_answers(t, by_task[t["id"]])
     # Nobody has taken it (loopboard#64): every read sees no waiter. The stored one, the triage default, stays, so a
     # nudge (runner_queue, which reads the table) still knows which agent would open the card.
     tasks = [{**t, "waiting_on": None, "not_started": True} if not_taken(t, by_task.get(t["id"], [])) else t for t in tasks]
@@ -1047,7 +1056,8 @@ def _sync_change(r: dict, items: dict) -> bool:
 # so is any sync change the page folds, which covers a runner's own status rows. web/src/brief.ts words it.
 LAST_DECISIONS = frozenset(("open", "answered", "picked_up", "done"))
 LAST_EVENTS = frozenset(("task.message_queued", "task.message_acted", "task.message_not_sent",
-                         "task.status_changed", "task.done_confirmed", "stall.started", "stall.cleared", "item.created", "item.deployed"))
+                         "task.status_changed", "task.done_confirmed", "stall.started", "stall.cleared", "item.created", "item.deployed",
+                         "epic.question_answered", "epic.question_asked"))
 
 
 def _set(v) -> bool:
@@ -1102,7 +1112,8 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
     mids = {r["payload"].get("message") for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
             and isinstance(r.get("payload"), dict)} - {None}
     msgs = {m["id"]: m for m in await repo.query(
-        "select id, kind, text, runner, delivered_at, acted_at, reply, link, not_sent_reason from runner_messages "
+        "select id, kind, text, runner, delivered_at, acted_at, reply, link, not_sent_reason, (select json_object('kind', q.kind, 'question', q.question, "
+        "'text', q.text) from question_messages q where q.message_id = runner_messages.id) as about from runner_messages "
         "where id in (select value from json_each(?))",
         (json.dumps(sorted(mids)),))} if mids else {}
     sent = await commands.rows(repo, {r["payload"]["command"] for r in rows if r["type"] == "event" and r["kind"].startswith("task.message_")
@@ -1119,7 +1130,7 @@ async def _activity_context(repo, rows: list[dict], items: list[dict]) -> list[d
             r = {**r, "message": commands.shown(r["payload"], sent.get(r["payload"]["command"]))}
         elif r["type"] == "event" and isinstance(r.get("payload"), dict) and r["payload"].get("message") in msgs:
             m = msgs[r["payload"]["message"]]
-            r = {**r, "message": {"kind": m["kind"], "text": m["text"]}}
+            r = {**r, "message": {"kind": m["kind"], "text": m["text"], **({"about": json.loads(m["about"])} if m["about"] else {})}}
             if m["kind"] == "comment" or m["runner"] == rq.CARRIED:  # every other kind reads exactly as before the nudge
                 r["message"].update({k: m[k] for k in ("runner", "delivered_at", "acted_at", "reply")})
                 if m["runner"] == rq.CARRIED:
@@ -1148,9 +1159,38 @@ ASK_AGENT = "Ask your agent about this task:"
 REPLY = "Reply to your agent:"
 
 
-def _ask(kind, question, answer_how, reply_code, *, auto=True, missing=False, url=None) -> dict:
+def _ask(kind, question, answer_how, reply_code, *, auto=True, missing=False, url=None, words=False) -> dict:
+    """`words`: a question in words, which the board takes an answer to (`in_words`, questions.py); the others have a button of their own."""
     return {"ask_kind": kind, "question": question, "answer_how": answer_how, "reply_code": reply_code,
-            "auto": auto, "missing_question": missing, "url": url}
+            "auto": auto, "missing_question": missing, "url": url, **({"in_words": True} if words else {})}
+
+
+def epic_ask(e: dict) -> dict | None:
+    """What an epic asks him itself (GitHub issue #47); None when it does not wait on him."""
+    if not _human(e["waiting_on"]) or e["manual_column"] == "canceled":
+        return None
+    return (_ask("decide", e["question"], e["answer_how"], e["reply_code"], auto=False, words=True) if e.get("question")
+            else _missing(e["key"]))
+
+
+async def has_decision(repo, a: dict | None) -> bool:
+    return bool(a and a["reply_code"] and await _decision_states(repo, [a["reply_code"]]))
+
+
+async def own_ask(repo, row: dict, now: int) -> dict | None:
+    """What a task asks him in words, as its page shows it, or its `No question recorded`; None when it asks nothing, asks with a button,
+    or asks with a decision."""
+    a = await _detail_ask(repo, row, now)
+    if a is None or not (a.get("in_words") or a["missing_question"]) or await has_decision(repo, a):
+        return None
+    return a
+
+
+def asked_item(items: list[dict], a: dict | None) -> dict | None:
+    """The record behind a question the board worked out (`auto`), else None."""
+    if a is None or not a["auto"] or a["missing_question"]:
+        return None
+    return next((i for i in live_links(items) if a["question"] in ((card_words(i) or ("",))[0], input_text(i), assigned_question(i))), None)
 
 
 def _missing(ref) -> dict:
@@ -1170,7 +1210,7 @@ def _computed(task, items, flags):
     settled = task.get("reply_status") not in (None, "open") and card_ask(task) is not None  # answered, and another is open
     if task.get("question") and not settled and not task.get("optional"):
         return _ask(task.get("ask_kind") or "decide", task["question"], task.get("answer_how"),
-                    task.get("reply_code"), auto=False)
+                    task.get("reply_code"), auto=False, words=True)
     if "awaiting_confirmation" in flags:
         return _ask("confirm", "The agent says this is done. Is it?",
                     "Press Confirm done, or tell your agent what is missing.", None)
@@ -1182,7 +1222,7 @@ def _computed(task, items, flags):
         card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "blocked"
                      and i.get("blocked_reason") == "needs_input"), None)
         if card:
-            return _ask("decide", *card_words(card), url=card.get("url"))
+            return _ask("decide", *card_words(card), url=card.get("url"), words=True)
     human = _human(task.get("waiting_on"))
     if human:
         # Only one he can act on: the others say what they need on the task (loopboard#105).
@@ -1195,9 +1235,11 @@ def _computed(task, items, flags):
             return _ask("review", said, REPLY, f"merge {name}", url=prs[0].get("url"))
         card = next((i for i in links if kinds.of(i).decided_as_card and effective_category(i) == "review"), None)
         if card:
-            return _ask("review", *card_words(card), url=card.get("url"))
+            return _ask("review", *card_words(card), url=card.get("url"), words=True)
     if (mine := assigned_issue(task, items)) is not None:
-        return _ask("decide", *(card_words(mine) or (assigned_question(mine), assigned_how(mine), None)), url=mine.get("url"))
+        # Work that only is his asks nothing in words: he finishes it or gives it back where it is.
+        said = card_words(mine) is not None or effective_category(mine) == "blocked" and bool((mine.get("next_step") or "").strip())
+        return _ask("decide", *(card_words(mine) or (assigned_question(mine), assigned_how(mine), None)), url=mine.get("url"), words=said)
     if human or "blocked_needs_input" in flags:
         return _missing(task["key"])
     return None
@@ -1308,7 +1350,7 @@ def _input_ask(derived):
     if i is None or derived.status not in OPEN_TASK:
         return None
     where = kinds.place(i["source"])
-    return _ask("decide", i["text"], f"Answer it in {where}, item {i['ref']}.", None, url=i["url"])
+    return _ask("decide", i["text"], f"Answer it in {where}, item {i['ref']}.", None, url=i["url"], words=True)
 
 
 def quiet_fields(task: dict, items: list[dict], derived, now: int, *, asked: bool = False) -> dict:
@@ -1487,8 +1529,7 @@ async def _needs_you_rows(repo, *, now, project_key, sort) -> tuple[list[dict], 
         reasons = ["waiting on you"]
         if "awaiting_approval" in d.flags:
             reasons.append("awaiting your approval")
-        a = (_ask("decide", e["question"], e["answer_how"], e["reply_code"], auto=False) if e.get("question")
-             else _missing(e["key"]))
+        a = epic_ask({**e, "waiting_on": d.state["waiting_on"]})
         rows.append({"kind": "epic", "id": e["id"], "ref": e["key"], "title": e["title"],
                      "project_key": e["project_key"], "epic_key": e["key"], "url": None,
                      "waiting_on": d.state["waiting_on"], "waiting_since": _waiting_since(e, items, row["tasks"]),
@@ -1673,7 +1714,9 @@ def _events(rows):
 
 
 async def epic_detail(repo, *, key, now, since=None, fsince=None):
-    sql = "select e.*, p.key as project_key from epics e join projects p on p.id = e.project_id where e.key = ?"
+    from . import questions
+    sql = ("select e.*, p.key as project_key, exists (select 1 from question_messages where epic_id = e.id) as said "
+           "from epics e join projects p on p.id = e.project_id where e.key = ?")
     e = await repo.first(sql, (key,))
     redirected = None
     if e is None and (new := await current_key(repo, key, "epic")) is not None:  # an old key of a moved epic
@@ -1727,7 +1770,16 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     events = _events(events)
     activity = _epic_activity(_activity(events, decisions, lines), rows)
     last = next((r for r in activity if _says_where_it_stands(r, r.get("sync", False))), None)
-    return {"epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks,
+    # The epic's own question, shown while it asks him in Needs you, and what he wrote about it (loopboard#130).
+    ask = epic_ask({**e, "waiting_on": d.state["waiting_on"]}) if d.state["waiting_from"] in OWN_WAIT and (
+        d.board_column not in ("done", "canceled") or _asks_past_closed(row)) else None
+    if ask:
+        ask = {k: v for k, v in ask.items() if k != "url"}
+        await _attach_decisions(repo, [ask], await _decision_states(repo, [ask["reply_code"]]))
+        if (ask["decision"] or {}).get("status", "open") != "open":
+            ask = None
+    said = await questions.thread(repo, "epic_id", e["id"], now) if e["said"] else []
+    return {**({"ask": ask} if ask else {}), **({"question_messages": said} if said else {}), "epic": card, "docs": epic_docs.get(e["id"], []), "tasks": tasks,
             **({"closed_tasks": closed} if closed else {}), "relations": relations,
             "events": events, "decisions": decisions, "activity": redact(activity),
             "last": redact(last) if last else None,
@@ -1825,6 +1877,7 @@ def sent_back_reason(t: dict, reason: str, events: list[dict]) -> str | None:
 
 async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, since=None, fsince=None,
                       changes="default"):
+    from . import questions
     rows = await load_tasks(repo, keys=[key], with_docs=True, with_pending=True)
     redirected = None
     if not rows and (new := await current_key(repo, key, "task")) is not None:  # an old key of a moved task
@@ -1880,6 +1933,8 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
         out["stopped_following_source"] = note
     if (why := sent_back_reason(t, out["reason"], events)) is not None:
         out["reason"] = why
+    if t["said"]:  # what he answered or asked about its questions (loopboard#130)
+        out["question_messages"] = await questions.thread(repo, "task_id", t["id"], now)
     views = await decision_views(repo, "d.task_id = ?", (t["id"],), order="d.status_at desc, d.id desc", with_seq=True)
     out["decisions"] = [{k: v for k, v in d.items() if k != "seq"} for d in views]
     if asks := open_asks(row["derived"], out["ask"], views):  # only then: other task reads stay as they were
