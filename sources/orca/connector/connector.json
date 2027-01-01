@@ -1,0 +1,1 @@
+{"contract": 1, "name": "Orca", "every_minutes": 5, "commands": ["note", "answer", "send_back", "revise", "cancel", "merge", "close", "validate"], "can_look_up": true}

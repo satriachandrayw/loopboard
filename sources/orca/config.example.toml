@@ -1,0 +1,21 @@
+# The file the old script has, with what only this connector reads below `cli`. Both can use it while the source moves.
+[loopboard]
+url = "https://board.example"    # the board, for links to a task's page
+
+[general]
+human = "owner"                  # the owner's name on the board
+
+[orca]
+cli = "orca"                     # the Orca command line
+bots_dir = "~/.orca/bots"        # a folder for each bot, with its bot.json. A new bot needs nothing here
+memory = "orca-memory.json"      # what it remembers between runs
+closed_days = 30                 # an item is sent this long after it closed
+repos_from = "connectors-github.toml"   # whose [github.repos] says which repo is which project
+# How a message of the owner is put on an item. {file} holds the text. Only needed when Orca says it in other words.
+# say = ["bot", "item", "comment", "{number}", "--as-owner", "--body-file", "{file}", "--json"]
+
+[orca.prefixes]                  # a bot's folder = the name in its items' ids, when they differ
+# "help" = "helper"
+
+[orca.repo_aliases]
+# "acme/old-name" = "acme/app"

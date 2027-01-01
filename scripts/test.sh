@@ -25,7 +25,7 @@ if [ "$need_bootstrap" = 1 ]; then
   fi
   UV="$LB_TMP/bin/uv"
 fi
-for pkg in worker connectors contract-kit gateway sources/wiki moving shake; do
+for pkg in worker connectors contract-kit gateway sources/wiki sources/orca moving shake; do
   echo "== $pkg"
   (cd "$ROOT/$pkg" && "$UV" run --python 3.13 pytest -q)
 done

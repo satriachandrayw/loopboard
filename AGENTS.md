@@ -38,7 +38,7 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
 - Look at the board on this machine (made-up data, owner sign-in, pictures), and which test for which part: `.claude/skills/verify/SKILL.md`.
 - `bash scripts/acceptance-gateway.sh`: the gateway and the board as local Workers (ports 8797, 8798); must print `GATEWAY ACCEPTANCE PASS`.
 - `bash scripts/practice-move.sh`: a source's switch to the gateway and back on local Workers (same two ports); must print `PRACTICE PASS`.
-- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/`, `gateway/`, `sources/wiki/`, `moving/` and `shake/`).
+- `cd worker && uv run --python 3.13 pytest -q` (same in `connectors/`, `contract-kit/`, `gateway/`, `sources/wiki/`, `sources/orca/`, `moving/` and `shake/`).
 - `uv run --project contract-kit python -m contract_kit.tables --write`: after a change to `docs/contract.schema.json`; it also writes the gateway's copy.
 - In `web/`: `npx vitest run`, `npm run lint`, `npm run build`, `npm run dev` (Vite only;
   the API runs in the Worker, see `scripts/acceptance-local.sh` for the local `pywrangler dev` call).

@@ -33,7 +33,7 @@ if [ "$(printf '%s\n%s\n' "$UV_MIN" "$uv_version" | sort -V | head -n 1)" != "$U
   UV=(uv tool run --from "uv==$UV_PIN" uv)
 fi
 
-for project in worker connectors contract-kit gateway sources/wiki moving shake; do
+for project in worker connectors contract-kit gateway sources/wiki sources/orca moving shake; do
   echo "== $project"
   "${UV[@]}" sync --quiet --frozen --python 3.13 --project "$project"
 done
