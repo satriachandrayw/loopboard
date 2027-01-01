@@ -45,11 +45,12 @@ def call(method: str, url: str, key: str | None = None, body=None, headers=None)
 class Local:
     """The two Workers, each with a config of its own next to the real one (a config's paths are read from where it lies)."""
 
-    def __init__(self, tmp: Path):
+    def __init__(self, tmp: Path, **more):
+        """`more`: settings of the board beside the usual ones."""
         self.tmp, self.procs = tmp, {}
         self.env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "WRANGLER_REGISTRY_PATH": str(tmp / "registry"), "XDG_CONFIG_HOME": str(tmp / "xdg")}
         self.configs = []
-        self._config("worker", lambda c: c | {"vars": {**c.get("vars", {}), "DECISIONS_ANSWER_ENABLED": "true"}, "services": [{"binding": "GATEWAY", "service": "loopboard-gateway", "entrypoint": "FromBoard"}]})
+        self._config("worker", lambda c: c | {"vars": {**c.get("vars", {}), "DECISIONS_ANSWER_ENABLED": "true", **more}, "services": [{"binding": "GATEWAY", "service": "loopboard-gateway", "entrypoint": "FromBoard"}]})
         # Without the request limit: the kit sends far more in a minute than a connector may.
         self._config("gateway", lambda c: {k: v for k, v in c.items() if k != "ratelimits"} | {"main": "src/kit_main.py"})
         (ROOT / "worker" / "public").mkdir(exist_ok=True)

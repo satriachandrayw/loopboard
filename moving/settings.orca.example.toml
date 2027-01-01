@@ -1,0 +1,27 @@
+# Settings of Orca's move (docs/moving.md). compare.py and move.py both read this file.
+source = "orca"
+label = "Orca"
+
+# compare.py
+state = "~/.local/state/loopboard/compare-orca"
+connector = "~/.local/share/loopboard/orca/current"
+live = ["python3", "-I", "~/bin/read-live-board.py", "{name}", "{sql}", "{out}"]   # writes the rows to {out}/{name}.json
+days = 3
+every_minutes = 15
+timeout = 1500       # seconds for one side: the first comparison reads the whole history of every item
+
+# move.py
+flag = "~/.local/state/loopboard/moved-orca"
+lock = "~/.local/state/loopboard/moving-orca.lock"
+queue = "orca"       # the board's own queue for it: the switch waits until nothing of the owner's is left in there
+busy = true          # it changes all day: a record on which something happened during the switch may differ
+warm = ["python3", "-I", "~/.local/share/loopboard/orca/current", "--config", "~/.config/loopboard/connectors-orca.toml", "--warm"]
+run = ["env", "LOOPBOARD_LEG_LOCKED=1", "bash", "~/bin/sync-orca.sh"]   # one run, by whoever the flag names
+board_sql = ["npx", "--yes", "wrangler@4.173.0", "d1", "execute", "loopboard", "--remote", "--json", "-c", "~/.config/loopboard/wrangler.local.jsonc", "--command", "{sql}"]
+gateway_sql = ["npx", "--yes", "wrangler@4.173.0", "d1", "execute", "loopboard-gateway", "--remote", "--json", "-c", "~/.config/loopboard/gateway.wrangler.local.jsonc", "--command", "{sql}"]
+
+# moving/cases/orca.py
+[orca]
+config = "~/.config/loopboard/connectors-orca.toml"
+old_configs = "~/.local/state/loopboard/orca-configs/connectors-orca-*.toml"   # one for each bot, as the old job makes them
+old_code = "~/projects/loopboard/connectors/src"

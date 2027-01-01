@@ -12,10 +12,13 @@ SQL = """select 'context' as part, p.key as record, json_object('page', c.hub_pa
 union all select 'item', i.external_id, json_object('title', i.title, 'status', i.status_category, 'status_at_source', i.raw_status,
  'waits_on', i.waiting_on, 'blocked_reason', i.blocked_reason, 'owner', i.owner, 'next_step', i.next_step, 'page', i.url, 'text', i.body,
  'done_when', i.done_means, 'labels', i.labels, 'filing', i.filing, 'branch', i.branch),
- json_object('via', {item_via}, 'project', p.key, 'epic', e.key, 'task', t.key, 'merged_at', i.merged_at, 'live_at', i.live_at,
+ json_object('via', {item_via}, 'project', p.key, 'epic', e.key,
+ 'task', coalesce((select 'made from ' || o.source || ' ' || o.external_id from items o where o.id = t.origin_item_id), t.key), 'merged_at', i.merged_at, 'live_at', i.live_at,
  'wait_until', i.wait_until, 'wait_event', i.wait_event, 'on_its_task', (select json_group_array(x) from (select o.source || ' ' || o.external_id as x
- from items o where o.task_id = i.task_id and o.id != i.id order by 1)))
- from items i left join projects p on p.id = i.project_id left join epics e on e.id = i.epic_id left join tasks t on t.id = i.task_id where i.source = '{s}'
+ from items o where o.task_id = i.task_id and o.id != i.id order by 1)),
+ 'last_activity_at', i.last_activity_at, 'last_seen', i.beat_at, 'resting', i.beat_idle, 'lines', (select count(*) from progress l where l.item_id = i.id),
+ 'newest_line', (select l.at || ' ' || l.by || ': ' || l.text from progress l where l.item_id = i.id order by l.at desc, l.id desc limit 1))
+ from items i left join projects p on p.id = i.project_id left join epics e on e.id = i.epic_id left join tasks t on t.id = i.task_id where i.source = '{s}' and coalesce(i.raw_status, '') != 'moved'
 union all select 'question', d.external_id, json_object('question', d.question, 'status', d.status, 'answer', d.answer, 'options', d.options,
  'code', d.reply_code), json_object('task', t.key, 'project', p.key) from decisions d left join tasks t on t.id = d.task_id
  left join projects p on p.id = d.project_id where d.source = '{s}'
@@ -25,7 +28,7 @@ union all select 'run', r.source, json_object('outcome', r.outcome, 'reason', r.
 
 # The sort of thing each field is, in the words of the report. A field that is not here is a text.
 SORTS = {"status": "status", "status_at_source": "status", "blocked_reason": "status", "merged_at": "status", "live_at": "status",
-         "wait_until": "status", "wait_event": "status", "waits_on": "who it waits on", "owner": "who it waits on", "project": "task", "epic": "task",
+         "wait_until": "status", "wait_event": "status", "last_activity_at": "status", "last_seen": "status", "resting": "status", "waits_on": "who it waits on", "owner": "who it waits on", "project": "task", "epic": "task",
          "task": "task", "filing": "task", "page": "link", "on_its_task": "link"}
 
 
@@ -85,6 +88,14 @@ def empty(record: dict | None) -> bool:
     return record is not None and record.keys() == {"page", "summary", "topics"} and not any(record.values())
 
 
+# A sign of life goes out only every 20 minutes while an agent works, and each side reads the time by its own clock.
+SEEN_APART = 30 * 60
+
+
+def _same(field: str, a, b) -> bool:
+    return a == b or field == "last_seen" and a is not None and b is not None and abs(a - b) <= SEEN_APART
+
+
 def diff(old: dict, new: dict) -> list[Difference]:
     out = []
     for name in sorted(old["records"].keys() | new["records"].keys()):
@@ -94,7 +105,7 @@ def diff(old: dict, new: dict) -> list[Difference]:
             out.append(Difference(name, "record", "record", a and "there", b and "there", why))
             continue
         for f in [*a, *(k for k in b if k not in a)]:
-            if a.get(f) != b.get(f):
+            if not _same(f, a.get(f), b.get(f)):
                 sort = "link" if f.startswith("page of ") else SORTS.get(f, "text")
                 out.append(Difference(name, sort, f, a.get(f), b.get(f)))
     return out

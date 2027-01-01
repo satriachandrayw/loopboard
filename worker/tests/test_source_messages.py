@@ -190,6 +190,14 @@ async def test_what_became_of_it_shows_where_it_did(page):
     assert {(x["kind"], x["reply"]) for _, x in got} == {("comment", "Done, see the page.")}
 
 
+async def test_the_newest_message_is_first_also_when_the_ones_before_it_went_the_old_way(page):
+    await item(page.repo)
+    await page.repo.execute("insert into runner_messages(runner, kind, task_id, target, text, created_by, created_at) values ('orca', 'comment', 1, 'orca:helper#7', 'Old', 'human:owner', ?)",
+                            (NOW - 60,))
+    await press(page, text="New")
+    assert [m["text"] for m in (await messages(page))["messages"]] == ["New", "Old"]
+
+
 async def test_one_that_was_not_sent_says_why(page):
     await item(page.repo)
     await press(page)

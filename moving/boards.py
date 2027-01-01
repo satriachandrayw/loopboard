@@ -49,11 +49,16 @@ class D1(_fake.FakeD1):
 class Board:
     """The board: its web address for the old script, and the end the gateway calls."""
 
-    def __init__(self, path: Path, source: str, projects: list[dict]):
+    def __init__(self, path: Path, source: str, projects: list[dict], seed: dict[str, list[dict]] | None = None):
+        """`seed`: rows the board starts with, by table, when it is new."""
+        new = not path.exists()
         self.db, self.lock, self.source = D1(path, ROOT / "worker" / "migrations"), threading.Lock(), source
         for p in projects:
             self.db.rows("insert into projects(id, key, name, created_at) values (?, ?, ?, ?) on conflict do update set key = excluded.key, "
                          "name = excluded.name", p["id"], p["key"], p["name"], p["created_at"])
+        for table, rows in (seed or {}).items() if new else ():
+            for r in rows:
+                self.db.rows(f"insert into {table}({', '.join(r)}) values ({', '.join('?' * len(r))})", *r.values())
         self.key, hashed = new_token()
         self.db.rows("delete from api_tokens")
         self.db.rows("insert into api_tokens(name, token_hash, scopes, source, created_at) values ('compare', ?, 'ingest', ?, 0)", hashed, source)

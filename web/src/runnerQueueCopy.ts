@@ -22,6 +22,7 @@ export const QUEUE = {
   // The panel of one that did not go, or still waits: `Your nudge to Orca`.
   sentTo: (kind: RunnerMessageKind, place: string) => `${{ comment: 'Your nudge', validate: 'Your request to validate', send_back: 'Your Send back',
     revise: 'Your request for a revision', cancel: 'Your Cancel', merge: 'Your Merge', close: 'Your Close', answer: 'Your answer' }[kind]} to ${place}`,
+  again: 'Send again',
   prName: (pr: string) => pr.replace(/^[\w-]+:/, ''),
   reviewLink: (pr: string) => `Review PR ${QUEUE.prName(pr)} ↗`,
   // Where the PR actions go, in plain words: no record ids (loopboard#55).

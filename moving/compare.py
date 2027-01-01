@@ -31,17 +31,17 @@ from shown import Difference
 DAY = 86400
 ENOUGH = 0.9  # of the comparisons of a day
 PROJECTS = "select id, key, name, created_at from projects"
-TIMEOUT = 300
+TIMEOUT = 300  # seconds for one side; `timeout` in the settings says another
 
 
 class NoComparison(Exception):
     """This time nothing could be compared, and why."""
 
 
-def _run(argv: list[str], env: dict, say: str) -> str:
+def _run(argv: list[str], env: dict, say: str, timeout: int = TIMEOUT) -> str:
     clean = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in os.environ}
     try:
-        r = subprocess.run(argv, env=clean | env, capture_output=True, text=True, timeout=TIMEOUT)
+        r = subprocess.run(argv, env=clean | env, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise NoComparison(f"{say} did not run: {type(e).__name__}") from None
     if r.returncode not in (0, 1, 2, 3):  # those say a failed run, and its report tells more
@@ -73,7 +73,7 @@ def explain(found: list[Difference], skipped: dict, held: set[str], known: list[
 def compare(s: dict, state: Path, now: float) -> dict:
     import boards  # here: `now` and the day's line need none of it
     case = importlib.import_module(f"cases.{s['source']}")
-    connector, mine = Path(s["connector"]).expanduser(), s[s["source"]]
+    connector, mine, patience = Path(s["connector"]).expanduser(), s[s["source"]] | {"state": str(state)}, s.get("timeout", TIMEOUT)
     declared = json.loads((connector / "connector.json").read_text())
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "input"
@@ -82,14 +82,15 @@ def compare(s: dict, state: Path, now: float) -> dict:
         case.freeze(mine, folder)
         live = shown.read(live_rows(s, "board", shown.sql(s["source"])))
         projects = live_rows(s, "projects", PROJECTS)
-        a = boards.Board(state / "old-board.db", s["source"], projects)
-        b = boards.Board(state / "new-board.db", s["source"], projects)
+        seed = case.seed(lambda name, sql: live_rows(s, name, sql)) if hasattr(case, "seed") and not (state / "old-board.db").exists() else None
+        a = boards.Board(state / "old-board.db", s["source"], projects, seed)
+        b = boards.Board(state / "new-board.db", s["source"], projects, seed)
         gate = boards.Gateway(state / "gateway.db", b, declared)
         try:
             before = b.shown()
             argv, env = case.old(mine, folder, a.server.url, a.key)
-            _run(argv, env, "the old script")
-            _run(["python3", "-I", str(connector), *case.new(mine, folder)], {"LOOPBOARD_ADDRESS": gate.server.url, "LOOPBOARD_KEY": gate.key}, "the connector")
+            said = _run(argv, env, "the old script", patience)
+            _run(["python3", "-I", str(connector), *case.new(mine, folder)], {"LOOPBOARD_ADDRESS": gate.server.url, "LOOPBOARD_KEY": gate.key}, "the connector", patience)
             wrong = gate.settle()
             old, new = a.shown(), b.shown()
         finally:
@@ -99,24 +100,29 @@ def compare(s: dict, state: Path, now: float) -> dict:
             for f in folder.rglob("*"):  # so that a copy nobody may read can be deleted
                 if not f.is_symlink() and not os.access(f, os.R_OK):
                     f.chmod(0o700)
-    found = explain(shown.diff(old, new), {x["id"]: x["reason"] for x in new["run"].get("skipped", [])}, gate.held, s.get("explained", []))
+    found = shown.diff(old, new)
+    for d in found if hasattr(case, "cause") else ():
+        d.cause = d.cause or case.cause(d, old["records"].get(d.record), new["records"].get(d.record))
+    found = explain(found, {x["id"]: x["reason"] for x in new["run"].get("skipped", [])}, gate.held, s.get("explained", []))
     problems = list(wrong)
     for side, run in (("old script", old["run"]), ("new connector", new["run"])):
         if (run.get("last_heard_at") or 0) < int(frozen_at):
             problems.append(f"the {side} sent no report")
-        elif run["outcome"] == "failed":
+        elif run["outcome"] == "failed" and not (side == "old script" and getattr(case, "GOOD_LEG", "\0") in said):
             problems.append(f"the {side} failed: {run['reason']}")
     return {"records": len(new["records"]), "problems": problems, "differences": [d.as_dict() for d in found],
-            "live": [d.as_dict() for d in _against_live(old, live, state, frozen_at)], "skipped": new["run"].get("skipped", []),
+            "live": [d.as_dict() for d in _against_live(old, live, state, frozen_at, case)], "skipped": new["run"].get("skipped", []),
             "changed": sorted({d.record for d in shown.diff(before, new)}) if before["run"] else []}
 
 
-def _against_live(old: dict, live: dict, state: Path, frozen_at: float) -> list[Difference]:
+def _against_live(old: dict, live: dict, state: Path, frozen_at: float, case=None) -> list[Difference]:
     """The private old board against the live one. The live one is up to one run behind, so a difference counts only when it is
     still the same although the old script has run on the live board since it was first seen."""
     seen_file = state / "behind.json"
     seen = json.loads(seen_file.read_text()) if seen_file.exists() else {}
     found, keep = shown.diff(live, old), {}
+    if hasattr(case, "live_counts"):  # what other sources and people do on the live board is not on the private one
+        found = [d for d in found if case.live_counts(d, old["records"].get(d.record))]
     ran = live["run"].get("last_good_at") or 0
     for d in found:
         k = f"{d.record}|{d.field}|{d.new}"
@@ -215,9 +221,10 @@ def words(s: dict) -> str:
 # A made-up piece of work on both boards, because notes have no status, waiter or task. Then one change on the new board only.
 MADE_UP = """insert into tasks(id, project_id, seq, key, type, summary, description, done_when, owner, reporter, status, created_at, updated_at, last_activity_at) select 900001 + value, (select min(id) from projects),
  900001 + value, 'MADEUP-' || (1 + value), 'task', 'Made up', '', '', 'compare', 'compare', 'todo', 1, 1, 1 from json_each('[0, 1]');
-insert into items(id, source, external_id, project_id, filing, title, url, status_category, waiting_on, last_activity_at, created_at, updated_at, task_id)
- select 900001 + value, '{s}', 'made-up-' || (1 + value), (select min(id) from projects), 'standalone', 'Made up', 'https://made.example/1', 'todo', 'agent:helper', 1, 1, 1, 900001
- from json_each('[0, 1]')"""
+insert into items(id, source, external_id, project_id, filing, title, url, status_category, waiting_on, last_activity_at, created_at, updated_at, task_id, beat_at)
+ select 900001 + value, '{s}', 'made-up-' || (1 + value), (select min(id) from projects), 'standalone', 'Made up', 'https://made.example/1', 'todo', 'agent:helper', 1, 1, 1, 900001, 9999
+ from json_each('[0, 1]');
+insert into progress(item_id, ref, at, by, kind, text, created_at) values (900001, 'e1', 1, 'Helper', 'comment', 'One.', 1), (900001, 'e2', 2, 'Helper', 'comment', 'Two.', 1)"""
 PLANTS = [
     ("record", "a record that did not arrive", "delete from items where external_id = 'made-up-2'"),
     ("record", "a record too many", "insert into items(source, external_id, filing, title, status_category, last_activity_at, created_at, updated_at) "
@@ -227,6 +234,11 @@ PLANTS = [
     ("task", "another task", "update items set task_id = 900002 where external_id = 'made-up-1'"),
     ("link", "another page", "update items set url = 'https://made.example/2' where external_id = 'made-up-1'"),
     ("text", "another title", "update items set title = 'Made up!' where external_id = 'made-up-1'"),
+    ("text", "a line of history that is missing", "delete from progress where item_id = 900001 and ref = 'e1'"),
+    ("text", "another last line", "update progress set text = 'Made up!' where item_id = 900001 and ref = 'e2'"),
+    ("status", "no sign of life for an hour", "update items set beat_at = beat_at - 3600 where external_id = 'made-up-1'"),
+    ("status", "an agent that rests", "update items set beat_idle = 1 where external_id = 'made-up-1'"),
+    ("status", "another time of its last activity", "update items set last_activity_at = 2 where external_id = 'made-up-1'"),
     ("record", "a project without its notes", "delete from project_contexts where project_id = {p}"),
     ("text", "one word of a summary", "update project_contexts set summary = summary || '.' where project_id = {p}"),
     ("text", "the words of a topic", "update project_contexts set topics = json_set(topics, '$[0].line', 'other') where project_id = {p}"),

@@ -159,6 +159,9 @@ const MESSAGE_NOT_SENT: Record<string, [short: string, long: (place: string) => 
   unknown_command: ['it does not take this', (p) => `${p} can\u2019t take this from here.`],
   refused: ['it was not accepted', (p) => `${p} did not accept it.`],
 }
+// Whether the same words may go through on another try: not when the work itself is over, or its source can't take them.
+export const sendsAgain = (reason: unknown): boolean =>
+  !['record_done', 'record_canceled', 'record_not_found', 'text_not_allowed', 'unknown_command'].includes(String(reason))
 export function messageWords(source: string): Pick<PlaceWords, 'held' | 'short'> & { notSent: (reason: unknown, evidence?: string | null) => string } {
   const p = siteName(source)
   const known = (r: unknown) => (Object.hasOwn(MESSAGE_NOT_SENT, String(r)) ? MESSAGE_NOT_SENT[String(r)] : undefined)

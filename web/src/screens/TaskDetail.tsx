@@ -30,7 +30,7 @@ import { useBumpOn, useFlagsSettled, useNudgeOn } from '../nudgeFlag'
 import { paperPanels, sentWithFault } from '../paperNote'
 import { pendingSends } from '../pendingSend'
 import { queueShown, useQueue } from '../runnerQueue'
-import { QUEUE } from '../runnerQueueCopy'
+import { NOBODY, QUEUE } from '../runnerQueueCopy'
 import { taskActions } from '../taskActions'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
@@ -263,7 +263,11 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
               <PaperNote key={m.command ?? m.id} note={m} issueUrl={(m.source ? askedBy(t.decisions, m.decision_code)?.answer_at?.url : q?.source_url) ?? null}
                 asked={askedBy(t.decisions, m.decision_code)} />
             ))}
-            {fault && <PaperNote key={fault.command} note={fault} issueUrl={q?.source_url ?? null} />}
+            {fault && <PaperNote key={fault.command} note={fault} issueUrl={q?.source_url ?? null} agent={agent === NOBODY ? undefined : agent}
+              again={q?.can_send ? async () => {
+                await apiPost(`/api/tasks/${encodeURIComponent(taskKey)}/messages`, { kind: fault.kind, ...(fault.text ? { text: fault.text } : {}) })
+                await sent()
+              } : undefined} />}
             {paperPanels(q).map((m) => <PaperNote key={m.id} note={m} issueUrl={q?.note?.url ?? q?.source_url ?? null} />)}
             <PrList links={t.links} sent={sentPrs} />
             {!wide && details}

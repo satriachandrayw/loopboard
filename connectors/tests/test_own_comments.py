@@ -176,3 +176,9 @@ def test_cli_switch_needs_send_progress(tmp_path):
     assert on["own"] is True
     assert cli._orca_config({"orca": {"bot": "Helper"}}, tmp_path / "c.toml",
                             type("A", (), {"closed_days": None})())["own"] is False
+
+
+def test_a_message_he_sent_from_the_board_is_no_comment_as_well():
+    """The connector for the gateway put it on the item with its mark; after a way back this one reads it again."""
+    shows = {21: [event(1, actor="owner", text="The owner writes:\n\nAdd a test.\n\n[loopboard m_1a]"), event(2, actor="owner", text="Keep the header.")]}
+    assert [ln["text"] for ln in lines(by_id(ocollect(progress_cli([open_item()], shows)))["helper#21"])] == ["Keep the header."]

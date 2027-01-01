@@ -150,7 +150,7 @@ async def task_messages(key: str, request: Request, p: Principal = require("read
                                awaiting=_awaiting(request, t, links))
     msgs = await rq.views(repo, "m.task_id = ?", (t["id"],), order="m.created_at desc, m.id desc", limit=50,
                           base=_base(request), now=now)
-    msgs += await commands.messages(repo, t)
+    msgs = sorted([*msgs, *await commands.messages(repo, t)], key=lambda m: -m["created_at"])  # each list is newest first already
     note = _note(request, t, links, owner)
     return {**owner, "review": rq.review_of(links, t), "can_send": p.is_human, "messages": msgs, **bump,
             **({"note": note} if note else {})}

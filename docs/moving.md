@@ -38,6 +38,10 @@ Any other difference has no cause yet, and the day is not good. Find it, and eit
 `tick` prints one line a day, for `days` days, and then does nothing any more. A day is good when at least 90% of its comparisons ran and no
 difference was without a cause. No line for more than a day means that the job itself does not run.
 
+A source whose case file (`moving/cases/<name>.py`) has `seed` starts both private boards with the live one's records, so the connector has to go on with
+them as on the day of the switch. `cause` names what else may differ, and why. A command line is asked once and both sides get that answer
+(`cases/recorded.py`), which passes on reads only.
+
 **What it can't show:** the network, the real key, and Cloudflare's own database. `scripts/practice-move.sh` covers the last on local
 Workers, and the switch checks the real thing before it stays.
 
@@ -57,9 +61,15 @@ turned and the connector runs. Then the board is compared with itself before the
 start, delete the folder `state`. It stays only if the run was good, every
 record is the same, and every record now belongs to the connector. Else, or if anything breaks on the way, it goes back by itself and says why.
 
+For a source that changes all day (`busy = true` in the settings) a record on which something happened between the two runs may differ, and the last line says
+how many did. `warm` is a command that lets the connector read its source without sending, so that its first real run is short. With `queue`, the name of
+the board's own queue for the source, the switch waits until nothing of the owner's is left in it. A record that neither side sends any more, closed
+long ago, stays as it is.
+
 **Back:** the source is closed at the gateway, so nothing new comes in. What is on its way gets 90 seconds to arrive. What is left, or was
 set aside, is dropped. Only then the flag is turned and the old script runs. Dropping loses nothing, because the old script sends all its
-records on every run. For a source whose old script does not, this step needs another answer first.
+records on every run (Orca's does, with closed ones for 30 days and their newest lines; an older line that was dropped is read again, for its own memory did not
+move on meanwhile). For a source whose old script does not, this step needs another answer first.
 
 `back` refuses while a command (an answer or a note) is still on its way to the source, or the board has not heard what became of one.
 Closed at that moment, the connector could not report it any more.
@@ -70,9 +80,11 @@ still runs, or the source is closed at the gateway and every run fails with an e
 The source keeps its name, so its row on the Sources page and its history go on. It can't read quiet because of the move: that takes 45
 minutes without a good run, and either way takes a few minutes. During the way back it reads "Switched off" for a moment.
 
-`bash scripts/practice-move.sh` practises both ways on local Workers with a made-up wiki. It must print `PRACTICE PASS`.
+`bash scripts/practice-move.sh` practises both ways on local Workers with a made-up wiki, and then with a made-up Orca: three bots, messages on their way, and a
+gateway, a board and an Orca that stop in between. Each must print `PRACTICE PASS`. `practice-move.sh orca` runs one.
 
 ## The next source
 
-It needs a folder in `sources/`, a file in `moving/cases/` with `freeze`, `old` and `new`, and a settings file. `talk.py` can be copied as it is
-for a source that takes no commands. Send `last_activity_at` with every record: without it, the switch itself counts as new activity.
+It needs a folder in `sources/`, a file in `moving/cases/` with `freeze`, `old` and `new`, and a settings file. `talk.py` can be copied as it is: from
+`sources/wiki/`, or from `sources/orca/` with `commands.py` for a source that takes commands. Send `last_activity_at` with every record: without it, the switch itself counts as new activity. Its ids must stay when a record
+moves at the source; send the name people see in `shown_as`.

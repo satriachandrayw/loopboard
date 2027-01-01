@@ -318,7 +318,18 @@ it.each([[{ state: 'not_sent', not_sent_reason: 'record_canceled' }, 'The work w
     stubApi(routes(DESK, desk(['note'], { messages: [m] })))
     render(<TaskDetail taskKey="DEMO-41" />)
     await ready('Nudge')
-    const panel = screen.queryByText('Your nudge to Desk')?.closest('.panel')
+    const panel = screen.queryByText('Your nudge to Coder')?.closest('.panel')
     if (words) expect(panel!.textContent).toContain(words)
     else expect(panel ?? null).toBeNull()
   })
+
+it('test_a_message_that_did_not_go_is_sent_again_with_one_tap', async () => {
+  const m = { id: 9, runner: 'desk', source: 'desk', command: 'm_1', kind: 'send_back', target: 'desk:W-1', text: 'Add a test', created_at: 1_770_000_000, delivered_at: null, acted_at: null, reply: null,
+    state: 'not_sent', not_sent_reason: 'too_old' }
+  const f = stubApi({ ...routes(DESK, desk(['note', 'send_back'], { messages: [m] })), 'POST /api/tasks/DEMO-41/messages': {} })
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const panel = (await screen.findByText('Your Send back to Coder')).closest('.panel')!
+  expect(panel.textContent).toContain('Coder did not get it. It waited more than 24 hours')
+  await userEvent.click(within(panel as HTMLElement).getByRole('button', { name: QUEUE.again }))
+  expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/messages', body: { kind: 'send_back', text: 'Add a test' } }])
+})

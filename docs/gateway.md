@@ -204,6 +204,30 @@ sent, "already answered there". So the board shows what the source has.
 `commands.py` holds the part that is not about answers: giving a command, its lines of history (`task.message_queued`, `_waits`,
 `_delivered`, `_acted`, `_not_sent`, each once per command) and the task page's list, which is read from those lines. Every kind of command can use it.
 
+## What he sends
+
+Nudge, Ask to validate, Send back, Ask for revision, Cancel, Merge and Close on a task go to the source that has the work, when that
+source declared the command (`note`, `validate`, `send_back`, `revise`, `cancel`, `merge`, `close`). An action it did not declare is not shown.
+The buttons and their words are those of the board's own queue, which such a source no longer uses: the board gives each message to
+one of the two, never to both.
+
+- **To whom:** the record of work on the task, the task's own first, then the newest open one. What is said to one run of an agent goes to
+  the work it is for. Merge, Send back and Close on a pull request go to the open work behind it, with the pull request's page in `about`; if its
+  source does not merge, they go the way they went before.
+- **Once:** the gateway takes it first, and only then the task says that it is queued. The id is worked out from what it says and how often
+  exactly that was sent before, so pressing again after no reply is the same message.
+- **What became of it:** lines in the task's history, as for an answer, and one row in `source_messages` for the lists that ask what is on its way.
+  One that did not go, or waits for a reason, has a panel on the task with that reason.
+
+Tests: `worker/tests/test_source_messages.py`, and with a real connector `sources/orca/tests/test_commands.py`.
+
+## A record that waits for something
+
+A source sends only what changed. So a record that names a task, an epic or a project the board does not have yet is kept as it came
+(`record_waits`) and used once more when that is there, every 15 minutes, for every source. The same holds for a record made for a request
+that is not here yet: it waits 45 minutes for it and then gets a task of its own. What a person filed or ignored is never touched, and a newer
+message about the record wins. Test: `worker/tests/test_moving_source.py`.
+
 ## What a source looks like after it moved
 
 It keeps its own name, icon and words everywhere: "Orca item 7", "PR #7", "Reply in Telegram with". Those go by its name, in
@@ -226,11 +250,10 @@ What the words expect of a connector that moves:
   `/api/decisions/{code}/answer` is refused for a question on the gateway (`answer_at_source`). The board then hears of the answer with
   the source's next record, so the asks connector must send an answered question at once.
 - An answer to Paperclip "usually" goes "within a minute or two" and a reply of its agent shows on the task: its connector must keep both true.
+- A record's name on the board is `shown_as`, else its `id`. An old script stored it under that name, so the day it moves it is the same row; a
+  name it had before (an item that changed bot) is found through its addresses of the form `<source>:<name>`.
+- A question still asked the old way finds its work by the address `chat:<id>` or `run:<id>` of the place it was asked in, by a link `asks`, or by
+  `asked_here` when its code was not written down.
+- Work that names the question it waits for asks nothing by itself: after his answer the agent has the next step.
 - Before Paperclip moves, the question cards today's connector left open must close. They have other ids than questions of the contract, so a
   question open on that day would stand there twice.
-
-## Not yet
-
-- The other commands (notes, Send back, Merge and so on) are not given yet: the board's own queue serves only today's sources. An
-  action that a source declared shows as "Not available yet", with the link to the record if it has one. It names each action that can't be used. An action it did not
-  declare is not shown. The board learns what a source declared with each delivery.

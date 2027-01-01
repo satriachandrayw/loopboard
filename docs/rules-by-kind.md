@@ -26,7 +26,7 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `hermes-threads` | `follow_up` | |
 | `wiki` | `context` | sends a project's notes and no records |
 | any other name on `/api/ingest` | `work` | nothing: there is none today |
-| any source on the gateway, whatever its name | what the record says | shows its agent working, once it has sent a sign of life. What it accepts is what it declared, but the board can't send it anything yet |
+| any source on the gateway, whatever its name | what the record says | shows its agent working, once it has sent a sign of life. What it accepts is what it declared (`runner_queue._takes`), and the gateway carries it there |
 
 `worker/tests/test_no_source_names.py` and `web/src/sourceWords.test.ts` fail when a new rule names a product.
 
@@ -78,7 +78,9 @@ Line numbers are those of the code before the change, commit `87a212f`.
 | `runner_queue.py:44`, `:148`, `:184`, `:352` | where a command about work goes that no queue holds | `kinds.FALLBACK`, `kinds.ANSWERS` |
 | `routes/decisions.py:82`-`:127` | whether an answer was given on the board or in a chat | `kinds.ON_BOARD`, `kinds.IN_CHAT` |
 
-Added since: what is not live yet and what its connector must read again (`not_live.py`, issue #119) ask for kind `change`.
+Added since: `derive._asks_when_his` leaves the asking to the question a gateway record names (`asks_by_code`); `record_links._one_task` keeps two pieces
+of work of one source that share a change on a task each; `kinds.numbered` says whose work a text calls by its number ("Item 12"), also after
+its source moved. What is not live yet and what its connector must read again (`not_live.py`, issue #119) ask for kind `change`.
 
 ## Screen rules
 
@@ -92,7 +94,7 @@ Added since: what is not live yet and what its connector must read again (`not_l
 | `runnerQueueCopy.ts:6` (used at `TaskDetail.tsx:86`) | which tasks ask what may be sent | `acts` |
 | `AnswerControls.tsx:93`; `TaskDetail.tsx:242` | a question with one button to its page | `page` |
 | `AskedIn.tsx:10` | the link to a chat topic | whether the place has a `topic` |
-| `taskActions.ts` (new) | which actions work of a gateway source shows | `declared` of the queue answer |
+| `taskActions.ts` (new) | which actions work of a gateway source shows | `declared` of the queue answer. They work as any other |
 | `sources.ts:46` | "Project notes may be out of date" | `notes_only` |
 | `nudge.ts:61`; `taskActions.ts:61` | which source follows the work | `source` of the queue answer |
 | `activityRow.ts:146`; `cardFacts.ts:35`; `decisionCopy.ts:59`; `pendingSend.ts:67` | a question nobody can answer by a code | `canReply` |

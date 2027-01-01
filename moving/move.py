@@ -14,6 +14,7 @@ anything is missing, different or not taken over, it goes back by itself.
 older message can arrive after it. Both can be started again at any point if they were stopped halfway."""
 import argparse
 import fcntl
+import importlib
 import json
 import re
 import subprocess
@@ -32,7 +33,8 @@ TRIES = 4
 LEFT = "select count(*) as n from messages where source = '{s}' and state = 'waiting'"
 STATE = "select switched_on, (" + LEFT + ") as waiting, (select count(*) from messages where source = '{s}' and state = 'aside') as aside, " \
         "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held, " \
-        "(select count(*) from commands where source = '{s}' and (status in ('waiting', 'unsure') or told < rev)) as commands from sources where source = '{s}'"
+        "(select count(*) from commands where source = '{s}' and (status in ('waiting', 'unsure') or told < rev)) as commands, " \
+        "(select count(*) from commands where source = '{s}' and status = 'delivered' and kind != 'answer') as unanswered from sources where source = '{s}'"
 
 
 class Stop(Exception):
@@ -76,6 +78,16 @@ class World:
             return "it did not end in time"
         except OSError as e:
             return f"it could not be started: {e.strerror}"
+        return None if r.returncode == 0 else " ".join((r.stdout + r.stderr).split())[-300:] or f"exit code {r.returncode}"
+
+    def warm(self) -> str | None:
+        """Let the connector read its source and send nothing, so that its first real run is short. Returns what went wrong."""
+        if "warm" not in self.s:
+            return None
+        try:
+            r = subprocess.run([_home(a) for a in self.s["warm"]], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return type(e).__name__
         return None if r.returncode == 0 else " ".join((r.stdout + r.stderr).split())[-300:] or f"exit code {r.returncode}"
 
     sleep = staticmethod(time.sleep)
@@ -129,6 +141,34 @@ class Move:
             self.world.sleep(EVERY)
         return f"the board has no report of {who} after {WAIT // 60} minutes"
 
+    def in_old_queue(self) -> int:
+        """His messages that wait in the board's own queue for the old way of bringing them (`queue` in the settings)."""
+        if not (queue := self.s.get("queue")):
+            return 0
+        if not shown.NAME.fullmatch(queue):
+            raise Stop("`queue` in the settings is no name. Nothing was changed")
+        return self.world.board(f"select count(*) as n from runner_messages where runner = '{queue}' and delivered_at is null and acted_at is null and not_sent_at is null")[0]["n"]
+
+    def _known(self, d, before: dict, after: dict) -> bool:
+        """A difference whose cause the comparison knows for this source."""
+        try:
+            case = importlib.import_module(f"cases.{self.source}")
+        except ImportError:
+            return False
+        return bool(hasattr(case, "cause") and case.cause(d, before["records"].get(d.record), after["records"].get(d.record)))
+
+    def _changed_meanwhile(self, before: dict, after: dict, since: int) -> set[str]:
+        """The records of a source that changes all day (`busy` in the settings) on which something happened since `since`: new ones, and
+        those whose own last activity moved on. What differs on them came from the source, not from the switch."""
+        if not self.s.get("busy"):
+            return set()
+        out = set()
+        for n, r in after["records"].items():
+            at, was = r.get("last_activity_at") or 0, before["records"].get(n)
+            if at >= since - 60 if was is None else at > (was.get("last_activity_at") or 0):
+                out.add(n)
+        return out
+
     # --- the two ways ---
 
     def switch(self) -> bool:
@@ -139,10 +179,15 @@ class Move:
         gate = self.at_gateway()
         if gate["waiting"] or gate["aside"] or gate["held"]:
             raise Stop(f"the gateway still has something of this source ({_left(gate)}). Run `back` first. Nothing was changed")
+        if n := self.in_old_queue():
+            raise Stop(f"{n} messages of yours still wait in the old queue. Wait until they are delivered, then try again. Nothing was changed")
+        if wrong := self.world.warm():
+            raise Stop(f"the connector could not read its source: {wrong}. Nothing was changed")
+        since = int(time.time())
         if wrong := self._run("the old script", via=False):
             raise Stop(f"{wrong}. Nothing was changed")
         before = self.shown()
-        problems, empty = [], []
+        problems, empty, moved, rest = [], [], set(), []
         try:
             # The gateway forgets what it had before, so that it asks for every record: the old script may have written since.
             self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
@@ -154,17 +199,28 @@ class Move:
             gate = self.at_gateway()
             if gate["aside"] or gate["held"]:
                 problems.append(f"the gateway could not pass on everything ({_left(gate)})")
-            problems += [d.words() for d in shown.diff(before, after)]
+            moved = self._changed_meanwhile(before, after, since)
+            names = {f"{self.source} {n}" for n in moved}
+            problems += [d.words() for d in shown.diff(before, after) if d.record not in moved and not self._known(d, before, after)
+                         and not (d.field == "on_its_task" and _apart(d.old, d.new) <= names)]
             empty = [n for n, via in after["via"].items() if via is None and shown.empty(after["records"][n])]
-            problems += [f"{n}: not taken over by the connector" for n, via in after["via"].items() if via is None and n not in empty]
+            left = [n for n, via in after["via"].items() if via is None and n not in empty]
+            # Closed long ago, or dropped by the source: neither of the two sends it any more, and it stays as it is. An open one counts
+            # only after days of comparison, which mark every record that either side sends.
+            rest = [n for n in left if after["records"][n].get("status") in ("done", "canceled") or "state" in self.s and "status" in after["records"][n]]
+            problems += [f"{n}: not taken over by the connector" for n in left if n not in rest]
         except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - whatever it was, the source is not left between the two
             problems.append(f"it could not be checked: {str(e) or type(e).__name__}")
         if problems:
             self.say("NOT SWITCHED: " + "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "") + ". Returning to the old script.")
             self._back(before)
             return False
-        self.say(f"SWITCHED. The connector is in charge. {len(after['records'])} records, all the same as before."
+        self.say(f"SWITCHED. The connector is in charge. {len(after['records'])} records, "
+                 + (f"{len(moved)} changed at the source meanwhile, the others the same as before." if moved else "all the same as before.")
+                 + (f" {len(rest)} older ones are sent by neither any more and stay as they are." if rest else "")
                  + (f" {len(empty)} projects have no page in the wiki; their Context panel stays empty." if empty else ""))
+        if n := self.in_old_queue():
+            self.say(f"LOOK. {n} messages came into the old queue during the switch. What brings them there still has to take them.")
         return True
 
     def _compared(self) -> bool:
@@ -180,6 +236,8 @@ class Move:
             raise Stop(f"{n} answers or notes of yours are still on their way to this source. Wait until they have arrived, then try again. Nothing was changed")
         if not self.flag.exists():
             self.say("The old script is in charge already. What the gateway still has is cleared all the same.")
+        if n := self.at_gateway()["unanswered"]:
+            self.say(f"{n} messages arrived and have no reply yet. A reply now shows only as a comment on the work, not under your message.")
         return self._back(self.shown())
 
     def _back(self, before: dict) -> bool:
@@ -203,9 +261,12 @@ class Move:
         after = self.shown()
         other = [d.words() for d in shown.diff(before, after)]
         still = [n for n, via in after["via"].items() if via is not None]
+        closed = [n for n in still if after["records"][n].get("status") in ("done", "canceled")]
+        still = [n for n in still if n not in closed]
         self.say(f"BACK. The old script is in charge. {len(after['records'])} records, "
                  + ("all the same as before." if not other else f"{len(other)} changed: {'; '.join(other[:5])}. That is right if the source changed since the last run. If it did not, look at the board.")
-                 + (f" LOOK: the old script does not send {', '.join(still[:5])}, so nothing keeps them up to date." if still else ""))
+                 + (f" LOOK: the old script does not send {', '.join(still[:5])}, so nothing keeps them up to date." if still else "")
+                 + (f" {len(closed)} closed records are too old for the old script to send; they keep the connector's form until it does." if closed else ""))
         return not still
 
     def status(self) -> None:
@@ -213,6 +274,11 @@ class Move:
         self.say(f"In charge: {'the connector' if self.flag.exists() else 'the old script'}. "
                  f"Last run on the board: {run.get('outcome', 'none')}, {'through the gateway' if run.get('via_gateway') else 'from the old script'}. "
                  f"Gateway: {'open' if gate['switched_on'] else 'closed'} for this source, {_left(gate)}.")
+
+
+def _apart(a, b) -> set[str]:
+    """What is in only one of two lists of names."""
+    return set(json.loads(a or "[]")) ^ set(json.loads(b or "[]"))
 
 
 def _left(gate: dict) -> str:

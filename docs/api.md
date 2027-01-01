@@ -1819,8 +1819,8 @@ Scope `read`. The task's queue: `{"runner", "target", "tracked_only", "source_ur
 [Runner queue](#runner-queue)), else null.
 `runner`/`target` are null when nobody owns the task; `tracked_only` is true (and `source_url` the source's
 link, `source` its name) for a task whose source the board only follows. Work of a source on the gateway, or a question or change of one with no work behind the task, adds `source` and `declared`, the commands that source said it
-accepts; none can be sent yet. `can_send` says whether this caller may queue (a human: an Access session or a
-`human` token). `messages` holds the task's newest 50 message views, newest first, then the commands given to sources on the gateway, newest first:
+accepts, in the contract's words. With one that can be sent, `runner` is the source and `target` `<source>:<its own id>`; such a `review` has `source` and `declared` too. `can_send` says whether this caller may queue (a human: an Access session or a
+`human` token). `messages` holds the task's newest 50 message views and the commands given to sources on the gateway, newest first. Those have
 the same keys, with `source` (also as `runner`), `command` (its id there), `reply_by`, `link`, `source_ref`, `evidence`, `held_reason`,
 `not_sent_reason` and their times. 404 unknown task.
 While the bump box is on (`BUMP_AGENTS`), three cases add keys after `messages` (switched off, none does):
@@ -1858,6 +1858,8 @@ closed Paperclip issue; a `validate` too, unless a review takes it), `no_agent` 
 on the same issue still waits to go, or was sent less than 24 hours ago and has no answer), `no_runner` (no runner link),
 `no_review` (`merge` or `close` with no open PR waiting on a human), `merged` (a merged-away task) or `nudge_off` (a
 `comment` while `NUDGE_ENABLED` is not `true`); 422 bad body.
+On work of a source on the gateway the message goes there and not into a runner's queue ([gateway.md](gateway.md#what-he-sends)): 409 `not_accepted` (the
+source does not take it) or `switched_off`, and 503 `no_answer` when nobody knows whether the gateway has it: the same body sent again is then the same message.
 
 ### GET /api/runners/{runner}/messages
 

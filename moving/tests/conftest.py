@@ -56,6 +56,9 @@ class Here:
         if self.connected:
             self.gate.settle()
 
+    def warm(self):
+        return None
+
     def sleep(self, seconds):
         self.slept += seconds
         time.sleep(seconds if seconds <= 1 else 0)

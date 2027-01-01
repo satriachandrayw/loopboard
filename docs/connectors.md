@@ -572,6 +572,8 @@ the run exits 3 with ingest rejected (HTTP 422).
 
 ## Orca items
 
+The connector that reads every bot for the gateway is [sources/orca](../sources/orca/README.md); until the switch ([moving.md](moving.md)) this one is in charge.
+
 ```
 loopboard sync orca --config PATH [--closed-days N] [--cli-replay DIR] [--dry-run]
                     [--lines-since DAY [--on-board FILE]]
