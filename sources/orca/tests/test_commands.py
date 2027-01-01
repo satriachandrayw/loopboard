@@ -63,10 +63,20 @@ def test_every_kind_reaches_the_item_once_with_what_it_is_about(here, line):
     assert all("DEMO-1 “Ship it”" in t and "Please add a test." in t for t in of.values())
     assert "1. The page opens.\n2. Check: open it" in of["validate"] and "https://github.com/acme/app/pull/7" in of["merge"]
     [sent] = [x for x in here.w.read()["said"] if x.startswith("orchestration send") and "DEMO-1" in x][:1]
-    assert "--to bot:id-helper --item 7 --type handoff" in sent
+    assert "--from bot:id-helper --to bot:id-helper --item 7 --type handoff" in sent
 
 
-@pytest.mark.parametrize("how, times", [("lost", 1), ("nothing", 0)])
+def test_orca_takes_no_message_without_a_sender(here):
+    """What the real one answers to a job that runs in no chat."""
+    (here.config.parent / "m.md").write_text("x")
+    here.w.item(7, "Helper")
+    args = ["orchestration", "send", "--to", "bot:id-helper", "--item", "7", "--type", "handoff", "--subject", "s", "--body-file", str(here.config.parent / "m.md"), "--retry-request", "r", "--json"]
+    for more, code in (([], "no_active_sender_terminal"), (["--from", "bot:id-helper"], None)):
+        r = subprocess.run([str(here.w.program), *args, *more], capture_output=True, text=True)
+        assert (json.loads(r.stdout).get("error") or {}).get("code") == code
+
+
+@pytest.mark.parametrize("how, times", [("lost", 1), ("nothing", 0), ("unknown", 0)])
 def test_one_that_was_sent_but_not_confirmed_is_looked_up_and_never_sent_blind(here, line, how, times):
     c = line.give()
     here.w.faults(say=how)
@@ -107,6 +117,45 @@ def test_what_orca_cannot_say_yet_stays_unsure_and_is_not_sent(here, line):
     line.gateway.skew += 360
     line.run()
     assert (line.state(c)["status"], here.w.times(c)) == ("unsure", 0)
+
+
+def test_one_that_orca_never_finished_goes_again_as_the_same_request(here, line):
+    """Orca stopped in the middle of it and says `pending` for ever. Only the same request again tells what became of it."""
+    c = line.give()
+    here.w.faults(standing="pending")
+    line.run()
+    for _ in range(2):
+        line.gateway.skew += 360
+        line.run()
+    assert (line.state(c)["status"], here.w.times(c)) == ("delivered", 1)
+
+
+def test_one_command_that_breaks_does_not_hold_up_the_others(here, line, monkeypatch):
+    class Gate:
+        said = []
+
+        def ask(self, method, path, body=None, fits=None):
+            if path == "/commands/take":
+                good = {"id": "c-good", "kind": "note", "record": "7", "lease": "x", "lease_seconds": 300, "expires_at": iso(time.time() + 99), "text": "x"}
+                return {"commands": [{"id": "c-bad", "kind": "note", "record": "7"}, good]}
+            self.said.append((path, body["status"]))
+            return {}
+    Desk(here.orca, Gate(), here.read(), human="sam").carry_out_all()
+    assert Gate.said == [("/commands/c-good/report", "delivered")]
+
+
+def test_what_was_sent_is_still_sent_when_its_item_is_gone(here, line):
+    c = line.give()
+    here.w.faults(say="lost")
+    here.w.change(lambda w: None)
+    found = here.read()
+    from commands import request_of
+    here.w.faults()
+    (here.config.parent / "m.md").write_text(f"x [loopboard {c}]")
+    here.orca.say(20, bot="id-helper", number="7", file=str(here.config.parent / "m.md"), subject="s", request=request_of(c))
+    here.w.change(lambda w: (w["items"].pop("7"), w["events"].pop("7")))
+    line.run()
+    assert line.state(c)["status"] == "delivered" and found
 
 
 def test_the_same_request_twice_is_one_message_even_if_nobody_looked(here):
@@ -174,19 +223,38 @@ def test_an_item_of_a_bot_that_cannot_be_read_waits(here, line):
     assert (line.state(c)["status"], here.w.times(c)) == ("waiting", 0)
 
 
-def test_his_message_is_no_line_of_the_item_and_the_reply_comes_back(here, line):
+def test_the_reply_is_the_comment_that_names_the_message(here, line):
     a, b = line.give(), line.give(kind="validate")
     line.run()
     line.run()
-    here.w.event(7, actor="owner", text=f"The owner writes: x\n\n[loopboard {a}]")  # an Orca that shows the mail on the item
-    assert "progress" not in here.record("7"), "the task already shows what he sent from there"
+    here.w.event(7, text="Half of the other work is done.")
     line.run()
-    assert line.state(a)["status"] == "delivered"
+    assert line.state(a)["status"] == line.state(b)["status"] == "delivered", "a comment without the mark may be about something else"
     here.w.event(7, text=f"Checked ({b}): met.")
-    here.w.event(7, text="Added the test.\n\nIt passes.")
+    here.w.event(7, text=f"Added the test.\n\nIt passes.\n\n[loopboard {a}]")
     line.run()
     assert [(line.state(c)["status"], line.gateway.reported[c].get("reply")) for c in (a, b)] == [("acted", "Added the test.\n\nIt passes."), ("acted", f"Checked ({b}): met.")]
     assert [ln["text"] for ln in here.record("7")["progress"]][0] == "Added the test."
+
+
+def test_a_reply_without_the_mark_counts_after_half_an_hour(here, line):
+    c, v = line.give(), line.give(kind="validate")
+    line.run()
+    line.run()
+    here.w.event(7, text="Added the test.", at=int((time.time() + 1) * 1000))
+    here.w.event(7, kind="status", **{"from": "in_progress", "to": "done"})
+    line.run()
+    assert line.state(c)["status"] == "delivered"
+    said = []
+
+    class Gate:
+        def ask(self, method, path, body=None, fits=None):
+            if method == "GET":
+                return {"commands": [{"id": x, "kind": k, "record": "7", "delivered_at": n, "ref": "e0"} for n, x, k in (("1", c, "note"), ("2", v, "validate"))]}
+            said.append((path.split("/")[2], body["status"], body.get("reply")))
+            return {}
+    Desk(here.orca, Gate(), here.read(), human="sam", clock=lambda: time.time() + 1900).collect_replies({})
+    assert said == [(c, "acted", "Added the test.")], "a moved item answers no Ask to validate"
 
 
 def test_an_agent_that_only_moves_the_item_has_acted_on_a_send_back(here, line):

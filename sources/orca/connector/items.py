@@ -24,6 +24,7 @@ from talk import SourceFailed
 STATE = {"planned": ("todo", "bot"), "in_progress": ("in_progress", "worker"), "waiting": ("in_progress", "source"),
          "needs_you": ("blocked", "human"), "done": ("done", None), "canceled": ("canceled", None)}
 RUN = {"working": "in_progress", "completed": "done", "failed": "canceled", "stopped": "canceled"}
+MISSING_MAX = 10  # items missing from the lists that are asked for one by one
 FAILED_MAX = 20  # reads about single records that may fail before the source itself counts as failing
 LINKS_MAX, NAMES_MAX, LISTED_MAX = 50, 15, 5000
 LIFE_EVERY = 20 * 60  # seconds between two signs of life of an agent that goes on working; the board needs one an hour
@@ -287,6 +288,7 @@ class Reader:
             raise SourceFailed(f"no bot could be read: {next(iter(out.skipped.values()))}")
         out.complete = whole
         raws = {b: self._usable(b, rows) for b, rows in listed.items()}
+        self._look_for_missing(listed, found)
         named = []  # (the record, the codes it names now, the codes named on it before)
         for b, mine in raws.items():
             issues, chats = _own(mine, lambda r: _issues(r, self.s["aliases"])), _own(mine, _chat)
@@ -353,6 +355,27 @@ class Reader:
             rows += late
             known |= {str(r["number"]) for r in late}
         raise Failed("its items change faster than they can be read")
+
+    def _look_for_missing(self, listed, found: list[Bot]) -> None:
+        """An item that was there in the last run and is in no list now. The bots are read one after the other, so one that changed hands
+        in between is in neither list. Only what Orca itself says it no longer has is closed."""
+        out, here, asked = self.out, {b.id for b in found}, 0
+        for prefix in [b.prefix for b in listed]:
+            for n in [i for i in self.memory.records.get(prefix, ()) if "/" not in i and i not in out.items]:
+                asked += 1
+                if asked > MISSING_MAX:  # the next runs ask for the others
+                    out.skipped["the lists of items"] = f"more than {MISSING_MAX} items are missing from them"
+                try:
+                    owner = asked <= MISSING_MAX and part(part(self.orca.read("bot", "item", "show", n, "--json"), "item"), "owner").get("botId")
+                    if isinstance(owner, str) and owner not in here:
+                        continue  # it went to a bot this computer does not have
+                except Gone:
+                    continue
+                except (Failed, *MALFORMED):
+                    pass
+                mine = [i for i in self.memory.records[prefix] if i.partition("/")[0] == n]
+                out.quiet |= set(mine)
+                out.by_bot.setdefault(prefix, []).extend(mine)
 
     def _usable(self, b: Bot, rows: list) -> list[dict]:
         out = []
@@ -559,7 +582,7 @@ class Reader:
         working = d.get("state") == "working"
         shown = self._show(d) if working else None
         life = sign(seen_at(shown, self.now), self.memory.life.get(n), resting=idle(shown)) if working else \
-            {"sent": int(d["settledAt"]) // 1000, "seen": int(d["settledAt"]) // 1000} if d.get("settledAt") else None
+            {"sent": int(d["settledAt"]) // 1000, "seen": int(d["settledAt"]) // 1000} if d.get("settledAt") else sign(None, self.memory.life.get(n), resting=False)
         if life:
             self.out.life[n] = life
             note = cut(d["title"], 120) if working and isinstance(d.get("title"), str) else None
@@ -569,11 +592,12 @@ class Reader:
         return out
 
     def _signs(self, record, runs, mine, unread) -> None:
-        """The item lives as its newest run does. It rests only when every working run of it does."""
+        """The item lives as its newest run does. It rests only when every working run of it does. Orca gives no end for some runs that were
+        stopped: one that nobody saw alive may be the newest, so then what the board has stays."""
         signs = [w["sign_of_life"] for w in mine if "sign_of_life" in w]
-        if signs:
+        working = [w for w in mine if w["source_state"] == "working"]
+        if signs and (working or len(signs) == len(mine)):
             top = max(signs, key=lambda x: x["at"])
-            working = [w for w in mine if w["source_state"] == "working"]
             resting = bool(working) and all(w.get("sign_of_life", {}).get("idle") for w in working)
             record["sign_of_life"] = {k: v for k, v in top.items() if k != "idle"} | ({"idle": True} if resting else {})
         elif runs:

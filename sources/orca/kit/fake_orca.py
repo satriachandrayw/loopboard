@@ -84,6 +84,13 @@ def _ago(at_ms: int) -> str:
     return "just now" if s < 60 else f"{int(s // 60)}m ago" if s < 3600 else f"{int(s // 3600)}h ago" if s < 86400 else f"{int(s // 86400)}d ago"
 
 
+def _json(f: Path) -> dict:
+    try:
+        return json.loads(f.read_text())
+    except ValueError:
+        return {}
+
+
 def main(folder: str, args: list[str]) -> int:
     world = World(Path(folder))
     w, opt = world.read(), lambda name: args[args.index(name) + 1] if name in args else None  # noqa: E731
@@ -119,13 +126,19 @@ def main(folder: str, args: list[str]) -> int:
         if int(n) in faults.get("show", ()):
             return refuse("runtime_unavailable")
         rows = [e for e in w["events"][n] if not after or int(e["id"][1:]) > int(after[1:])]
-        return answer({"item": {"number": int(n)}, "events": rows[:EVENTS], "nextCursor": rows[EVENTS - 1]["id"] if len(rows) > EVENTS else None})
+        mine = w["items"].get(n, {}).get("bot")
+        owner = next((b["id"] for f in world.bots.glob("*/bot.json") if (b := _json(f)) and b.get("name") == mine), "id-elsewhere")
+        return answer({"item": {"number": int(n), "owner": {"botId": owner, "name": mine}}, "events": rows[:EVENTS], "nextCursor": rows[EVENTS - 1]["id"] if len(rows) > EVENTS else None})
     if args[:2] == ["orchestration", "send"]:
         how, n, request = faults.get("say"), opt("--item"), opt("--retry-request")
         text = Path(opt("--body-file")).read_text()
+        if opt("--from") not in {f"bot:{_json(f).get('id')}" for f in world.bots.glob("*/bot.json")}:
+            return refuse("no_active_sender_terminal")
         if how == "refuse":
-            return refuse("runtime_unavailable")
-        if n not in w["items"] or opt("--type") not in ("handoff", "question") or opt("--to") not in {f"bot:{json.loads(f.read_text())['id']}" for f in world.bots.glob("*/bot.json")}:
+            return refuse("rate_limited")
+        if how == "unknown":  # Orca itself does not know whether it went
+            return refuse("runtime_timeout")
+        if n not in w["items"] or opt("--type") not in ("handoff", "question") or opt("--to") not in {f"bot:{_json(f).get('id')}" for f in world.bots.glob("*/bot.json")}:
             return refuse("recipient_not_found")
         if how == "nothing":  # it stops, and nobody got anything
             os.kill(os.getpid(), 9)
@@ -142,7 +155,7 @@ def main(folder: str, args: list[str]) -> int:
         if faults.get("requests"):
             return refuse("runtime_unavailable")
         known = any(m["request"] == opt("--request") for m in w.get("mail", ()))
-        return answer({"request": {"id": opt("--request"), "status": faults.get("standing") or ("completed" if known else "absent")}})
+        return answer({"requestId": opt("--request"), "state": "completed" if known else faults.get("standing") or "absent"})
     if args[:2] == ["bot", "list"]:
         names = []
         for f in sorted(world.bots.glob("*/bot.json")):

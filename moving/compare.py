@@ -82,7 +82,9 @@ def compare(s: dict, state: Path, now: float) -> dict:
         case.freeze(mine, folder)
         live = shown.read(live_rows(s, "board", shown.sql(s["source"])))
         projects = live_rows(s, "projects", PROJECTS)
-        seed = case.seed(lambda name, sql: live_rows(s, name, sql)) if hasattr(case, "seed") and not (state / "old-board.db").exists() else None
+        seed = case.seed(lambda name, sql: live_rows(s, name, sql)) if hasattr(case, "seed") and not all(boards.started(state / f"{x}-board.db") for x in ("old", "new")) else None
+        for f in [*state.glob("*.db*"), *state.glob("*.json")] if seed is not None else ():
+            f.unlink()  # left by a first comparison that was stopped halfway: both sides begin again, together
         a = boards.Board(state / "old-board.db", s["source"], projects, seed)
         b = boards.Board(state / "new-board.db", s["source"], projects, seed)
         gate = boards.Gateway(state / "gateway.db", b, declared)

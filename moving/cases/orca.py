@@ -54,9 +54,10 @@ def freeze(s: dict, folder: Path) -> None:
 
 
 def old(s: dict, folder: Path, address: str, key: str) -> tuple[list[str], dict]:
-    """Each bot after the other, as the job does. A task's page is under the live board's address, so only where it posts changes."""
+    """Each bot after the other, as the job does. A task's page is under the live board's address, so only where it posts changes.
+    Twice: it reads the comments of an item without a project only in the run after the one in which the board said that it has a task."""
     script = ["good=0"]
-    for f in sorted(folder.glob("old-*.toml")):
+    for f in sorted(folder.glob("old-*.toml")) * 2:
         script.append(f"python3 {shlex.quote(str(Path(__file__).with_name('old_orca.py')))} {shlex.quote(str(f))} {shlex.quote(address)} && good=1")
     script.append(f"[ $good = 1 ] && echo {shlex.quote(GOOD_LEG)}; exit 0")
     return ["bash", "-c", "\n".join(script)], {"PYTHONPATH": str(Path(s["old_code"]).expanduser()), "OLD_KEY": key, "LOOPBOARD_EVERY_MINUTES": "5"}
@@ -69,7 +70,7 @@ def new(s: dict, folder: Path) -> list[str]:
 # --- what both private boards start with ---
 
 _ITEM = ("id, source, external_id, record_kind, project_id, epic_id, filing, title, url, status_category, {raw} as raw_status, owner, waiting_on, last_activity_at, merged_at, "
-         "live_at, task_id, branch, issue_ref, {text} created_at, updated_at")
+         "live_at, task_id, beat_at, beat_note, beat_idle, branch, issue_ref, {text} created_at, updated_at")
 TABLES = {
     "epics": "select id, project_id, seq, key, title, goal, manual_column, board_column, stage, created_at, updated_at, last_activity_at from epics",
     "tasks": "select id, project_id, epic_id, seq, key, type, summary, '' as description, done_when, refs, owner, reporter, waiting_on, status, merged_into, origin_item_id, "
@@ -102,8 +103,16 @@ def seed(live) -> dict[str, list[dict]]:
 # --- what a difference means ---
 
 def cause(d, old: dict | None, new: dict | None) -> str | None:
-    if d.field in ("lines", "newest_line") and old and new and old["filing"] == "unfiled" and not old["project"] and (old["lines"] or 0) <= (new["lines"] or 0):
-        return "an item without a project: the old script holds its comments back until somebody files it, the connector sends them"
+    if d.field in ("lines", "newest_line") and old and new and old["filing"] == "unfiled" and (old["lines"] or 0) <= (new["lines"] or 0):
+        return "an item without a task: the old script holds its comments back until somebody files it, the connector sends them"
+    return None
+
+
+def at_switch(d, before: dict | None, after: dict | None) -> str | None:
+    """What only the live board can show, never the private ones, where both sides read everything from the start."""
+    if d.field in ("lines", "newest_line") and before and after and after["status"] in ("done", "canceled") and (before["lines"] or 0) < (after["lines"] or 0) \
+            and int((before["newest_line"] or "0").split()[0]) <= int((after["newest_line"] or "0").split()[0]):
+        return "older comments of closed work, from before the old script read comments or while it held them back"
     return None
 
 

@@ -8,6 +8,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 from contract_kit.standin import Server
@@ -29,6 +30,16 @@ _fake = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_fake)
 
 
+STARTED = 1  # the mark in a private board's file that it has the rows it starts with
+
+
+def started(path: Path) -> bool:
+    if not path.exists():
+        return False
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute("pragma application_id").fetchone()[0] == STARTED
+
+
 def clock() -> int:
     return int(time.time() * 1000)
 
@@ -37,6 +48,7 @@ class D1(_fake.FakeD1):
     def __init__(self, path: Path, migrations: Path):
         self._conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("pragma synchronous = off")  # a private copy: speed counts, a power cut does not
         done = self._conn.execute("pragma user_version").fetchone()[0]
         for n, f in enumerate(sorted(migrations.glob("*.sql")), 1):
             if n > done:
@@ -50,15 +62,18 @@ class Board:
     """The board: its web address for the old script, and the end the gateway calls."""
 
     def __init__(self, path: Path, source: str, projects: list[dict], seed: dict[str, list[dict]] | None = None):
-        """`seed`: rows the board starts with, by table, when it is new."""
-        new = not path.exists()
+        """`seed`: rows the board starts with, by table. All of them or none: `started` says whether it has them."""
         self.db, self.lock, self.source = D1(path, ROOT / "worker" / "migrations"), threading.Lock(), source
         for p in projects:
             self.db.rows("insert into projects(id, key, name, created_at) values (?, ?, ?, ?) on conflict do update set key = excluded.key, "
                          "name = excluded.name", p["id"], p["key"], p["name"], p["created_at"])
-        for table, rows in (seed or {}).items() if new else ():
-            for r in rows:
-                self.db.rows(f"insert into {table}({', '.join(r)}) values ({', '.join('?' * len(r))})", *r.values())
+        if seed is not None and not started(path):
+            self.db.rows("begin")  # one save for all: with one for each, tens of thousands of rows take longer than a comparison may
+            for table, rows in seed.items():
+                for r in rows:
+                    self.db.rows(f"insert into {table}({', '.join(r)}) values ({', '.join('?' * len(r))})", *r.values())
+            self.db.rows(f"pragma application_id = {STARTED}")
+            self.db.rows("commit")
         self.key, hashed = new_token()
         self.db.rows("delete from api_tokens")
         self.db.rows("insert into api_tokens(name, token_hash, scopes, source, created_at) values ('compare', ?, 'ingest', ?, 0)", hashed, source)

@@ -150,7 +150,8 @@ that do not use the gateway bring records too. A record of such a source is foun
 - A follow-up goes to the first record it is `about` that has a task.
 - A question goes on the task of what it is `about`, else of the place it was asked in, else of a record that `asks` it. One with no
   project and no such record waits in Unfiled, not in Needs you, until it has a place. So send its `project` if you know it.
-- Links across projects count. What a person has ignored stays ignored.
+- Links across projects count, but not `delivered_by` and `delivers`: a record that came with a project is not taken out of it by a change, for one
+  piece of work may list the changes of many projects. What a person has ignored stays ignored.
 
 **Answers** found at a source close the question they name, once. The first one to reach the board counts. An answer that comes before its question
 waits for it. An answer to a card of a source that settles its cards itself is kept and changes nothing.

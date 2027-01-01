@@ -199,6 +199,28 @@ async def test_an_issue_that_never_comes_holds_an_item_up_for_45_minutes(board):
     assert await task_of(board, "acme/app#3") == key
 
 
+async def test_changes_of_other_projects_stay_in_their_own(board):  # noqa: F811
+    """One item may open pull requests in many repos. Each of those stays with its own project, as it always did."""
+    await board.execute("insert into projects(key, name, created_at) values ('SITE', 'Site', 1)")
+    here, there = (f"https://github.com/acme/{x}/pull/9" for x in ("app", "site"))
+    await ours(board, "acme/app#9", url=here)
+    await ours(board, "acme/site#9", url=there, project_key="SITE")
+    await send(board, item(1, links=[link("delivered_by", here), link("delivered_by", there)]), source=SRC)
+    await record_links.settle(board, actor="cron", via="cron", now=NOW)
+    assert await task_of(board, "acme/app#9") == await task_of(board, "helper#7") is not None
+    assert await task_of(board, "acme/site#9") is None
+
+
+async def test_an_item_that_its_issue_led_elsewhere_keeps_the_changes_of_its_own_project(board):  # noqa: F811
+    await board.execute("insert into projects(key, name, created_at) values ('SITE', 'Site', 1)")
+    pull = "https://github.com/acme/app/pull/9"
+    await ours(board, "acme/app#9", url=pull)
+    await ours(board, "acme/app#3", source="github-issues", url=ISSUE, project_key="SITE", own_task=True)
+    await send(board, item(1, links=[link("requested_by", ISSUE), link("delivered_by", pull)]), source=SRC)
+    assert (await task_of(board, "helper#7")).startswith("SITE-")
+    assert await task_of(board, "acme/app#9") == await task_of(board, "helper#7")
+
+
 async def test_two_items_that_share_a_change_keep_a_task_each(board):  # noqa: F811
     pull = "https://github.com/acme/app/pull/9"
     await ours(board, "acme/app#9", url=pull)

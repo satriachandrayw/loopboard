@@ -4,7 +4,7 @@ import time
 
 import pytest
 from contract_kit import schema
-from items import LIFE_EVERY, sign
+from items import LIFE_EVERY, Reader, sign
 from talk import SourceFailed, stamped
 
 
@@ -41,7 +41,7 @@ def test_a_bot_that_cannot_be_read_closes_nothing_not_even_an_item_that_went_to_
     here.w.faults(bots=["Second"])
     found = here.read()
     assert [r["id"] for r in found.records] == ["1"] and not found.complete
-    assert found.quiet == {"3"} and "bot second" in found.skipped
+    assert found.quiet == {"2", "3"} and "bot second" in found.skipped
     here.w.faults()
     found = here.read()
     assert found.complete and {r["id"]: r["shown_as"] for r in found.records} == {"1": "helper#1", "2": "second#2", "3": "second#3"}
@@ -105,6 +105,47 @@ def test_an_item_that_changes_while_the_pages_are_read_is_not_missed(here):
     assert {r["id"] for r in found.records} == {str(n) for n in range(1, 251)} and found.complete and len(found.records) == 250
 
 
+@pytest.mark.parametrize("how", ["between two lists", "gone"])
+def test_an_item_in_no_list_is_closed_only_when_orca_no_longer_has_it(here, how):
+    """The bots are read one after the other. An item that goes from the second to the first in between is in neither list."""
+    here.w.item(1, "Helper")
+    here.w.item(2, "Second", links=[run("ctx_a", "completed", settledAt=1799992000000), pull(1)])
+    here.read()
+    if how == "gone":
+        here.w.change(lambda w: (w["items"].pop("2"), w["events"].pop("2")))
+        found = here.read()
+        assert found.complete and not found.quiet and [r["id"] for r in found.records] == ["1"]
+        return
+    real = Reader._list
+
+    def read(self, b):
+        rows = real(self, b)
+        if b.name == "Helper":
+            here.w.item(2, "Helper")
+        return rows
+    Reader._list = read
+    try:
+        found = here.read()
+    finally:
+        Reader._list = real
+    assert [r["id"] for r in found.records] == ["1"] and found.quiet == {"2", "2/ctx_a"} and not found.skipped
+    assert here.record("2")["shown_as"] == "helper#2"
+
+
+def test_a_list_that_comes_back_empty_closes_nothing(here):
+    for n in range(1, 31):
+        here.w.item(n, "Helper" if n < 5 else "Second")
+    here.read()
+    real = Reader._list
+    Reader._list = lambda self, b: [] if b.name == "Second" else real(self, b)
+    try:
+        for _ in range(2):
+            found = here.read()
+            assert found.quiet == {str(n) for n in range(5, 31)} and "the lists of items" in found.skipped
+    finally:
+        Reader._list = real
+
+
 # --- ids (point 2) ---
 
 def test_an_item_that_changes_hands_keeps_its_id_and_a_new_bot_changes_no_other_record(here):
@@ -158,6 +199,18 @@ def test_only_one_sign_of_life_in_twenty_minutes_while_an_agent_goes_on_and_its_
         sent.append(was["sent"] // 60)
     assert sorted(set(sent)) == [0, 20, 40, 42] and sent[-1] == 42
     assert LIFE_EVERY + 2 * 300 < 3600, "the board calls an agent quiet after an hour"
+
+
+def test_a_stopped_agent_without_an_end_does_not_make_the_item_look_older(here):
+    """Orca gives no end for some agents that were stopped. The one that worked last may be such a one."""
+    links = [run("ctx_a", "completed", settledAt=1798000000000), run("ctx_b"), pull(1)]
+    here.w.item(7, "Helper", links=links)
+    works(here, "ctx_b")
+    at = here.record("7")["sign_of_life"]["at"]
+    here.w.item(7, links=[links[0], run("ctx_b", "stopped"), pull(1)])
+    assert here.record("7")["sign_of_life"]["at"] == at == here.record("7/ctx_b")["sign_of_life"]["at"], "the last one it gave"
+    here.w.item(8, "Helper", links=[links[0], run("ctx_c", "stopped"), pull(2)])  # nobody saw this one alive
+    assert here.record("8")["not_read"] == ["sign_of_life"] and "sign_of_life" not in here.record("8")
 
 
 def test_the_same_moment_read_later_is_no_change():

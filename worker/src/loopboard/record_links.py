@@ -17,6 +17,7 @@ from .model import ItemIn, parse_ts
 from .recompute import recompute_epics
 
 TOGETHER = ("delivered_by", "delivers", "worked_by", "requested_by")  # both on one task
+BY_CHANGE = ("delivered_by", "delivers")  # of these only inside one project: an item may list changes of many, and each stays in its own
 CODE = "code:"
 RECENT = 86400  # a question of today's sources that is over still goes where it was asked this long after it was asked
 _WEB = ("http://", "https://")
@@ -30,7 +31,8 @@ _TASK = ("t.id as task_id, t.key as task_key, t.project_id as task_project_id, t
          "(select key from projects where id = t.project_id) as task_project_key, t.status as task_status")
 # `made_from`: the piece of work its task was made from, as `<source> <record>`.
 _MADE_FROM = (f"(select o.source || ' ' || o.external_id from items o where o.id = t.origin_item_id and {kinds.sql_is('o', 'work')}) as made_from")
-RECORDS_SQL = ("select i.id, i.source, i.external_id, i.record_kind, i.filing, i.catch_all, i.task_id as filed_to, " + _MADE_FROM + ", " + _TASK +
+RECORDS_SQL = ("select i.id, i.source, i.external_id, i.record_kind, i.filing, i.catch_all, i.task_id as filed_to, "
+               "(select key from projects where id = i.project_id) as project_key, " + _MADE_FROM + ", " + _TASK +
                " from (select distinct value from json_each(?)) j cross join items i on i.source = substr(j.value, 1, instr(j.value, ' ') - 1) "
                "and i.external_id = substr(j.value, instr(j.value, ' ') + 1) left join tasks t on t.id = i.task_id")
 QUESTIONS_SQL = ("select d.id, d.reply_code, d.source, d.external_id, d.status, d.task_id, d.epic_id, d.project_id, d.link_how, d.asked_ref, "
@@ -97,6 +99,12 @@ async def _records(repo, refs) -> dict[str, dict]:
     return {f"{r['source']} {r['external_id']}": r for r in rows}
 
 
+def _elsewhere(type_: str, project: str | None, other: dict, sent: str | None = None) -> bool:
+    """Whether this link leads out of the project a record came with. `sent`: the project the other one came with, which is not its
+    task's when its request led it to another."""
+    return type_ in BY_CHANGE and project is not None and (t := _task(other)) is not None and project not in (t["project_key"], sent)
+
+
 def _one_task(rows, me: str | None = None) -> dict | None:
     """The task of all these records that have one, when it is one and the same. `me`: a piece of work (`<source> <record>`). It
     does not join the task that was made from another piece of work of its source: two items that share a change stay two tasks."""
@@ -127,7 +135,8 @@ async def home(repo, source: str, r: dict, unread) -> dict | None:
     recs = await _records(repo, (x["other"] for x in rows if x["other"] != me))
 
     def of(side, *types):
-        return [recs[x["other"]] for x in rows if x["side"] == side and x["type"] in types and x["other"] in recs]
+        return [recs[x["other"]] for x in rows if x["side"] == side and x["type"] in types and x["other"] in recs
+                and not _elsewhere(x["type"], r.get("project"), recs[x["other"]])]
     if kind in ("question", "follow_up"):
         hit = next((t for x in of("out", "about") if (t := _task(x))), None)
         if hit is None and kind == "question":
@@ -209,13 +218,14 @@ async def settle(repo, *, touched: list[tuple[str, dict]] | None = None, actor: 
     others: dict[str, list] = {}
     for k in links:
         if k["type"] in TOGETHER and k["other"] and k["other"] != k["me"]:
-            others.setdefault(k["me"], []).append(k["other"])
-            others.setdefault(k["other"], []).append(k["me"])
+            others.setdefault(k["me"], []).append((k["type"], k["other"]))
+            others.setdefault(k["other"], []).append((k["type"], k["me"]))
+    came_with = {f"{s} {r['id']}": r.get("project") for s, r in touched or ()}
     for ref, partners in others.items():
         r = recs.get(ref)
         if r is None or r["filing"] != "unfiled" or kinds.is_(r, "question", "context"):
             continue
-        t = _one_task([recs[p] for p in partners if p in recs], ref if kinds.is_(r, "work") else None)
+        t = _one_task([recs[p] for type_, p in partners if p in recs and not _elsewhere(type_, r["project_key"], recs[p], came_with.get(p))], ref if kinds.is_(r, "work") else None)
         if t:
             stmts += _file(r, t, actor=actor, via=via, now=now, only="and filing = 'unfiled'")
             epics.add(t["epic_id"])

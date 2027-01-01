@@ -21,10 +21,13 @@ READS = tuple(re.compile(p) for p in (
     r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json",
     r"automations\x00list\x00--json",
     r"orchestration\x00request-show\x00--request\x00[0-9a-f-]{36}\x00--json"))
-# How a message goes to the chat that owns an item. Orca keeps the request by its id: the same one again is not carried out again, and
-# `request-show` says whether it was. The settings can say it in other words (README.md).
-SAY = ("orchestration", "send", "--to", "bot:{bot}", "--item", "{number}", "--type", "handoff", "--subject", "{subject}", "--body-file", "{file}",
+# How a message goes to the chat that owns an item. Orca takes no message without a sender, and this runs in no chat, so the item's own
+# bot is named. Orca keeps the request by its id: the same one again is not carried out again, and `request-show` says whether it was.
+SAY = ("orchestration", "send", "--from", "bot:{bot}", "--to", "bot:{bot}", "--item", "{number}", "--type", "handoff", "--subject", "{subject}", "--body-file", "{file}",
        "--retry-request", "{request}", "--json")
+# Orca's words for "nobody knows whether it was carried out". Any other code is a no.
+NOBODY_KNOWS = {"runtime_unavailable", "remote_runtime_unavailable", "runtime_timeout", "invalid_runtime_response", "delivery_in_progress", "request_mismatch",
+                "operation_unknown"}
 
 
 class Failed(Exception):
@@ -59,19 +62,17 @@ def _fill(arg: str, what: dict[str, str]) -> str:
     return arg
 
 
-def _standing(x) -> str | None:
-    """What `request-show` says of a request, wherever in its answer it says it."""
-    if isinstance(x, dict):
-        for k in ("status", "state", "outcome"):
-            if x.get(k) in ("completed", "pending", "absent"):
-                return x[k]
-        x = list(x.values())
-    return next((found for v in x if (found := _standing(v))), None) if isinstance(x, list) else None
+def _not_sent(said) -> bool:
+    """Whether Orca says itself that the request never left this command."""
+    try:
+        return said["error"]["data"]["requestSent"] is False
+    except (KeyError, TypeError):
+        return False
 
 
 class Orca:
-    def __init__(self, program: str, say=SAY):
-        self.program, self.say_args = program, tuple(say)
+    def __init__(self, program: str):
+        self.program = program
 
     def _run(self, args: list[str], seconds: float):
         return subprocess.run([self.program, *args], capture_output=True, text=True, timeout=seconds, env=_child_env(), stdin=subprocess.DEVNULL)
@@ -99,7 +100,7 @@ class Orca:
 
     def say(self, seconds: float, **what: str) -> None:
         """Bring the text in `file` to the chat that owns the item `number` of `bot`. Returns when Orca confirmed it."""
-        args = [_fill(a, what) for a in self.say_args]
+        args = [_fill(a, what) for a in SAY]
         try:
             r = self._run(args, seconds)
         except subprocess.TimeoutExpired:
@@ -112,16 +113,17 @@ class Orca:
             said = None
         if r.returncode == 0 and isinstance(said, dict) and said.get("ok"):
             return
-        if code := _code(said):
+        if (code := _code(said)) and (code not in NOBODY_KNOWS or _not_sent(said)):
             raise Failed(f"Orca says: {code}", code)
-        raise NotConfirmed(f"Orca stopped with exit code {r.returncode}")
+        raise NotConfirmed(f"Orca says: {code}" if code else f"Orca stopped with exit code {r.returncode}")
 
     def standing(self, request: str) -> str:
         """`completed`: this request was carried out. `pending`: it may be. `absent`: Orca does not know it."""
         try:
-            said = _standing(self.read("orchestration", "request-show", "--request", request, "--json"))
+            got = self.read("orchestration", "request-show", "--request", request, "--json")
         except Gone:
             return "absent"
-        if said is None:
+        said = got.get("state") if isinstance(got, dict) else None
+        if said not in ("completed", "pending", "absent"):
             raise Failed("what Orca says of a request has another form")
         return said

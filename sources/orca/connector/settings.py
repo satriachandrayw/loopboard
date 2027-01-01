@@ -4,8 +4,6 @@ import re
 import tomllib
 from pathlib import Path
 
-from cli import SAY
-
 _PROJECT, _REPO, _PREFIX = re.compile(r"[A-Z][A-Z0-9]{1,9}"), re.compile(r"[\w.-]+/[\w.-]+"), re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 _STRIP = re.compile(r"[\s_-]+")
 
@@ -45,11 +43,8 @@ def read(path: Path) -> dict:
     _need(all(isinstance(v, str) and _REPO.fullmatch(k) and _REPO.fullmatch(v) for k, v in aliases.items()), "[orca.repo_aliases] must map owner/repo to owner/repo")
     prefixes = mine.get("prefixes", {})
     _need(all(isinstance(v, str) and _PREFIX.fullmatch(v) for v in prefixes.values()), "[orca.prefixes] must map a bot's folder to the name in its items' ids")
-    say = mine.get("say", list(SAY))
-    _need(isinstance(say, list) and all(isinstance(a, str) for a in say) and all(any("{" + k + "}" in a for a in say) for k in ("number", "file", "request")),
-          "[orca] say must be a list with {number}, {file} and {request}")
     rules = _rules(cfg, home) or (_rules(base, at(mine["repos_from"]).parent) if base is not cfg else [])
-    return {"cli": str(Path(program).expanduser()) if program.startswith("~") else program, "say": say, "human": human, "closed_days": closed_days, "repos": repos,
+    return {"cli": str(Path(program).expanduser()) if program.startswith("~") else program, "human": human, "closed_days": closed_days, "repos": repos,
             "aliases": aliases, "rules": rules, "board": cfg.get("loopboard", {}).get("url"), "prefixes": prefixes,
             "bots": at(mine.get("bots_dir", "~/.orca/bots")), "memory": at(mine.get("memory", "orca-memory.json"))}
 

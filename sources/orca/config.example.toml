@@ -11,8 +11,6 @@ bots_dir = "~/.orca/bots"        # a folder for each bot, with its bot.json. A n
 memory = "orca-memory.json"      # what it remembers between runs
 closed_days = 30                 # an item is sent this long after it closed
 repos_from = "connectors-github.toml"   # whose [github.repos] says which repo is which project
-# How a message of the owner goes to the chat of an item. Only needed when Orca wants it in other words.
-# say = ["orchestration", "send", "--to", "bot:{bot}", "--item", "{number}", "--type", "handoff", "--subject", "{subject}", "--body-file", "{file}", "--retry-request", "{request}", "--json"]
 
 [orca.prefixes]                  # a bot's folder = the name in its items' ids, when they differ
 # "help" = "helper"

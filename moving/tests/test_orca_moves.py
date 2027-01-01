@@ -164,6 +164,33 @@ def test_both_ways_give_the_same_board_through_a_day_of_changes(here, s):
     assert {"second#1", "third#50"} <= set(after["changed"]) | {r for e in compare._log(Path(s["state"])) for r in e["changed"]} and after["records"] == first["records"] + 1
 
 
+def test_a_first_comparison_that_was_stopped_halfway_begins_again(here, s, monkeypatch):
+    """Else both private boards go on with only a part of what the live one has."""
+    real = boards.D1.rows
+
+    def stops(self, sql, *args):
+        if sql.startswith("insert into items("):
+            raise KeyboardInterrupt
+        return real(self, sql, *args)
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(boards.D1, "rows", stops)
+        compare.tick(s, 1)
+    state = Path(s["state"])
+    assert (state / "old-board.db").exists() and not boards.started(state / "old-board.db")
+    compare.tick(s, 2)
+    assert all(boards.started(state / f"{x}-board.db") for x in ("old", "new")) and compare.unexplained(last(s), []) == [], compare.words(s)
+
+
+def test_the_comments_of_an_item_filed_by_hand_are_no_difference_in_the_first_comparison(here, s):
+    """It has no project of its own, so the old script reads them only after the board said that it has a task."""
+    here.w.item(60, "Helper", status="done", closedAt=made_up.now())
+    here.w.event(60, text="All done.")
+    here.old()
+    here.live.db.rows("update items set filing = 'standalone', project_id = 1, task_id = (select min(id) from tasks) where external_id = 'helper#60'")
+    compare.tick(s, 1)
+    assert compare.unexplained(last(s), []) == [], compare.words(s)
+
+
 def test_every_planted_difference_is_found(s):
     compare.tick(s, 1)
     got = compare.prove(s)
@@ -221,6 +248,37 @@ def test_what_changes_at_the_source_during_the_switch_does_not_stop_it(here):
     assert not here.move("switch") and any("NOT SWITCHED: third#20: title" in x for x in here.said)
 
 
+@pytest.mark.parametrize("stuck", [False, True])
+def test_the_switch_waits_as_long_as_records_keep_arriving(here, stuck):
+    """A thousand records take the board many minutes. One that stops taking them does not hold the switch up for ever."""
+    real, left = here.gateway, [200]
+
+    def slow(sql):
+        rows = real(sql)
+        if Path(here.s["flag"]).exists() and "as waiting" in sql and left[0]:
+            left[0] -= 0 if stuck and left[0] <= 100 else 1
+            rows[0]["waiting"] = left[0]
+        return rows
+    here.gateway = slow
+    assert here.move("switch") is not stuck, here.said
+    assert not stuck or any("nothing more arrived (100 messages still wait)" in x for x in here.said)
+
+
+@pytest.mark.parametrize("more, known", [({}, True), ({"status": "in_progress"}, False), ({"lines": 1}, False), ({"newest_line": "50 Helper: older"}, False)])
+def test_old_comments_of_closed_work_may_come_in_at_the_switch_but_none_may_go(here, more, known):
+    """The live board never got the comments from before the old script read any. On a private board both sides read them all."""
+    from shown import Difference
+    was = {"status": "done", "filing": "standalone", "project": "DEMO", "lines": 2, "newest_line": "100 Helper: a"}
+    now = was | {"lines": 7} | more
+    d = Difference("helper#1", "text", "lines", 2, now["lines"])
+    assert here_knows(here, d, was, now) is known
+
+
+def here_knows(here, d, was, now) -> bool:
+    with Move(here.s, here, say=here.said.append) as m:
+        return m._known(d, {"records": {d.record: was}}, {"records": {d.record: now}})
+
+
 def test_a_message_in_the_old_queue_stops_the_switch(here):
     here.live.db.rows("insert into runner_messages(runner, kind, target, created_by, created_at) values ('orca', 'comment', 'orca:helper#1', 'human:owner', 1)")
     with pytest.raises(Stop, match="1 messages of yours still wait in the old queue"):
@@ -254,6 +312,16 @@ def test_no_way_back_while_a_message_is_on_its_way_and_it_arrives_once(here):
     for _ in range(2):
         here.old()
     assert here.w.times(c) == 1
+
+
+def test_a_message_nobody_can_tell_about_does_not_block_the_way_back_for_ever(here):
+    assert here.move("switch")
+    c = here.give()
+    here.gate.db.rows("update commands set status = 'unsure' where id = ?", c)
+    with pytest.raises(Stop, match="still on their way"):
+        here.move("back")
+    here.gate.db.rows("update commands set expires = 1, told = rev where id = ?", c)
+    assert here.move("back") and any("nobody can say whether they arrived" in x for x in here.said)
 
 
 def test_a_bot_that_cannot_be_read_closes_nothing_after_the_switch(here):
@@ -305,7 +373,7 @@ def test_an_outcome_reaches_the_page_of_the_task(here):
     assert here.move("switch")
     c = here.give()
     here.run()
-    here.w.event(1, text="Test added.")
+    here.w.event(1, text=f"Test added.\n\n[loopboard {c}]")
     here.run()
     assert here.state(c) == "acted"
     assert here.live.db.rows("select kind, reply from source_messages where command = ?", c) == [{"kind": "comment", "reply": "Test added."}]

@@ -341,8 +341,8 @@ the other.
 
 | `type` | From this record to | What the board does |
 | --- | --- | --- |
-| `delivered_by` | the change that delivers it | puts both on one task |
-| `delivers` | the work this change delivers | puts both on one task |
+| `delivered_by` | the change that delivers it | puts both on one task, when they are of one project |
+| `delivers` | the work this change delivers | puts both on one task, when they are of one project |
 | `worked_by` | the run that works on it | puts both on one task |
 | `requested_by` | the request it was made for | puts both on one task |
 | `closes` | the request it says it will close | a hint for a person or a filing rule, no more |

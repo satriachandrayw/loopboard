@@ -36,7 +36,7 @@ class Here:
 
     @property
     def orca(self) -> Orca:
-        return Orca(self.s["cli"], self.s["say"])
+        return Orca(self.s["cli"])
 
     def read(self, *, later: int = 0, keep: bool = True):
         """One read; with `keep` it is remembered as if the gateway had taken all of it."""

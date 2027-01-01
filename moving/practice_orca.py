@@ -161,7 +161,7 @@ def main() -> int:
         orca.faults()
         check("its bot got it once", orca.times(m["command"]) == 1)
         check("and the board says so", until(lambda: sent("helper#1")[0]["state"] == "delivered"), sent("helper#1")[:1])
-        orca.event(1, text="The test is there.")
+        orca.event(1, text=f"The test is there.\n\n[loopboard {m['command']}]")
         world.run()
         check("the reply stands under it", until(lambda: sent("helper#1")[0].get("reply") == "The test is there."), sent("helper#1")[:1])
 

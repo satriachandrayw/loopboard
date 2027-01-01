@@ -99,7 +99,7 @@ def main(argv=None, env=os.environ) -> int:
         print(json.dumps({"connector": "orca", "error": "another run is still going"}))
         return 75
     with only_one:
-        orca, memory = Orca(s["cli"], s["say"]), Memory(s["memory"])
+        orca, memory = Orca(s["cli"]), Memory(s["memory"])
         if a.warm:
             return warm(orca, s, memory)
         gateway, found = talk.Gateway(address, key, f"loopboard-orca/{version()}"), None

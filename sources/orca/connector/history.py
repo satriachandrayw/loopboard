@@ -14,12 +14,12 @@ UNCODED_SECONDS = 2 * 86400  # sent this long after the question or its answer, 
 PAGES = 40  # of 50 events; the next run reads on from there
 ANSWER_MAX, CHAT_MAX = 2000, 100
 DCODE = re.compile(r"(?<![A-Za-z0-9_-])D-[0-9]{1,6}(?![A-Za-z0-9_-])")
-# The mark of a message this connector put on an item (commands.py).
+# The mark of a message this connector sent (commands.py). The bot repeats it in its reply.
 MARK = re.compile(r"\[loopboard ([A-Za-z0-9_-]{1,64})\]")
 # An answer names each question it answers: `<prompt> (D-12) → <his answer>`, one line per question.
 _ANSWER_LINE = re.compile(r"^(?P<q>.*?[(\[]D-[0-9]{1,6}[)\]][^→]*?)\s*→\s*(?P<a>.*)$")
 _BRACKETED = re.compile(r"[(\[](D-[0-9]{1,6})[)\]]")
-NEW = {"last_activity": None, "last_event": None, "lines": [], "own": [], "asked": [], "questions": {}, "answers": [], "uncoded": [], "marks": {}}
+NEW = {"last_activity": None, "last_event": None, "lines": [], "own": [], "asked": [], "questions": {}, "answers": [], "uncoded": []}
 
 
 def iso(ms) -> str:
@@ -82,22 +82,12 @@ def by_bot(e: dict) -> bool:
     return part(e, "actor").get("kind") == "bot"
 
 
-def mark_of(e: dict) -> str | None:
-    """The command that a comment of ours carries out, by the mark at its end."""
-    text = said(e).rstrip()
-    found = list(MARK.finditer(text))
-    return found[-1][1] if found and found[-1].end() == len(text) else None
-
-
 def read(orca, number: int, *, last_activity, by: str, human: str, state: dict | None) -> tuple[dict, list[dict]]:
     """(the item's state after its new events, every line in them, oldest first)."""
     old = NEW | (state or {})
     found, all_read = events(orca, number, old["last_event"])
-    new = {**old, "last_activity": last_activity if all_read else None, "last_event": found[-1]["id"] if found else old["last_event"],
-           "marks": dict(old["marks"])}
-    ours = {e["id"] for e in found if (m := mark_of(e)) and new["marks"].setdefault(m, e["id"]) == e["id"]}
-    found = [e for e in found if e.get("id") not in ours]  # the task already shows what he sent from there
-    bot = [line(str(e["id"]), iso(e["at"]), by, "comment", plain_line(said(e))) for e in found if said(e) and by_bot(e)]
+    new = {**old, "last_activity": last_activity if all_read else None, "last_event": found[-1]["id"] if found else old["last_event"]}
+    bot = [line(str(e["id"]), iso(e["at"]), by, "comment", plain_line(MARK.sub("", said(e)))) for e in found if said(e) and by_bot(e)]
     new["asked"] = _asked(found, old["asked"])
     new["questions"] = _questions(old["questions"], found)
     mine = _own_lines(found, human, new["questions"])

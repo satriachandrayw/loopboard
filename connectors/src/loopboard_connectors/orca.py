@@ -651,16 +651,6 @@ def _seq(ln: dict) -> int:
     return int(m.group(1)) if m else 0
 
 
-# The mark of a message he sent from the board, which the connector for the gateway put on the item (sources/orca/connector/commands.py).
-_SENT_FROM_BOARD = re.compile(r"\[loopboard [A-Za-z0-9_-]{1,64}\]\s*$")
-
-
-def _from_the_board(e: dict) -> bool:
-    """The task shows such a message already, so after a way back from the gateway it is no comment of his as well."""
-    data = e.get("data") if isinstance(e.get("data"), dict) else {}
-    return isinstance(data.get("text"), str) and bool(_SENT_FROM_BOARD.search(data["text"]))
-
-
 def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, own: bool = False,
                human: str = "owner", answers: bool = False, uncoded: bool = False, since: int = 0) -> tuple[dict, list[dict]]:
     """The item's progress state after reading the events that came after `state`'s last event, and every line in them,
@@ -685,8 +675,6 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, ow
         cursor = nxt
     else:
         all_read = False
-    last = events[-1]["id"] if events else state.get("last_event")
-    events = [e for e in events if not _from_the_board(e)]
     by = ((raw.get("owner") or {}).get("name") if isinstance(raw.get("owner"), dict) else None) or bot
     new, codes = [], []
     for e in events:
@@ -697,6 +685,7 @@ def item_lines(run_cli, *, cli: str, raw: dict, bot: str, state: dict | None, ow
                 new.append(progress_line(str(e["id"]), _iso(e["at"]), by, "comment", plain_line(data.get("text"))))
             if isinstance(data.get("text"), str):
                 codes.append([[c, actor.get("chatId")] for c in DCODE.findall(data["text"])])
+    last = events[-1]["id"] if events else state.get("last_event")
     # The decision codes the bot asked on this item, newest first, each with the chat that posted it: an ask leaves
     # the open question once it is answered, often before the decision reaches Loopboard, so the item keeps naming
     # it. A code posted again keeps its newest chat.

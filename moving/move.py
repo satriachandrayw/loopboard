@@ -25,7 +25,7 @@ from pathlib import Path
 
 import shown
 
-WAIT, EVERY = 240, 5  # seconds for messages to reach the board
+WAIT, EVERY = 240, 5  # seconds without any progress of the messages on their way to the board
 DRAIN = 90  # the gateway passes on what is left once a minute
 IN_FLIGHT = 60  # a call from the gateway to the board ends within 40 seconds
 RUN_TIMEOUT = 900
@@ -33,7 +33,8 @@ TRIES = 4
 LEFT = "select count(*) as n from messages where source = '{s}' and state = 'waiting'"
 STATE = "select switched_on, (" + LEFT + ") as waiting, (select count(*) from messages where source = '{s}' and state = 'aside') as aside, " \
         "(select coalesce(sum(json_array_length(ids)), 0) from holds where source = '{s}') as held, " \
-        "(select count(*) from commands where source = '{s}' and (status in ('waiting', 'unsure') or told < rev)) as commands, " \
+        "(select count(*) from commands where source = '{s}' and (status = 'waiting' or status = 'unsure' and expires > unixepoch() * 1000 or told < rev)) as commands, " \
+        "(select count(*) from commands where source = '{s}' and status = 'unsure' and expires <= unixepoch() * 1000) as never_known, " \
         "(select count(*) from commands where source = '{s}' and status = 'delivered' and kind != 'answer') as unanswered from sources where source = '{s}'"
 
 
@@ -134,12 +135,15 @@ class Move:
         last = self.shown()["run"].get("last_heard_at") or 0
         if wrong := self.world.run():
             return f"{who} failed: {wrong}"
-        for _ in range(WAIT // EVERY):
-            run = self.shown()["run"]
-            if run and run["last_heard_at"] > last and bool(run["via_gateway"]) == via and not (via and self.at_gateway()["waiting"]):
+        # The first run of a connector hands over every record. A thousand of them take many minutes, so what counts is that they get fewer.
+        idle, least = 0, None
+        while idle < WAIT // EVERY:
+            run, waiting = self.shown()["run"], self.at_gateway()["waiting"] if via else 0
+            if run and run["last_heard_at"] > last and bool(run["via_gateway"]) == via and not waiting:
                 return None if run["outcome"] == "good" else f"the run of {who} was not good: {run['outcome']} {run['reason'] or run['skipped']}"
+            idle, least = (0, waiting) if least is None or waiting < least else (idle + 1, least)
             self.world.sleep(EVERY)
-        return f"the board has no report of {who} after {WAIT // 60} minutes"
+        return f"the board has no report of {who}, and for {WAIT // 60} minutes nothing more arrived" + (f" ({least} messages still wait)" if least else "")
 
     def in_old_queue(self) -> int:
         """His messages that wait in the board's own queue for the old way of bringing them (`queue` in the settings)."""
@@ -155,7 +159,8 @@ class Move:
             case = importlib.import_module(f"cases.{self.source}")
         except ImportError:
             return False
-        return bool(hasattr(case, "cause") and case.cause(d, before["records"].get(d.record), after["records"].get(d.record)))
+        was, now = before["records"].get(d.record), after["records"].get(d.record)
+        return any(hasattr(case, f) and getattr(case, f)(d, was, now) for f in ("cause", "at_switch"))
 
     def _changed_meanwhile(self, before: dict, after: dict, since: int) -> set[str]:
         """The records of a source that changes all day (`busy` in the settings) on which something happened since `since`: new ones, and
@@ -187,7 +192,7 @@ class Move:
         if wrong := self._run("the old script", via=False):
             raise Stop(f"{wrong}. Nothing was changed")
         before = self.shown()
-        problems, empty, moved, rest = [], [], set(), []
+        problems, empty, moved, rest, lines = [], [], set(), [], 0
         try:
             # The gateway forgets what it had before, so that it asks for every record: the old script may have written since.
             self.world.gateway(f"update records set fingerprint = null where source = '{self.source}'")
@@ -200,6 +205,7 @@ class Move:
             if gate["aside"] or gate["held"]:
                 problems.append(f"the gateway could not pass on everything ({_left(gate)})")
             moved = self._changed_meanwhile(before, after, since)
+            lines = sum((r.get("lines") or 0) - (before["records"].get(n, {}).get("lines") or 0) for n, r in after["records"].items() if n not in moved)
             names = {f"{self.source} {n}" for n in moved}
             problems += [d.words() for d in shown.diff(before, after) if d.record not in moved and not self._known(d, before, after)
                          and not (d.field == "on_its_task" and _apart(d.old, d.new) <= names)]
@@ -217,6 +223,7 @@ class Move:
             return False
         self.say(f"SWITCHED. The connector is in charge. {len(after['records'])} records, "
                  + (f"{len(moved)} changed at the source meanwhile, the others the same as before." if moved else "all the same as before.")
+                 + (f" {lines} older comments came in that the old script had left out." if lines > 0 else "")
                  + (f" {len(rest)} older ones are sent by neither any more and stay as they are." if rest else "")
                  + (f" {len(empty)} projects have no page in the wiki; their Context panel stays empty." if empty else ""))
         if n := self.in_old_queue():
@@ -236,6 +243,8 @@ class Move:
             raise Stop(f"{n} answers or notes of yours are still on their way to this source. Wait until they have arrived, then try again. Nothing was changed")
         if not self.flag.exists():
             self.say("The old script is in charge already. What the gateway still has is cleared all the same.")
+        if n := self.at_gateway()["never_known"]:
+            self.say(f"{n} messages of yours are older than a day and nobody can say whether they arrived. Look at their tasks: nothing tells more about them now.")
         if n := self.at_gateway()["unanswered"]:
             self.say(f"{n} messages arrived and have no reply yet. A reply now shows only as a comment on the work, not under your message.")
         return self._back(self.shown())

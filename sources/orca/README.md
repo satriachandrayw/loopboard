@@ -14,10 +14,15 @@ python3 connector --config connectors-orca.toml --warm   # read everything, send
   seeing `helper#103` (`shown_as`).
 - **Signs of life.** While an agent works, one goes out every 20 minutes, and its last one when it stops. The board calls an agent quiet
   after an hour.
-- **Messages.** Each goes to the chat that owns the item (`orchestration send --to bot:<id> --item <n> --type handoff`), as one request with an id worked
-  out from the command's. Orca keeps requests: `request-show` says whether one was carried out, and the same id again is not carried out twice. The
-  connector asks before it sends, and again when a send was not confirmed. What Orca can't say stays `unsure`, and a later run asks first.
-  An item that is done takes a message, for its bot opens it again. One that is canceled does not. The first comment of the bot on the item after it is the reply.
+- **Messages.** Each goes to the chat that owns the item (`orchestration send --from bot:<id> --to bot:<id> --item <n> --type handoff`), as one request
+  with an id worked out from the command's. Orca takes no message without a sender, and a job runs in no chat, so the item's own bot is the sender. Orca
+  keeps requests: `request-show` says whether one was carried out, and the same id again is not carried out twice. The connector asks before it sends, and
+  again when a send was not confirmed. What Orca can't say stays `unsure`, and a later run asks first. One that Orca still calls `pending` after the hold
+  was cut off in Orca itself, so the same request goes again. An item that is done takes a message, for its bot opens it again. One that is canceled does not.
+- **Replies.** The message asks the bot for a comment on the item that ends with the message's mark. A comment without the mark, or a moved item, counts
+  only after half an hour, for it may be about other work. A moved item never answers an Ask to validate.
+- **Nothing is closed on a guess.** An item that was there in the last run and is in no list now is asked for by its number: only what Orca no longer has, or
+  gave to a bot of another computer, is closed.
 - **Merge and Close** are messages too: the bot that has the work is asked, as today. Orca itself merges nothing.
 - **Memory.** One file holds how far each item was read. If it is lost, everything is read again and the board keeps each line once.
 
@@ -32,16 +37,10 @@ python3 connector --config connectors-orca.toml --warm   # read everything, send
 | `bot item show <n> --json [--after e<n>]` | `events[]`, `nextCursor`; of an event `id`, `kind`, `at`, `actor.kind`, `actor.chatId`, `data.text`, `data.ask`, `data.answers` | the old connector |
 | `orchestration worker-show`, `repo list`, `automations list` | as the old connector | the old connector |
 | `bot list --json` | `bots[].name`; only asked when a bot's folder is gone. It names bots of other computers too | Orca's help |
-| `orchestration send ...` with the options in `cli.py`, `SAY` | each option is in Orca's help | Orca's help |
-| `orchestration request-show --request <id> --json` | `completed`, `pending` or `absent` | Orca's help |
+| `orchestration send ...` with the options in `cli.py`, `SAY` | the message goes to the chat that owns the item, also of one that is done; nothing of it stands on the item | tried |
+| `orchestration request-show --request <id> --json` | `state`: `completed`, `pending` or `absent`; also without a sender | tried; `pending` from Orca's help |
+| a move of an item | an event `status` with `data.from` and `data.to` | tried |
+| an error | `{"ok": false, "error": {"code": "..."}}`; `not_found` means that it is not there | tried |
 
-**Not confirmed yet, so try it with one test item:**
-
-1. `send` works from a job that is no chat of a bot, without `--from`.
-2. `--retry-request` takes an id Orca has not seen before (here a UUID), and carries it out the first time.
-3. Where the answer of `request-show --json` has its word: a field `status`, `state` or `outcome`, at any depth.
-4. `--item <n>` reaches the chat of an item that is done, and `handoff` wakes its bot.
-5. `bot item show <n>` works for an item of any bot; a move of an item is an event of kind `status` with `data.to`.
-6. An error is `{"ok": false, "error": {"code": "..."}}`, and a code that ends in `not_found` means that it is not there.
-
-If 1, 2 or 4 is not so, `say` in the settings says the command in other words, with `{bot}`, `{number}`, `{subject}`, `{file}` and `{request}`.
+"Tried" means on a real Orca, on 1 January 2027, with one test item. There `bot item show <n>` also worked for the item of any bot, and a message without
+`--from` was refused with `no_active_sender_terminal`.

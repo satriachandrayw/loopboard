@@ -5,7 +5,8 @@ A message is one request to Orca, with an id worked out from the command's. Orca
 was not confirmed it is asked again. A run that stopped halfway, a second run or an answer that got lost never brings a message twice.
 What nobody can tell is reported `unsure`, and a later run asks before it does anything.
 
-Every message also ends with the mark `[loopboard <command id>]`, for the bot's reply and for an Orca that shows the message on the item.
+Every message also ends with the mark `[loopboard <command id>]`, which the bot repeats in its reply. Orca shows the message in the chat
+only, never on the item.
 
 An item that is done takes a message: its bot opens it again. One that is canceled does not."""
 import sys
@@ -18,13 +19,13 @@ from pathlib import Path
 import history
 from cli import Failed, Gone, NotConfirmed
 from history import MARK, by_bot, part, said
-from talk import GatewayFailed, Refused, one_line
+from talk import GatewayFailed, one_line
 
 TAKE, ROUNDS = 5, 4  # commands at a time, and how often in one run
 SPARE = 60  # seconds of the hold that must be left when a message starts
 SAY_SECONDS = 60
 EVIDENCE_MAX, REPLY_MAX, TEXT_MAX = 300, 4000, 6000
-QUIET = 1800  # seconds an agent that only moved the item has to write its reply
+QUIET = 1800  # seconds the bot has to write a reply with the mark, before something else it did on the item counts
 
 HEAD = {"note": "writes", "answer": "answers your question", "send_back": "sends this back. What to change", "revise": "asks for a change", "cancel": "asks you to stop this work",
         "merge": "asks you to merge this pull request", "close": "asks you to close this pull request without merging it", "validate": "asks you to check this work"}
@@ -57,7 +58,7 @@ def words(c: dict) -> str:
         out.append("\n".join(f"{n}. {p}" for n, p in enumerate(points, 1)) or "Check what the item itself asks for.")
     if task.get("url"):
         out.append(f"The task: {task['url']}")
-    out.append(f"{TAIL[kind]} Then reply with a comment on this item.".strip())
+    out.append(f"{TAIL[kind]} Then reply with a comment on this item that ends with [loopboard {c['id']}], so that the owner sees it under his message.".strip())
     return "\n\n".join(out)[:TEXT_MAX] + f"\n\n[loopboard {c['id']}]"
 
 
@@ -83,8 +84,8 @@ class Desk:
             for c in line:
                 try:
                     self.carry_out(c, began)
-                except Refused as e:
-                    print(f"command {c.get('id')}: {e}", file=sys.stderr)
+                except Exception as e:  # noqa: BLE001 - one must not hold up the others. The gateway gives it out again, and then Orca is asked first
+                    print(f"command {c.get('id')}: {type(e).__name__}: {e}", file=sys.stderr)
             if len(line) < TAKE:
                 return
 
@@ -93,10 +94,11 @@ class Desk:
     def _look(self, number: int, c: dict) -> tuple[str, str | None]:
         """(`there`, `maybe` or `no`, the last event on the item before the message: its reply comes after that)."""
         state = self.found.states.get(str(number)) or {}
-        rows, _ = history.events(self.orca, number, state.get("last_event"))
-        if mark := state.get("marks", {}).get(c["id"]) or next((e["id"] for e in rows if history.mark_of(e) == c["id"]), None):
-            return "there", mark
         stands = self.orca.standing(request_of(c["id"]))
+        try:
+            rows, _ = history.events(self.orca, number, state.get("last_event"))
+        except Gone:  # the item is; what was sent for it was sent
+            return {"absent": "no", "pending": "maybe"}.get(stands, "there"), None
         if stands == "absent":
             return "no", rows[-1]["id"] if rows else state.get("last_event")
         if stands == "pending":
@@ -106,32 +108,33 @@ class Desk:
         return "there", next((e["id"] for e in reversed(everything) if e.get("id") and (e.get("at") or 0) <= given), None)
 
     def carry_out(self, c: dict, began: float) -> None:
-        kind, record = c.get("kind"), str(c.get("record") or "")
+        kind = c.get("kind")
         if kind not in HEAD:
             return self.report(c, "not_sent", "Orca does not know this kind of message", reason="unknown_command")
-        number = record.partition("/")[0]
+        number = str(c.get("record") or "").partition("/")[0]
         if not number.isdigit():
             return self.report(c, "not_sent", "no Orca item has this id", reason="record_not_found")
         # 1. Ask, whatever else is known: a run that stopped may have sent it.
         try:
             there, before = self._look(int(number), c)
-        except Gone:
-            there, before = "no", None
         except Failed as e:
             return self._cannot_look(c, str(e))
         if there == "there":
             return self._arrived(c, number, before)
-        if there == "maybe":
+        if there == "maybe" and not c.get("unsure"):
             return self.report(c, "unsure", "Orca has it, and cannot say yet whether it arrived")
+        # It still says so after the hold: Orca stopped on the way. The same request again is how it finds out, and never a second message.
         # 2. May it still go?
         item = self.found.items.get(number)
-        if datetime.fromisoformat(c["expires_at"]).timestamp() <= self.clock():
+        if there != "maybe" and datetime.fromisoformat(c["expires_at"]).timestamp() <= self.clock():
             return self.report(c, "not_sent", "it waited more than 24 hours", reason="too_old")
         if item is None:
-            if self.found.complete:
+            if there == "maybe":
+                return self.report(c, "unsure", "Orca had it, and its item cannot be found any more")
+            if self.found.complete and number not in self.found.quiet:
                 return self.report(c, "not_sent", f"Orca has no item {number}", reason="record_not_found")
             return self._cannot_look(c, "the bot that has the item could not be read")
-        if item.get("status") == "canceled":
+        if item.get("status") == "canceled" and there != "maybe":
             return self.report(c, "not_sent", f"item {number} is canceled", reason="record_canceled")
         if kind in ("merge", "close") and not c.get("about"):
             return self.report(c, "not_sent", "it does not say which pull request", reason="refused")
@@ -191,17 +194,21 @@ class Desk:
             except Failed as e:
                 print(f"command {c['id']}: its reply could not be looked for: {e}", file=sys.stderr)
                 continue
-            replies = [e for e in rows if said(e) and by_bot(e) and history.mark_of(e) is None and e["id"] not in used]
+            replies = [e for e in rows if said(e) and by_bot(e) and e["id"] not in used]
             names = lambda e: set(MARK.findall(said(e))) | {i for i in mine if i in said(e)}  # noqa: E731
-            reply = next((e for e in replies if c["id"] in names(e)), None) or next((e for e in replies if not names(e)), None)
+            reply = next((e for e in replies if c["id"] in names(e)), None)
+            # A comment without the mark may be about the work it was doing anyway, so the one with it gets half an hour.
+            plain = None if reply else next((e for e in replies if not names(e)), None)
+            if plain and self.clock() >= plain["at"] / 1000 + QUIET:
+                reply = plain
             if reply:
                 used.add(reply["id"])
-                self.report(c, "acted", f"its bot wrote on item {number}", reply=said(reply).strip()[:REPLY_MAX], reply_by=self._bot(number), ref=c["ref"])
+                self.report(c, "acted", f"its bot wrote on item {number}", reply=MARK.sub("", said(reply)).strip()[:REPLY_MAX] or "Done.", reply_by=self._bot(number), ref=c["ref"])
                 continue
-            # Moving the item is an act too; only for a note and a check is the reply worth some more patience.
-            moved = next((e for e in rows if e.get("kind") == "status" and by_bot(e)), None)
-            due = moved and moved["at"] / 1000 + (QUIET if c["kind"] in ("note", "validate") else 0)
-            if moved and self.clock() >= due:
+            # Moving the item is an act too, but no answer to a check. For a note the reply is worth some more patience.
+            moved = next((e for e in rows if e.get("kind") == "status" and by_bot(e)), None) if c["kind"] != "validate" else None
+            due = min((x for x in (plain and plain["at"] / 1000 + QUIET, moved and moved["at"] / 1000 + (QUIET if c["kind"] == "note" else 0)) if x), default=None)
+            if moved and not plain and self.clock() >= due:
                 self.report(c, "acted", f"item {number} is now {part(moved, 'data').get('to') or 'moved'}", ref=c["ref"])
                 continue
             now_seen[c["id"]] = [activity, due]
