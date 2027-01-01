@@ -163,7 +163,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
   }
 
   const shown = [...plan.row, ...(more ? [...plan.more, ...(plan.cancel ? [plan.cancel] : [])] : [])]
-  const why = reasonsOf(shown)
+  const why = reasonsOf(shown).filter((a) => a.why !== plan.note) // the panel says that one already
   let form: ReactNode = null
   if (open === 'nudge' && q) {
     form = <NudgeForm taskKey={taskKey} q={q} agent={agent} hint={nudgeHint} offerContinue={offerContinue}
@@ -217,9 +217,11 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
           </div>
         )}
         {proof && plan.you && t.ask?.proof && <Proof proof={t.ask.proof} all />}
+        {plan.note && <p className="ta-note">{plan.note}</p>}
         <div className="ta-line ta-row" role="group" aria-label="Main actions">
-          {/* Under a question the panel asks, its recommended answer is the one main button. */}
-          {plan.row.map((a, i) => button(a, i === 0 && !plan.follow.length))}
+          {/* Under a question the panel asks, its recommended answer is the one main button; the same while a question
+              waits above work nobody started (loopboard#129). */}
+          {plan.row.map((a, i) => button(a, i === 0 && plan.lead))}
           {(plan.more.length > 0 || plan.cancel) && (
             <button type="button" className="btn g ta-btn" aria-expanded={more} onClick={() => setMore(!more)}>
               {more ? ACTIONS.less : ACTIONS.more}{more ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}

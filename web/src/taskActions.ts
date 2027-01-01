@@ -35,6 +35,8 @@ export interface ActionPlan {
   cancel: Action | null // apart at the right end of More
   tellsOnCancel: boolean // Cancel task tells the agent first (a cancel this session may send, none sent yet)
   review: TaskReview | null
+  note: string | null // in place of a main button, on a task nobody has started: what it needs now, and why nothing can be validated (loopboard#129)
+  lead: boolean // the row's first action is the page's filled button; not while a question waits above work nobody started
   hint: string | null
   moreHint: string | null // what the actions under More cost, said once they are open (loopboard#111)
   // The newest Merge, Close or Send back its agent has not acted on yet (loopboard#57): the task waits on the agent,
@@ -56,6 +58,17 @@ const COMMAND: Partial<Record<ActionId, string>> = {
 function declaredOnly(list: Action[], q: TaskMessagesResponse, kinds: string[]): Action[] {
   return list.filter((a) => !COMMAND[a.id] || kinds.includes(a.id) || q.declared!.includes(COMMAND[a.id]!))
 }
+
+// A linked task in To do none of whose links has started (loopboard#129); one with a finished link beside an open one has.
+const unstarted = (t: TaskDetailResponse): boolean => {
+  const links = Object.values(t.links_summary ?? {})
+  return t.status === 'todo' && links.length > 0 && links.every((l) => l.state === 'todo' && !l.states)
+}
+
+// An open question the page asks him in words: not one he may leave, nor one that waits for other work.
+const asksHim = (t: TaskDetailResponse): boolean =>
+  (t.open_asks?.length ? t.open_asks : t.ask && t.ask.ask_kind !== 'release' ? [t.ask] : [])
+    .some((a) => !!a.question && !a.optional && !a.waits_for)
 
 // Why the nudge cannot go, for a box the old page showed disabled (a task tracked only, an agent no runner reaches,
 // one that names no agent): the same words, and the same link to its source.
@@ -128,6 +141,15 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
       : NUDGE.unknown(agent)
   }
 
+  // Linked work nobody has started (loopboard#129): Confirm done is never in the row. With no agent on it either, the
+  // panel says so in place of disabled buttons, and the question above, when there is one, stays the one thing to do.
+  const fresh = unstarted(t)
+  const asked0 = fresh && asksHim(t)
+  const nobody = !!t.not_started || (!hasAgent && !t.owner?.startsWith('agent:'))
+  const untaken = fresh && nobody && !!validate.why && validate.why !== QUEUE.forbidden && (asked0 || nudge.why === ACTIONS.noAgent)
+  const note = untaken ? ACTIONS.untaken(asked0) : null
+  if (note) Object.assign(validate, { why: note, link: undefined, source: undefined })
+
   // The status, as the Details sheet offered it: his Confirm done when the task waits for it, a linked open task's
   // Confirm done (asks once more), and Move on a task no link moves.
   const status: Action[] = [
@@ -151,7 +173,7 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
     list = [own('merge'), own('send_back'), own('close'), nudge, validate, ...ownNotes(['send_back']), ...status]
   } else if (awaiting) {
     list = [status[0], nudge, validate, ...ownNotes([]), ...status.slice(1)]
-  } else if (shown || q?.runner) {
+  } else if (shown || q?.runner || fresh) {
     list = [nudge, validate, ...ownNotes([]), ...status]
   } else {
     list = [...status, nudge, validate]
@@ -167,16 +189,19 @@ export function taskActions({ task: t, q, nudgeOn, bumpOn, agent, hasAgent, hint
   const asks = (!!review && (!pending || follow.length > 0)) || awaiting
   // What a tap costs there, under both buttons; a note that found the agent paused says that first.
   const cost = there?.agent && !(newestNote(q)?.not_sent_reason === 'agent_paused') ? PAPER.asks(agent, there.ref) : null
+  // Under a question the panel asks, one action stays in the row (design A): the rest are under More.
+  const row = list.filter((a) => !(fresh && a.id === 'confirm_linked') && !(untaken && a.why)).slice(0, follow.length ? 1 : 2)
   const asked = follow[0]?.asked_at ?? ups[0]?.asked_at
   return {
     heading: follow.length ? ACTIONS.followUp(asksAbout(pending!), follow.map((d) => d.reply_code), asked ? shortTime(asked, now) : '')
-      : asks ? ACTIONS.waiting : q?.declared && !q.runner && !kinds.length ? ACTIONS.own : ACTIONS.heading(agent),
+      : asks ? ACTIONS.waiting : (q?.declared && !q.runner && !kinds.length) || (untaken && !row.length) ? ACTIONS.own : ACTIONS.heading(agent),
     you: asks,
     pending,
     follow,
-    // Under a question the panel asks, one action stays in the row (design A): the rest are under More.
-    row: list.slice(0, follow.length ? 1 : 2),
-    more: list.slice(follow.length ? 1 : 2),
+    note,
+    lead: !follow.length && !asked0,
+    row,
+    more: list.filter((a) => !row.includes(a)),
     cancel: { id: 'cancel', label: ACTIONS.label.cancel },
     // A cancel already on its way (queued or delivered, not yet acted on) is not sent twice.
     tellsOnCancel: kinds.includes('cancel') && !q!.messages.some((m) => m.kind === 'cancel' && m.state !== 'acted'),

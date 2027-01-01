@@ -117,6 +117,8 @@ export const ACTIONS = {
     close: 'Close', confirm: 'Confirm done', confirm_linked: 'Confirm done', move: 'Move', cancel: 'Cancel task' } as Record<string, string>,
   noAgent: 'No agent is named on this task, so there is no one to send it to.',
   own: 'Actions on this task',
+  // Linked work nobody has started (loopboard#129), in place of a main button; `asked`: a question waits on him above.
+  untaken: (asked: boolean) => `${asked ? 'Only your answer is needed now. ' : ''}No agent has taken this task yet, so there is nothing to validate.`,
   closed: 'This task is closed, so there is nothing to send its agent.',
   unlinked: 'Ask to validate works once an agent\u2019s work is linked to this task. Until then, send a nudge.',
   validateQueued: (agent: string) => `Asked to validate. Waiting for ${agent} to pick it up.`,

@@ -238,7 +238,8 @@ export default function TaskDetail({ taskKey, embedded = false }: { taskKey: str
             <QuietNote task={t} />
             <TaskBrief task={t} narrow={!wide} pending={plan?.pending ?? null} sent={sentPrs} />
             {shownAsk && (
-              <AnswerBox ask={shownAsk} here={t.key} controls={!embedded} compact={!wide && !embedded} title={
+              // With no code there is no form: on work nobody started (loopboard#129) the card says how to answer on the phone too.
+              <AnswerBox ask={shownAsk} here={t.key} controls={!embedded} compact={!wide && !embedded && !(plan?.note && !shownAsk.reply_code)} title={
                 <><User aria-hidden="true" />{[shownAsk.optional ? 'Optional' : shownAsk.waits_for ? 'For later' : 'Waiting on you', codeName(shownAsk.reply_code, shownAsk.decision?.answer_at), askedAt ? shortTime(askedAt) : null]
                   .filter(Boolean).join(' · ')}</>
               } />

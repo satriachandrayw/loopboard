@@ -262,6 +262,11 @@ section.panel-you { border-color: var(--you); }
 .ta-why svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 .ta-why a { color: var(--td-blue); font-weight: 600; }
 .ta-source { margin: 2px 0 0 20px; font-size: 13px; line-height: 1.45; color: var(--mute); }
+/* While a question waits above work nobody started (loopboard#129), its Send answer is the page's one filled button. */
+.tp-main:has(.ta-note) .td-q.panel-you .answer-form button[type="submit"] { background: var(--text); border-color: var(--text); color: var(--panel); }
+.tp-main:has(.ta-note) .td-q.panel-you .answer-form button[type="submit"]:disabled { opacity: .45; }
+/* What a task nobody started needs, in place of a main button (loopboard#129). */
+.ta-note { margin: 0 0 10px; font-size: 14px; line-height: 1.45; }
 .ta-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
 /* An agent's question after his Merge (loopboard#57 part 2, design A): the send's line, the question, its options as
    buttons that wrap their text (the pick tagged under it), its context; then the actions left, under a rule. */

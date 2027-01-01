@@ -333,3 +333,72 @@ it('test_a_message_that_did_not_go_is_sent_again_with_one_tap', async () => {
   await userEvent.click(within(panel as HTMLElement).getByRole('button', { name: QUEUE.again }))
   expect(posts(f)).toEqual([{ url: '/api/tasks/DEMO-41/messages', body: { kind: 'send_back', text: 'Add a test' } }])
 })
+
+// Linked work nobody has started (loopboard#129): Confirm done waits under More, and with no agent on it the panel says
+// so in words; a question above it is the one thing to do.
+const ISSUE = { links_summary: { 'github-issues': { count: 1, state: 'todo', kind: 'request' } },
+  links: [link(7, 'github-issues', 'Gift wrapping', 'backlog', { kind: 'request' })], reason: "Todo: linked items haven't started" }
+const ASK = { ask_kind: 'decide', question: 'What should it cost?', answer_how: 'Tell your agent.', reply_code: null, auto: false,
+  missing_question: false }
+const NONE = queue({ runner: null, target: null })
+const note = (p: HTMLElement) => p.querySelector('.ta-note')?.textContent ?? null
+
+it('test_a_question_on_work_nobody_started_is_the_one_thing_to_do', async () => {
+  for (const ask of [ASK, { ...ASK, reply_code: 'D-1' }]) {
+    stubApi(routes(task('todo', { ...ISSUE, waiting_on: 'human:owner', ask, ...(ask.reply_code ? { open_asks: [ask] } : {}) }), NONE))
+    render(<TaskDetail taskKey="DEMO-41" />)
+    const p = await ready('More')
+    const box = screen.getByRole('region', { name: 'Your answer' })
+    expect(box.querySelector('.q')!.textContent).toBe('What should it cost?')
+    // On the phone too: with no code there is no form, so the card itself says how to answer.
+    if (!ask.reply_code) expect(within(box).getByText('Tell your agent.')).toBeTruthy()
+    expect([labels(row(p)), note(p), reasons(p)]).toEqual([['More'], ACTIONS.untaken(true), []])
+    expect(p.querySelector('.ta-main')).toBeNull()
+    await userEvent.click(within(p).getByRole('button', { name: 'More' }))
+    expect(labels(more(p))).toEqual(['Nudge (off)', 'Ask to validate (off)', 'Confirm done', 'Cancel task'])
+    expect(reasons(p)).toEqual([ACTIONS.noAgent]) // the nudge's own; why nothing can be validated is said once, above
+    await userEvent.click(within(p).getByRole('button', { name: 'Confirm done' }))
+    expect(within(p).getByText(ACTIONS.linkedConfirm)).toBeTruthy() // still reachable, still asks once more
+    cleanup()
+  }
+})
+
+it('test_a_question_on_untaken_work_keeps_a_nudge_that_goes_but_never_as_the_main_button', async () => {
+  const t = task('todo', { ...ISSUE, waiting_on: null, not_started: true, ask: { ...ASK, reply_code: 'D-1' } })
+  stubApi(routes(t, queue({ target: 'task:DEMO-41', unlinked: true, agent: 'coder' })))
+  const r = render(<TaskDetail taskKey="DEMO-41" />)
+  const p = await ready('Nudge')
+  expect([labels(row(p)), note(p), p.querySelector('.ta-main')]).toEqual([['Nudge', 'More'], ACTIONS.untaken(true), null])
+  r.unmount()
+  // No runner reaches the agent it would go to: that reason and its link wait under More.
+  stubApi(routes(t, queue({ runner: null, target: null, no_runner: 'unknown', agent: 'coder', source_url: 'https://x.test/7',
+    source_status: { source: 'github-issues', ref: 'demo/shop#7', url: 'https://x.test/7', status: 'open', category: 'backlog', synced_at: 1 } })))
+  render(<TaskDetail taskKey="DEMO-41" />)
+  const u = await ready('More')
+  expect(note(u)).toBe(ACTIONS.untaken(true))
+  await userEvent.click(within(u).getByRole('button', { name: 'More' }))
+  expect(reasons(u)[0]).toMatch(/reach Coder yet/)
+})
+
+it('test_confirm_done_leaves_the_row_only_while_no_linked_work_has_started', async () => {
+  const todo = (extra = {}) => task('todo', { ...ISSUE, waiting_on: null, ...extra })
+  const cases: [string, unknown, unknown, string[], string | null][] = [
+    ['no question', todo(), NONE, ['More'], ACTIONS.untaken(false)],
+    ['an optional question', todo({ ask: { ...ASK, optional: true } }), NONE, ['More'], ACTIONS.untaken(false)],
+    ['an agent reached', todo({ waiting_on: 'agent:coder', links_summary: { kanban: { count: 1, state: 'todo' } } }), queue(),
+      ['Nudge', 'Ask to validate', 'More'], null],
+    ['only a nudge declared', todo({ waiting_on: 'agent:coder' }), desk(['note']), ['Nudge', 'More'], null],
+    ['part of it finished', todo({ links_summary: { 'github-issues': { count: 2, state: 'done', states: [{ state: 'todo', count: 1 },
+      { state: 'done', count: 1 }] } } }), NONE, ['Confirm done', 'Nudge (off)', 'More'], null],
+    ['in progress', task('in_progress', { ...ISSUE, waiting_on: null }), NONE, ['Confirm done', 'Nudge (off)', 'More'], null],
+  ]
+  for (const [name, t, q, first, said] of cases) {
+    stubApi(routes(t, q))
+    render(<TaskDetail taskKey="DEMO-41" />)
+    const p = await ready(first[0])
+    expect([labels(row(p)), note(p)], name).toEqual([first, said])
+    await userEvent.click(within(p).getByRole('button', { name: 'More' }))
+    expect(within(p).getByRole('button', { name: 'Confirm done' }), name).toBeTruthy()
+    cleanup()
+  }
+})
