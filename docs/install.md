@@ -155,13 +155,44 @@ the Loopboard URL, tenant and repo mappings, and export the token named by `toke
 `main` is the integration branch: finished work goes there after the owner's OK (see `AGENTS.md`).
 `development` is optional, and nothing is released from it.
 
-- Checks run on GitHub Actions (`.github/workflows/ci.yml`): the test gate, then the local
-  acceptance checks. GitHub reads the workflow file from the pushed commit, so a push to
+- Checks run on GitHub Actions (`.github/workflows/ci.yml`): the test gate and the three
+  acceptance scripts, side by side. GitHub reads the workflow file from the pushed commit, so a push to
   `development` is checked only once that branch has `main`'s workflow file. Until then a push
   there runs nothing, and no result does not mean the checks passed.
 - No preview is uploaded. To look at a branch, run it on your own machine
   (see [Local development](#local-development)).
 - Only a push to `main` deploys (`scripts/deploy-ci.sh`) and applies migrations.
+
+### When a push to `main` deploys
+
+Push the branch, wait until its checks are green, then fast-forward `main` to the same commit. The job `earlier` finds in GitHub's
+record that a push of exactly this commit passed `test` and `acceptance`; both are then skipped and the deploy starts at once.
+Everything runs again when no such run is found: the checks are red, cancelled or still going, they ran only for a pull request
+or only by hand, the commit is new (a merge commit), or the lookup failed.
+
+What `deploy` does for each result of the jobs it needs, as long as nobody cancels the run (a cancelled run never deploys):
+
+| `test` | `acceptance` | `earlier` found a pass | `earlier` found none, failed, was cancelled or skipped |
+| --- | --- | --- | --- |
+| success | success | deploys | deploys |
+| success | failure | no | no |
+| success | cancelled | no | no |
+| success | skipped | no | no |
+| failure | success | no | no |
+| failure | failure | no | no |
+| failure | cancelled | no | no |
+| failure | skipped | no | no |
+| cancelled | success | no | no |
+| cancelled | failure | no | no |
+| cancelled | cancelled | no | no |
+| cancelled | skipped | no | no |
+| skipped | success | no | no |
+| skipped | failure | no | no |
+| skipped | cancelled | no | no |
+| skipped | skipped | deploys | no |
+
+`gateway/tests/test_ci.py` checks this table against the conditions in `ci.yml`. To run everything again for a commit that passed, start the
+workflow by hand (`gh workflow run ci.yml --ref main`); that only checks and never deploys.
 
 ## Rollout (not part of the v1a build)
 

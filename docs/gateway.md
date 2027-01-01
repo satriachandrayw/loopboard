@@ -76,6 +76,10 @@ is read. When the gateway does not answer, it goes on with what it last knew.
 `.github/workflows/deploy-gateway.yml` deploys the gateway, and nothing else does. It is started by hand, from `main`, and stops
 unless the tests and the acceptance check passed on that commit. A push never starts it, and it never touches the board.
 
+`gateway/scripts/commit_passed.py` looks for one run of `ci.yml` on that commit with the jobs `test` and `acceptance` both green.
+`acceptance` collects the three acceptance scripts. On `main` both are usually skipped, because the commit passed on its branch; the
+branch's run is then the one that counts. A run started by hand counts here, but not for skipping tests on `main`.
+
 ```bash
 gh workflow run deploy-gateway.yml --ref main -f mode=dry-run   # lists the migrations, builds, changes nothing
 gh workflow run deploy-gateway.yml --ref main -f mode=deploy

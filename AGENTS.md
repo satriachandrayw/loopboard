@@ -50,12 +50,14 @@ work and who it waits on; it never dispatches or runs work, so keep that logic o
   the first push of any branch. Conventional Commits, with the card key in parentheses when there is
   one, e.g. `feat: ... (LOOPBOARD-E11)`.
 - A push to `main` is a production deploy. CI (GitHub Actions, `.github/workflows/ci.yml`) runs the full
-  gate and the acceptance check on every push and pull request; on a push to `main` it then runs
-  `scripts/deploy-ci.sh` in the `production` environment, which applies any pending D1 migration (after
-  logging a D1 Time Travel restore point) and deploys. So a push to `main` needs the owner's OK, and a
-  migration must be expand-only: it applies before the new code ships, so the code that is live must keep
-  working with it. The private wrangler config lives only outside the repo and in the `production`
-  environment's secrets (never commit it). Agents never deploy or run remote migrations by hand.
+  gate and the three acceptance scripts side by side on every push and pull request. On a push to `main` it
+  skips them if an earlier push of the same commit passed them all (so let the branch's checks finish first;
+  in doubt everything runs, see `docs/install.md`). Then it runs `scripts/deploy-ci.sh` in the `production`
+  environment, which applies any pending D1 migration (after logging a D1 Time Travel restore point) and
+  deploys. So a push to `main` needs the owner's OK, and a migration must be expand-only: it applies before
+  the new code ships, so the code that is live must keep working with it. The private wrangler config lives
+  only outside the repo and in the `production` environment's secrets (never commit it). Agents never deploy
+  or run remote migrations by hand.
   No preview is uploaded for any branch. GitHub reads the workflow file from the pushed commit, so a push to
   `development` is checked only once that branch has main's `.github/workflows/ci.yml`.
 - The owner's sync runs the connectors from `main`, so a connector change is live once merged.

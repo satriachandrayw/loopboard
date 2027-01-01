@@ -1,6 +1,9 @@
-# Loopboard CI/CD on GitHub Actions. Every push and pull request runs the test gate and the local
-# acceptance check; a push to main that passes both deploys the board to production (scripts/deploy-ci.sh),
-# applying any pending D1 migration first. Manual runs only check. The gateway has a workflow of its own.
+# Loopboard CI/CD on GitHub Actions. Every push and pull request runs the test gate (`test`) and the three acceptance
+# scripts side by side, each on a machine of its own. `acceptance` collects the three: it is green only when all are.
+# A push to main deploys the board to production (scripts/deploy-ci.sh), applying any pending D1 migration first, once all
+# of that passed. A release is a fast-forward, so its commit has usually passed on its branch already: `earlier` looks that
+# up in GitHub's record, and then nothing runs twice. In any doubt everything runs. When main deploys: docs/install.md.
+# Manual runs only check. The gateway has a workflow of its own, which asks for the jobs `test` and `acceptance` by name.
 # The three deploy secrets live in the "production" environment and reach only the deploy job, which
 # runs only on a push to main: pull requests (forks included) never see them.
 
@@ -20,7 +23,37 @@ env:
   NODE_VERSION: "22"
 
 jobs:
+  # Did this exact commit pass everything in an earlier push? Only a push to main asks.
+  earlier:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: look it up
+        id: look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if python3 gateway/scripts/commit_passed.py "$GITHUB_SHA" --push-only; then
+            echo "passed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::no earlier push of this commit is known to have passed; running everything"
+            echo "passed=no" >> "$GITHUB_OUTPUT"
+          fi
+
+  # `!cancelled()` replaces GitHub's default, which skips a job when one it needs was skipped or failed: the tests also run
+  # when `earlier` was skipped (not main) or broke.
   test:
+    needs: [earlier]
+    if: ${{ !cancelled() && !(needs.earlier.result == 'success' && needs.earlier.outputs.passed == 'yes') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,10 +70,15 @@ jobs:
           enable-cache: false
       - run: bash scripts/test.sh
 
-  acceptance:
+  acceptance-part:
+    needs: [earlier]
+    if: ${{ !cancelled() && !(needs.earlier.result == 'success' && needs.earlier.outputs.passed == 'yes') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [test]
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [acceptance-local, acceptance-gateway, practice-move]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,13 +91,32 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
-      - run: bash scripts/acceptance-local.sh
-      - run: bash scripts/acceptance-gateway.sh
-      - run: bash scripts/practice-move.sh
+      - run: bash scripts/${{ matrix.script }}.sh
+
+  # Red unless every part passed. `always()`, because a skipped job can pass for a green one; it is skipped only together
+  # with the parts, when the commit passed earlier. The gateway's own workflow looks for this name.
+  acceptance:
+    needs: [earlier, acceptance-part]
+    if: ${{ always() && !(needs.earlier.result == 'success' && needs.earlier.outputs.passed == 'yes') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part passed
+        env:
+          PARTS: ${{ needs.acceptance-part.result }}
+        run: |
+          echo "the acceptance scripts together: $PARTS"
+          [ "$PARTS" = success ]
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, acceptance]
+    # Either both passed here, or both were skipped because the commit passed earlier. Nothing else deploys: the table in
+    # docs/install.md has every mix, and gateway/tests/test_ci.py holds it to this condition.
+    needs: [earlier, test, acceptance]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (
+      (needs.test.result == 'success' && needs.acceptance.result == 'success') ||
+      (needs.earlier.result == 'success' && needs.earlier.outputs.passed == 'yes'
+      && needs.test.result == 'skipped' && needs.acceptance.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
