@@ -20,10 +20,11 @@ class Memory:
         self.life: dict = d.get("life", {})        # a run's id -> {"sent", "seen"}: seconds since 1970
         self.records: dict = d.get("records", {})  # bot -> the ids of its records at its last good read
         self.replies: dict = d.get("replies", {})  # a command that arrived -> what its item looked like when its reply was last looked for
+        self.names: dict = d.get("names", {})      # bot -> its name in Orca at its last good read
         self.before: list | None = d.get("before")  # the bots there were at the start: the names the board may have from the old script
 
     def save(self) -> None:
-        text = json.dumps({"version": VERSION, "repos": self.repos, "items": self.items, "life": self.life, "records": self.records, "replies": self.replies, "before": self.before},
+        text = json.dumps({"version": VERSION, "repos": self.repos, "items": self.items, "life": self.life, "records": self.records, "replies": self.replies, "names": self.names, "before": self.before},
                           ensure_ascii=False, sort_keys=True)
         try:
             if self.path.read_text(encoding="utf-8") == text:

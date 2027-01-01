@@ -55,7 +55,10 @@ def test_a_bot_whose_folder_cannot_be_used_makes_the_listing_incomplete(here, ho
     elif how == "same name twice":
         here.w.bot("Second")
     else:
-        here.w.change(lambda w: w.update(only_listed=["Fourth"]))
+        here.w.item(2, "Second")
+        here.read()
+        (here.w.bots / "second").rename(here.w.folder / "away")
+        here.w.change(lambda w: w.update(only_listed=["Second", "On another computer"]))
     found = here.read()
     assert not found.complete and found.skipped and [r["id"] for r in found.records] == ["1"]
 
@@ -78,6 +81,28 @@ def test_a_bots_name_in_the_ids_comes_from_its_folder_or_the_settings(here):
     assert here.record("1")["shown_as"] == "helper#1"
     here.config.write_text(here.config.read_text() + '[orca.prefixes]\nhelper = "hand"\n')
     assert here.record("1")["shown_as"] == "hand#1"
+
+
+def test_a_bot_of_another_computer_and_one_that_was_deleted_say_nothing(here):
+    here.w.item(1, "Helper")
+    here.w.item(2, "Second")
+    here.w.change(lambda w: w.update(only_listed=["On another computer"]))
+    assert here.read().complete
+    (here.w.bots / "second").rename(here.w.folder / "away")
+    found = here.read()
+    assert found.complete and [r["id"] for r in found.records] == ["1"] and not found.skipped
+
+
+def test_an_item_that_changes_while_the_pages_are_read_is_not_missed(here):
+    """The list has the newest change first: the last item moves to the first page, which was read already."""
+    def fill(w):
+        for n in range(1, 251):
+            w["items"][str(n)] = {"number": n, "title": f"Item {n}", "status": "planned", "links": [], "createdAt": 1, "updatedAt": n * 1000, "lastActivityAt": 1000, "closedAt": None, "bot": "Helper"}
+            w["events"][str(n)] = []
+        w["moves"] = [3]
+    here.w.change(fill)
+    found = here.read()
+    assert {r["id"] for r in found.records} == {str(n) for n in range(1, 251)} and found.complete and len(found.records) == 250
 
 
 # --- ids (point 2) ---

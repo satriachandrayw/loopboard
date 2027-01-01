@@ -57,12 +57,13 @@ def test_every_kind_reaches_the_item_once_with_what_it_is_about(here, line):
     given = {k: line.give(kind=k, task=task, **({"about": "https://github.com/acme/app/pull/7"} if k in ("merge", "close") else {})) for k in HEAD}
     for _ in range(8):  # of one record only one command is given out at a time
         line.run()
-    texts = [e["data"]["text"] for e in here.w.read()["events"]["7"]]
+    texts = here.w.mail(7)
     assert len(texts) == len(HEAD) and {line.state(c)["status"] for c in given.values()} == {"delivered"}
     of = {k: next(t for t in texts if t.endswith(f"[loopboard {c}]")) for k, c in given.items()}
     assert all("DEMO-1 “Ship it”" in t and "Please add a test." in t for t in of.values())
     assert "1. The page opens.\n2. Check: open it" in of["validate"] and "https://github.com/acme/app/pull/7" in of["merge"]
-    assert here.w.read()["events"]["7"][0]["actor"] == {"kind": "owner"}
+    [sent] = [x for x in here.w.read()["said"] if x.startswith("orchestration send") and "DEMO-1" in x][:1]
+    assert "--to bot:id-helper --item 7 --type handoff" in sent
 
 
 @pytest.mark.parametrize("how, times", [("lost", 1), ("nothing", 0)])
@@ -97,6 +98,26 @@ def test_while_orca_cannot_be_read_nothing_is_sent_and_what_may_be_there_stays_u
     assert here.w.times(c) == 1
 
 
+def test_what_orca_cannot_say_yet_stays_unsure_and_is_not_sent(here, line):
+    c = line.give()
+    here.w.faults(standing="pending")
+    line.run()
+    assert (line.state(c)["status"], here.w.times(c)) == ("unsure", 0)
+    here.w.faults(requests=True)
+    line.gateway.skew += 360
+    line.run()
+    assert (line.state(c)["status"], here.w.times(c)) == ("unsure", 0)
+
+
+def test_the_same_request_twice_is_one_message_even_if_nobody_looked(here):
+    from commands import request_of
+    (here.config.parent / "m.md").write_text("x [loopboard c1]")
+    here.w.item(7, "Helper")
+    for _ in range(2):
+        here.orca.say(20, bot="id-helper", number="7", file=str(here.config.parent / "m.md"), subject="s", request=request_of("c1"))
+    assert here.w.times("c1") == 1
+
+
 def test_orca_refuses_it_and_takes_it_later(here, line):
     c = line.give()
     here.w.faults(say="refuse")
@@ -109,15 +130,17 @@ def test_orca_refuses_it_and_takes_it_later(here, line):
 
 @pytest.mark.parametrize("stop_at", ["say", "report"])
 def test_a_connector_that_is_killed_halfway_sends_it_once(here, line, stop_at):
-    """Killed right after Orca has it, or right before the gateway hears of it: the next run finds it on the item."""
+    """Killed right after Orca has it, or right before the gateway hears of it: the next run asks Orca and does not send. Also
+    when Orca would carry out the same request a second time."""
+    here.w.faults(repeats=True)
     c = line.give()
     kill = f"""
 import os, sys
 sys.path.insert(0, {str(CONNECTOR)!r})
 import cli, commands, runpy
 real = cli.Orca.say
-def say(self, *a):
-    real(self, *a)
+def say(self, *a, **k):
+    real(self, *a, **k)
     os.kill(os.getpid(), 9)
 def report(self, c, status, *a, **k):
     os.kill(os.getpid(), 9)
@@ -140,7 +163,7 @@ def test_a_done_item_takes_a_message_and_a_canceled_or_missing_one_does_not(here
     worker = line.give("7/ctx_a")
     line.run()
     assert [line.state(c)["status"] for c in (done, worker, canceled, missing)] == ["delivered", "delivered", "not_sent", "not_sent"]
-    assert here.w.times(worker) == 1 and any(e["data"]["text"].endswith(f"{worker}]") for e in here.w.read()["events"]["7"])
+    assert here.w.times(worker) == 1 and here.w.mail(7)[0].endswith(f"{worker}]")
 
 
 def test_an_item_of_a_bot_that_cannot_be_read_waits(here, line):
@@ -155,6 +178,7 @@ def test_his_message_is_no_line_of_the_item_and_the_reply_comes_back(here, line)
     a, b = line.give(), line.give(kind="validate")
     line.run()
     line.run()
+    here.w.event(7, actor="owner", text=f"The owner writes: x\n\n[loopboard {a}]")  # an Orca that shows the mail on the item
     assert "progress" not in here.record("7"), "the task already shows what he sent from there"
     line.run()
     assert line.state(a)["status"] == "delivered"

@@ -46,8 +46,8 @@ def read(path: Path) -> dict:
     prefixes = mine.get("prefixes", {})
     _need(all(isinstance(v, str) and _PREFIX.fullmatch(v) for v in prefixes.values()), "[orca.prefixes] must map a bot's folder to the name in its items' ids")
     say = mine.get("say", list(SAY))
-    _need(isinstance(say, list) and all(isinstance(a, str) for a in say) and any("{number}" in a for a in say) and any("{file}" in a for a in say),
-          "[orca] say must be a list with {number} and {file}")
+    _need(isinstance(say, list) and all(isinstance(a, str) for a in say) and all(any("{" + k + "}" in a for a in say) for k in ("number", "file", "request")),
+          "[orca] say must be a list with {number}, {file} and {request}")
     rules = _rules(cfg, home) or (_rules(base, at(mine["repos_from"]).parent) if base is not cfg else [])
     return {"cli": str(Path(program).expanduser()) if program.startswith("~") else program, "say": say, "human": human, "closed_days": closed_days, "repos": repos,
             "aliases": aliases, "rules": rules, "board": cfg.get("loopboard", {}).get("url"), "prefixes": prefixes,

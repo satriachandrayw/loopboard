@@ -61,8 +61,12 @@ class World:
         self.change(lambda w: w.update(faults={k: v for k, v in now.items() if v}))
 
     def times(self, command: str) -> int:
-        """How many comments carry this command."""
-        return sum((e["data"].get("text") or "").rstrip().endswith(f"[loopboard {command}]") for es in self.read()["events"].values() for e in es)
+        """How many messages in the bots' chats carry this command."""
+        return sum(m["text"].rstrip().endswith(f"[loopboard {command}]") for m in self.read().get("mail", ()))
+
+    def mail(self, number: int) -> list[str]:
+        """The messages in the chat that owns the item."""
+        return [m["text"] for m in self.read().get("mail", ()) if m["item"] == str(number)]
 
 
 def make(folder: Path) -> World:
@@ -99,9 +103,15 @@ def main(folder: str, args: list[str]) -> int:
         name = opt("--bot")
         if name in faults.get("bots", ()):
             return refuse("runtime_unavailable")
-        mine = [{k: v for k, v in i.items() if k != "bot"} | ({"owner": {"name": name}} if "owner" not in i else {}) for _, i in sorted(w["items"].items(), key=lambda x: int(x[0])) if i.get("bot") == name]
-        at = int(opt("--cursor") or 0)
-        return answer({"botName": name, "items": mine[at:at + PAGE], "nextCursor": str(at + PAGE) if at + PAGE < len(mine) else None})
+        when = lambda i: (i.get("updatedAt") or 0, i["number"])  # noqa: E731
+        mine = sorted((i for i in w["items"].values() if i.get("bot") == name), key=when, reverse=True)
+        if cursor := opt("--cursor"):
+            mine = [i for i in mine if when(i) < tuple(map(int, cursor.split(":")))]
+            if w.get("moves"):  # something happens on an item while the pages are read
+                world.change(lambda x: [x["items"][str(k)].update(updatedAt=int(time.time() * 1000)) for k in x.pop("moves")])
+        page = mine[:PAGE]
+        rows = [{k: v for k, v in i.items() if k != "bot"} | ({"owner": {"name": name}} if "owner" not in i else {}) for i in page]
+        return answer({"botName": name, "items": rows, "nextCursor": "{}:{}".format(*when(page[-1])) if len(mine) > PAGE else None})
     if args[:3] == ["bot", "item", "show"]:
         n, after = args[3], opt("--after")
         if n not in w["events"]:
@@ -110,19 +120,29 @@ def main(folder: str, args: list[str]) -> int:
             return refuse("runtime_unavailable")
         rows = [e for e in w["events"][n] if not after or int(e["id"][1:]) > int(after[1:])]
         return answer({"item": {"number": int(n)}, "events": rows[:EVENTS], "nextCursor": rows[EVENTS - 1]["id"] if len(rows) > EVENTS else None})
-    if args[:3] == ["bot", "item", "comment"]:
-        how, n = faults.get("say"), args[3]
+    if args[:2] == ["orchestration", "send"]:
+        how, n, request = faults.get("say"), opt("--item"), opt("--retry-request")
         text = Path(opt("--body-file")).read_text()
         if how == "refuse":
             return refuse("runtime_unavailable")
-        if n not in w["items"]:
-            return refuse("item_not_found")
-        if how == "nothing":  # it stops, and nothing was written
+        if n not in w["items"] or opt("--type") not in ("handoff", "question") or opt("--to") not in {f"bot:{json.loads(f.read_text())['id']}" for f in world.bots.glob("*/bot.json")}:
+            return refuse("recipient_not_found")
+        if how == "nothing":  # it stops, and nobody got anything
             os.kill(os.getpid(), 9)
-        e = world.event(int(n), actor="owner", text=text)
+
+        def put(x):  # the same request again is not carried out again
+            mail = x.setdefault("mail", [])
+            if faults.get("repeats") or all(m["request"] != request for m in mail):
+                mail.append({"item": n, "text": text, "request": request})
+        world.change(put)
         if how == "lost":  # it is there, and the answer never came
             os.kill(os.getpid(), 9)
-        return answer({"event": {"id": e}})
+        return answer({"message": {"id": "msg_1"}})
+    if args[:2] == ["orchestration", "request-show"]:
+        if faults.get("requests"):
+            return refuse("runtime_unavailable")
+        known = any(m["request"] == opt("--request") for m in w.get("mail", ()))
+        return answer({"request": {"id": opt("--request"), "status": faults.get("standing") or ("completed" if known else "absent")}})
     if args[:2] == ["bot", "list"]:
         names = []
         for f in sorted(world.bots.glob("*/bot.json")):

@@ -1,4 +1,4 @@
-"""The Orca command line: the reads the connector makes, and the one command that puts the owner's message on an item.
+"""The Orca command line: the reads the connector makes, and the one command that brings a message of the owner to an item's chat.
 
 Nothing else can be started from here. Every command is matched in full before a process is made, and the child gets PATH, HOME
 and LANG only, never a key."""
@@ -19,9 +19,12 @@ READS = tuple(re.compile(p) for p in (
     r"bot\x00list\x00--json",
     r"repo\x00list\x00--json",
     r"orchestration\x00worker-show\x00--dispatch\x00[A-Za-z0-9_-]{1,64}\x00--json",
-    r"automations\x00list\x00--json"))
-# How a message of the owner goes on an item. An assumption (sources/orca/README.md): the settings can say it in other words.
-SAY = ("bot", "item", "comment", "{number}", "--as-owner", "--body-file", "{file}", "--json")
+    r"automations\x00list\x00--json",
+    r"orchestration\x00request-show\x00--request\x00[0-9a-f-]{36}\x00--json"))
+# How a message goes to the chat that owns an item. Orca keeps the request by its id: the same one again is not carried out again, and
+# `request-show` says whether it was. The settings can say it in other words (README.md).
+SAY = ("orchestration", "send", "--to", "bot:{bot}", "--item", "{number}", "--type", "handoff", "--subject", "{subject}", "--body-file", "{file}",
+       "--retry-request", "{request}", "--json")
 
 
 class Failed(Exception):
@@ -48,6 +51,22 @@ def _code(said) -> str | None:
 
 def _child_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")}
+
+
+def _fill(arg: str, what: dict[str, str]) -> str:
+    for k, v in what.items():
+        arg = arg.replace("{" + k + "}", v)
+    return arg
+
+
+def _standing(x) -> str | None:
+    """What `request-show` says of a request, wherever in its answer it says it."""
+    if isinstance(x, dict):
+        for k in ("status", "state", "outcome"):
+            if x.get(k) in ("completed", "pending", "absent"):
+                return x[k]
+        x = list(x.values())
+    return next((found for v in x if (found := _standing(v))), None) if isinstance(x, list) else None
 
 
 class Orca:
@@ -78,9 +97,9 @@ class Orca:
             raise Failed(f"Orca says: {code}" if code else f"Orca stopped with exit code {r.returncode}" if r.returncode else "Orca gave no usable answer", code)
         return said.get("result")
 
-    def say(self, number: int, file: str, seconds: float) -> None:
-        """Put the text in `file` on the item, as the owner. Returns when Orca confirmed it."""
-        args = [a.replace("{number}", str(number)).replace("{file}", file) for a in self.say_args]
+    def say(self, seconds: float, **what: str) -> None:
+        """Bring the text in `file` to the chat that owns the item `number` of `bot`. Returns when Orca confirmed it."""
+        args = [_fill(a, what) for a in self.say_args]
         try:
             r = self._run(args, seconds)
         except subprocess.TimeoutExpired:
@@ -96,3 +115,13 @@ class Orca:
         if code := _code(said):
             raise Failed(f"Orca says: {code}", code)
         raise NotConfirmed(f"Orca stopped with exit code {r.returncode}")
+
+    def standing(self, request: str) -> str:
+        """`completed`: this request was carried out. `pending`: it may be. `absent`: Orca does not know it."""
+        try:
+            said = _standing(self.read("orchestration", "request-show", "--request", request, "--json"))
+        except Gone:
+            return "absent"
+        if said is None:
+            raise Failed("what Orca says of a request has another form")
+        return said

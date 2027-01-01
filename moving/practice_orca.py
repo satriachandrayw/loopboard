@@ -159,7 +159,7 @@ def main() -> int:
         orca.faults(say="lost")  # Orca has it, and the answer never came
         world.run()
         orca.faults()
-        check("it is on the item once", orca.times(m["command"]) == 1)
+        check("its bot got it once", orca.times(m["command"]) == 1)
         check("and the board says so", until(lambda: sent("helper#1")[0]["state"] == "delivered"), sent("helper#1")[:1])
         orca.event(1, text="The test is there.")
         world.run()

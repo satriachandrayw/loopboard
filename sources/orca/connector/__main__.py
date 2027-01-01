@@ -76,7 +76,7 @@ def _remember(memory: Memory, found, asked, aside) -> None:
                 found.states[n] = memory.items[n]
             else:
                 found.states.pop(n, None)
-    memory.items, memory.life, memory.records = found.states, found.life, found.by_bot
+    memory.items, memory.life, memory.records, memory.names = found.states, found.life, found.by_bot, found.names
     memory.save()
 
 
@@ -130,7 +130,7 @@ def warm(orca: Orca, s: dict, memory: Memory) -> int:
     except talk.SourceFailed as e:
         print(json.dumps({"connector": "orca", "error": str(e)}))
         return 1
-    memory.items, memory.life, memory.records, memory.replies = found.states, found.life, found.by_bot, {}
+    memory.items, memory.life, memory.records, memory.names, memory.replies = found.states, found.life, found.by_bot, found.names, {}
     memory.save()
     print(json.dumps({"connector": "orca", "read": len(found.records), "histories": len(found.fresh), "skipped": found.skipped}, ensure_ascii=False))
     return 0 if not found.skipped else 1

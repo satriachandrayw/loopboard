@@ -63,6 +63,7 @@ class Found:
     fresh: set[str] = field(default_factory=set)  # items whose history was read in this run
     life: dict[str, dict] = field(default_factory=dict)
     by_bot: dict[str, list[str]] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)  # bot -> its name in Orca
     items: dict[str, dict] = field(default_factory=dict)  # every item Orca listed, as it came: for commands.py
     bots: dict[str, Bot] = field(default_factory=dict)  # item number -> its bot
 
@@ -269,6 +270,7 @@ class Reader:
     def read(self) -> Found:
         found, broken = bots(self.s["bots"], self.s["prefixes"])
         out = self.out
+        out.names = {b.prefix: b.name for b in found}
         for f in broken:
             out.skipped[f"bot {f}"] = "its bot.json cannot be read, or another bot has its name"
         if self.memory.before is None:
@@ -280,6 +282,7 @@ class Reader:
             except Failed as e:
                 out.skipped[f"bot {b.prefix}"] = str(e)
                 whole = False
+        out.names |= {p: n for p, n in self.memory.names.items() if p not in out.names and not whole}
         if not listed:
             raise SourceFailed(f"no bot could be read: {next(iter(out.skipped.values()))}")
         out.complete = whole
@@ -305,27 +308,51 @@ class Reader:
         return out
 
     def _all_there(self, found: list[Bot]) -> bool:
-        """Whether Orca knows no bot beside these. One it knows, whose folder is not there, may have items nobody read."""
+        """Whether no bot that was read before lost its folder while Orca still has it: nobody would read its items. Orca's list names
+        bots of other computers too, so a name that was never seen here says nothing."""
+        lost = {name for prefix, name in self.memory.names.items() if prefix not in {b.prefix for b in found}} - {b.name for b in found}
+        if not lost:
+            return True
         try:
             names = {b["name"] for b in self.orca.read("bot", "list", "--json")["bots"]}
         except (Failed, *MALFORMED) as e:
             self._fail("the list of bots", e if isinstance(e, Failed) else Unreadable("it has another form"))
             return False
-        for n in sorted(names - {b.name for b in found}):
+        for n in sorted(lost & names):
             self.out.skipped[f"bot {n}"] = "Orca has this bot, but its folder cannot be read"
-        return not names - {b.name for b in found}
+        return not lost & names
+
+    def _page(self, b: Bot, cursor: str | None) -> tuple[list, str | None]:
+        page = self.orca.read("bot", "item", "list", "--bot", b.name, "--all", "--json", "--limit", "100", *(("--cursor", cursor) if cursor else ()))
+        if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+            raise Failed("its list of items has another form")
+        return page["items"], page.get("nextCursor")
 
     def _list(self, b: Bot) -> list:
+        """Every item of the bot. The list has the newest change first, so an item that changes while the pages are read moves to a page
+        that was read already. So the front is read again until it shows nothing new."""
         rows, cursor = [], None
-        for _ in range(50):
-            page = self.orca.read("bot", "item", "list", "--bot", b.name, "--all", "--json", "--limit", "100", *(("--cursor", cursor) if cursor else ()))
-            if not isinstance(page, dict) or not isinstance(page.get("items"), list):
-                raise Failed("its list of items has another form")
-            rows += page["items"]
-            cursor = page.get("nextCursor")
+        for n in range(50):
+            page, cursor = self._page(b, cursor)
+            rows += page
             if not cursor:
+                break
+        else:
+            raise Failed("its list of items does not end")
+        if n == 0:
+            return rows
+        known = {str(r.get("number")) for r in rows if isinstance(r, dict)}
+        for _ in range(10):
+            page, cursor = self._page(b, None)
+            late = [r for r in page if isinstance(r, dict) and str(r.get("number")) not in known]
+            while cursor and len(late) == len(page):  # a whole page of them
+                page, cursor = self._page(b, cursor)
+                late += [r for r in page if isinstance(r, dict) and str(r.get("number")) not in known]
+            if not late:
                 return rows
-        raise Failed("its list of items does not end")
+            rows += late
+            known |= {str(r["number"]) for r in late}
+        raise Failed("its items change faster than they can be read")
 
     def _usable(self, b: Bot, rows: list) -> list[dict]:
         out = []

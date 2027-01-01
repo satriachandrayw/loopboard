@@ -43,7 +43,7 @@ class Here:
         m = Memory(self.s["memory"])
         found = Reader(self.orca, self.s, m, now=self.now + later).read()
         if keep:
-            m.items, m.life, m.records = found.states, found.life, found.by_bot
+            m.items, m.life, m.records, m.names = found.states, found.life, found.by_bot, found.names
             m.save()
         return found
 
