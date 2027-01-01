@@ -74,7 +74,7 @@ Run the one file that covers your change, with the board stopped:
 | `web/` | `(cd web && npx vitest run src/screens/Board.test.tsx && npm run lint)`, and `npm run build` for the types |
 
 The file names are examples: tests are named after what they cover, in `web/` next to the code. The whole gate
-(`scripts/test.sh`, `scripts/acceptance-local.sh`) runs in CI on every push.
+(`scripts/test.sh` and the three acceptance scripts) runs in CI on every push; `main` skips it for a commit that already passed.
 
 ## Known traps
 
