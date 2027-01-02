@@ -10,11 +10,11 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import asks, filing_reader, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, wiki
+from . import asks, filing_reader, github, github_issues, hermes_threads, kanban, orca, paperclip, routing, switches, wiki
 from .client import COUNTS, REFUSED, IngestClient, _urllib_post
 from .config import check_url, load_config, resolve_token
 from .contract import ConfigError, IngestRejected, SourceError
-from .runs import Reporter
+from .runs import Reporter, Skips
 
 
 def _emit(obj: dict) -> None:
@@ -157,6 +157,8 @@ def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
         development = gcfg.get("development_branches", {})
         if not isinstance(development, dict) or not all(isinstance(v, list) and all(isinstance(b, str) for b in v) for v in development.values()):
             raise ConfigError("[github.development_branches] values must be lists of strings")
+        # GitHub issue #136; only once the Worker that accepts `switches` is live
+        listed = switches.lists(gcfg, repos=repos, live=live, development=development) if switch(gcfg, "github", "switches") else None
         scope_path = scope_cache_path(gcfg, args.config)
         route = routing.router(routing.load_rules(cfg, args.config))
     except ConfigError as e:
@@ -198,9 +200,30 @@ def _sync_github(rep, args, env, post, fetch_json, graphql, now) -> int:
             _fail(rep, "github", f"ingest rejected (HTTP {e.status})")
             return 3
         posts = client.posts
-    _done(rep, {"connector": "github", "collected": len(items), **totals, "posts": posts,
+    more = {}
+    if listed is not None:  # after the pull requests, so that nothing about a list can hold them back
+        more = {"switch_lists": _sync_switches(rep, client, fetch_json, listed)}
+        posts = client.posts if client else 0
+    _done(rep, {"connector": "github", "collected": len(items), **totals, **more, "posts": posts,
            "dry_run": bool(args.dry_run)})
     return 0
+
+
+def _sync_switches(rep, client, fetch_json, listed: dict) -> int:
+    """Read and send each repo's switches; returns how many lists were read. What goes wrong is a skipped record of the run."""
+    reports = switches.collect(fetch_json, listed)
+    for r in reports:
+        if r.get("problem"):
+            rep.skips.add(f"{r['repo']} list of switches", r["problem"])
+    if client:
+        refused = Skips()
+        try:
+            client.send_switches("github", reports, repos=list(listed), skips=refused)
+        except IngestRejected as e:
+            refused.reasons.setdefault("list of switches", f"not stored by Loopboard (HTTP {e.status})")
+        for name, reason in refused.reasons.items():
+            rep.skips.add(name, reason)
+    return sum(r["state"] == "read" for r in reports)
 
 
 def scope_cache_path(gcfg: dict, config_path) -> Path | None:

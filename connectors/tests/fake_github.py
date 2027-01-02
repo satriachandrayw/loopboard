@@ -1,5 +1,6 @@
 """A small GitHub with real branches: commits have parents, a merge makes one, and compare is worked out from them. For
 test_github_not_live.py and scripts/not-live-demo.py."""
+import base64
 import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -19,6 +20,7 @@ class FakeGitHub:
         self.commits = {"root": {"parents": [], "at": now - 400 * DAY}}
         self.branches = dict.fromkeys(branches, "root")
         self.prs, self.brought, self.calls = {}, {}, []
+        self.files = {}  # (branch, path) -> text
         self.running = set()  # numbers of pull requests whose checks still run
 
     def commit(self, branch, days, *parents):
@@ -66,6 +68,10 @@ class FakeGitHub:
         path = unquote(u.path).removeprefix(f"/repos/{self.repo}")
         page, per = int(q.get("page", 1)), int(q.get("per_page", 30))
         cut = lambda rows: rows[(page - 1) * per:page * per]  # noqa: E731
+        if m := re.fullmatch(r"/contents/(.+)", path):
+            if (q["ref"], m[1]) not in self.files:
+                raise GitHubHTTPError(404)
+            return {"encoding": "base64", "content": base64.encodebytes(self.files[q["ref"], m[1]].encode()).decode()}
         if path == "/pulls":
             rows = [p for p in self.prs.values() if q["state"] in ("all", p["state"]) and q.get("base", p["base"]["ref"]) == p["base"]["ref"]
                     and q.get("head", "x:" + p["head"]["ref"]).split(":")[1] == p["head"]["ref"]]
