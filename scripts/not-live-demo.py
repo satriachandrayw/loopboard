@@ -136,7 +136,7 @@ def check(gits, folder) -> None:
         raise SystemExit("NOT LIVE FAIL: the board and GitHub differ")
 
 
-def main() -> None:
+def prepare() -> None:
     have = {p["key"] for p in api("/api/projects")}
     for key, name in PROJECTS.items():
         if key not in have:
@@ -144,6 +144,10 @@ def main() -> None:
             for text in TASKS.get(key, ()):
                 api(f"/api/projects/{key}/tasks", {"summary": text, "description": "Made-up work.", "done_when": "It is live.", "goal": "Customers can use it",
                                                    "owner": "coder", "waiting_on": "agent:coder", "no_epic": True})
+
+
+def main() -> None:
+    prepare()
     gits = {gh.repo: gh for gh in (shop(), books(), law(), news())}
     key = token()
     with tempfile.TemporaryDirectory() as t:

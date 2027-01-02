@@ -219,7 +219,7 @@ export default function NotLive() {
   )
   const note = data?.tracked === false && <p className="nl-sub" role="note">Older pull requests may be missing: the GitHub sync does not report releases yet.</p>
   return (
-    <main className="screen status-page not-live" ref={setRoot}>
+    <main className={`screen status-page not-live${switches ? ' with-switches' : ''}`} ref={setRoot}>
       {project && <ProjectBar project={project} name={one?.name} screen="not-live" />}
       <div className="sp-body">
         {project && <a className="nl-all" href={navHref({ screen: 'not-live' })}><ArrowLeft aria-hidden="true" />Not live yet, all projects</a>}

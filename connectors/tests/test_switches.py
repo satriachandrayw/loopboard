@@ -106,6 +106,7 @@ def test_no_value_and_no_other_name_leaves():
 
 @pytest.mark.parametrize("live, values, why", [
     ('{"version": 1,\n "switches": {"A": }}', {}, "The list has a writing error at line 2"),
+    ('{"version": 1, "switches": {,}}', {}, "The list has a writing error at line 1"), ('{"version": 1, "switches": {"A": {},,}}', {}, "The list has a writing error at line 1"),
     ("[1]", {}, "The list does not have the right form"), ('{"switches": {}}', {}, "The list does not say it is version 1, the one Loopboard reads"),
     ('{"version": 1}', {}, "The list has no switches part"), ("[" * 200_000, {}, "The list has a writing error"),
     (listing({f"A{n}": feature() for n in range(301)}), {}, "The list has more than 300 switches"),

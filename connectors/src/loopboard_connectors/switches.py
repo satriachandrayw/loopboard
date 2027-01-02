@@ -31,7 +31,7 @@ _TEXTS = {"name": ("name", NAME_MAX), "what": ("explanation", TEXT_MAX), "waits_
           "next_is": ("next step", TEXT_MAX), "cleanup": ("decision", TEXT_MAX), "careful": ("warning", TEXT_MAX)}
 _DATES = {"since": "date it was built or stopped", "starts": "start date", "next": "next date", "ended": "end date"}
 _COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
-_COMMA = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
+_COMMA = re.compile(r'"(?:\\.|[^"\\])*"|(?<=[^\s{\[,:])\s*,(?=\s*[}\]])')  # only after a value: `{,}` is an error, not an empty list
 
 
 class Unreadable(Exception):
