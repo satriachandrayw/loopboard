@@ -18,6 +18,8 @@ MODELS = {
     ("A question card", 0): model.CardIn, ("A question card", 1): model.CardButtonIn, ("A question card", 2): model.CardFormIn,
     ("A question card", 3): model.CardOptionIn, ("A question card", 4): model.CardQuestionIn, ("A question card", 5): model.SettledCardIn,
     ("A project's context", 0): model.ProjectContextIn, ("A project's context", 1): model.TopicIn,
+    ("The list of switches", 0): model.SwitchesIn, ("The list of switches", 1): model.SwitchReportIn, ("The list of switches", 2): model.SwitchIn,
+    ("The list of switches", 3): model.SwitchTestIn, ("The list of switches", 4): model.BrokenSwitchIn,
     ("The run report", 0): source_runs.Run, ("Saying what became of it", 0): runners.AckIn,
 }
 

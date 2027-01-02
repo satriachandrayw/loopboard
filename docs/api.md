@@ -31,7 +31,7 @@ explicit offset or `Z`; a naive timestamp is 422. Request bodies reject unknown 
 ### POST /api/ingest
 
 Body: `{"source": "kanban", "items": [Item, ...]}`, at most 100 items, plus an optional `contexts` list (see
-[Project contexts](#project-contexts) below). `source` matches
+[Project contexts](#project-contexts) below) and an optional `switches` (see [Switches](#switches)). `source` matches
 `^[a-z][a-z0-9_-]{1,31}$`. An `Item` has `external_id`, `title`, `status_category`
 (`backlog|todo|in_progress|blocked|review|done|canceled`), `last_activity_at`, and optionally
 `url` (http:// or https:// only), `raw_status`, `owner`, `waiting_on` (`agent:<name>`, `human:<name>` or `source:<name>`;
@@ -334,6 +334,21 @@ twice, is 422 for the whole request (items included); contexts are checked befor
 after the items. The response then also has `contexts` (how many were stored); without `contexts` it is the
 response above, unchanged. Loopboard never edits a context: the wiki is the one place to write it.
 
+#### Switches
+
+`switches` (GitHub issue #136; the [GitHub connector](connectors.md#the-list-of-switches) sends it with `items: []`): `{"repos": [...], "reports": [...]}`. `repos` names
+every repo that has a list, and the board drops the list of any other repo of this source. At most 50 reports a request, each replacing its repo's last one whole:
+`{repo, project, state, switches, broken, others_on, problem}`.
+
+- `state`: `read`; `none` (the live branch has no list yet); or `failed`, with `problem`, one plain line of at most 300 characters. After `failed`, and after `none` for a repo
+  that had a list, the last good list stays.
+- `switches` (at most 300): `{key, on, name, what, kind, since, starts, waits_for, next, next_is, task, on_hold, test, cleanup, ended, careful, pull}`. `key` is the setting's
+  name and `on` whether it is on; the rest is its [entry](connectors.md#the-list-of-switches). There is no field for a value, and an unknown field is a 422.
+- `broken`: `{key, on}` of each entry that can't be read. The board goes on with the words it had; `on` null leaves that as it was too.
+- `others_on`: how many settings are on that the list does not name.
+
+An unknown `project` is a 422 for the whole request. The response then also has `switches` (how many reports were stored). Two D1 calls and one batch.
+
 ### POST /api/ingest/messages
 
 One message of the [connector contract](contract.md): today `run.report`, how a source's run went. Body:
@@ -535,7 +550,7 @@ Order: groups decide, review, release, confirm, later; oldest `waiting_since` fi
 ### GET /api/not-live
 
 Everything that is not on the live branch yet, per project whose repo is released (GitHub issue #119). Scope `read`. `?project=KEY` gives
-one project (404 when unknown); `?rows=false` leaves `repos` out. Two D1 queries.
+one project (404 when unknown); `?rows=false` leaves `repos` and `switches.rows` out. At most four D1 queries, however many pull requests and switches there are.
 
 `{projects, waiting, tracked}`. `waiting` is the sum over the projects. `tracked` is false while no pull request has said how it stands to
 its release: the list then follows the older rule and may miss an old one. Projects: the one that waits longest first, then those with only
@@ -553,6 +568,20 @@ Each of `repos` is `{repo, releases, merged, open, apart}`, every list oldest fi
 
 A row is `{ref, number, title, url, state, at, base, task, need?, why?, release_pull?}`: `at` is when it was merged, or opened; `task` is
 `{key, title, project_key}` or null. One leaves the list once its source says it is live, or a deploy of it is reported.
+
+`switches` (GitHub issue #136) is on each project once any repo ever sent a [list of switches](connectors.md#the-list-of-switches), and absent before that. Null: none of
+the project's repos has a list yet. Everything about dates and tasks in it is worked out when it is read. A date is `{at}`, or `{at, day: true}` for a day without a time (`at` is
+then its start, Jakarta time). It has:
+
+- `stopped`, `off`, `testing`, `starts`, `cleanup`: how many are in each group; `on`: on for everybody; `others_on`: on, but not in the list;
+- `red`: per group how many need a look, because they are `late`, `forgotten` or `task_closed`; `forgotten`; `careful`, how many left over ones have a warning;
+- `yours`: the next thing the owner gets, `{id, name, at, next_is}` or null; `overdue`: the ones he should have had, oldest first;
+- `result`, `starts_at`, `stopped_since`: the first date of its group, or null;
+- `lists`, per repo: `{repo, state, read_at, reported_at, problem, silent}`. `read_at` is when the shown list was read, `silent` that no report came for a day;
+- `rows`, in page order: `{id, key, repo, group, name, what, on, kind, since, next, due, due_is, test, ended, task, late, forgotten, task_closed, yours, waits_for?, next_is?, on_hold?,
+  cleanup?, careful?, pull?, kept_at?}`. `due` is the date to show and `due_is` which one it is: `next`, `result` or `starts`. `late`: a date passed without news. `forgotten`: off, not on
+  hold, and no reason or next date. `task_closed`: its task is closed and it is still off or stopped. `task` is `{key, title, status, project_key}`, with only the key when the board does
+  not have it. `kept_at`: its entry can't be read now, and these words are from then.
 
 ### GET /api/stalled
 

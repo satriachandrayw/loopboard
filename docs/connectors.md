@@ -350,6 +350,81 @@ refuses the field (422), so deploy the Worker first. An older Worker is noticed 
 `worker/scripts/check_not_live.py` compares a copy of the board with GitHub, PR by PR. `scripts/not-live-demo.py` runs the connector against
 a made-up GitHub and a local board.
 
+### The list of switches
+
+Code can be live while visitors do not see it: a feature behind a switch, a test for half of them, a test that ended long ago. With
+`[github] switches = true` (GitHub issue #136) the run also reads that, and the page [Not live yet](#not-live-yet) shows it. It needs a
+short JSON file in the repo, written by whoever builds the feature. Default off. Deploy the Worker first: an older one refuses the lists, which
+the run then reports as skipped.
+
+```toml
+[github]
+switches = true
+
+[github.switch_lists]
+"owner/shop" = { settings = "wrangler.jsonc", list = "docs/switches.json" }
+```
+
+`settings` is a JSON file, comments allowed, whose top-level `vars` hold the switches (a `wrangler.jsonc`, for example; the `vars` of an environment
+inside it are not read). The repo must be in `[github.repos]` and `[github.live_branches]`. The token needs read access to the repo's contents.
+
+```json
+{
+  "version": 1,
+  "switches": {
+    "GIFT_WRAP": {
+      "name": "Gift wrap",
+      "what": "Offers to wrap the order, on the basket page.",
+      "kind": "feature",
+      "since": "2027-01-02",
+      "waits_for": "The price of the paper",
+      "next": "2027-01-10T14:00+07:00",
+      "next_is": "You get the question about going live",
+      "task": "DEMO-12"
+    },
+    "SHORT_FORM": {
+      "name": "Short order form",
+      "what": "4 fields, against 9 today.",
+      "kind": "test",
+      "test": {"share": 50, "of": "new visitors", "start": "2027-01-03T00:00+07:00", "result": "2027-01-17T09:30+07:00"}
+    },
+    "FRAUD_CHECK": {"name": "Fraud check", "what": "Stops an order that looks false.", "kind": "feature", "on_values": ["block"]}
+  },
+  "not_features": ["SHIPPING_PRICE"]
+}
+```
+
+| Field | What it says |
+| --- | --- |
+| `name`, `what`, `kind` | Required, in plain words: no setting names. `kind` is `feature`, `test` or `pause`, a switch that stops a live feature while it is on |
+| `since` | When it was built, or stopped |
+| `starts` | For a feature that is on but begins by itself later |
+| `waits_for`, `next`, `next_is`, `task` | Why it waits, the next date, what happens then, and its task on the board. Leave out what nobody knows: the page then says "Forgotten" |
+| `on_hold` | `true` only when the owner chose to hold it |
+| `on_values` | For a switch with more than two settings: only these values count as on |
+| `test` | Required while a test runs: `share` (0 to 100), `of` whom, and when known `start` and `result` |
+| `cleanup` | One sentence on what was decided. With it the switch is left over and may leave the code. `ended`: when. `careful`: a warning for who removes it. `pull`: the pull request that removes it |
+
+A date is a day (`2027-01-10`) or a time with its zone. A `next_is` with the word "you" in it is something the owner gets: the page then names it at the top.
+Names, explanations and reasons that are too long are cut (120 and 500 characters). `not_features` holds the settings that are no switch, such as a price.
+
+- **On or off** is never in the list. It comes from the settings on the live branch (the first of `live_branches`). Missing, empty, `off`, `0` and `false` are
+  off, anything else is on. With `on_values` only those values are on. Values are compared as written, capitals included.
+- **Which branch.** A switch counts once its entry is in the list on the live branch. Its entry is then read from the development branch (the first of
+  `[github.development_branches]`, else `development`), so a corrected date needs no release. Without that branch, or without the entry there, the live one counts.
+- **Groups**, the first that matches: with `cleanup`, left over; `pause`, stopped while on and not shown while off; off, switched off; on with `starts` or
+  `test.start` still to come, starts by itself; on and a `test`, a test that runs; else on for everybody, which is only counted.
+- **What is sent.** For each listed switch its entry and whether it is on, and how many settings are on that the list does not name. Never a value, and never the
+  name of a setting that is not a listed switch. `on_values` stays here too.
+- **What can't be read.** A list or settings file with an error leaves the last good state on the board, with its time and one line on what is wrong. An
+  entry with an error keeps its own last words, and the others go on. The pull requests are sent first and never wait for any of this; the run then counts as partly good.
+- **Cost.** At most 3 GitHub calls per repo and run (the list on both branches, and the settings), plus the usual retries; 1 without a list yet.
+- **Out again.** A repo taken out of `[github.switch_lists]` leaves the page with the next run. To stop altogether, first run once with an empty `[github.switch_lists]`,
+  then set `switches = false`. Setting it to false alone leaves the last lists on the page, which after a day says that there is no news.
+
+A check in the repo's own tests keeps the list whole: let it fail when a setting is in neither `switches` nor `not_features`, or a required field is missing, but never because
+a date has passed.
+
 Can it be merged (GitHub issue #105): each open PR sends `merge_state`: `draft`, `checks_failed`, `checks_running` and
 `changes_requested` as in the table, `conflict`, `ready`, or `unknown`. The check-runs and reviews do not show a conflict, nor a
 check that reports as a commit status (Woodpecker, Jenkins). So for the PRs that pass the rows above, one GraphQL query per repo
@@ -1064,6 +1139,8 @@ The line also has `skipped`, how many records were left out, when there were any
   `github-change-scope.json`, relative to the config file.
 - `[github] not_live`: send what is not on a live branch yet, however old (see [Not live yet](#not-live-yet)); default false.
   `[github.development_branches]`: per repo, its development branches, when they are not called `development`.
+- `[github] switches`: send each repo's list of switches (see [The list of switches](#the-list-of-switches)); default false. `[github.switch_lists]`: per repo
+  `{ settings = "<path>", list = "<path>" }`, both from the root of the repo.
 - `[general] routing_file`: a TOML file of `[[routing]]` rules (see [Routing rules](#routing-rules));
   a relative path is relative to the config file. `[[routing]]`: rules in the config itself, each
   `from`, `to` and `words`.
