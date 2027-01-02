@@ -3,7 +3,7 @@ import { Ban, ChevronDown, ChevronUp, CircleCheck, GitMerge, GitPullRequestClose
   User } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiPost, ApiError, AuthError } from '../api'
-import { nowSeconds, TASK_COLUMNS } from '../format'
+import { MOVE_COLUMNS, nowSeconds } from '../format'
 import { ACTIONS, QUEUE, refusal, TEXT_MAX, type SendKind } from '../runnerQueueCopy'
 import { reasonsOf, type Action, type ActionId, type ActionPlan } from '../taskActions'
 import type { TaskDetailResponse, TaskMessagesResponse } from '../types'
@@ -148,7 +148,7 @@ export default function TaskActions({ taskKey, task: t, plan, question, q, agent
     if (a.id === 'move') {
       return (
         <Menu key={a.id} label={`${a.label} ▾`} className={cls} disabled={busy || !!a.why}
-          items={TASK_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
+          items={MOVE_COLUMNS.filter(([s]) => s !== t.status).map(([s, label]) => ({
             label, onSelect: () => void act('status', { status: s }, 'Move failed.'),
           }))} />
       )

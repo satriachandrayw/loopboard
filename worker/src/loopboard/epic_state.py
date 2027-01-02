@@ -13,7 +13,7 @@ Stage, for an epic that is not done or canceled: it says what the board column s
 Waiting-on, for an epic that is not done or canceled: whoever holds its next step.
 1. the epic's own question (set by hand, waiting on the owner): the owner;
 2. else the holder of the task the epic's Next step names: the owner for an ask on him, else the task in progress
-   that moved last, else the first task to do;
+   that moved last, else the waiting task that goes on first, else the first task to do;
 3. else the holder of the review task that moved last;
 4. else (nothing open) the waiter set by hand.
 A task's holder is its `waiting_on`; when that names a source (a runner reporting itself) and one of its running
@@ -22,12 +22,11 @@ links is owned by an agent, that agent.
 The stored `epics.stage` and `epics.waiting_on` stay in the table and are written as before; the reads show these.
 """
 from . import kinds
-from .derive import effective_category, live_links
+from .derive import OPEN_STATUSES as OPEN_TASK, effective_category, live_links
 from .next_step import _moved, epic_next
 
 NOT_STARTED = ("backlog", "todo")
 SHUT = ("done", "canceled")
-OPEN_TASK = ("todo", "in_progress", "review")
 EARLY = ("idea", "spec", "plan")
 OWN_WAIT = ("epic", "set")  # a wait that is the epic's own (hand-set), not one taken from its tasks
 

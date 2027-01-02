@@ -144,6 +144,7 @@ const LEGEND: [string, string, string][] = [
   ['working', 'Working', 'a beat in the last hour'],
   ['quiet', 'Quiet', 'running, no beat for over an hour'],
   ['not-working', 'Not working', 'the agent stopped'],
+  ['waiting', 'Waiting', 'nothing runs until a date or an event'],
 ]
 
 // The line under the Tasks board that explains the marker words.

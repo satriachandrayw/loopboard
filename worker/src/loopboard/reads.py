@@ -15,7 +15,7 @@ from .ask_tasks import MIRROR as MIRROR_TASK
 from .card_facts import card_facts, pr_counts
 from .worktype import ACTOR as WORK_TYPE_ACTOR, VIA as WORK_TYPE_VIA, class_of
 from . import runner_queue as rq
-from .derive import (ASSIGNED, assigned_how, _input_text as input_text, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
+from .derive import (ASSIGNED, OPEN_STATUSES as OPEN_TASK, assigned_how, _input_text as input_text, assigned_issue, assigned_question, card_ask, card_words, REASONS, Derived, derive_epic, derive_task, effective_category, link_at, live_links, on_hold,
                      moved_at, not_taken, past_answers, open_items, untouched, untriaged, worked_by, change_need,
                      merge_need, merge_unread, only_optional, waits_with_change)
 from .epic_state import OWN_WAIT, epic_state
@@ -33,8 +33,7 @@ from .stall import OPEN_TASK_STATUSES, epic_stalled, item_stalled, task_stalled
 COLUMNS = (("backlog", "Backlog"), ("todo", "Todo"), ("in_progress", "In progress"),
            ("review", "Review"), ("done", "Done"))
 GROUPS = ("agent", "human", "source")
-TASK_COLUMNS = ("todo", "in_progress", "review", "done")
-OPEN_TASK = ("todo", "in_progress", "review")
+TASK_COLUMNS = (*OPEN_TASK, "done")  # the epics board has no Waiting column: COLUMNS
 # Links summary: the most advanced state among a source's live links wins. `waiting` is an in-progress link whose
 # connector reported a scheduled wait (waits.link_waits, GitHub issue #7); a running one beside it wins.
 LINK_STATES = ("todo", "blocked", "open", "waiting", "running", "review", "merged", "done", "live")
@@ -2071,7 +2070,7 @@ async def tasks_board(repo, *, project_key, now, since=None, fsince=None):
 
 async def project_status(repo, *, project_key, now) -> dict | None:
     """What a project's status page shows: what waits on the owner, the week's update, forgotten work per epic and
-    the rest, over the project's open tasks (derived todo, in progress or review). Mirror tasks of decisions and
+    the rest, over the project's open tasks (derive.OPEN_STATUSES). Mirror tasks of decisions and
     tasks of canceled epics are left out; tasks of parked (Backlog) epics are only counted, except one that waits
     on the owner, which lists as the Inbox lists it. None for an unknown project. Seven queries whatever the size:
     the project, what of its repos is not live (not_live.view), its open tasks and their links, its epics, each task's newest progress line, and the mirrors."""
@@ -2145,6 +2144,7 @@ async def project_status(repo, *, project_key, now) -> dict | None:
         "update": update, "more_moved": more, "forgotten": forgotten,
         "not_started": [{"key": s["task"]["key"], "summary": s["task"]["summary"]} for s in srows
                         if s["group"] == "not_started"],
+        "waiting": st.waiting_lines(srows, titles, now),
         "release": counts["release"], "parked_epics": len(parked),
         "not_live": {k: released[k] for k in ("waiting", "in_release", "open", "since")},
     })

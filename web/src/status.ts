@@ -5,16 +5,17 @@ import type { StatusHeadline } from './types'
 // (worker/tests/test_status.py::test_web_and_worker_share_forget_days reads this line).
 export const FORGET_DAYS = 7
 
-export interface HeadlineParts { moving: string | null; you: string | null; forgotten: string | null; top: string | null }
+export interface HeadlineParts { moving: string | null; waiting: string | null; you: string | null; forgotten: string | null; top: string | null }
 
-// `6 moving, 1 waits on you, 16 forgotten · 8 in <epic>`, as parts (an empty group's words are left out); null
-// when all three are empty, which reads `Nothing waits and nothing is forgotten`.
+// `6 moving, 4 waiting, 1 waits on you, 16 forgotten · 8 in <epic>`, as parts (an empty group's words are left out); null
+// when all are empty, which reads `Nothing waits and nothing is forgotten`.
 export function headlineParts(h: StatusHeadline): HeadlineParts | null {
-  if (!h.moving && !h.waits_on_you && !h.forgotten) return null
+  if (!h.moving && !h.waiting && !h.waits_on_you && !h.forgotten) return null
   const top = h.top_epic && h.forgotten
     ? `${h.top_epic.count} ${h.top_epic.title ? `in ${h.top_epic.title}` : 'with no epic'}` : null
   return {
     moving: h.moving ? `${h.moving} moving` : null,
+    waiting: h.waiting ? `${h.waiting} waiting` : null,
     you: h.waits_on_you ? `${h.waits_on_you} ${h.waits_on_you === 1 ? 'waits' : 'wait'} on you` : null,
     forgotten: h.forgotten ? `${h.forgotten} forgotten` : null,
     top,

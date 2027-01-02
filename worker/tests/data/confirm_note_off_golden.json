@@ -857,6 +857,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -873,6 +874,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -1173,6 +1175,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }
@@ -2066,6 +2069,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -2082,6 +2086,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -2382,6 +2387,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }
@@ -3249,6 +3255,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -3265,6 +3272,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -3565,6 +3573,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }
@@ -4568,6 +4577,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -4584,6 +4594,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -4889,6 +4900,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }
@@ -5756,6 +5768,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -5772,6 +5785,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -6072,6 +6086,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }
@@ -6965,6 +6980,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -6981,6 +6997,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [
         {
          "id": 1,
@@ -7281,6 +7298,7 @@
       "tasks": {
        "todo": [],
        "in_progress": [],
+       "waiting": [],
        "review": [],
        "done": []
       }

@@ -6,7 +6,7 @@ Every rule reads only what a load_tasks row holds plus the task's newest runner 
 from . import kinds
 from .derive import effective_category, live_links, moved_at
 from .model import DAY
-from .waits import link_waits
+from .waits import link_waits, task_wait, wake_stalled
 
 # Work with no real progress for longer than this is forgotten. web/src/status.ts mirrors it
 # (tests/test_status.py::test_web_and_worker_share_forget_days).
@@ -15,7 +15,7 @@ FORGET_SECONDS = FORGET_DAYS * DAY
 UPDATE_LIMIT = 5
 NOTHING_RUNNING_LIMIT = 3
 MOVING = ("in_progress", "review")
-GROUPS = ("you", "release", "forgotten", "moving", "not_started")
+GROUPS = ("you", "release", "forgotten", "waiting", "moving", "not_started")
 
 
 def _merged_not_live(i: dict) -> bool:
@@ -38,17 +38,22 @@ def only_release(items: list[dict]) -> bool:
 
 
 def group(task: dict, items: list[dict], derived, line: dict | None, now: int, *, waits: bool) -> str:
-    """`you`, `release`, `forgotten`, `moving` or `not_started`, first match wins. `waits` is the quiet board's
+    """`you`, `release`, `forgotten`, `waiting`, `moving` or `not_started`, first match wins. `waits` is the quiet board's
     waits_on_you (a question of its own is open for the owner). An issue nobody has started (`not_started`,
-    loopboard#64) is never forgotten, however old: there is no work of its own that stopped (loopboard#68)."""
+    loopboard#64) is never forgotten, however old: there is no work of its own that stopped (loopboard#68).
+    Nor is a waiting task whose check is still booked or just due: it goes on by itself then (loopboard#134)."""
     if waits:
         return "you"
     if only_release(items):
         return "release"
     if task.get("not_started") or derived.optional:
         return "not_started"
+    if derived.status == "waiting" and wake_stalled(items, now) is False:
+        return "waiting"
     if now - last_real_progress(task, items, line) > FORGET_SECONDS:
         return "forgotten"
+    if derived.status == "waiting":
+        return "waiting"
     if derived.status in MOVING:
         return "moving"
     return "not_started"
@@ -97,8 +102,9 @@ def _update(r: dict, now: int) -> dict | None:
 
 
 def update_lines(rows: list[dict], now: int, limit: int = UPDATE_LIMIT) -> tuple[list[dict], int]:
-    """Moving tasks that moved in the window, one line each, newest first: the first `limit`, and how many more."""
-    lines = [u for r in rows if r["group"] == "moving" and (u := _update(r, now)) is not None]
+    """Moving tasks that moved in the window, and waiting ones with a line of their runner (their own list says the rest), one line each, newest first: the first `limit`, and how many more."""
+    lines = [u for r in rows if r["group"] in ("moving", "waiting") and (u := _update(r, now)) is not None
+             and (r["group"] == "moving" or u["by"])]
     lines.sort(key=lambda u: (-u["at"], u["key"]))
     return lines[:limit], max(0, len(lines) - limit)
 
@@ -122,13 +128,21 @@ def forgotten_by_epic(rows: list[dict], epics: dict[int, dict]) -> list[dict]:
     return out
 
 
+def waiting_lines(rows: list[dict], epics: dict[int, dict], now: int) -> list[dict]:
+    """The waiting tasks, what each waits for and until when (`wait`): an overdue check first, then those with nothing booked,
+    which nothing wakes, then the next one to come."""
+    out = [{"key": r["task"]["key"], "summary": r["task"]["summary"], "epic": epics.get(r["task"]["epic_id"]),
+            "wait": task_wait(r["items"], now)} for r in rows if r["group"] == "waiting"]
+    return sorted(out, key=lambda w: (("overdue", "none").index(s) if (s := w["wait"]["state"]) in ("overdue", "none") else 2, w["wait"]["until"] or 0, w["key"]))
+
+
 def headline(counts: dict, forgotten: list[dict]) -> dict:
-    """`moving`, `waits_on_you` and `forgotten` counts, and the epic with the most forgotten tasks (`key` and
+    """`moving`, `waiting`, `waits_on_you` and `forgotten` counts, and the epic with the most forgotten tasks (`key` and
     `title` None when that is the tasks with no epic; None when nothing is forgotten)."""
     top = None
     if forgotten:
         f = forgotten[0]
         top = {"key": f["epic"]["key"] if f["epic"] else None, "title": f["epic"]["title"] if f["epic"] else None,
                "count": f["count"]}
-    return {"moving": counts.get("moving", 0), "waits_on_you": counts.get("you", 0),
+    return {"moving": counts.get("moving", 0), "waiting": counts.get("waiting", 0), "waits_on_you": counts.get("you", 0),
             "forgotten": counts.get("forgotten", 0), "top_epic": top}

@@ -47,13 +47,13 @@ Sub-tasks, sprints, story points, estimates, due dates, custom workflows, commen
 
 ## Lifecycle
 
-Displayed statuses: **Todo → In progress → Review → Done**, plus Canceled (hidden from boards). Blocked and stalled are flags.
+Displayed statuses: **Todo → In progress → Waiting → Review → Done**, plus Canceled (hidden from boards). Blocked and stalled are flags.
 
 A task's **live links** are its linked items that are not `ignored` and whose category is not `canceled`. The item category uses the existing rule: a merged PR counts as `done` only once it is live; a Kanban card counts as done when the card is done.
 
 1. Manual status `canceled` → **Canceled**.
 2. **With live links** (automatic, in this order):
-   - any link `in_progress` → **In progress**;
+   - any link `in_progress` → **In progress**, or **Waiting** when nothing runs and its open agent work only waits for a date or an event (loopboard#134; [design-waiting-label.md](design-waiting-label.md));
    - else any link `review` → **Review** (flag `merged_not_live` when a linked PR is merged but not live);
    - else every link `done` → **Done**;
    - else any link `blocked` → **In progress** with the blocked flag;
@@ -71,7 +71,7 @@ A task is **stalled** when it is open and nothing moved (the task itself or any 
 
 ## Epics on top of tasks
 
-- The epic column is derived from its tasks with the same rules as before, now over task statuses: Review only when every open task is in review; any task in progress, or one in review or done beside one still to do, → In progress; all done → Done; else (only tasks still to do, or no tasks) the epic's manual column (Done if a human confirmed an epic with no tasks). An epic parked in Backlog by hand stays there while nothing in it runs or is in review, whatever is done (owner rulings, 23 Dec 2026, issue #69). A question to the owner is a task still to do until he answers it; answered, it is not started work.
+- The epic column is derived from its tasks with the same rules as before, now over task statuses (a waiting task counts as in progress): Review only when every open task is in review; any task in progress, or one in review or done beside one still to do, → In progress; all done → Done; else (only tasks still to do, or no tasks) the epic's manual column (Done if a human confirmed an epic with no tasks). An epic parked in Backlog by hand stays there while nothing in it runs or is in review, whatever is done (owner rulings, 23 Dec 2026, issue #69). A question to the owner is a task still to do until he answers it; answered, it is not started work.
 - Progress = done tasks / tasks (canceled tasks excluded).
 - Epic flags are the union of its tasks' flags; `review_owner` is `human` when any task in review waits on a human or awaits confirmation.
 - An open epic is stalled when its open items have not moved for longer than the smallest threshold among their sources. An epic whose only open work is planned tasks (no open items) uses the `planned` threshold (7 days by default) over the newest of its own and those tasks' activity, so it stalls no sooner than its tasks. An epic with no open items and no open tasks stalls after 24 h of its own inactivity.
@@ -95,7 +95,7 @@ Merging task A into task B moves A's links to B, adds A's key to B's refs, marks
 ## Screens
 
 - **Board** gets an **Epics | Tasks** switch. Epics is the existing board.
-- **Tasks board**: always one project; columns Todo, In progress, Review, Done; one swimlane per epic of that project (epics in board order, canceled and hidden-done epics left out), then **No epic**. Lanes fold; each lane header shows the epic key, title and progress. Task cards show key, type, summary, a links summary (`🗂 N card`, `⑂ N PR` plus the most advanced state), who it waits on and for how long, and flags. Cards of tasks without links can be dragged between columns; linked cards can't and open the task. Done tasks hide after 7 days. On a phone: one column at a time, epics as small headings.
+- **Tasks board**: always one project; columns Todo, In progress, Waiting, Review, Done; one swimlane per epic of that project (epics in board order, canceled and hidden-done epics left out), then **No epic**. Lanes fold; each lane header shows the epic key, title and progress. Task cards show key, type, summary, a links summary (`🗂 N card`, `⑂ N PR` plus the most advanced state), who it waits on and for how long, and flags. Cards of tasks without links can be dragged between columns; linked cards can't and open the task. Done tasks hide after 7 days. On a phone: one column at a time, epics as small headings.
 - **Task detail**: fields, description and Done when, the links (each opens its source), a one-line reason for the current status, actions (move, confirm done, cancel) and the activity log.
 - **Epic detail**: description, its tasks as a list (key, summary, link chips, status, owner) with **+ Add task**, and the activity log.
 - **New task form**: the required fields marked; Epic is a picker; the created key is shown.

@@ -198,12 +198,12 @@ def test_headline_top_epic_and_empty_groups():
     forgotten = [{"epic": {"key": "DEMO-E1", "title": "Catalog"}, "count": 3, "oldest_at": OLD, "tasks": []},
                  {"epic": None, "count": 2, "oldest_at": OLD, "tasks": []}]
     h = status.headline({"moving": 6, "you": 1, "forgotten": 5}, forgotten)
-    assert h == {"moving": 6, "waits_on_you": 1, "forgotten": 5,
+    assert h == {"moving": 6, "waiting": 0, "waits_on_you": 1, "forgotten": 5,
                  "top_epic": {"key": "DEMO-E1", "title": "Catalog", "count": 3}}
     # No epic tops the list: the top names no epic.
     h = status.headline({"forgotten": 2}, forgotten[1:])
-    assert h == {"moving": 0, "waits_on_you": 0, "forgotten": 2, "top_epic": {"key": None, "title": None, "count": 2}}
-    assert status.headline({}, []) == {"moving": 0, "waits_on_you": 0, "forgotten": 0, "top_epic": None}
+    assert h == {"moving": 0, "waiting": 0, "waits_on_you": 0, "forgotten": 2, "top_epic": {"key": None, "title": None, "count": 2}}
+    assert status.headline({}, []) == {"moving": 0, "waiting": 0, "waits_on_you": 0, "forgotten": 0, "top_epic": None}
 
 
 def test_web_and_worker_share_forget_days():
@@ -298,7 +298,7 @@ async def test_status_read_groups_a_project(repo):
     out = await reads.project_status(repo, project_key="DEMO", now=NOW)
     assert out["project"] == {"key": "DEMO", "name": "Demo app"}
     assert out["forget_days"] == 7
-    assert out["headline"] == {"moving": 2, "waits_on_you": 1, "forgotten": 4,
+    assert out["headline"] == {"moving": 2, "waiting": 0, "waits_on_you": 1, "forgotten": 4,
                                "top_epic": {"key": "DEMO-E1", "title": "Catalog", "count": 2}}
     you, stuck = out["needs"]
     assert you == {"key": "DEMO-1", "kind": "you", "text": "Docs change: Merge PR app#226?", "summary": "Docs change",
@@ -352,7 +352,7 @@ async def test_needs_you_lists_at_most_three_nothing_running_oldest_first(repo):
 async def test_empty_project_reads_nothing_to_show(repo):
     await repo.execute("insert into projects(key,name,created_at) values('DEMO','Demo app',1)")
     out = await reads.project_status(repo, project_key="DEMO", now=NOW)
-    assert out["headline"] == {"moving": 0, "waits_on_you": 0, "forgotten": 0, "top_epic": None}
+    assert out["headline"] == {"moving": 0, "waiting": 0, "waits_on_you": 0, "forgotten": 0, "top_epic": None}
     assert (out["needs"], out["update"], out["forgotten"], out["not_started"]) == ([], [], [], [])
     assert (out["more_moved"], out["release"], out["parked_epics"]) == (0, 0, 0)
     assert await reads.project_status(repo, project_key="NOPE", now=NOW) is None

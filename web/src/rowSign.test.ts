@@ -26,7 +26,7 @@ it('test_each_kind_has_its_sign_in_the_words_in_use', () => {
     [t('todo', { ...queued, links_summary: { 'hermes-asks': { count: 1, state: 'todo' } } }), 'note', 'Queued for Hermes'],
     [t('todo', { note: { ...queued.note, runner: 'orca' } }), 'note', 'Queued for Orca'],
     [t('todo', delivered), 'note', 'Delivered to Coder · 6m'],
-    [t('todo', booked), 'waiting', 'Waiting: the nightly build'],
+    [t('todo', booked), 'waiting', 'Next check 16:00 today · the nightly build'],
     [t('in_progress', beat('not_working', 600)), 'not_working', 'Not working · Coder'],
     [t('todo', { not_started: true, waiting_on: null, stalled: true }), 'not_started', 'Not started'],
     [t('review', { flags: ['awaiting_confirmation'], waits_on_you: true }), 'confirm', 'awaiting your confirmation'],
@@ -86,4 +86,10 @@ it('test_colours_follow_whose_turn_it_is', () => {
   expect(look(t('todo', beat('working', 2 * 3600)))).toEqual(['marker', 'quiet'])
   expect(look(t('todo', queued))).toEqual(['marker', 'note-queued'])
   expect(look(t('todo', delivered))).toEqual(['marker', 'note-delivered'])
+})
+
+it('test_a_waiting_task_says_it_even_with_nothing_booked_and_a_stalled_one_when_its_check_was', () => {
+  const wait = (until: number | null, state: string) => ({ wait: { what: 'the bank answers', until, event: null, state } })
+  expect(rowSign(t('waiting', wait(null, 'none')), NOW)!.text).toBe('Nothing scheduled · the bank answers')
+  expect(rowSign(t('waiting', { ...wait(NOW - 5 * 3600, 'overdue'), stalled: true }), NOW)!.text).toMatch(/^Stalled · check was due /)
 })

@@ -8,7 +8,7 @@ import { FLAG_TEXT, nowSeconds, RED_FLAGS, taskHref } from '../format'
 import { nextUpLine } from '../nextUp'
 import { rowAgent } from '../rowSign'
 import type { EpicDetailResponse } from '../types'
-import { waitWhen } from '../waitLabel'
+import { noteBy } from '../waitLabel'
 import ColumnIcon from './ColumnIcon'
 import NeedsInput from './NeedsInput'
 import Panel from './Panel'
@@ -136,7 +136,7 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
                 : nextAgent && <span className="npill tone-agent"><Bot aria-hidden="true" />{nextAgent}</span>}
               {' '}
               <a href={next.href} title={next.text} {...(next.external ? { target: '_blank', rel: 'noreferrer' } : {})}>{next.text}</a>
-              {nextWait && <span className="next-for"><b>Waits for:</b> {nextWait.what} · {waitWhen(nextWait, now, nextAgent)}</span>}
+              {nextWait && <span className="next-for"><b>{noteBy(nextWait, nextAgent)}</b> {nextWait.what}</span>}
             </span>
           ) : asks ? <span className="eb-next"><span className="npill tone-you"><User aria-hidden="true" />You</span>{' answer the question below'}</span>
             : <span className="td-none">Nothing next</span>}

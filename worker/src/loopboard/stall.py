@@ -1,5 +1,5 @@
 """Stall rules (D10)."""
-from .derive import Derived, TaskDerived, effective_category, link_at, live_links, moved_at, open_items
+from .derive import OPEN_STATUSES as OPEN_TASK_STATUSES, Derived, TaskDerived, effective_category, link_at, live_links, moved_at, open_items
 from .model import OPEN_CATEGORIES, PLANNED_SOURCE, PLANNED_STALL_HOURS, STALL_DEFAULT_HOURS
 from .waits import wake_stalled
 
@@ -17,9 +17,6 @@ def item_stalled(item: dict, now: int, thresholds: dict[str, float], parked: boo
     if (by_wake := wake_stalled([item], now)) is not None:
         return by_wake
     return now - link_at(item) > threshold_hours(thresholds, item["source"]) * 3600
-
-
-OPEN_TASK_STATUSES = ("todo", "in_progress", "review")
 
 
 def epic_stalled(epic: dict, items: list[dict], tasks: list[dict], derived: Derived, now: int,

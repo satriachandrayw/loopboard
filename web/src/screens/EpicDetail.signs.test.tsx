@@ -17,7 +17,7 @@ const KINDS: [string, Record<string, unknown>, string | null][] = [
   ['todo', { summary: 'Stalled', stalled: true }, 'Stalled'],
   ['review', { summary: 'Needs you', waiting_on: 'human:owner', waits_on_you: true }, 'On you'],
   ['todo', { summary: 'Agent working', agent_state: { state: 'working', agent: 'coder', beat_at: NOW - 60, note: null } }, 'Working · Coder'],
-  ['todo', { summary: 'Scheduled wait', wait: { what: 'the nightly build', until: NOW + 3600, event: null, state: 'booked' } }, 'Waiting: the nightly build'],
+  ['todo', { summary: 'Scheduled wait', wait: { what: 'the nightly build', until: NOW + 3600, event: null, state: 'booked' } }, 'Next check 16:00 today · the nightly build'],
   ['todo', { summary: 'Note queued', note: { state: 'queued', runner: 'hermes', at: NOW - 30 } }, 'Note queued'],
   ['todo', { summary: 'Note delivered', note: { state: 'delivered', runner: 'hermes', at: NOW - 360 } }, 'Delivered to Coder · 6m'],
   // the agent's done with no link deciding it: Review, waiting on him (the epic read on a seeded board)

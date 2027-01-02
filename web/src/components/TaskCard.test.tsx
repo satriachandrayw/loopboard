@@ -102,7 +102,7 @@ it('test_a_question_that_is_the_title_is_not_said_twice', () => {
 it('test_board_legend', () => {
   const { container } = render(<MarkerLegend />)
   expect([...container.querySelectorAll('.board-legend > span')].map((e) => e.textContent)).toEqual(['Working: a beat in the last hour',
-    'Quiet: running, no beat for over an hour', 'Not working: the agent stopped', 'No marker: no agent linked'])
+    'Quiet: running, no beat for over an hour', 'Not working: the agent stopped', 'Waiting: nothing runs until a date or an event', 'No marker: no agent linked'])
 })
 
 it('test_parked_task_card_has_no_stall_style', () => {

@@ -49,7 +49,7 @@ function askNext(t: CardTask): CardNext {
 // The card's links as nextOf reads them: a board view carries only each source's states (reads.links_summary).
 const CATEGORY: Record<string, string> = { running: 'in_progress', open: 'review', merged: 'review', live: 'done', needs_you: 'blocked' }
 const asLinks = (t: CardTask): TaskLink[] => Object.values(t.links_summary ?? {}).flatMap((l) => (l.states ?? [l]).map(({ state }) => ({
-  kind: l.kind, agent: l.agent, category: CATEGORY[state] ?? state, last_activity_at: 0 }) as TaskLink))
+  kind: l.kind, agent: l.agent, category: CATEGORY[state] ?? state, merged_at: state === 'merged' ? 1 : null, last_activity_at: 0 }) as TaskLink))
 
 // Who has the next step and what it is. The card draws a scheduled wait and a send or note in flight itself.
 export function cardNext(t: CardTask, now: number): CardNext {

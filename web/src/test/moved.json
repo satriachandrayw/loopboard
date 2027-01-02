@@ -64,6 +64,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -154,7 +155,8 @@
          "waits_on_you": true
         }
        ],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -576,6 +578,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -664,7 +667,8 @@
          "waits_on_you": true
         }
        ],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -1001,6 +1005,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -1069,7 +1074,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": false
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -1386,6 +1392,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -1452,7 +1459,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": false
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -1872,6 +1880,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -1945,7 +1954,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": true
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -2539,6 +2549,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -2611,7 +2622,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": true
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -3018,6 +3030,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -3089,7 +3102,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": false
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -3374,6 +3388,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -3443,7 +3458,8 @@
          "waiting_since": 1799996400,
          "waits_on_you": false
         }
-       ]
+       ],
+       "waiting": []
       }
      }
     ],
@@ -3759,6 +3775,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -3852,7 +3869,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -4266,6 +4284,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -4358,7 +4377,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -4738,6 +4758,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -4892,7 +4913,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -5692,6 +5714,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -5844,7 +5867,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -6692,6 +6716,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -6771,7 +6796,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -7981,6 +8007,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -8069,7 +8096,8 @@
         }
        ],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -8694,6 +8722,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -8704,7 +8733,8 @@
        "done": [],
        "in_progress": [],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],
@@ -8758,6 +8788,7 @@
     "columns": [
      "todo",
      "in_progress",
+     "waiting",
      "review",
      "done"
     ],
@@ -8768,7 +8799,8 @@
        "done": [],
        "in_progress": [],
        "review": [],
-       "todo": []
+       "todo": [],
+       "waiting": []
       }
      }
     ],

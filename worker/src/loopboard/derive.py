@@ -55,6 +55,7 @@ REASONS = {
     "confirmed_over_links": "Confirmed done by a human",
     "awaiting_confirmation": "Done by an agent; waiting for a human to confirm",
     "in_progress": "In progress: a linked item is running",
+    "waiting": "Waiting: nothing runs, and its work waits for a date or an event",
     "merged_not_live": "Review: a linked PR is merged but not live yet",
     "review": "Review: a linked item is in review",
     "done": "Done: every linked item is done",
@@ -270,7 +271,35 @@ def _merged_not_live(i: dict) -> bool:
     return bool(i.get("merged_at")) and not i.get("live_at")
 
 
-OPEN_STATUSES = ("todo", "in_progress", "review")
+# The open statuses the board shows. A task's stored `status` is never `waiting` (model.TASK_STATUSES, the table's own
+# check): that one is only worked out here (loopboard#134), so a rule about the stored status does not name it.
+OPEN_STATUSES = ("todo", "in_progress", "waiting", "review")
+
+
+def is_run(i: dict) -> bool:
+    """An active run: in progress, waiting on its agent, and not idle at its prompt. An Orca item parked on a timer or
+    another source (`waiting`: in progress, waiting on `source:orca`) is not a run, and neither is a card blocked on
+    the owner. Nor is an Orca worker that ended its turn and waits for input (`beat_idle`, GitHub issue #26): it reads
+    Not working with its last beat, so Quiet stays for a worker that is gone or silent mid-step."""
+    return (i["status_category"] == "in_progress" and (i.get("waiting_on") or "").startswith("agent:")
+            and not i.get("beat_idle"))
+
+
+def link_waits(i: dict) -> bool:
+    """An open link that waits on its source and whose connector reported the wait (booked or not). The links line
+    says `waiting` for it rather than `running` (reads.link_state, status.link_words)."""
+    return (bool(i.get("wait_known")) and (i.get("waiting_on") or "").startswith("source:")
+            and effective_category(i) not in ("done", "canceled"))
+
+
+def only_waits(task: dict, items: list[dict]) -> bool:
+    """Started work that only waits for a date or an event (loopboard#134): nothing runs, a link waits and so does every other
+    open piece of agent work, save a worker idle at its prompt. Never while a question to the owner about the task is
+    open anywhere (`asked_elsewhere`, `card_ask`, reads.TASKS_SQL) or a link is blocked on his input: that is his turn."""
+    links = [i for i in live_links(items) if effective_category(i) != "done"]
+    if task.get("asked_elsewhere") or card_ask(task) or any(is_run(i) or _on_his_input(i) for i in links):
+        return False
+    return any(link_waits(i) for i in links) and all(link_waits(i) or i.get("beat_idle") for i in links if kinds.agent_work(i))
 
 
 def _ask(task, kind, text, item=None) -> dict:
@@ -406,6 +435,8 @@ def derive_task(task: dict, items: list[dict], merged_into_key: str | None = Non
                         and "awaiting_confirmation" not in d.flags
                         and not any(card_answer_out(task, i) for i in live_links(items))
                         and not any(_merged_not_live(i) for i in live_links(items)))
+        if d.status == "in_progress" and only_waits(task, items):
+            d.status, d.reason = "waiting", REASONS["waiting"]
     return d
 
 
@@ -477,7 +508,7 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
     d.needs_input = [a for t in live for a in t.asks]
 
     confirmed = bool(epic.get("done_confirmed_at"))
-    if "in_progress" in stats:
+    if "in_progress" in stats or "waiting" in stats:  # an epic has no Waiting column: it is under way
         col = "in_progress"
     elif "review" in stats:  # Review only when every open task is: one still to do, a question too, holds it back (#69)
         col = "in_progress" if "todo" in stats else "review"
@@ -491,7 +522,7 @@ def derive_epic(epic: dict, tasks: list[TaskDerived], now: int) -> Derived:
         col = epic["manual_column"]
     d.board_column = col
 
-    nobody = not {"in_progress", "review"} & set(stats)
+    nobody = not {"in_progress", "waiting", "review"} & set(stats)
     if col in ("todo", "in_progress") and nobody and epic.get("stage") in ("spec", "plan") and _human(epic.get("waiting_on")):
         flags.append("awaiting_approval")
     if col == "review":

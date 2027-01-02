@@ -11,7 +11,7 @@ import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending
 import { waitBooked, waitWhen } from './waitLabel'
 
 const STAGE: Record<string, string> = {
-  todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
+  todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', waiting: 'Waiting', review: 'Review', done: 'Done', canceled: 'Canceled',
 }
 
 // The stage word on the brief's header line, from the derived status.
@@ -103,6 +103,7 @@ function agentHas(t: { status?: string }, links: TaskLink[]): string {
   const open = links.filter(isOpen)
   if (open.some((l) => isAgentLink(l) && l.category === 'blocked')) return 'has it, but it is blocked'
   if (open.some((l) => l.kind === 'work' && !isAgentLink(l) && l.category === 'in_progress')) return 'has started it'
+  if (open.some((l) => l.kind === 'change' && !l.merged_at)) return 'has it, its pull request is open'
   const started = links.some((l) => l.kind !== 'request' && l.kind !== 'question' && l.category !== 'todo' && l.category !== 'backlog' && l.category !== 'canceled')
   return started || (t.status !== undefined && t.status !== 'todo') ? 'has it, but nothing runs now' : 'has it, not started yet'
 }
@@ -313,8 +314,10 @@ export function markerNote(marker: Marker | null, now = nowSeconds()): string | 
 // Not running, since the task waits on its source rather than having stopped. A working or quiet run keeps its own.
 // A task with a wait has no active run (the Worker drops the wait while one runs), so the links-only Running there
 // is the waiting item itself: with no check booked it reads Not running.
-export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | null, now = nowSeconds()): Marker | null {
+export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | null, now = nowSeconds(), status?: string): Marker | null {
   if (!wait) return marker
+  // A task whose status is Waiting says the same here, also with nothing booked; an overdue one stopped.
+  if (status === 'waiting' && wait.state !== 'overdue') return { state: 'waiting', agent: marker?.agent ?? null, at: wait.until }
   const linksOnly = marker?.state === 'running' || marker?.state === 'not_running'
   if (!waitBooked(wait, now)) {
     return marker?.state === 'running' ? { state: 'not_running', agent: marker.agent, at: marker.at } : marker

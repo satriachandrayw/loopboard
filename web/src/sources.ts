@@ -1,7 +1,7 @@
 // Whether each source still tells the board what happens there (docs/contract.md): one read for the whole app, shared by
 // the bar on the board, the mark on a task and the Sources page.
 import { createContext, useContext } from 'react'
-import { fmtWib } from './format'
+import { fmtWib, OPEN_TASK } from './format'
 import { sourceName } from './sourceWords'
 import type { GatewaySource, LinkSummary, Source } from './types'
 
@@ -54,11 +54,11 @@ export function quietLines(quiet: Source[], now: number): string[] {
 }
 
 const FINISHED = new Set(['done', 'live', 'canceled'])
-const OPEN_TASK = new Set(['todo', 'in_progress', 'review', 'blocked'])
+const OPEN = new Set<string>([...OPEN_TASK, 'blocked'])
 
 // The quiet sources an open task still depends on: those with a link that is not finished.
 export function quietFor(task: { status: string; links_summary?: Record<string, LinkSummary> }, sources: Source[]): Source[] {
-  if (!OPEN_TASK.has(task.status)) return []
+  if (!OPEN.has(task.status)) return []
   return quietSources(sources).filter((s) => {
     return Object.entries(task.links_summary ?? {}).some(([key, l]) => (l.source ?? key) === s.name
       && (l.states ? l.states.some((x) => !FINISHED.has(x.state)) : !FINISHED.has(l.state)))

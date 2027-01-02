@@ -6,7 +6,7 @@ import TasksBoard from './TasksBoard'
 import { clearToken } from '../token'
 import { resetAnswerFlag } from '../answerFlag'
 import { resetNoteConfig } from '../noteLinks'
-import { mockWidth, PROJECTS, stubApi, taskView } from '../test/api'
+import { board, epicCard, mockWidth, PROJECTS, stubApi, taskView } from '../test/api'
 import pageCss from './taskDetail.css?raw'
 
 // The epic page in design F (GitHub issue #40): a brief, the tasks grouped by status with their status word, sign
@@ -89,7 +89,7 @@ it('test_the_brief_counts_tasks_per_status_and_names_what_waits_on_him_and_what_
   expect(b.querySelector('.prbar-label')!.textContent).toBe('1 of 8 done')
   expect(b.querySelectorAll('.prseg.eb-done')).toHaveLength(1)
   expect(b.querySelectorAll('.prseg.eb-rest')).toHaveLength(7)
-  expect(b.querySelector('.eb-counts')!.textContent).toBe('Todo 5In progress 1Review 2Done 1')
+  expect(b.querySelector('.eb-counts')!.textContent).toBe('Todo 5In progress 1Waiting 0Review 2Done 1')
   const you = b.querySelector('.eb-you')!
   expect(you.textContent).toBe('2 tasks wait on you: 3, 6')
   expect(you.querySelector('a')!.getAttribute('href')).toBe('#/task/DEMO-3')
@@ -187,7 +187,7 @@ it('test_tasks_closed_at_the_source_fold_under_their_own_count_and_stay_out_of_t
   expect(p.querySelector('.panel-t')!.textContent).toBe('Tasks · 1 of 1 done')
   expect(p.querySelector('.panel-aside')!.textContent).toBe('Done 1')
   expect([...p.querySelectorAll('.et-group')].map((g) => g.textContent)).toEqual(['Done1', 'Closed, not done2'])
-  expect(brief().querySelector('.eb-counts')!.textContent).toBe('Todo 0In progress 0Review 0Done 1')
+  expect(brief().querySelector('.eb-counts')!.textContent).toBe('Todo 0In progress 0Waiting 0Review 0Done 1')
   expect(within(p).queryByText('Dropped idea')).toBeNull()
   await userEvent.click(within(p).getByRole('button', { name: 'Closed, not done' }))
   expect(rowOf('Dropped idea').querySelector('.et-pill')!.textContent).toBe('Canceled')
@@ -445,4 +445,16 @@ it('test_a_failed_confirm_reloads_and_names_the_task_that_failed', async () => {
   // reloaded: only 11 still waits
   expect(brief().querySelector('.eb-confirm-q')!.textContent).toBe('The agent says task 11 is done. Is it?')
   expect(f.mock.calls.filter((c) => c[0] === '/api/epics/DEMO-E1').length).toBe(2)
+})
+
+// loopboard#133: the epic's Next says that its next task waits, until when, and its agent's whole note.
+it('test_next_says_that_the_next_task_waits_and_until_when', async () => {
+  const wait = { what: 'The fix is live; the count is ready later', until: null, event: null, state: 'none' as const, agent: 'bot' }
+  stubApi({ '/api/projects': PROJECTS, '/api/board': board({}), '/api/epics/DEMO-E1': {
+    epic: epicCard(1, 'in_progress', { next_up: { kind: 'waiting', task_key: 'DEMO-1', title: 'Count the orders', ask: null, wait } }),
+    tasks: [taskView(1, 'waiting', { wait })], events: [] } })
+  render(<EpicDetail epicKey="DEMO-E1" />)
+  const next = (await screen.findByText('Next', { selector: 'dt' })).nextElementSibling!
+  expect(next.textContent).toBe('Waiting DEMO-1 waits, nothing scheduled: Count the ordersBot says: The fix is live; the count is ready later')
+  expect(document.querySelector('.et-group')!.textContent).toBe('Waiting1')
 })

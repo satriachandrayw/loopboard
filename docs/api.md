@@ -625,7 +625,7 @@ The epic card here also carries `next_up`, the epic's next step worked out from 
 there is nothing next: `{kind, task_key, title, ask}` and, when that task only waits, its `wait`
 ([Scheduled wait](#get-apiprojectsproject_keytasks), loopboard#133), where `kind` is `ask` (the oldest ask waiting on the human,
 from the asks its `needs_input` label lists; `ask` is `{kind, text, url, ref, source}`, `text` null when the item
-asking has no words of its own), else `in_progress` (the task in progress that moved last), else `todo` (the first
+asking has no words of its own), else `in_progress` (the task in progress that moved last), else `waiting` (the waiting task that goes on first), else `todo` (the first
 task to do); `title` is the task's goal, else its summary. The page shows only this line. The stored `next_step`
 stays in the card and is still written by `PATCH /api/epics/{key}`, for agents that read it.
 
@@ -652,7 +652,7 @@ he answers it; answered, it is not started work, so it alone does not move an ep
 
 ### GET /api/projects/{project_key}/tasks
 
-The Tasks board of one project: `{"project", "columns": ["todo","in_progress","review","done"],
+The Tasks board of one project: `{"project", "columns": ["todo","in_progress","waiting","review","done"],
 "lanes": [{"epic": {key, title, progress} | null, "tasks": {<column>: [task card...]}}]}`. One lane
 per shown epic of the project in board order (canceled and hidden Done epics left out), then the
 No-epic lane (`epic: null`). Canceled tasks and tasks Done for more than 7 days are left out.
@@ -780,7 +780,7 @@ in progress or review. The same few D1 calls whatever the number of epics. 200, 
 The project's status page (docs/design-task-page-f.md, Part B): what waits on the owner, what moved this week and
 what is forgotten. Scope `read`. 200, 404 unknown project.
 
-It reads the project's open tasks (derived `todo`, `in_progress` or `review`), leaving out the mirror tasks of
+It reads the project's open tasks (derived `todo`, `in_progress`, `waiting` or `review`), leaving out the mirror tasks of
 decisions (a decision's open ask is on [Needs you](#get-apineeds-you)) and tasks of canceled epics. Tasks of parked
 (Backlog) epics are only counted in `parked_epics`, except one that waits on the owner, which lists in `needs`.
 Each task falls in one group, first match wins:
@@ -791,24 +791,28 @@ Each task falls in one group, first match wins:
   progress is [the stalled clock](#the-stalled-clock), the same one `stalled` reads (loopboard#68), or its newest runner
   progress line when that is later (the owner's own lines, `by` `human:*`, never count). Field edits and filing old work
   into a new task are no progress. An issue nobody has started (`not_started`) is never forgotten, however old;
+- **waiting:** derived `waiting`. One whose check is booked or just due is here however long ago it moved, never forgotten;
 - **moving:** derived `in_progress` or `review`;
 - **not started:** the rest, and every `not_started` task.
 
 Response:
 - `project` `{key, name}`, `forget_days`;
-- `headline` `{moving, waits_on_you, forgotten, top_epic}`: `top_epic` is `{key, title, count}` of the epic with
+- `headline` `{moving, waiting, waits_on_you, forgotten, top_epic}`: `top_epic` is `{key, title, count}` of the epic with
   the most forgotten tasks (`key` and `title` null for the tasks with no epic), null when nothing is forgotten;
 - `needs`: `[{key, kind, text, summary, epic, at, button, url}]`. First every `you` task, oldest wait first
   (`kind` `you`; `text` its stored question, or `<summary>: <question>` for a computed one such as
   `Merge PR app#226?`; `button` `Review` with the PR or card `url`, else `Answer`). Then up to 3 forgotten tasks
   that claim to be in progress with no Orca or Kanban link running, oldest first (`kind` `nothing_running`,
   `text` the summary, `at` the last real progress, `button` `Open`, `url` null). `epic` is `{key, title}` or null;
-- `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window: its newest
+- `update`: up to 5 `{key, text, at, by}`, newest first, one per moving task that moved in the window (a waiting one only
+  with a progress line): its newest
   progress line as stored (`by` the runner; never one of the owner's own lines) when that line is in the window, else `<summary>: <link words>` of
   its newest moved link (`PR #228 merged`, `PR #226 open`, `issue #12 closed`, `Orca item running`, `Orca item waiting` for one with a reported scheduled wait; `by` null);
   `more_moved` counts the rest;
 - `forgotten`: `[{epic, count, oldest_at, tasks: [{key, summary, last_at}]}]`, one per epic holding forgotten
   tasks (`epic` null for tasks with no epic), most first, then the oldest first; tasks oldest first;
+- `waiting`: `[{key, summary, epic, wait}]`, every waiting task: those with an overdue check first, then those with nothing booked
+  (nothing wakes them), then the one whose check comes first;
 - `not_live` `{waiting, in_release, open, since}` of the project's own repos ([GET /api/not-live](#get-apinot-live));
 - `not_started` `[{key, summary}]`, `release` (count of tasks) and `parked_epics` (count of the project's epics in the
   Backlog column).
@@ -889,7 +893,7 @@ message, a runner's next step on its own (issue #29).
 A task card gains `decisions_open` (the count of its decisions in `open, answered, picked_up`) when
 that count is above 0.
 
-A decision the owner has not answered waits on him (issue #35): an open task (derived `todo`, `in_progress` or
+A decision the owner has not answered waits on him (issue #35): an open task (derived `todo`, `in_progress`, `waiting` or
 `review`) linked to a decision whose status is `open`, other than the task's own ask (a task whose `reply_code` is
 the decision's, like the ask's mirror task, asks it itself), gains `decision_ask`
 `{reply_code, question, asked_at, open}`: the newest such decision (by `asked_at`, then id) and how many are open.
@@ -914,13 +918,19 @@ question that has no code; `answer_how` says where to answer it.
 
 Task status (`status`, with a one-line `reason`): a canceled task is `canceled` (`Canceled`, or
 `Merged into <KEY>`). A task with live links (not ignored, not canceled at the source) follows
-them: any in progress → `in_progress`; else any in review → `review` (flag `merged_not_live` when a
+them: any in progress → `in_progress`, or `waiting` when it only waits (below); else any in review → `review` (flag `merged_not_live` when a
 linked PR is merged but not live); else all done → `done`; else any blocked → `in_progress` with
 the `blocked` flag; else `todo`. Without live links the manual status counts (`Moved by hand`); a
 manual `done` no human confirmed shows as `review` with flag `awaiting_confirmation`. Exception: an
 auto-task (one created from a linked item) with at least one non-ignored link, all canceled at the
 source, is `canceled` with reason `Its work was closed at the source.`, whatever its manual status, and no
 longer counts in its epic, which lists it under `closed_tasks`.
+
+`waiting` (loopboard#134, [design-waiting-label.md](design-waiting-label.md)): the task would read `in_progress`, nothing of
+it runs, one of its links waits with a reported wait (`wait`, [Scheduled wait](#get-apiprojectsproject_keytasks)) and so does
+every other open piece of agent work on it, save a worker idle at its prompt. Never while it asks the owner something. It
+reads `in_progress` again as soon as a worker runs. It is worked out at read time: the stored status has no such value, and
+`POST /api/tasks/{key}/status` refuses it. In its epic it counts as in progress.
 
 `evidence` is null for a decision task (one with a `reply_code`) and a done or canceled one, else
 `{"stage", "missing", "checks", "exempt"}`: `checks` has one `{rule, ok}` per rule that applies at the
@@ -942,7 +952,8 @@ texts of `missing`, `since` the task's `waiting_since`). The counts follow `proj
 `stage`. `fixer=human` keeps tasks whose owner is `human:<login>`, `agent` the rest. Loopboard only
 shows the gaps: no write, ingest or status move is refused because of them, and nothing is sent.
 
-Stages: `backlog` = open and parked (its epic is in Backlog); `ready` = status `todo`; `in_progress`;
+Stages: `backlog` = open and parked (its epic is in Backlog); `ready` = status `todo`; `in_progress` (a `waiting`
+task too: it was started);
 `review` (including merged-not-live and awaiting confirmation). Done and canceled tasks, decision tasks
 and tasks of canceled epics never list.
 

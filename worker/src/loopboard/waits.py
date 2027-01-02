@@ -11,19 +11,11 @@ stalled rule that follows. Pure: it reads only the task's item rows the reads al
 from __future__ import annotations
 
 from . import kinds
-from .derive import effective_category, live_links
-from .heartbeat import _is_run
+from .derive import is_run, link_waits, live_links
 
 # A wake this long past with no activity since is overdue. Mirrored as WAKE_GRACE_SECONDS in web/src/waitLabel.ts
 # (tests/test_waits.py::test_web_and_worker_share_the_grace).
 WAKE_GRACE_SECONDS = 2 * 3600
-
-
-def link_waits(i: dict) -> bool:
-    """An open link that waits on its source and whose connector reported the wait (booked or not). The links line
-    says `waiting` for it rather than `running` (reads.link_state, status.link_words)."""
-    return (bool(i.get("wait_known")) and (i.get("waiting_on") or "").startswith("source:")
-            and effective_category(i) not in ("done", "canceled"))
 
 
 def _waits(items: list[dict]) -> list[dict]:
@@ -45,7 +37,7 @@ def task_wait(items: list[dict], now: int) -> dict | None:
     """`{"what", "until", "event", "state"}`, and `agent` (_who), of the task's scheduled wait, or None: no link reports one, or one of
     its agents runs (an Orca item set to Waiting while its own worker runs is the agent's work, not a wait).
     `until` and `event` are null when nothing is booked; `event` only goes with a booked wake."""
-    if any(_is_run(i) for i in live_links(items)):
+    if any(is_run(i) for i in live_links(items)):
         return None
     ws = _waits(items)
     if not ws:

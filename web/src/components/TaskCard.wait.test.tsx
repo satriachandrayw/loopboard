@@ -35,7 +35,7 @@ it('test_the_when_is_apart_from_the_what_so_only_the_what_is_cut', () => {
 
 it('test_event_wait_and_nothing_scheduled', () => {
   const ev = show({ wait: { what: 'CI on #459', until: NOW + 36 * H, event: 'checks of #459', state: 'booked' } })
-  expect(ev.container.querySelector('.wait-sched')!.textContent).toBe('Waiting: CI on #459 · wakes on checks of #459, latest Fri 10:35')
+  expect(ev.container.querySelector('.wait-sched')!.textContent).toBe('Waiting: CI on #459 · goes on after checks of #459, or Fri 10:35')
   cleanup()
   const none = show({ wait: { what: 'The trial readout', until: null, event: null, state: 'none' } })
   expect(none.container.querySelector('.wait-sched')!.textContent).toBe('Waiting: The trial readout · nothing scheduled')

@@ -248,7 +248,7 @@ right:
 - no bar when the task has no PRs.
 
 **Stage words** come from the task's derived status: `todo` → `Todo`; `in_progress`/`blocked` →
-`In progress`; `review` → `Review`, or `Review · waits for release` with the `merged_not_live` flag;
+`In progress`; `waiting` → `Waiting`; `review` → `Review`, or `Review · waits for release` with the `merged_not_live` flag;
 `done` → `Done`.
 
 **Next** (first match wins):

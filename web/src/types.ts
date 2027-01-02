@@ -14,10 +14,10 @@ export interface NeedsInputAsk {
 }
 
 // An epic's next step as the Worker works it out from its tasks (issue #10): the oldest ask waiting on you, else the
-// task in progress that moved last, else the first task to do. `title` is the task's goal, else its summary; `ask`
+// task in progress that moved last, else the waiting task that goes on first, else the first task to do. `title` is the task's goal, else its summary; `ask`
 // is set for kind `ask` only (its text is null when the item asking has no words of its own).
 export interface NextUp {
-  kind: 'ask' | 'in_progress' | 'todo'
+  kind: 'ask' | 'in_progress' | 'waiting' | 'todo'
   task_key: string
   title: string
   ask: { kind: NeedsInputAsk['kind']; text: string | null; url: string | null; ref: string | null; source: string | null } | null
@@ -366,7 +366,7 @@ export interface EpicDetailResponse {
   last?: ActivityRow | null
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled'
+export type TaskStatus = 'todo' | 'in_progress' | 'waiting' | 'review' | 'done' | 'canceled'
 
 // What a record is (docs/contract.md, Kinds). The Worker says it; no screen works it out from the source.
 export type RecordKind = 'work' | 'run' | 'change' | 'request' | 'question' | 'follow_up' | 'context'
@@ -919,7 +919,7 @@ export interface TaskReview {
 export interface StatusEpic { key: string; title: string }
 
 export interface StatusHeadline {
-  moving: number
+  moving: number; waiting?: number
   waits_on_you: number
   forgotten: number
   // The epic with the most forgotten tasks; key and title null for the tasks with no epic.
@@ -938,6 +938,8 @@ export interface StatusNeed {
 }
 
 export interface StatusUpdate { key: string; text: string; at: number; by: string | null }
+
+export interface StatusWaiting { key: string; summary: string; epic: StatusEpic | null; wait: TaskWait }
 
 export interface StatusForgotten {
   epic: StatusEpic | null
@@ -969,6 +971,8 @@ export interface ProjectStatusResponse {
   not_started: { key: string; summary: string }[]
   release: number
   parked_epics: number
+  // What only waits, the next to go on first (loopboard#134). Absent from older servers.
+  waiting?: StatusWaiting[]
   // What is not live of the project's own repos (#119). Absent from older servers.
   not_live?: { waiting: number; in_release: number; open: number; since: number | null }
 }

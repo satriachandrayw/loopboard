@@ -828,6 +828,7 @@ task = key["Acceptance waiting item"]
 booked = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
 assert booked["wait"] == {"what": "The weekly readout", "until": now + 2 * 3600, "event": None, "state": "booked", "agent": "helper"}, booked["wait"]
 assert booked["stalled"] is False, booked["stalled"]
+assert booked["status"] == "waiting", booked["status"]
 wait(now - 3 * 3600)
 overdue = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
 assert overdue["wait"]["state"] == "overdue" and overdue["stalled"] is True, (overdue["wait"], overdue["stalled"])

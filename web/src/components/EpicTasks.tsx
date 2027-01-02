@@ -2,7 +2,7 @@ import { codeName } from '../decisionCopy'
 import { useId, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { COLUMN_WORD, type EpicTask, GROUP_WORD, GROUPS, type QuestionLine, shortKey, statusCounts } from '../epicPage'
-import { nowSeconds, taskHref } from '../format'
+import { nowSeconds, OPEN_TASK, taskHref } from '../format'
 import { rowAgent, rowSign } from '../rowSign'
 import ColumnIcon from './ColumnIcon'
 import Panel from './Panel'
@@ -74,9 +74,9 @@ export default function EpicTasks({ tasks, closed = [], done, total, narrow = fa
   const fold = (id: string) => () => setOpen((o) => ({ ...o, [id]: !o[id] }))
   const rows = (ts: EpicTask[]) => ts.map((t) => <TaskRow key={t.id} task={t} narrow={narrow} now={now} lines={lines?.get(t.key)} />)
   return (
-    <Panel title={`Tasks · ${done} of ${total} done`} aside={aside || undefined} className="epic-tasks">
+    <Panel title={`Tasks · ${done} of ${total} done`} aside={(!narrow && aside) || undefined} className="epic-tasks">
       <ul className="et-list">
-        {(['todo', 'in_progress', 'review'] as const).map((g) => {
+        {OPEN_TASK.map((g) => {
           const ts = tasks.filter((t) => t.status === g && !t.in_backlog)
           return ts.length ? [<GroupHead key={g} word={GROUP_WORD[g]} n={ts.length} />, ...rows(ts)] : null
         })}

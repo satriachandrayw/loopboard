@@ -35,7 +35,7 @@ it('test_booked_check_reads_waiting_with_the_next_check', () => {
   expect(aside()!.classList.contains('waiting')).toBe(true)
   // Next alone says it all (loopboard#133), so Now does not say the same words.
   expect(dd('Now').querySelector('.brief-now')!.textContent).toBe('Nothing is running')
-  expect(dd('Next').querySelector('.next-for')!.textContent).toBe('Waits for: VPS unreachable since 09:30 14 Dec')
+  expect(dd('Next').querySelector('.next-for')!.textContent).toBe('Its note: VPS unreachable since 09:30 14 Dec')
   expect(dd('Next').querySelector('.npill')!.textContent).toBe('Waiting')
   expect(dd('Next').querySelector('.next-text')!.textContent).toBe('next check 23:20 today')
   expect(dd('Now').querySelector('.marker-note')).toBeNull()
@@ -44,8 +44,8 @@ it('test_booked_check_reads_waiting_with_the_next_check', () => {
 it('test_an_event_wait_says_what_wakes_it', () => {
   const links = [orca({ next_step: 'A different line' })]
   render(<TaskBrief task={task({ what: 'CI on #459', until: NOW + 36 * H, event: 'checks of #459', state: 'booked' }, { links })} now={NOW} />)
-  expect(dd('Next').querySelector('.next-text')!.textContent).toBe('wakes on checks of #459, latest Fri 10:35')
-  expect(dd('Next').querySelector('.next-for')!.textContent).toBe('Waits for: CI on #459')
+  expect(dd('Next').querySelector('.next-text')!.textContent).toBe('goes on after checks of #459, or Fri 10:35')
+  expect(dd('Next').querySelector('.next-for')!.textContent).toBe('Its note: CI on #459')
 })
 
 it('test_overdue_check_keeps_not_working_and_says_when_it_was_due', () => {

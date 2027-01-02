@@ -39,7 +39,7 @@ since), `overdue` (past longer, nothing moved since) or `none`. The stalled rule
 
 The board card's waiting line and the task page's Next line read
 `Waiting: <what> · next check 23:30 today` (`tomorrow 09:00`, `Mon 09:00`, `13 Jan` past a week; times in WIB like
-the rest of the board), `Waiting: <what> · wakes on checks of #459, latest Fri 10:00` for an event wait,
+the rest of the board), `Waiting: <what> · goes on after checks of #459, or Fri 10:00` for an event wait,
 `Waiting: <what> · check was due 19:30` once the wake passed, and `Waiting: <what> · nothing scheduled`. The word
 is "next check", not "until": for a re-check (is the server back?) the wake is not the end of the wait. While a
 check is booked or due, the heartbeat marker gives way to the label instead of reading Not working.
@@ -49,13 +49,34 @@ check is booked or due, the heartbeat marker gives way to the label instead of r
 The owner could not tell from Next whether a task waited or an agent was on it. Now, whoever the task's waiter is:
 
 - **A task that only waits:** the pill `Waiting`, then `next check Mon 09:00, then Hermes picks it up`, and under it
-  `Waits for:` with the whole note. Now says `Nothing is running`. Past its time it reads `check was due 19:30 today,
+  `Hermes says:` with the whole note (it often starts with what is finished). Now says `Nothing is running`. Past its time it reads `check was due 19:30 today,
   Hermes has not picked it up yet`, and with nothing booked `nothing scheduled, Hermes has it`. A question to the owner
   and a pull request to merge go first; a release keeps its pill, and the wait stands beside it.
 - **`is working on it`** only while a link runs. An agent that has the task without a run reads `has it, not started
   yet`, `has it, but nothing runs now`, `has it, but it is blocked`, or `has started it` when its source never shows
   whether an agent runs.
-- **An epic's Next** (`next_up.wait`): `DEMO-3 waits, next check Mon 09:00: <goal>`, with what it waits for under it.
+- **An epic's Next** (`next_up.wait`): `DEMO-3 waits, next check Mon 09:00: <goal>`, with its agent's note under it.
+
+## Waiting as a status of its own (loopboard#134, decided by the owner on 2 Jan 2027, D-9571)
+
+In progress mixed work that moves with work that only waits: 122 of 173 tasks waited, 18 had an agent running.
+
+- **In progress:** someone can work on it now. **Waiting:** it was started, nothing runs, and its open agent work waits for
+  a date or an event. **Review:** the work is finished and needs a look or a release; merged but not live stays here.
+- The rule is `derive.only_waits`, over a task that would read In progress: a link waits (`link_waits`), and so does all
+  other open agent work but a worker idle at its prompt. Any run puts it back in In progress. So does a question to the
+  owner, on the task or about it: that is his turn, not a wait.
+- A wait with nothing booked is Waiting too: its agent said it waits. Its card says `nothing scheduled`, and the source's
+  clock still stalls it. An overdue check stays in Waiting, with the red Stalled.
+- **Read time only.** `tasks.status` and its check stay as they are, no migration, and nobody can move a task to Waiting.
+- **Epics have no Waiting column:** a waiting task counts as in progress there. Next takes a running task first, then the
+  waiting one that goes on first.
+- **Where:** a column between In progress and Review on the tasks board (a tab or a group on the phone), a group on the epic
+  page, and on the project status page a list with until when, and a count in its first line. There, a task whose check is
+  booked or just due is never Forgotten, however long ago it moved.
+- `derive.OPEN_STATUSES` and `OPEN_TASK` in `web/src/format.ts` are the one list of open statuses.
+  `worker/tests/test_waiting_status.py` compares the old and the new rule on a board with every mix, and fails on a new
+  list of open statuses without Waiting.
 
 ## Release
 

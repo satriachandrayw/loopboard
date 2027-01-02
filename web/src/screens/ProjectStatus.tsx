@@ -7,10 +7,11 @@ import { nowSeconds, taskHref } from '../format'
 import { navHref } from '../nav'
 import { useRoute } from '../project'
 import { dayWords, headlineParts, keyNumber, shortDate, stuckText, waitedWords } from '../status'
+import { waitWhen } from '../waitLabel'
 import { days, waitsText } from '../notLive'
 import { useApi } from '../useApi'
 import { useWideRoot } from '../useWideRoot'
-import type { ProjectStatusResponse, StatusForgotten, StatusNeed } from '../types'
+import type { ProjectStatusResponse, StatusForgotten, StatusNeed, StatusWaiting } from '../types'
 import './projectStatus.css'
 import './notLive.css'
 
@@ -18,7 +19,7 @@ function Headline({ s }: { s: ProjectStatusResponse }) {
   const p = headlineParts(s.headline)
   if (!p && s.not_live?.waiting) return <p className="sp-head" data-testid="status-headline"><b>{waitsText(s.not_live.waiting, s.not_live.in_release)}</b></p>
   if (!p) return <p className="sp-head" data-testid="status-headline">Nothing waits and nothing is forgotten</p>
-  const parts = [p.moving && <b key="m">{p.moving}</b>, p.you && <b key="y">{p.you}</b>,
+  const parts = [p.moving && <b key="m">{p.moving}</b>, p.waiting && <b key="w">{p.waiting}</b>, p.you && <b key="y">{p.you}</b>,
     p.forgotten && <b key="f" className="sp-red">{p.forgotten}</b>].filter(Boolean)
   return (
     <p className="sp-head" data-testid="status-headline">
@@ -50,6 +51,33 @@ function Need({ n, now }: { n: StatusNeed; now: number }) {
       </div>
       {button}
     </article>
+  )
+}
+
+const WAITING_SHOWN = 5
+
+// What only waits (loopboard#134): each task, until when and who goes on then, and what it waits for. The next to go on first.
+function WaitingList({ rows, now }: { rows: StatusWaiting[]; now: number }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="sp-panel">
+      <ul className="sp-tasks sp-waits">
+        {(open ? rows : rows.slice(0, WAITING_SHOWN)).map((t) => (
+          <li key={t.key}>
+            <a href={taskHref(t.key, t.summary)}>
+              <span className="sp-ttext">{t.summary}</span>
+              <span className={`sp-when${t.wait.state === 'overdue' ? ' sp-red' : ''}`}>{waitWhen(t.wait, now)}</span>
+              <span className="sp-sub sp-what" title={t.wait.what}>{`${t.key} · ${t.wait.what}`}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {rows.length > WAITING_SHOWN && (
+        <button type="button" className="sp-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show fewer' : `Show all ${rows.length}`}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -163,6 +191,12 @@ export default function ProjectStatus() {
       </div>
     </section>
   )
+  const waiting = s && s.waiting && s.waiting.length > 0 && (
+    <section className="sp-sec" aria-label="Waiting">
+      <h2 className="sp-lbl">{`Waiting for a date or an event · ${s.waiting.length}`}</h2>
+      <WaitingList rows={s.waiting} now={now} />
+    </section>
+  )
   const forgotten = s && (
     <section className="sp-sec" aria-label="Forgotten">
       <h2 className="sp-lbl">{`Forgotten · nothing moved for ${s.forget_days}+ days`}</h2>
@@ -201,11 +235,11 @@ export default function ProjectStatus() {
         {s && <Headline s={s} />}
         {s && (wide ? (
           <div className="sp-cols wide">
-            <div className="sp-col">{update}{context}</div>
+            <div className="sp-col">{update}{waiting}{context}</div>
             <div className="sp-col">{needs}{notLive}{forgotten}{rest}</div>
           </div>
         ) : (
-          <div className="sp-cols">{needs}{notLive}{update}{forgotten}{rest}{context}</div>
+          <div className="sp-cols">{needs}{notLive}{update}{waiting}{forgotten}{rest}{context}</div>
         ))}
       </div>
     </main>

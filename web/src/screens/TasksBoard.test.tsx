@@ -42,7 +42,7 @@ it('test_lanes_render_in_api_order_with_no_epic_last', async () => {
   expect(heads[1]).toContain('1/3')
   expect(heads[2]).toContain('No epic')
   // column headers once, at the top
-  expect([...container.querySelectorAll('.colhead div')].map((d) => d.textContent)).toEqual(['Todo', 'In progress', 'Review', 'Done'])
+  expect([...container.querySelectorAll('.colhead div')].map((d) => d.textContent)).toEqual(['Todo', 'In progress', 'Waiting', 'Review', 'Done'])
   const lane = container.querySelectorAll('.lane')[1]
   expect(within(lane.querySelector('[data-column="review"]') as HTMLElement).getByText('Sign off')).toBeTruthy()
 })
@@ -120,11 +120,25 @@ it('test_phone_shows_one_column_with_epic_headings', async () => {
   stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': data() })
   render(<TasksBoard />)
   const tabs = await screen.findAllByRole('tab')
-  expect(tabs.map((t) => t.textContent)).toEqual(['Todo 1', 'In progress 1', 'Review 2', 'Done 1'])
+  expect(tabs.map((t) => t.textContent)).toEqual(['Todo 1', 'In progress 1', 'Waiting 0', 'Review 2', 'Done 1'])
   expect(screen.getByText('Plan it')).toBeTruthy()
   expect(screen.queryByText('Sign off')).toBeNull()
-  await userEvent.click(tabs[2])
+  await userEvent.click(tabs[3])
   expect(screen.getByText('Sign off')).toBeTruthy()
   expect(screen.getByText('Loose bug')).toBeTruthy()
   expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toContain('DEMO-E1 · First epic')
+})
+
+// loopboard#134: Waiting is worked out from the work, so nothing can be dropped there.
+it('test_waiting_has_its_own_column_that_takes_no_drop', async () => {
+  localStorage.setItem('loopboard.project', 'DEMO')
+  const wait = { what: 'The bank answers', until: null, event: null, state: 'none' as const }
+  const f = stubApi({ '/api/projects': PROJECTS, '/api/projects/DEMO/tasks': tasksBoard([
+    { epic: null, tasks: { todo: [taskView(1, 'todo', { summary: 'Plan it' })], waiting: [taskView(2, 'waiting', { summary: 'Ask the bank', wait })] } }]) })
+  const { container } = render(<TasksBoard />)
+  const card = (await screen.findByText('Ask the bank')).closest('.lanecol')!
+  expect(card.getAttribute('data-column')).toBe('waiting')
+  expect(container.querySelector('[data-column=waiting] .wait-sched')!.textContent).toBe('Waiting: The bank answers · nothing scheduled')
+  fireEvent.drop(card, { dataTransfer: { getData: (k: string) => (k === 'text/plain' ? 'DEMO-1' : 'todo') } })
+  expect(posts(f)).toHaveLength(0)
 })

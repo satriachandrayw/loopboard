@@ -1,19 +1,19 @@
 // The epic page in design F (GitHub issue #40): what its brief and its task list say, worked out from the epic read.
 // Counts come from each task's derived status, never the stored one.
-import { onYou } from './format'
+import { onYou, OPEN_TASK } from './format'
 import { sentToAgent } from './pendingSend'
 import type { Decision, NeedsInputAsk, TaskView } from './types'
 
 export type EpicTask = TaskView & { parked?: boolean; no_progress_since?: number }
 
 // The task list's groups, in the board's column order; done folds behind its count.
-export const GROUPS = ['todo', 'in_progress', 'review', 'done'] as const
+export const GROUPS = [...OPEN_TASK, 'done'] as const
 export type Group = (typeof GROUPS)[number]
-export const GROUP_WORD: Record<Group, string> = { todo: 'Todo', in_progress: 'In progress', review: 'Review', done: 'Done' }
+export const GROUP_WORD: Record<Group, string> = { todo: 'Todo', in_progress: 'In progress', waiting: 'Waiting', review: 'Review', done: 'Done' }
 export const COLUMN_WORD: Record<string, string> = {
-  backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
+  backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', waiting: 'Waiting', review: 'Review', done: 'Done', canceled: 'Canceled',
 }
-const OPEN = new Set<string>(['todo', 'in_progress', 'review'])
+const OPEN = new Set<string>(OPEN_TASK)
 // A line that names tasks names at most this many, then says how many more.
 export const KEYS_SHOWN = 8
 
@@ -23,7 +23,7 @@ const isOpen = (t: EpicTask) => OPEN.has(t.status)
 export const shortKey = (key: string) => key.slice(key.lastIndexOf('-') + 1)
 
 export function statusCounts(tasks: EpicTask[]): Record<Group, number> {
-  const out: Record<Group, number> = { todo: 0, in_progress: 0, review: 0, done: 0 }
+  const out: Record<Group, number> = { todo: 0, in_progress: 0, waiting: 0, review: 0, done: 0 }
   for (const t of tasks) if (t.status in out) out[t.status as Group] += 1
   return out
 }
@@ -95,11 +95,10 @@ export interface QuestionPlaces {
   moved: number // how many open decisions it leaves out for that
 }
 
-const LISTED = new Set<string>(['todo', 'in_progress', 'review'])
 const norm = (s: string | null | undefined) => (s ?? '').trim()
 
 export function questionPlaces(tasks: EpicTask[], asks: NeedsInputAsk[] | undefined, decisions: Decision[]): QuestionPlaces {
-  const rows = tasks.filter((t) => LISTED.has(t.status) && !t.in_backlog)
+  const rows = tasks.filter((t) => OPEN.has(t.status) && !t.in_backlog)
   const open = decisions.filter((d) => d.status === 'open')
   const all = new Set([...open.map((d) => norm(d.question)), ...(asks ?? []).filter((a) => a.kind === 'question').map((a) => norm(a.text)),
     ...rows.flatMap((t) => (t.pending?.follow_ups ?? []).map((f) => norm(f.question)))].filter(Boolean))

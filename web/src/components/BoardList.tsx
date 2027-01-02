@@ -111,9 +111,10 @@ function TaskRow({ task, nowSeconds }: { task: TaskView & { parked?: boolean }; 
         <p className="blist-t"><a href={taskHref(task.key, task.summary)}>{task.summary}</a></p>
         <div className="blist-m">
           <span className="key" title={task.key}>{shortKey(task.key)}</span>
-          {/* a scheduled wait's sign repeats the waiting line, which also says when: keep the line */}
-          {sign && !(sign.kind === 'waiting' && task.wait) && <RowSign sign={sign.kind === 'confirm' ? { ...sign, text: CONFIRM_WORDS } : sign} />}
-          {(sign?.kind === 'you' || sign?.kind === 'confirm') && taskSaysYou(task)
+          {/* a scheduled wait's sign says until when and for what, and a stalled one when its check was: no line beside it */}
+          {sign && <RowSign sign={sign.kind === 'confirm' ? { ...sign, text: CONFIRM_WORDS } : sign} />}
+          {sign?.kind === 'waiting' || (sign?.kind === 'stalled' && task.wait?.state === 'overdue') ? null
+            : (sign?.kind === 'you' || sign?.kind === 'confirm') && taskSaysYou(task)
             ? <YouAge since={task.decision_ask ? task.decision_ask.asked_at : task.waiting_since} stalled={!task.decision_ask && task.stalled && !task.parked} nowSeconds={nowSeconds} />
             : <TaskWaiting task={task} nowSeconds={nowSeconds} />}
         </div>

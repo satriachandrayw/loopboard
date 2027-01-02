@@ -101,9 +101,15 @@ export const COLUMN_RULES: Record<string, string> = {
 
 export const taskHref = (key: string, title?: string | null) => detailHref('task', key, title)
 
+// A task's open statuses as the Worker works them out (derive.OPEN_STATUSES; worker/tests/test_waiting_status.py keeps the two
+// the same). Every list of open tasks uses this one. The epics board has no Waiting, so its lists name their own columns.
+export const OPEN_TASK = ['todo', 'in_progress', 'waiting', 'review'] as const
+
 export const TASK_COLUMNS: [string, string][] = [
-  ['todo', 'Todo'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done'],
+  ['todo', 'Todo'], ['in_progress', 'In progress'], ['waiting', 'Waiting'], ['review', 'Review'], ['done', 'Done'],
 ]
+// Where a task can be moved by hand: never to Waiting, which only its work can say (loopboard#134).
+export const MOVE_COLUMNS = TASK_COLUMNS.filter(([c]) => c !== 'waiting')
 
 // `🗂 1 card done · ⑂ 2 PRs merged`; other sources by name. A source whose links are in more than one state
 // (`states`, open first) leads with what is still open (#7): `◎ 11 Orca links: 1 waiting · 10 done`.
@@ -128,7 +134,7 @@ export function linksText(summary: Record<string, LinkSummary>): string {
 }
 
 export const STATUS_TEXT: Record<string, string> = {
-  todo: 'Todo', in_progress: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
+  todo: 'Todo', in_progress: 'In progress', waiting: 'Waiting', review: 'Review', done: 'Done', canceled: 'Canceled',
 }
 
 // One chip per source: `🗂 1 card done`, `⑂ 2 PRs merged`.

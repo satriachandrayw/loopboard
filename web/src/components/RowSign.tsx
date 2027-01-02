@@ -7,7 +7,7 @@ export default function RowSign({ sign }: { sign: Sign | null }) {
   if (sign.look === 'marker') {
     return (
       <span className={`marker row-sign ${sign.tone ?? ''}`} title={sign.title} data-sign={sign.kind}>
-        <span className="marker-dot" aria-hidden="true" />{sign.text}
+        <span className="marker-dot" aria-hidden="true" />{sign.lead ? <><b>{sign.lead}</b>{sign.text.slice(sign.lead.length)}</> : sign.text}
       </span>
     )
   }

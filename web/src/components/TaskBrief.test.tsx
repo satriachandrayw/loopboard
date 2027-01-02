@@ -245,11 +245,22 @@ it('test_a_waiting_task_says_so_whoever_its_waiter_is', () => {
   const links = [link(1, 'orca', { category: 'in_progress', waiting_on: 'source:orca', next_step: what })]
   const { container, rerender } = render(<TaskBrief task={task({ links, wait })} now={now} />)
   const row = (n: string) => [...container.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === n)!.querySelector('dd')!
-  expect(row('Next').textContent).toBe(`Waiting next check Mon 09:00, then Bot picks it upWaits for: ${what}`)
+  expect(row('Next').textContent).toBe(`Waiting next check Mon 09:00, then Bot picks it upBot says: ${what}`)
   expect(row('Now').textContent).toBe('Nothing is running')
   expect(container.textContent).not.toContain('is working on it')
   // a release keeps its words, and the wait stands beside them
   rerender(<TaskBrief task={task({ links, wait, flags: ['merged_not_live'] })} now={now} />)
   expect(row('Next').querySelector('.npill')!.textContent).toBe('Waits for the release')
   expect(row('Next').textContent).toContain('next check Mon 09:00, then Bot picks it up')
+})
+
+// loopboard#134: the status says Waiting, so the marker beside it does not say it again; an overdue one says it stopped.
+it('test_a_waiting_status_shows_once', () => {
+  const now = Date.UTC(2027, 0, 2, 5) / 1000
+  const wait = { what: 'the bank answers', until: null, event: null, state: 'none' as const }
+  const links = [link(1, 'orca', { category: 'in_progress', waiting_on: 'source:orca' })]
+  const { container, rerender } = render(<TaskBrief task={task({ status: 'waiting', links, wait })} now={now} />)
+  expect(container.querySelector('.panel-h')!.textContent).toBe('Waitingnothing scheduled')
+  rerender(<TaskBrief task={task({ status: 'waiting', links, wait: { ...wait, until: now - 9 * 3600, state: 'overdue' } })} now={now} />)
+  expect(container.querySelector('.panel-h')!.textContent).toBe('WaitingNot running')
 })

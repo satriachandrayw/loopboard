@@ -71,6 +71,13 @@
 .sp-tasks li { border-top: 1px solid var(--line); }
 .sp-tasks a { display: block; padding: 7px 0; color: var(--text); text-decoration: none; }
 .sp-tasks a:hover .sp-ttext { color: var(--sp-blue); }
+.sp-waits { padding-left: 14px; }
+.sp-waits li:first-child { border-top: 0; }
+.sp-when { display: block; font-size: 13px; font-weight: 600; }
+.sp-when.sp-red { color: var(--red); }
+.sp-what { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+button.sp-more { display: block; width: 100%; border-width: 1px 0 0; background: none; text-align: left; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--sp-blue); cursor: pointer; }
 .sp-ttext { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .sp-started { margin-top: 8px; padding: 0 14px; }
 .sp-started li:first-child { border-top: 0; }

@@ -3,12 +3,13 @@
 // going on (a planned Todo, an In progress task no agent works on) shows none, so the signs stand out.
 import { personName } from './activity'
 import { agentMarker, markerWord, waitMarker, type Marker } from './brief'
-import { ageSince, FLAG_TEXT, NOBODY_TOOK, NOT_STARTED, nowSeconds, onYou } from './format'
+import { ageSince, FLAG_TEXT, NOBODY_TOOK, NOT_STARTED, nowSeconds, onYou, OPEN_TASK } from './format'
 import { asksAbout, pendingLine, sentToAgent } from './pendingSend'
 import { NOTE_MAX_AGE } from './paperNote'
 import { toolName } from './runnerQueueCopy'
 import { CARRIED, FALLBACK } from './sourceWords'
 import type { TaskView } from './types'
+import { waitLabel, waitTail } from './waitLabel'
 
 // Most urgent first. `confirm` is last: only a done task has it, and nothing else applies to one.
 // `pending` (a review action in flight) goes before `you` while the task waits on him, else beside `note`.
@@ -23,15 +24,16 @@ export interface RowSign {
   // The marker class (AgentMarker's: working, quiet, not-working, waiting) or the note's own.
   tone?: string
   title?: string
+  lead?: string // the start of `text` that stands out: until when it waits
 }
 
 type SignTask = TaskView & { parked?: boolean }
 
-const OPEN = new Set(['todo', 'in_progress', 'review', 'blocked'])
+const OPEN = new Set<string>([...OPEN_TASK, 'blocked'])
 
 // The agent marker the row can know without the task's links (a board view carries `links_summary` only): the
 // heartbeat state, else Running / Not running from its agent links, then a booked scheduled wait.
-export function rowMarker(t: Pick<SignTask, 'agent_state' | 'links_summary' | 'last_activity_at' | 'wait'>, now: number): Marker | null {
+export function rowMarker(t: Pick<SignTask, 'agent_state' | 'links_summary' | 'last_activity_at' | 'wait'> & { status?: string }, now: number): Marker | null {
   let m = agentMarker([], t.agent_state, now)
   if (!m) {
     const agents = Object.values(t.links_summary ?? {}).filter((l) => l.agent)
@@ -41,7 +43,7 @@ export function rowMarker(t: Pick<SignTask, 'agent_state' | 'links_summary' | 'l
       m = { state: running ? 'running' : 'not_running', agent: null, at: t.last_activity_at }
     }
   }
-  return waitMarker(m, t.wait, now)
+  return waitMarker(m, t.wait, now, t.status)
 }
 
 // The agent on the task, as a name: the heartbeat's agent, else the agent the task waits on.
@@ -83,7 +85,10 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
     // A stalled task waiting on him keeps its one sign; the word says it is also why the epic is stalled.
     return { kind: 'you', text: stalled ? 'On you · stalled' : 'On you', look: 'flag-you', title: t.decision_ask?.question }
   }
-  if (stalled) return { kind: 'stalled', text: 'Stalled', look: 'flag-red' }
+  if (stalled) {
+    const due = t.wait?.state === 'overdue' ? ` · ${waitTail(t.wait, now)}` : ''
+    return { kind: 'stalled', text: `Stalled${due}`, look: 'flag-red', title: due ? waitLabel(t.wait!, now) : undefined }
+  }
   const m = rowMarker(t, now)
   const agent = agentOf(t, m)
   if (m?.state === 'quiet') return { kind: 'quiet', text: named(markerWord(m, now), agent), look: 'marker', tone: 'quiet' }
@@ -112,8 +117,11 @@ export function rowSign(t: SignTask, now = nowSeconds()): RowSign | null {
     return { kind: 'note', text: `Delivered to ${agent ?? runner}${age ? ` · ${age}` : ''}`, look: 'marker', tone: 'note-delivered',
       title: `Nudge: delivered, waiting for ${agent ?? runner} to act` }
   }
-  if (m?.state === 'waiting' && t.wait) {
-    return { kind: 'waiting', text: `Waiting: ${t.wait.what}`, look: 'marker', tone: 'waiting' }
+  // Until when first, for the row cuts what it waits for to two lines; with nothing booked only its status says it waits.
+  if (t.wait && (m?.state === 'waiting' || t.status === 'waiting')) {
+    const tail = waitTail(t.wait, now)
+    const lead = tail.charAt(0).toUpperCase() + tail.slice(1)
+    return { kind: 'waiting', lead, text: `${lead} · ${t.wait.what}`, look: 'marker', tone: 'waiting', title: waitLabel(t.wait, now) }
   }
   if (m?.state === 'not_working' || m?.state === 'not_running') {
     return { kind: 'not_working', text: named(markerWord(m, now), agent), look: 'marker', tone: 'not-working' }

@@ -56,7 +56,7 @@ it('test_phone_switch_to_board_shows_tabs_and_is_remembered_for_both_boards', as
   window.location.hash = '#/board?project=DEMO&epic=DEMO-E1'
   render(<Board />)
   await screen.findByText('Plan it')
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Todo 1', 'In progress 1', 'Review 0', 'Done 0'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Todo 1', 'In progress 1', 'Waiting 0', 'Review 0', 'Done 0'])
   await userEvent.click(radio('List'))
   expect(document.querySelector('.blist')).toBeTruthy()
   expect(screen.getByText('Build it')).toBeTruthy()

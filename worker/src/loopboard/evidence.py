@@ -42,12 +42,13 @@ class Evidence:
 
 
 def stage_of(derived: TaskDerived, parked: bool) -> str | None:
-    """`backlog` (open and parked), `ready` (derived todo), `in_progress`, `review`; None when done or canceled."""
+    """`backlog` (open and parked), `ready` (derived todo), `in_progress` (a waiting task too: it was
+    started), `review`; None when done or canceled."""
     if derived.status in ("done", "canceled"):
         return None
     if parked:
         return "backlog"
-    return {"todo": "ready", "in_progress": "in_progress", "review": "review"}.get(derived.status)
+    return {"todo": "ready", "in_progress": "in_progress", "waiting": "in_progress", "review": "review"}.get(derived.status)
 
 
 def _ref(i: dict) -> str:

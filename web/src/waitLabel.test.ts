@@ -29,7 +29,7 @@ describe('waitLabel', () => {
 
   it('test_event_wait_reads_wakes_on_with_its_latest', () => {
     const ev = w({ what: 'CI and review on PR #459 and #460', until: wib(18, 10), event: 'checks of #459', state: 'booked' })
-    expect(waitLabel(ev, NOW)).toBe('Waiting: CI and review on PR #459 and #460 · wakes on checks of #459, latest Fri 10:00')
+    expect(waitLabel(ev, NOW)).toBe('Waiting: CI and review on PR #459 and #460 · goes on after checks of #459, or Fri 10:00')
   })
 
   it('test_nothing_booked', () => {

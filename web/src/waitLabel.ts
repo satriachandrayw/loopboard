@@ -35,7 +35,7 @@ export function waitTail(w: TaskWait, now: number): string {
   if (w.until === null) return 'nothing scheduled'
   if (w.until > now) {
     const when = wakeWhen(w.until, now)
-    return w.event ? `wakes on ${w.event}, latest ${when}` : `next check ${when}`
+    return w.event ? `goes on after ${w.event}, or ${when}` : `next check ${when}`
   }
   return `check was due ${wakeWhen(w.until, now)}`
 }
@@ -43,12 +43,20 @@ export function waitTail(w: TaskWait, now: number): string {
 // The tail with who goes on then (loopboard#133): `next check Mon 09:00, then Hermes picks it up`. `agent` stands in
 // when the wait names none (an older server).
 export function waitWhen(w: TaskWait, now: number, agent?: string | null): string {
-  const tail = waitTail(w, now)
+  return [waitTail(w, now), waitWho(w, now, agent)].filter(Boolean).join(', ')
+}
+
+// Whose words the note is (loopboard#134): it often starts with what is finished, so it is quoted, not called the wait.
+export const noteBy = (w: TaskWait, agent?: string | null): string =>
+  w.agent ?? agent ? `${personName(`agent:${w.agent ?? agent}`)} says:` : 'Its note:'
+
+// Who goes on then, without the time: `then Hermes picks it up`; null when nobody is named.
+export function waitWho(w: TaskWait, now: number, agent?: string | null): string | null {
   const name = w.agent ?? agent
-  if (!name) return tail
+  if (!name) return null
   const who = personName(`agent:${name}`)
-  if (w.until === null) return `${tail}, ${who} has it`
-  return w.until > now ? `${tail}, then ${who} picks it up` : `${tail}, ${who} has not picked it up yet`
+  if (w.until === null) return `${who} has it`
+  return w.until > now ? `then ${who} picks it up` : `${who} has not picked it up yet`
 }
 
 // The label a waiting card shows (GitHub issue #7): `Waiting: <what> · next check <when>`.

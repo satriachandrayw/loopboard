@@ -149,6 +149,7 @@ it('test_next_says_whether_the_agent_has_started', () => {
   expect(has('in_progress', [])).toBe('has it, but nothing runs now')
   expect(has('todo', [link(1, 'orca', { category: 'done' })])).toBe('has it, but nothing runs now')
   expect(has('in_progress', [link(1, 'kanban', { category: 'blocked' })])).toBe('has it, but it is blocked')
+  expect(has('review', [link(1, 'github')])).toBe('has it, its pull request is open')
   // a source that never shows whether its agents run
   expect(has('in_progress', [link(1, 'paperclip', { category: 'in_progress' })])).toBe('has started it')
 })

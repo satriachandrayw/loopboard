@@ -10,7 +10,7 @@ import TaskCard, { MarkerLegend } from '../components/TaskCard'
 import { shortEpicKey } from '../components/TaskChips'
 import TokenPrompt from '../components/TokenPrompt'
 import { FileText } from 'lucide-react'
-import { announceChange, epicHref, nowSeconds, onYou, TASK_COLUMNS, taskHref, waitKind } from '../format'
+import { announceChange, epicHref, MOVE_COLUMNS, nowSeconds, onYou, OPEN_TASK, TASK_COLUMNS, taskHref, waitKind } from '../format'
 import { useLiveRefresh } from '../liveRefresh'
 import { sentToAgent } from '../pendingSend'
 import { navHref } from '../nav'
@@ -19,7 +19,6 @@ import { useProjects, useRoute } from '../project'
 import { useNarrow } from '../useNarrow'
 import type { TaskLane, TasksBoardResponse, TaskView } from '../types'
 
-const OPEN_STATUS = ['todo', 'in_progress', 'review']
 const laneId = (lane: TaskLane) => lane.epic?.key ?? 'none'
 const foldKey = (project: string) => `loopboard.lanes.${project}`
 
@@ -149,7 +148,7 @@ export default function TasksBoard() {
   const epicLane = epic ? lanes[0] : undefined
   const projectName = projects?.find((p) => p.key === project)?.name ?? project
   const waitingOnYou = epicLane
-    ? OPEN_STATUS.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
+    ? OPEN_TASK.flatMap((c) => cell(epicLane, c)).filter((t) => onYou(t) && !sentToAgent(t)).length
     : 0
   const backlog = lanes.reduce((n, l) => n + TASK_COLUMNS.reduce((m, [c]) => m + matching(l, c).filter((t) => t.in_backlog).length, 0), 0)
   const card = (t: TaskView) => (
@@ -265,7 +264,7 @@ export default function TasksBoard() {
                       const tasks = cell(lane, c)
                       return (
                         <div key={c} className="column lanecol" data-column={c}
-                          onDragOver={(e) => e.preventDefault()} onDrop={dropOn(c)}>
+                          {...(MOVE_COLUMNS.some(([m]) => m === c) ? { onDragOver: (e) => e.preventDefault(), onDrop: dropOn(c) } : {})}>
                           {tasks.length ? tasks.map(card) : <p className="empty-cell">—</p>}
                         </div>
                       )

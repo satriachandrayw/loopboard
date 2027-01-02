@@ -10,12 +10,13 @@ it('test_forget_days_is_seven', () => {
 
 it('test_headline_parts_name_counts_and_top_epic', () => {
   expect(headlineParts({ moving: 6, waits_on_you: 1, forgotten: 16, top_epic: { key: 'DEMO-E1', title: 'Catalog', count: 8 } }))
-    .toEqual({ moving: '6 moving', you: '1 waits on you', forgotten: '16 forgotten', top: '8 in Catalog' })
+    .toEqual({ moving: '6 moving', waiting: null, you: '1 waits on you', forgotten: '16 forgotten', top: '8 in Catalog' })
   expect(headlineParts({ moving: 0, waits_on_you: 2, forgotten: 3, top_epic: { key: null, title: null, count: 3 } }))
-    .toEqual({ moving: null, you: '2 wait on you', forgotten: '3 forgotten', top: '3 with no epic' })
+    .toEqual({ moving: null, waiting: null, you: '2 wait on you', forgotten: '3 forgotten', top: '3 with no epic' })
   expect(headlineParts({ moving: 2, waits_on_you: 0, forgotten: 0, top_epic: null }))
-    .toEqual({ moving: '2 moving', you: null, forgotten: null, top: null })
-  expect(headlineParts({ moving: 0, waits_on_you: 0, forgotten: 0, top_epic: null })).toBeNull()
+    .toEqual({ moving: '2 moving', waiting: null, you: null, forgotten: null, top: null })
+  expect(headlineParts({ moving: 0, waiting: 4, waits_on_you: 0, forgotten: 0, top_epic: null })!.waiting).toBe('4 waiting')
+  expect(headlineParts({ moving: 0, waiting: 0, waits_on_you: 0, forgotten: 0, top_epic: null })).toBeNull()
 })
 
 it('test_date_words_in_wib', () => {

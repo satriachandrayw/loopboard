@@ -782,7 +782,7 @@ async def test_tasks_board_lanes_in_epic_order_then_no_epic(repo):
     await mk_task(repo, summary="loose", status="review")
     await mk_task(repo, project_id=await _pid(repo, "OTHER"), summary="elsewhere")
     b = await reads.tasks_board(repo, project_key="DEMO", now=NOW)
-    assert b["project"] == "DEMO" and b["columns"] == ["todo", "in_progress", "review", "done"]
+    assert b["project"] == "DEMO" and b["columns"] == ["todo", "in_progress", "waiting", "review", "done"]
     # board order: backlog epic before in-progress epic; canceled epic left out; No epic last
     assert [ln["epic"] and ln["epic"]["key"] for ln in b["lanes"]] == ["DEMO-E2", "DEMO-E1", None]
     assert b["lanes"][1]["epic"] == {"key": "DEMO-E1", "title": "first", "progress": {"done": 0, "total": 1}}

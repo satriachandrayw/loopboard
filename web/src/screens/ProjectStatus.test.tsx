@@ -177,3 +177,24 @@ it('test_unknown_project_says_so', async () => {
   render(<ProjectStatus />)
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not load'))
 })
+
+// loopboard#134: what only waits has its own list, until when first; over five it folds.
+it('test_waiting_tasks_say_until_when_and_for_what', async () => {
+  const w = (n: number, extra = {}) => ({ key: `DEMO-${n}`, summary: `Wait ${n}`, epic: null,
+    wait: { what: 'Live; counted on Tuesday', until: NOW + D, event: null, state: 'booked', agent: 'bot', ...extra } })
+  await show({ ...STATUS, headline: { ...STATUS.headline, waiting: 6 },
+    waiting: [w(301, { until: NOW - 5 * H, state: 'overdue' }), w(302), w(303), w(304), w(305), w(306)] })
+  expect(screen.getByTestId('status-headline').textContent).toBe('6 moving, 6 waiting, 1 waits on you, 16 forgotten · 8 in Bigger catalog')
+  const list = region('Waiting')
+  const rows = () => within(list).getAllByRole('listitem')
+  expect(rows()).toHaveLength(5)
+  expect(rows()[0].querySelector('.sp-when')!.className).toContain('sp-red')
+  expect(rows()[1].textContent).toBe('Wait 302next check tomorrow 10:00, then Bot picks it upDEMO-302 · Live; counted on Tuesday')
+  await userEvent.click(within(list).getByRole('button', { name: 'Show all 6' }))
+  expect(rows()).toHaveLength(6)
+})
+
+it('test_no_waiting_list_without_waiting_tasks', async () => {
+  await show()
+  expect(screen.queryByRole('region', { name: 'Waiting' })).toBeNull()
+})
