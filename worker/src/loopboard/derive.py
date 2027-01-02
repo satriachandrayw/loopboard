@@ -61,8 +61,10 @@ REASONS = {
     "blocked": "In progress: a linked item is blocked",
     "blocked_on_you": "In progress: a linked item waits on you",
     "todo": "Todo: linked items haven't started",
+    "todo_rest": "Todo: some linked items are done, but the rest haven't started",
     "issue_open": "Review: its pull request is merged, but its issue is still open",
     "issues_open": "Review: its pull requests are merged, but its issue is still open",
+    "work_issue_open": "Review: its work is finished, but its issue is still open",
 }
 
 
@@ -250,17 +252,18 @@ def moved_at(task: dict, links: list[dict]) -> int:
 
 
 def _issue_left_open(links: list[dict], cats: list[str]) -> str | None:
-    """The reason when a task's pull requests are all finished, at least one merged, and the only links not done are
-    requests still open (loopboard#46): its work is in, the issue just isn't closed. Else None."""
-    prs = [i for i in links if kinds.is_(i, "change")]
-    if not any(i.get("merged_at") for i in prs):
-        return None
-    if any(c != "done" for i, c in zip(links, cats) if kinds.is_(i, "change")):
-        return None
+    """The reason when a task's work is in and the only links not done are requests still open: the issue just isn't
+    closed. Its work is in when a pull request is merged (loopboard#46) or an item or card of agent work is finished
+    (loopboard#132); a finished run alone is not, since its item may go on. Else None."""
     left = [i for i, c in zip(links, cats) if c != "done"]
     if not left or any(not kinds.is_(i, "request") for i in left):
         return None
-    return REASONS["issue_open" if len(prs) == 1 else "issues_open"]
+    prs = [i for i in links if kinds.is_(i, "change")]
+    if any(i.get("merged_at") for i in prs):
+        return REASONS["issue_open" if len(prs) == 1 else "issues_open"]
+    if any(c == "done" and kinds.is_(i, "work") and kinds.agent_work(i) for i, c in zip(links, cats)):
+        return REASONS["work_issue_open"]
+    return None
 
 
 def _merged_not_live(i: dict) -> bool:
@@ -451,7 +454,7 @@ def _derive_task(task: dict, items: list[dict], merged_into_key: str | None = No
     elif reason := _issue_left_open(links, cats):
         d.status, d.reason = "review", reason  # nothing new to ask: task_asks reads the links, not the status
     else:
-        d.status, d.reason = "todo", REASONS["todo"]
+        d.status, d.reason = "todo", REASONS["todo_rest" if "done" in cats else "todo"]
     return d
 
 

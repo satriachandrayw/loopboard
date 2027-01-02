@@ -65,7 +65,11 @@ scope gives the reason `Done: its pull request only changes docs, so nothing wai
 Its issue still open: a linked task whose pull requests are all finished (done, or merged and live; at least one
 merged), with nothing in progress or blocked, and whose only links not done are GitHub issues still open, reads
 `review` with the reason `Review: its pull request is merged, but its issue is still open` (`its pull requests are
-merged` for several). Before, it read `todo`. Closing the issue at the source makes it done by the usual rule, and a
+merged` for several). So does one with no merged pull request but at least one finished item or card of agent work (GitHub
+issue #132), with the reason `Review: its work is finished, but its issue is still open`. A finished worker run alone, an
+answered question or an approval is no finished work: such a task stays `todo`. A `todo` task with some links done and others
+not started gives the reason `Todo: some linked items are done, but the rest haven't started`; `Todo: linked items haven't
+started` is only for one with no link done. Closing the issue at the source makes it done by the usual rule, and a
 human can also Confirm done over the open issue. It asks nothing new: what a task asks the human reads its links,
 not its status.
 

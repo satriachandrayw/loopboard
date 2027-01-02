@@ -56,7 +56,7 @@ async def test_answered_then_closed_between_two_syncs(make_app, client_for):
     await cron(repo)
     assert len(await task_events(repo)) == n  # once
     t = await reads.task_detail(repo, key=after["key"], now=NOW, activity_limit=10)
-    assert (t["status"], t["waiting_on"], t["waits_on_you"], t["ask"]) == ("todo", "agent:helper", False, None)
+    assert (t["status"], t["waiting_on"], t["waits_on_you"], t["ask"]) == ("review", "agent:helper", False, None)  # its work is finished (loopboard#132)
     assert [r["ref"] for r in await reads.needs_you(repo, now=NOW)] == []
 
 

@@ -193,4 +193,4 @@ async def test_an_open_card_beside_the_merged_pull_request_is_still_work_to_do(m
     await post(client_for, app, t, [pr(scope="docs")], source="github")
     await post(client_for, app, tk, [{"external_id": "t_1", "title": "Next step", "status_category": "todo",
                                       "waiting_on": "agent:coder", "task_key": "DEMO-1", "last_activity_at": T1}])
-    assert (await task(client_for, app, repo))["reason"] == "Todo: linked items haven't started"
+    assert (await task(client_for, app, repo))["reason"] == "Todo: some linked items are done, but the rest haven't started"

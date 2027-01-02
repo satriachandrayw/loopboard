@@ -390,6 +390,8 @@ it('test_confirm_done_leaves_the_row_only_while_no_linked_work_has_started', asy
     ['only a nudge declared', todo({ waiting_on: 'agent:coder' }), desk(['note']), ['Nudge', 'More'], null],
     ['part of it finished', todo({ links_summary: { 'github-issues': { count: 2, state: 'done', states: [{ state: 'todo', count: 1 },
       { state: 'done', count: 1 }] } } }), NONE, ['Confirm done', 'Nudge (off)', 'More'], null],
+    ['finished, its issue open', task('review', { ...ISSUE, waiting_on: 'agent:coder', links_summary: { ...ISSUE.links_summary,
+      orca: { count: 1, state: 'done', kind: 'work' } } }), queue(), ['Nudge', 'Ask to validate', 'More'], null],
     ['in progress', task('in_progress', { ...ISSUE, waiting_on: null }), NONE, ['Confirm done', 'Nudge (off)', 'More'], null],
   ]
   for (const [name, t, q, first, said] of cases) {

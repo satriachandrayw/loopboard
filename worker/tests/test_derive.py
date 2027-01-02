@@ -72,7 +72,8 @@ def test_blocked_link_flags_a_running_task():
 
 def test_task_todo_when_links_not_started():
     d = derive_task(tk("done", confirmed=5), [it("backlog"), it("todo"), it("done")])
-    assert (d.status, d.reason) == ("todo", "Todo: linked items haven't started")
+    assert (d.status, d.reason) == ("todo", "Todo: some linked items are done, but the rest haven't started")
+    assert derive_task(tk(), [it("backlog"), it("todo")]).reason == "Todo: linked items haven't started"
 
 
 def test_task_all_links_canceled_falls_back_to_manual():
