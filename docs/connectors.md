@@ -422,6 +422,8 @@ Names, explanations and reasons that are too long are cut (120 and 500 character
 - **Out again.** A repo taken out of `[github.switch_lists]` leaves the page with the next run. To stop altogether, first run once with an empty `[github.switch_lists]`,
   then set `switches = false`. Setting it to false alone leaves the last lists on the page, which after a day says that there is no news.
 
+`scripts/switches-demo.py` runs the connector against made-up repos and a local board, with every group and a list that breaks.
+
 A check in the repo's own tests keeps the list whole: let it fail when a setting is in neither `switches` nor `not_features`, or a required field is missing, but never because
 a date has passed.
 
