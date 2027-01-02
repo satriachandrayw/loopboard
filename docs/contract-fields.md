@@ -14,6 +14,7 @@ connector, or loses something; the reasons are [at the end](#what-fits-badly).
 | `items` | `messages`, one `record.changed` each |
 | `contexts` | `messages`, one record of kind `context` each |
 | `still_open` | `listing`, now with fingerprints and `started_at`, and sent apart from the records |
+| `switches` | none yet, like its parts [below](#the-list-of-switches). Only the GitHub connector sends it, straight to the board |
 
 ## An item
 
@@ -195,6 +196,57 @@ Each card becomes a record of its own, so `question` below means `record.questio
 | `name` | `topics[].name` |
 | `path` | `topics[].page` |
 | `line` | `topics[].line` |
+
+## The list of switches
+
+It is about a repo, not about a piece of work, and the contract has no kind of record for that.
+
+| Field of `switches` | Place in the contract |
+| --- | --- |
+| `repos` | none yet |
+| `reports` | none yet |
+
+| Field of a report | Place in the contract |
+| --- | --- |
+| `repo` | none yet |
+| `project` | none yet |
+| `state` | none yet |
+| `switches` | none yet |
+| `broken` | none yet |
+| `others_on` | none yet |
+| `problem` | none yet |
+
+| Field of a switch | Place in the contract |
+| --- | --- |
+| `key` | none yet |
+| `on` | none yet |
+| `name` | none yet |
+| `what` | none yet |
+| `kind` | none yet |
+| `since` | none yet |
+| `starts` | none yet |
+| `waits_for` | none yet |
+| `next` | none yet |
+| `next_is` | none yet |
+| `task` | none yet |
+| `on_hold` | none yet |
+| `test` | none yet |
+| `cleanup` | none yet |
+| `ended` | none yet |
+| `careful` | none yet |
+| `pull` | none yet |
+
+| Field of `test` | Place in the contract |
+| --- | --- |
+| `share` | none yet |
+| `of` | none yet |
+| `start` | none yet |
+| `result` | none yet |
+
+| Field of `broken` | Place in the contract |
+| --- | --- |
+| `key` | none yet |
+| `on` | none yet |
 
 ## The run report
 

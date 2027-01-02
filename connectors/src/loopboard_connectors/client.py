@@ -9,6 +9,7 @@ from . import __version__
 from .contract import IngestRejected, SourceError
 
 CHUNK = 100
+SWITCH_CHUNK = 10  # lists of switches per request: each holds a repo's whole list
 # A timeout, a dropped connection (status 0) or a Worker 5xx is retried; a 4xx is not. Repeating an
 # ingest is safe: every sync sends the full state and the Worker upserts by external id (D-6181 a).
 INGEST_ATTEMPTS = 3
@@ -187,3 +188,16 @@ class IngestClient:
             self._each(contexts[i:i + CHUNK], post, lambda c: c["project_key"], skips)
         self._some_arrived(contexts, skips)
         return stored
+
+    def send_switches(self, source: str, reports: list[dict], *, repos: list[str], skips) -> None:
+        """Each repo's switches (switches.py) ride on /api/ingest with no items. `repos` names every repo that has a list in the
+        config: the board drops the list of any other. A report the Worker refuses is noted in `skips`; the others arrive."""
+        headers = self._headers()
+
+        def post(rows) -> None:
+            body = json.dumps({"source": source, "items": [], "switches": {"repos": repos, "reports": rows}}).encode()
+            self._post_with_retry(body, headers)
+            self.posts += 1
+
+        for i in range(0, len(reports), SWITCH_CHUNK) or [0]:
+            self._each(reports[i:i + SWITCH_CHUNK], post, lambda r: f"{r['repo']} list of switches", skips)

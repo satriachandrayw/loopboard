@@ -490,6 +490,85 @@ class ProjectContextIn(BaseModel):
         return _ask_text(v)
 
 
+# --- the list of switches (loopboard#136; docs/api.md, "Switches") ---
+SWITCHES_MAX = 300
+SWITCH_KEY = r"^[A-Za-z_][A-Za-z0-9_.-]{0,99}$"
+_SwitchText = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+def day_or_moment(v):
+    """A date in the list of switches: a day (`2027-01-10`), or a moment with its offset."""
+    if v is not None:
+        parse_ts(f"{v}T00:00:00Z" if re.fullmatch(r"\d{4}-\d\d-\d\d", v) else v)
+    return v
+
+
+class SwitchTestIn(BaseModel):
+    """Who gets a test, and from when to when."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    share: float = Field(ge=0, le=100)
+    of: str = Field(min_length=1, max_length=120)
+    start: str | None = None
+    result: str | None = None
+
+    _dates = field_validator("start", "result")(day_or_moment)
+
+
+class SwitchIn(BaseModel):
+    """One switch: whether it is on now, and what the repo's list says about it. Never the setting's value."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    key: str = Field(pattern=SWITCH_KEY)
+    on: StrictBool
+    name: str = Field(min_length=1, max_length=120)
+    what: _SwitchText
+    kind: Literal["feature", "test", "pause"]
+    since: str | None = None
+    starts: str | None = None
+    waits_for: _SwitchText | None = None
+    next: str | None = None
+    next_is: _SwitchText | None = None
+    task: str | None = Field(default=None, pattern=TASK_KEY, max_length=20)
+    on_hold: StrictBool = False
+    test: SwitchTestIn | None = None
+    cleanup: _SwitchText | None = None
+    ended: str | None = None
+    careful: _SwitchText | None = None
+    pull: StrictInt | None = Field(default=None, ge=1)
+
+    _dates = field_validator("since", "starts", "next", "ended")(day_or_moment)
+
+
+class BrokenSwitchIn(BaseModel):
+    """A switch whose entry can't be read: the board goes on with the words it had. `on` null: not known either."""
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(pattern=SWITCH_KEY)
+    on: StrictBool | None = None
+
+
+class SwitchReportIn(BaseModel):
+    """What a run read of one repo's switches. It replaces the report before it as a whole."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    repo: str = Field(min_length=1, max_length=200)
+    project: str = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    state: Literal["read", "none", "failed"]
+    switches: list[SwitchIn] = Field(default_factory=list, max_length=SWITCHES_MAX)
+    broken: list[BrokenSwitchIn] = Field(default_factory=list, max_length=SWITCHES_MAX)
+    others_on: int = Field(default=0, ge=0, le=100_000)
+    problem: str | None = Field(default=None, min_length=1, max_length=300)
+
+
+class SwitchesIn(BaseModel):
+    """The reports of some repos, and the name of every repo that has a list: the board drops the list of any other."""
+    model_config = ConfigDict(extra="forbid")
+
+    repos: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=500)
+    reports: list[SwitchReportIn] = Field(max_length=50)
+
+
 def whole(v):
     """The same JSON value with every broken character replaced (GitHub issue #93). JSON can carry half of a surrogate pair,
     which a tool leaves when it cuts text by length; no UTF-8 text can hold it, so storing it failed the whole request."""
@@ -517,6 +596,8 @@ class IngestIn(BaseModel):
     # source outside it and outside this request's items is closed. Absent, nothing is closed (a partial run).
     still_open: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None,
                                                                                        max_length=5000)
+    # The repos' lists of switches (loopboard#136), stored after the items; absent, nothing about them changes.
+    switches: SwitchesIn | None = None
 
 
 # --- write API models ---
