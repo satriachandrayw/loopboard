@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react'
 import ProjectBar from '../components/ProjectBar'
+import { AllNext, ProjectSwitches, SwitchCounts, SwitchSub } from '../components/Switches'
 import TokenPrompt from '../components/TokenPrompt'
 import { nowSeconds, taskHref } from '../format'
 import { projectBadgeColor } from '../labelColor'
@@ -149,6 +150,43 @@ function ProjectRow({ p, now }: { p: NotLiveProject; now: number }) {
   )
 }
 
+// A project when some repo sends its switches (loopboard#136): their counts stand before those of the pull requests.
+function SwitchProjectRow({ p, now }: { p: NotLiveProject; now: number }) {
+  return (
+    <li>
+      <a className="nl-proj sw-proj" href={navHref({ screen: 'not-live', project: p.key })}>
+        <span className="pk-badge" style={{ background: projectBadgeColor(p.key) }} aria-hidden="true">{p.name[0]}</span>
+        <span className="nl-pname">{p.name}<SwitchSub s={p.switches} now={now} rest={restText(p)} /></span>
+        <SwitchCounts s={p.switches} now={now} />
+        <span className="nl-num sw-c1">
+          {p.waiting > 0 ? <><b>{p.waiting}</b>{p.waiting === 1 ? ' PR waiting' : ' PRs waiting'}</> : 'no PRs waiting'}
+          <span className="sp-sub">{p.since !== null ? <b>{`oldest ${days(p.since, now)}`}</b> : ' '}</span>
+        </span>
+        <span className="nl-num sw-c2">
+          {p.open > 0 ? <><b>{p.open}</b>{p.open === 1 ? ' PR open' : ' PRs open'}</> : 'no PRs open'}
+          <span className="sp-sub">{p.open_since !== null ? `oldest ${days(p.open_since, now)}` : ' '}</span>
+        </span>
+        <ChevronRight className="sp-chev" aria-hidden="true" />
+      </a>
+    </li>
+  )
+}
+
+// Those with a list first; then the others, under the words that nobody knows what is off there.
+function AllWithSwitches({ projects, now }: { projects: NotLiveProject[]; now: number }) {
+  const listed = projects.filter((p) => p.switches)
+  const rest = projects.filter((p) => !p.switches)
+  const none = rest.filter(nothing)
+  return (
+    <ul className="sp-panel nl-projects sw-list">
+      {listed.map((p) => <SwitchProjectRow key={p.key} p={p} now={now} />)}
+      {rest.length > 0 && <li className="sw-band"><b>No list of switches yet.</b> Something may be switched off or in a test here; only pull requests are known.</li>}
+      {rest.filter((p) => !nothing(p)).map((p) => <SwitchProjectRow key={p.key} p={p} now={now} />)}
+      {none.length > 0 && <li className="sw-rest">{`No pull requests waiting or open: ${none.map((p) => p.name).join(', ')}`}</li>}
+    </ul>
+  )
+}
+
 function AllProjects({ projects, now }: { projects: NotLiveProject[]; now: number }) {
   const some = projects.filter((p) => !nothing(p))
   const none = projects.filter(nothing)
@@ -173,6 +211,13 @@ export default function NotLive() {
   const one = project ? projects?.find((p) => p.key === project) : undefined
   const waiting = one ? one.waiting : data?.waiting ?? 0
   const since = one ? one.since : projects?.reduce<number | null>((a, p) => (p.since !== null && (a === null || p.since < a) ? p.since : a), null)
+  const switches = projects?.some((p) => p.switches !== undefined) ?? false // no repo sends a list: the page is as it was before them
+  const headline = projects && (
+    <p className="sp-head" data-testid="not-live-headline">
+      {waiting ? <><b>{waitsText(waiting, one ? one.in_release : projects.reduce((a, p) => a + p.in_release, 0))}</b>{since != null && <span className="sp-mute">{`. Oldest: ${shortDate(since)}, ${days(since, now)}`}</span>}</> : 'Nothing merged waits for a release'}
+    </p>
+  )
+  const note = data?.tracked === false && <p className="nl-sub" role="note">Older pull requests may be missing: the GitHub sync does not report releases yet.</p>
   return (
     <main className="screen status-page not-live" ref={setRoot}>
       {project && <ProjectBar project={project} name={one?.name} screen="not-live" />}
@@ -180,14 +225,15 @@ export default function NotLive() {
         {project && <a className="nl-all" href={navHref({ screen: 'not-live' })}><ArrowLeft aria-hidden="true" />Not live yet, all projects</a>}
         <h1 className="sp-title">{project ? `${one?.name ?? project}: not live yet` : 'Not live yet'}</h1>
         {error && <p className="error" role="alert">{error}</p>}
-        {projects && (
-          <p className="sp-head" data-testid="not-live-headline">
-            {waiting ? <><b>{waitsText(waiting, one ? one.in_release : projects.reduce((a, p) => a + p.in_release, 0))}</b>{since != null && <span className="sp-mute">{`. Oldest: ${shortDate(since)}, ${days(since, now)}`}</span>}</> : 'Nothing merged waits for a release'}
-          </p>
+        {one && switches ? <ProjectSwitches p={one} now={now}>{headline}{note}<OneProject p={one} now={now} wide={wide} /></ProjectSwitches> : (
+          <>
+            {!project && projects && switches && <AllNext projects={projects} now={now} />}
+            {headline}
+            {note}
+            {one && <OneProject p={one} now={now} wide={wide} />}
+            {!project && projects && (switches ? <AllWithSwitches projects={projects} now={now} /> : <AllProjects projects={projects} now={now} />)}
+          </>
         )}
-        {data?.tracked === false && <p className="nl-sub" role="note">Older pull requests may be missing: the GitHub sync does not report releases yet.</p>}
-        {one && <OneProject p={one} now={now} wide={wide} />}
-        {!project && projects && <AllProjects projects={projects} now={now} />}
       </div>
     </main>
   )

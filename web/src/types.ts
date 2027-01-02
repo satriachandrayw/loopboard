@@ -1003,6 +1003,55 @@ export interface NotLiveProject {
   since: number | null
   open_since: number | null
   repos?: NotLiveRepo[]
+  switches?: Switches | null // absent: no repo sends a list; null: none of this project's repos has one
+}
+
+// The switches of a project (loopboard#136). A date without a time has `day`; `at` is then the start of that day in WIB.
+export interface SwitchDate { at: number; day?: boolean }
+export type SwitchGroup = 'stopped' | 'off' | 'testing' | 'starts' | 'cleanup'
+export interface SwitchBrief { id: string; name: string; at: SwitchDate; next_is: string | null }
+export interface SwitchRow {
+  id: string
+  key: string // the setting: only in the details and in what is copied
+  repo: string
+  group: SwitchGroup
+  name: string
+  what: string
+  on: boolean
+  kind: 'feature' | 'test' | 'pause'
+  since: SwitchDate | null
+  next: SwitchDate | null
+  due: SwitchDate | null
+  due_is: 'next' | 'result' | 'starts' | null
+  test: { share: number; of: string; start: SwitchDate | null; result: SwitchDate | null } | null
+  ended: SwitchDate | null
+  task: { key: string; title: string | null; status: string | null; project_key: string | null } | null
+  late: boolean
+  forgotten: boolean
+  task_closed: boolean
+  yours: boolean
+  waits_for?: string
+  next_is?: string
+  on_hold?: boolean
+  cleanup?: string
+  careful?: string
+  pull?: number
+  kept_at?: number
+}
+export interface SwitchListState { repo: string; state: 'read' | 'none' | 'failed'; read_at: number | null; reported_at: number; problem: string | null; silent: boolean }
+export interface Switches extends Record<SwitchGroup, number> {
+  on: number
+  others_on: number
+  red: Record<SwitchGroup, number>
+  forgotten: number
+  careful: number
+  result: SwitchDate | null
+  starts_at: SwitchDate | null
+  stopped_since: SwitchDate | null
+  yours: SwitchBrief | null
+  overdue: SwitchBrief[]
+  lists: SwitchListState[]
+  rows?: SwitchRow[]
 }
 export interface NotLiveResponse { projects: NotLiveProject[]; waiting: number; tracked: boolean }
 
