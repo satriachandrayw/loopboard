@@ -127,7 +127,8 @@ def _order(r: dict):
     """In each group what has a date first, then the forgotten, then what has none, then what is on hold."""
     if r["group"] == "cleanup":
         return not r.get("careful"), -((r["ended"] or {}).get("at") or 0), r["name"]
-    return (0 if r["due"] else 1 if r["forgotten"] else 3 if r.get("on_hold") else 2), (r["due"] or {}).get("at") or 0, r["name"]
+    rank = 0 if r["due"] else 1 if r["forgotten"] else 3 if r.get("on_hold") else 2
+    return rank, (r["due"] or {}).get("at") or 0, not r["task_closed"], r["name"]
 
 
 def _brief(r: dict) -> dict:

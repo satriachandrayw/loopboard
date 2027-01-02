@@ -71,6 +71,7 @@ export const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`)
 // What an agent needs to work on a switch: the only place, with the details, where its setting is named.
 export function forAgent(r: SwitchRow): string {
   return [`${r.key} (${r.repo}, now ${r.on ? 'on' : 'off'}): ${sentence(r.name)} ${sentence(r.what)}`, r.cleanup && `Decided: ${sentence(r.cleanup)}`,
+    r.group === 'cleanup' && r.next && `Wait: ${sentence(r.next_is ?? 'It is checked first')} ${sentence([plainDay(r.next, r.next.at), clock(r.next)].filter(Boolean).join(', '))}`,
     r.careful && `CAREFUL: ${sentence(r.careful)}`, r.pull && `Pull request #${r.pull}.`, r.task && `Task ${r.task.key}.`].filter(Boolean).join(' ')
 }
 

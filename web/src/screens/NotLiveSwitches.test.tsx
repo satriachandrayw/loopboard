@@ -33,7 +33,7 @@ const ROWS = [
   sw('HELD', { on_hold: true, waits_for: 'your choice of last week' }),
   sw('TEST', { group: 'testing', on: true, kind: 'test', due: { at: at('2027-01-05T17:00:00+07:00') }, due_is: 'result', test: { share: 50, of: 'new visitors', start: { at: at('2026-12-31T00:00:00+07:00') }, result: null } }),
   sw('OLD', { group: 'cleanup', cleanup: 'Everyone gets the short one.', careful: 'Switching it off brings the old form back', pull: 7, on: true }),
-  sw('OLD2', { group: 'cleanup', cleanup: 'Not used.' }),
+  sw('OLD2', { group: 'cleanup', cleanup: 'Not used.', next: LATER, next_is: 'The agent checks it' }),
 ]
 const FULL = switches(ROWS, { yours: { id: 'o/shop:SOON', name: 'Name SOON', at: LATER, next_is: 'You get the question about going live' } })
 
@@ -57,8 +57,8 @@ test('a project in its groups: what comes next, the counts, and the setting nowh
     'Sun 10 Jan14:00Name SOONWaits for: the price of the paperYou get the question about going live', 'No dateName LOSTForgottenWhat LOST.', 'On holdName HELDYour choice of last week'])
   expect((await part('Tests running')).textContent).toContain('Today17:00resultName TEST50% of new visitors, since 31 DecWhat TEST.')
   expect([...document.querySelectorAll('.sw-tile')].map((t) => t.textContent)).toEqual([
-    '3switched off1 forgotten', '1test running', '1pull request1 to release, 0 open', '2left over1 warning'])
-  expect(screen.getByText(/19 other switches are on for everybody\. 2 more settings are on that the list does not name\. Settings read today, 10:00/)).toBeTruthy()
+    '3switched off1 forgotten', '1test running', '1pull request1 to release, 0 open', '2left over1 with a warning'])
+  expect(screen.getByText(/19 other switches are on for everybody\. Settings read today, 10:00/)).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Merged, waiting for a release' })).toBeTruthy()
   for (const r of ROWS) expect(document.querySelector('main')!.textContent!.replaceAll(r.name, '').replaceAll(r.what, '')).not.toContain(r.key)
 })
@@ -76,7 +76,7 @@ test('the clean-up list is folded with its warning in sight, and copies the sett
   fireEvent.click(within(left).getByRole('button', { name: 'Copy the list for an agent' }))
   await within(left).findByText('Copied')
   expect(wrote.mock.calls[0][0]).toBe('- OLD (o/shop, now on): Name OLD. What OLD. Decided: Everyone gets the short one. CAREFUL: Switching it off brings the old form back. Pull request #7.\n'
-    + '- OLD2 (o/shop, now off): Name OLD2. What OLD2. Decided: Not used.')
+    + '- OLD2 (o/shop, now off): Name OLD2. What OLD2. Decided: Not used. Wait: The agent checks it. 10 Jan, 14:00.')
 })
 
 test('each count jumps to its part, the pull requests included', async () => {
@@ -139,8 +139,10 @@ test('a list that could not be read keeps its rows and says so first', async () 
   const lists = [{ repo: 'o/shop', state: 'failed' as const, read_at: NOW - 3600, reported_at: NOW, problem: 'The list has a writing error at line 4', silent: false }]
   open('#/not-live?project=DEMO', [project('DEMO', 'Demo', { ...FULL, lists })])
   expect((await screen.findByRole('alert')).textContent).toBe(
-    'The switches could not be read. The list has a writing error at line 4. Below is the last list, from today, 09:00. Anything may have changed since.')
+    'The switches could not be read today, 10:00. The list has a writing error at line 4. Below is the last good list, from today, 09:00. Anything may have changed since.')
   expect(within(await part('Switched off')).getAllByRole('button')).toHaveLength(3)
+  expect(screen.getByText(/In that list, next for you: Sun 10 Jan, 14:00/)).toBeTruthy()
+  expect(document.body.textContent).not.toContain('Settings read')
   cleanup()
   open('#/not-live', [project('DEMO', 'Demo', { ...FULL, lists }), project('SAMPLE', 'Sample', null)])
   const row = await screen.findByRole('link', { name: /Demo/ })

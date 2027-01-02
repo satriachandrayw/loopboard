@@ -21,7 +21,7 @@ function stateText(r: SwitchRow): string {
   if (r.group === 'testing') return `In a test: ${r.test ? low(forWhom(r.test)) : 'some visitors'} get it`
   if (r.group === 'starts') return 'Ready. It starts by itself.'
   if (r.group === 'stopped') return 'Stopped for now'
-  if (r.group === 'cleanup') return 'Left over'
+  if (r.group === 'cleanup') return `Left over. ${r.cleanup ?? ''}`
   return r.on_hold ? 'Switched off, on hold' : 'Switched off: visitors don’t see it'
 }
 
@@ -43,7 +43,6 @@ function Facts({ r, pull, now }: { r: SwitchRow; pull: NotLivePull | undefined; 
   const t = r.task
   return (
     <dl className="sw-facts">
-      {r.cleanup && <Fact name="Decided">{r.cleanup}</Fact>}
       {(waits || r.waits_for) && <Fact name={r.on_hold ? 'Why' : 'Waits for'}>{r.waits_for ? cap(r.waits_for) : <Miss />}</Fact>}
       {r.group === 'testing' && r.test && (
         <>

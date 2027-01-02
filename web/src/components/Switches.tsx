@@ -60,17 +60,17 @@ function jump(to: string, block: ScrollLogicalPosition = 'start') {
   setTimeout(() => el.removeAttribute('data-hit'), 1200)
 }
 
-const DUE: Record<string, string> = { result: 'result', starts: 'starts', next: '' }
 
 function DateCell({ r, now }: { r: SwitchRow; now: number }) {
   if (r.group === 'cleanup') return <span className="sw-date sw-undated"><b>{r.ended ? plainDay(r.ended, now) : 'No date'}</b></span>
   if (!r.due) return <span className="sw-date sw-undated"><b>{r.on_hold ? 'On hold' : 'No date'}</b></span>
   const time = clock(r.due)
+  const what = r.due_is !== 'next' ? r.due_is : r.group === 'stopped' ? 'next step' : null // not the day it comes back
   return (
     <span className={`sw-date${r.late ? ' sw-late' : ''}`}>
       <b>{dayWord(r.due, now)}</b>
       {time && <span>{time}</span>}
-      {r.due_is && DUE[r.due_is] && <span>{DUE[r.due_is]}</span>}
+      {what && <span>{what}</span>}
     </span>
   )
 }
@@ -83,6 +83,7 @@ function Lines({ r, now }: { r: SwitchRow; now: number }) {
   return (
     <>
       {r.group === 'testing' && r.test && line(`${forWhom(r.test)}${r.test.start ? `, since ${sinceText(r.test.start, now)}` : ''}`, ' sw-plain')}
+      {r.group === 'stopped' && r.since && line(`Stopped since ${sinceText(r.since, now)}`, ' sw-plain')}
       {r.group !== 'off' && line(r.what)}
       {r.waits_for && line(r.on_hold ? cap(r.waits_for) : `Waits for: ${low(r.waits_for)}`)}
       {r.on_hold && r.due && line('On hold')}
@@ -123,7 +124,7 @@ function LeftOver({ rows, now, open }: { rows: SwitchRow[]; now: number; open: O
       <button type="button" className="sp-fbtn nl-fold sw-fold" aria-expanded={shown} onClick={() => setShown(!shown)}>
         <span className="sp-fname">
           {`${count(rows.length, 'switch', 'switches')} to clean up`}
-          <span className="sp-sub">{['Decided already; an agent can take them out of the code.', ...checked.map((r) => `“${r.name}” is checked ${whenText(r.next!, now)}.`)].join(' ')}</span>
+          <span className="sp-sub">{['Decided already; an agent can take them out of the code.', ...checked.map((r) => `Wait with “${r.name}”: it is checked ${whenText(r.next!, now)}.`)].join(' ')}</span>
           {careful.map((r) => <span key={r.id} className="sp-sub sw-red sw-warn"><TriangleAlert aria-hidden="true" /><span>{`Careful with “${r.name}”: ${low(r.careful!)}`}</span></span>)}
         </span>
         <ChevronDown className={`sp-chev${shown ? ' sw-turned' : ''}`} aria-hidden="true" />
@@ -149,8 +150,8 @@ function Notes({ s, now }: { s: Switches; now: number }) {
         if (l.state === 'failed') {
           return (
             <div key={l.repo} className="sp-panel sw-note" role="alert"><Ring />
-              <span><b className="sw-red">{`The switches${of} could not be read.`}</b>{` ${l.problem ? `${sentence(l.problem)} ` : ''}`}
-                {l.read_at !== null ? `Below is the last list, from ${readText(l.read_at, now)}. Anything may have changed since.` : 'No list was read before, so what is off is not known.'}</span>
+              <span><b className="sw-red">{`The switches${of} could not be read ${readText(l.reported_at, now)}.`}</b>{` ${l.problem ? `${sentence(l.problem)} ` : ''}`}
+                {l.read_at !== null ? `Below is the last good list, from ${readText(l.read_at, now)}. Anything may have changed since.` : 'No list was read before, so what is off is not known.'}</span>
             </div>
           )
         }
@@ -165,9 +166,10 @@ function Notes({ s, now }: { s: Switches; now: number }) {
 
 const OVERDUE_SHOWN = 2
 
-function Next({ b, project, now, onOpen }: { b: SwitchBrief; project?: NotLiveProject; now: number; onOpen?: Open }) {
+// `old`: the list may be out of date, so this is what it said and not a promise.
+function Next({ b, project, now, old, onOpen }: { b: SwitchBrief; project?: NotLiveProject; now: number; old?: boolean; onOpen?: Open }) {
   return (
-    <p className="sp-head"><b>{`Next for you: ${whenText(b.at, now)}.`}</b>{' '}
+    <p className="sp-head">{old ? `In that list, next for you: ${whenText(b.at, now)}.` : <b>{`Next for you: ${whenText(b.at, now)}.`}</b>}{' '}
       {project && `${project.name}, `}<Name b={b} project={project} onOpen={onOpen} />{b.next_is ? `: ${low(b.next_is)}` : ''}</p>
   )
 }
@@ -195,7 +197,7 @@ function Head({ s, now, open }: { s: Switches; now: number; open: Open }) {
   return (
     <>
       {!old && <Overdue rows={s.overdue.map((brief) => ({ brief }))} now={now} onOpen={open} />}
-      {s.yours ? <Next b={s.yours} now={now} onOpen={open} /> : !old && (
+      {s.yours ? <Next b={s.yours} now={now} old={old} onOpen={open} /> : !old && (
         <p className="sp-head">
           <b>{`Nothing ${s.overdue.length ? 'else ' : ''}is planned for you${s.forgotten ? `, but ${count(s.forgotten, 'feature is', 'features are')} forgotten` : ''}.`}</b>
           {lost && <>{' '}<button type="button" className="sw-inline" onClick={() => jump(lost.id, 'center')}>{s.forgotten === 1 ? 'Show it' : 'Show them'}</button></>}
@@ -225,7 +227,7 @@ function Tiles({ p, s, now }: { p: NotLiveProject; s: Switches; now: number }) {
       {s.stopped > 0 && <Tile n={s.stopped} word="stopped" red={redWord(s, 'stopped')} sub={s.stopped_since && `since ${sinceText(s.stopped_since, now)}`} to="stopped" />}
       {s.starts > 0 && <Tile n={s.starts} word={s.starts === 1 ? 'starts by itself' : 'start by themselves'} red={redWord(s, 'starts')} sub={s.starts_at && cap(day(s.starts_at))} to="starts" />}
       <Tile quiet n={p.open + p.waiting} word={p.open + p.waiting === 1 ? 'pull request' : 'pull requests'} sub={p.waiting ? `${p.waiting} to release, ${p.open} open` : ready ? `${ready} ready to merge` : p.open ? `${p.open} open` : null} to={PULLS} />
-      <Tile quiet n={s.cleanup} word="left over" red={s.careful ? count(s.careful, 'warning') : null} sub={s.cleanup ? 'for an agent to clean up' : null} to="cleanup" />
+      <Tile quiet n={s.cleanup} word="left over" sub={s.careful ? `${s.careful} with a warning` : s.cleanup ? 'for an agent to clean up' : null} to="cleanup" />
     </div>
   )
 }
@@ -249,9 +251,9 @@ function Groups({ s, now, open }: { s: Switches; now: number; open: Open }) {
       </div>
       <p className="sw-foot">
         {[s.on > 0 && `${count(s.on, 'other switch is', 'other switches are')} on for everybody.`,
-          s.others_on > 0 && `${count(s.others_on, 'more setting is', 'more settings are')} on that the list does not name.`,
-          `Settings read ${readText(Math.min(...read), now)}. Names, reasons and dates are written down by hand.`].filter(Boolean).join(' ')}
+          !failed(s).length && `Settings read ${readText(Math.min(...read), now)}.`, 'Names, reasons and dates are written down by hand.'].filter(Boolean).join(' ')}
       </p>
+      {s.others_on > 0 && <p className="sw-foot"><b>{`${count(s.others_on, 'more setting is', 'more settings are')} on that nobody described in the list.`}</b></p>}
     </>
   )
 }
@@ -297,8 +299,12 @@ export function SwitchSub({ s, now, rest }: { s: Switches | null | undefined; no
     if (s.lists.some((l) => l.silent)) bits.push(<span key="s" className="sw-red">{`no news since ${readText(Math.min(...s.lists.map((l) => l.reported_at)), now)}`}</span>)
     else if (s.lists.some((l) => l.problem)) bits.push(<span key="b" className="sw-red">part of the list could not be read</span>)
   }
-  if (rest) bits.push(rest)
-  return bits.length ? <span className="sp-sub">{bits.map((b, i) => <span key={i}>{i > 0 && ' · '}{b}</span>)}</span> : null
+  return (
+    <>
+      {bits.length > 0 && <span className="sp-sub">{bits.map((b, i) => <span key={i}>{i > 0 && ' · '}{b}</span>)}</span>}
+      {rest && <span className="sp-sub">{rest}</span>}
+    </>
+  )
 }
 
 export function SwitchCounts({ s, now }: { s: Switches | null | undefined; now: number }) {
