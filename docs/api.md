@@ -578,7 +578,8 @@ then its start, Jakarta time). It has:
 - `yours`: the next thing the owner gets, `{id, name, at, next_is}` or null; `overdue`: the ones he should have had, oldest first;
 - `result`, `starts_at`, `stopped_since`: the first date of its group, or null;
 - `lists`, per repo: `{repo, state, read_at, reported_at, problem, silent}`. `read_at` is when the shown list was read, `silent` that no report came for a day;
-- `rows`, in page order: `{id, key, repo, group, name, what, on, kind, since, next, due, due_is, test, ended, task, late, forgotten, task_closed, yours, waits_for?, next_is?, on_hold?,
+- `rows`, in page order (in each group first what needs a look: `late`, then `forgotten`, then `task_closed`; after those what has a date, what has none, and what is on hold;
+  in `cleanup` first those with a warning, then the last one that ended): `{id, key, repo, group, name, what, on, kind, since, next, due, due_is, test, ended, task, late, forgotten, task_closed, yours, waits_for?, next_is?, on_hold?,
   cleanup?, careful?, pull?, kept_at?}`. `due` is the date to show and `due_is` which one it is: `next`, `result` or `starts`. `late`: a date passed without news. `forgotten`: off, not on
   hold, and no reason or next date. `task_closed`: its task is closed and it is still off or stopped. `task` is `{key, title, status, project_key}`, with only the key when the board does
   not have it. `kept_at`: its entry can't be read now, and these words are from then.

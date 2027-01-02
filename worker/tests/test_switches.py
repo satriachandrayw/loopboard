@@ -126,12 +126,29 @@ async def test_every_group_in_its_order_with_its_counts(board):
         sw("C1", cleanup="No.", ended="2027-01-01"), sw("C2", cleanup="No."), sw("C3", True, cleanup="Yes.", careful="Keep it on."), others_on=4))
     assert got["switches"] == 1
     s = await board.demo()
-    assert names(s, "off") == ["SOON", "LATER", "LOST", "NONE", "HOLD"] and names(s, "cleanup") == ["C3", "C1", "C2"]
+    assert names(s, "off") == ["LOST", "SOON", "LATER", "NONE", "HOLD"] and names(s, "cleanup") == ["C3", "C1", "C2"]
     assert {k: s[k] for k in ("off", "testing", "starts", "stopped", "cleanup", "on", "others_on", "forgotten", "careful")} == {
         "off": 5, "testing": 1, "starts": 1, "stopped": 1, "cleanup": 3, "on": 1, "others_on": 4, "forgotten": 1, "careful": 1}
     assert s["red"] == {"off": 1, "testing": 0, "starts": 0, "stopped": 0, "cleanup": 0}
     assert (s["yours"]["name"], s["yours"]["at"]) == ("Name LATER", switches.moment(LATER)) and s["overdue"] == []
     assert s["result"] == switches.moment(LATER) and s["starts_at"]["day"] and s["stopped_since"]["day"]
+
+
+async def test_what_needs_a_look_comes_first_in_its_group(board):
+    await mk_task(board.repo, summary="T")
+    await board.repo.execute("update tasks set status = 'done' where key = 'DEMO-1'")
+    await board.send(rep(
+        sw("HOLD", on_hold=True), sw("NONE", waits_for="A go"), sw("SOON", next=TODAY), sw("LATER", next=LATER), sw("LOST_B", task="DEMO-1"), sw("LOST_A"),
+        sw("CLOSED_DATED", next=TODAY, task="DEMO-1"), sw("CLOSED_HOLD", on_hold=True, task="DEMO-1"), sw("LATE", next=PAST), sw("LATEST", next="2027-01-02", on_hold=True, task="DEMO-1"),
+        sw("P_SOON", True, kind="pause", next=TODAY), sw("P_CLOSED", True, kind="pause", waits_for="x", task="DEMO-1"), sw("P_LATE", True, kind="pause", next=PAST),
+        sw("T_SOON", True, kind="test", test=TEST), sw("T_LATE", True, kind="test", test={**TEST, "result": PAST}),
+        sw("S_SOON", True, starts=TODAY), sw("S_LATE", True, starts=LATER, next=PAST)))
+    s = await board.demo()
+    assert names(s, "off") == ["LATEST", "LATE", "LOST_A", "LOST_B", "CLOSED_HOLD", "CLOSED_DATED", "SOON", "LATER", "NONE", "HOLD"]
+    assert names(s, "stopped") == ["P_LATE", "P_CLOSED", "P_SOON"] and names(s, "testing") == ["T_LATE", "T_SOON"] and names(s, "starts") == ["S_LATE", "S_SOON"]
+    for g in ("off", "stopped", "testing", "starts"):  # so a tap on the red count lands on exactly those
+        rows = [r["late"] or r["forgotten"] or r["task_closed"] for r in s["rows"] if r["group"] == g]
+        assert rows == sorted(rows, reverse=True) and sum(rows) == s["red"][g]
 
 
 async def test_it_turns_red_by_itself_when_the_date_passes(board):
@@ -204,7 +221,7 @@ async def test_no_list_yet_and_a_repo_out_of_the_config(board):
 async def test_two_repos_of_one_project_count_together(board):
     await board.send(rep(sw("A"), others_on=1), rep(sw("A", next=LATER), repo="o/app", others_on=2))
     s = await board.demo()
-    assert [r["id"] for r in s["rows"]] == ["o/app:A", "o/shop:A"] and s["others_on"] == 3 and len(s["lists"]) == 2
+    assert [r["id"] for r in s["rows"]] == ["o/shop:A", "o/app:A"] and s["others_on"] == 3 and len(s["lists"]) == 2
 
 
 async def test_the_page_and_the_ingest_cost_the_same_however_many_switches(board):

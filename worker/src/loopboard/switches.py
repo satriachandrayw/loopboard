@@ -124,11 +124,12 @@ def row(repo: str, s: dict, tasks: dict, now: int) -> dict | None:
 
 
 def _order(r: dict):
-    """In each group what has a date first, then the forgotten, then what has none, then what is on hold."""
+    """In each group what needs a look first: late, forgotten, its task closed. Then what has a date, what has none, what is on hold.
+    What is left over: with a warning first, then the last one that ended."""
     if r["group"] == "cleanup":
         return not r.get("careful"), -((r["ended"] or {}).get("at") or 0), r["name"]
-    rank = 0 if r["due"] else 1 if r["forgotten"] else 3 if r.get("on_hold") else 2
-    return rank, (r["due"] or {}).get("at") or 0, not r["task_closed"], r["name"]
+    rank = 0 if r["late"] else 1 if r["forgotten"] else 2 if r["task_closed"] else 3 if r["due"] else 5 if r.get("on_hold") else 4
+    return rank, (r["due"] or {}).get("at") or 0, r["name"]
 
 
 def _brief(r: dict) -> dict:

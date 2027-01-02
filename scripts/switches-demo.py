@@ -154,7 +154,7 @@ def main() -> None:
         sync(gits, key, Path(t), demo.NOW)
     s = page("SHOP")
     same("stopped", keys(s, "stopped"), ["STOP_EXPRESS"])
-    same("switched off", keys(s, "off"), ["OLD_ORDERS", "GIFT_WRAP", "STORE_PICKUP", "SIZE_HELP", "FRAUD_CHECK", "REVIEW_MAIL", "MAP_SEARCH", "NIGHT_LOOK"])
+    same("switched off", keys(s, "off"), ["OLD_ORDERS", "REVIEW_MAIL", "MAP_SEARCH", "GIFT_WRAP", "STORE_PICKUP", "SIZE_HELP", "FRAUD_CHECK", "NIGHT_LOOK"])
     same("tests", keys(s, "testing"), ["PHOTO_FIRST", "SHORT_FORM"])
     same("starts", keys(s, "starts"), ["SPRING_SALE"])
     same("left over", (len(keys(s, "cleanup")), keys(s, "cleanup")[0]), (12, "TEST_CHECKOUT"))
