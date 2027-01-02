@@ -60,7 +60,8 @@ def _first_paragraph(text: str) -> str:
     return " ".join(ln.strip() for ln in lines if ln.strip())
 
 
-def plain_line(text) -> str | None:
+def plain_text(text) -> str | None:
+    """Rules 1 and 2 alone: the first paragraph, cleaned, with all its sentences."""
     if not isinstance(text, str):
         return None
     s = _EMPHASIS.sub("", _first_paragraph(text))
@@ -70,6 +71,13 @@ def plain_line(text) -> str | None:
     s = _EMPTY_BRACKETS.sub("", s)
     s = _SPACE_BEFORE.sub(r"\1", re.sub(r"\s+", " ", s)).strip()
     s = re.sub(r"^[,;:.\s]+", "", s)
+    return s if re.search(r"[A-Za-z0-9]", s) else None
+
+
+def plain_line(text) -> str | None:
+    s = plain_text(text)
+    if s is None:
+        return None
     end = _sentence_end(s)
     if end is not None:
         s = s[:end]

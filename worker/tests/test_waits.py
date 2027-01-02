@@ -33,7 +33,7 @@ def t_stalled(t, items, th=None):
 
 def test_a_future_wake_is_booked():
     assert task_wait([link(until=NOW + 2 * H, event="checks of #12")], NOW) == {
-        "what": "Your restart of the gateway", "until": NOW + 2 * H, "event": "checks of #12", "state": "booked"}
+        "what": "Your restart of the gateway", "until": NOW + 2 * H, "event": "checks of #12", "state": "booked", "agent": "bot"}
 
 
 def test_the_nearest_future_wake_wins():
@@ -53,7 +53,7 @@ def test_a_wake_just_past_is_due_and_then_overdue():
 def test_activity_after_a_past_wake_means_nothing_is_scheduled():
     """The wake did its job (the agent moved the item after it) and booked none since: today's clock applies."""
     w = task_wait([link(until=NOW - 5 * H, age_h=1)], NOW)
-    assert w == {"what": "Your restart of the gateway", "until": None, "event": None, "state": "none"}
+    assert w == {"what": "Your restart of the gateway", "until": None, "event": None, "state": "none", "agent": "bot"}
 
 
 def test_nothing_booked():

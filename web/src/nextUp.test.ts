@@ -48,3 +48,11 @@ it('test_a_card_or_an_assigned_issue_is_answered_in_paperclip', () => {
       .toEqual({ text: 'Answer DEMO-3 in Paperclip: Merge the upload fix?', href: url, external: true })
   }
 })
+
+it('test_a_task_that_waits_says_until_when', () => {
+  const now = Date.UTC(2027, 0, 2, 5) / 1000 // Sat 2 Jan, 12:00 WIB
+  const up: NextUp = { kind: 'in_progress', task_key: 'DEMO-3', title: 'Count the orders', ask: null,
+    wait: { what: 'The fix is live; the count is ready on Monday', until: Date.UTC(2027, 0, 4, 2) / 1000, event: null, state: 'booked', agent: 'bot' } }
+  expect(nextUpLine(up, undefined, now).text).toBe('DEMO-3 waits, next check Mon 09:00: Count the orders')
+  expect(nextUpLine({ ...up, wait: undefined }).text).toBe('DEMO-3 in progress: Count the orders')
+})

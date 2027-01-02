@@ -622,7 +622,8 @@ a task). An epic card gains `decisions_open` (its own open decisions plus its ta
 left out) when that count is above 0. 200, or 404 if the epic does not exist.
 
 The epic card here also carries `next_up`, the epic's next step worked out from its tasks (issue #10), or null when
-there is nothing next: `{kind, task_key, title, ask}`, where `kind` is `ask` (the oldest ask waiting on the human,
+there is nothing next: `{kind, task_key, title, ask}` and, when that task only waits, its `wait`
+([Scheduled wait](#get-apiprojectsproject_keytasks), loopboard#133), where `kind` is `ask` (the oldest ask waiting on the human,
 from the asks its `needs_input` label lists; `ask` is `{kind, text, url, ref, source}`, `text` null when the item
 asking has no words of its own), else `in_progress` (the task in progress that moved last), else `todo` (the first
 task to do); `title` is the task's goal, else its summary. The page shows only this line. The stored `next_step`
@@ -717,7 +718,7 @@ Scheduled wait ([design-waiting-label.md](design-waiting-label.md), GitHub issue
 task page, tasks board) carries `wait` once an open live link of the task waits on its source (`source:*`) and its
 connector reported the wait (`wait` on [ingest](#post-apiingest)); absent otherwise, and absent while one of the
 task's agent runs is active (an Orca item set to Waiting while its own worker runs). `{"what", "until", "event",
-"state"}`: `what` is the link's `next_step` (the source's wait note), else `scheduled` for a Kanban card, else `a
+"state"}`, and `agent`, whose item waits, when its source names one: `what` is the link's `next_step` (the source's wait note), else `scheduled` for a Kanban card, else `a
 scheduled check`; `state` is `booked` (the nearest future wake; `event` what can wake it sooner, or null), `due`
 (the newest wake passed at most 2 hours ago with no activity on its item since), `overdue` (longer ago, nothing
 since: the task is stalled) or `none` (nothing booked, or the item moved after its last wake; `until` null).

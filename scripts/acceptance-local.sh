@@ -826,7 +826,7 @@ _, tasks = call("GET", "/api/projects/DEMO/tasks", os.environ["LB_RW"])
 key = {t["summary"]: t["key"] for lane in tasks["lanes"] for col in lane["tasks"].values() for t in col}
 task = key["Acceptance waiting item"]
 booked = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]
-assert booked["wait"] == {"what": "The weekly readout", "until": now + 2 * 3600, "event": None, "state": "booked"}, booked["wait"]
+assert booked["wait"] == {"what": "The weekly readout", "until": now + 2 * 3600, "event": None, "state": "booked", "agent": "helper"}, booked["wait"]
 assert booked["stalled"] is False, booked["stalled"]
 wait(now - 3 * 3600)
 overdue = call("GET", f"/api/tasks/{task}?changes=all", os.environ["LB_RW"])[1]

@@ -35,8 +35,14 @@ def _what(i: dict) -> str:
     return (i.get("next_step") or "").strip() or kinds.words(i).wait
 
 
+def _who(i: dict) -> dict:
+    """`{"agent"}`: whose item waits, so who goes on when the wake comes; empty when its source names no agent."""
+    w = i.get("owner") or ""
+    return {"agent": w.split(":", 1)[1]} if w.startswith("agent:") else {}
+
+
 def task_wait(items: list[dict], now: int) -> dict | None:
-    """`{"what", "until", "event", "state"}` of the task's scheduled wait, or None: no link reports one, or one of
+    """`{"what", "until", "event", "state"}`, and `agent` (_who), of the task's scheduled wait, or None: no link reports one, or one of
     its agents runs (an Orca item set to Waiting while its own worker runs is the agent's work, not a wait).
     `until` and `event` are null when nothing is booked; `event` only goes with a booked wake."""
     if any(_is_run(i) for i in live_links(items)):
@@ -47,16 +53,16 @@ def task_wait(items: list[dict], now: int) -> dict | None:
     future = [i for i in ws if i.get("wait_until") is not None and i["wait_until"] > now]
     if future:
         i = min(future, key=lambda i: (i["wait_until"], i.get("id") or 0))
-        return {"what": _what(i), "until": i["wait_until"], "event": i.get("wait_event"), "state": "booked"}
+        return {"what": _what(i), "until": i["wait_until"], "event": i.get("wait_event"), "state": "booked", **_who(i)}
     past = [i for i in ws if i.get("wait_until") is not None]
     if past:
         i = max(past, key=lambda i: (i["wait_until"], i.get("id") or 0))
         if i["last_activity_at"] <= i["wait_until"]:
             state = "due" if now - i["wait_until"] <= WAKE_GRACE_SECONDS else "overdue"
-            return {"what": _what(i), "until": i["wait_until"], "event": None, "state": state}
+            return {"what": _what(i), "until": i["wait_until"], "event": None, "state": state, **_who(i)}
     else:
         i = max(ws, key=lambda i: (i["last_activity_at"], i.get("id") or 0))
-    return {"what": _what(i), "until": None, "event": None, "state": "none"}
+    return {"what": _what(i), "until": None, "event": None, "state": "none", **_who(i)}
 
 
 def wake_stalled(items: list[dict], now: int) -> bool | None:

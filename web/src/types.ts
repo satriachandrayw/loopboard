@@ -21,6 +21,7 @@ export interface NextUp {
   task_key: string
   title: string
   ask: { kind: NeedsInputAsk['kind']; text: string | null; url: string | null; ref: string | null; source: string | null } | null
+  wait?: TaskWait // the task only waits (loopboard#133)
 }
 
 export interface Card {
@@ -501,6 +502,7 @@ export interface TaskWait {
   until: number | null
   event: string | null
   state: 'booked' | 'due' | 'overdue' | 'none'
+  agent?: string // whose item waits, so who goes on then; absent when its source names none
 }
 
 export type AgentState =

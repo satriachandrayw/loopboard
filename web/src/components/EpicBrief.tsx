@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { Bot, CircleAlert, User } from 'lucide-react'
+import { Bot, CircleAlert, Hourglass, User } from 'lucide-react'
 import { rowLine } from '../activityRow'
 import { lastOf, shortTime } from '../brief'
 import { awaitingConfirm, COLUMN_WORD, confirmButtonWords, confirmWords, dayTime, dayWords, type EpicTask, GROUP_WORD, GROUPS, KEYS_SHOWN, noProgress, noProgressWords,
@@ -8,6 +8,7 @@ import { FLAG_TEXT, nowSeconds, RED_FLAGS, taskHref } from '../format'
 import { nextUpLine } from '../nextUp'
 import { rowAgent } from '../rowSign'
 import type { EpicDetailResponse } from '../types'
+import { waitWhen } from '../waitLabel'
 import ColumnIcon from './ColumnIcon'
 import NeedsInput from './NeedsInput'
 import Panel from './Panel'
@@ -82,9 +83,10 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
     <span className="eb-stalled"><CircleAlert aria-hidden="true" />
       {epic.stalled_since ? `Stalled since ${dayTime(epic.stalled_since, now)}` : 'Stalled'}</span>
   )
-  const next = epic.next_up ? nextUpLine(epic.next_up, places?.said) : null
+  const next = epic.next_up ? nextUpLine(epic.next_up, places?.said, now) : null
   const nextTask = epic.next_up ? tasks.find((t) => t.key === epic.next_up!.task_key) : undefined
   const nextAgent = epic.next_up?.kind !== 'ask' && nextTask ? rowAgent(nextTask, now) : null
+  const nextWait = epic.next_up?.wait // its next task only waits: for what, and who goes on then (loopboard#133)
   const lastTask = last?.task_key ?? null
   // The task page's Last words, except where they speak of one task ("No progress since it opened"): on the epic,
   // that row names its task and says what happened.
@@ -130,9 +132,11 @@ export default function EpicBrief({ epic, tasks, last, narrow = false, onConfirm
             <span className="eb-next">
               {epic.next_up!.kind === 'ask'
                 ? <span className="npill tone-you"><User aria-hidden="true" />You</span>
+                : nextWait ? <span className="npill tone-waiting"><Hourglass aria-hidden="true" />Waiting</span>
                 : nextAgent && <span className="npill tone-agent"><Bot aria-hidden="true" />{nextAgent}</span>}
               {' '}
               <a href={next.href} title={next.text} {...(next.external ? { target: '_blank', rel: 'noreferrer' } : {})}>{next.text}</a>
+              {nextWait && <span className="next-for"><b>Waits for:</b> {nextWait.what} · {waitWhen(nextWait, now, nextAgent)}</span>}
             </span>
           ) : asks ? <span className="eb-next"><span className="npill tone-you"><User aria-hidden="true" />You</span>{' answer the question below'}</span>
             : <span className="td-none">Nothing next</span>}

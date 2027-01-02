@@ -236,3 +236,20 @@ it('test_last_says_plainly_when_nothing_moved', async () => {
   const css = (await import('../screens/taskDetail.css?raw')).default.replace(/\s+/g, ' ')
   expect(/\.brief-last\.two\.td-muted \{([^}]*)\}/.exec(css)?.[1] ?? '').toMatch(/color: var\(--mute\)/)
 })
+
+// loopboard#133: an agent as waiter, the item parked until Monday. Next says so, with all of the note.
+it('test_a_waiting_task_says_so_whoever_its_waiter_is', () => {
+  const now = Date.UTC(2027, 0, 2, 5) / 1000 // Sat 2 Jan, 12:00 WIB
+  const what = 'The fix is live; the count of paid orders is ready on Monday 4 January, then I compare it with December and close this, and if the two differ by more than a tenth I ask the bank'
+  const wait = { what, until: Date.UTC(2027, 0, 4, 2) / 1000, event: null, state: 'booked' as const, agent: 'bot' }
+  const links = [link(1, 'orca', { category: 'in_progress', waiting_on: 'source:orca', next_step: what })]
+  const { container, rerender } = render(<TaskBrief task={task({ links, wait })} now={now} />)
+  const row = (n: string) => [...container.querySelectorAll('.brief-row')].find((r) => r.querySelector('dt')!.textContent === n)!.querySelector('dd')!
+  expect(row('Next').textContent).toBe(`Waiting next check Mon 09:00, then Bot picks it upWaits for: ${what}`)
+  expect(row('Now').textContent).toBe('Nothing is running')
+  expect(container.textContent).not.toContain('is working on it')
+  // a release keeps its words, and the wait stands beside them
+  rerender(<TaskBrief task={task({ links, wait, flags: ['merged_not_live'] })} now={now} />)
+  expect(row('Next').querySelector('.npill')!.textContent).toBe('Waits for the release')
+  expect(row('Next').textContent).toContain('next check Mon 09:00, then Bot picks it up')
+})

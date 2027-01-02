@@ -1,3 +1,4 @@
+import { personName } from './activity'
 import type { TaskWait } from './types'
 
 // A booked check this long past with nothing moved since is overdue. Mirrors WAKE_GRACE_SECONDS in
@@ -37,6 +38,17 @@ export function waitTail(w: TaskWait, now: number): string {
     return w.event ? `wakes on ${w.event}, latest ${when}` : `next check ${when}`
   }
   return `check was due ${wakeWhen(w.until, now)}`
+}
+
+// The tail with who goes on then (loopboard#133): `next check Mon 09:00, then Hermes picks it up`. `agent` stands in
+// when the wait names none (an older server).
+export function waitWhen(w: TaskWait, now: number, agent?: string | null): string {
+  const tail = waitTail(w, now)
+  const name = w.agent ?? agent
+  if (!name) return tail
+  const who = personName(`agent:${name}`)
+  if (w.until === null) return `${tail}, ${who} has it`
+  return w.until > now ? `${tail}, then ${who} picks it up` : `${tail}, ${who} has not picked it up yet`
 }
 
 // The label a waiting card shows (GitHub issue #7): `Waiting: <what> · next check <when>`.

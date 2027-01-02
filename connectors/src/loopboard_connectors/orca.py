@@ -35,7 +35,7 @@ from pathlib import Path
 
 from . import routing
 from .contract import BEAT_NOTE_MAX, PROGRESS_MAX, Item, SourceError, cut, earlier_lines, newest_lines, progress_line, rounds, split_key_prefix
-from .plainline import MAX as PLAIN_MAX, plain_line
+from .plainline import MAX as PLAIN_MAX, plain_line, plain_text
 from .runs import Skips
 
 # Orca status -> (status_category, who it waits on). An item and its workers are always the bot's (`agent:<prefix>`): the
@@ -239,8 +239,8 @@ def map_item(raw, *, prefix: str, human: str, project: str | None, worker_ids: l
 
 # --- the scheduled wait (send_wait; GitHub issue #7) ---
 
-WHAT_MAX = 90
-_PAREN = re.compile(r"\s*\([^()]*\)")
+WHAT_MAX = 200  # what `next_step` takes
+_BLANK_LINES = re.compile(r"\n\s*\n")
 _AUTOMATION_NOTE = re.compile(r"^\s*automation\s+'([^']{1,200})'", re.I)
 # An automation's event triggers, as the phrase after "wakes on", first match wins.
 _EVENTS = (("ci_finished", "checks of {}"), ("review", "review of {}"), ("review_comment", "review of {}"),
@@ -248,17 +248,17 @@ _EVENTS = (("ci_finished", "checks of {}"), ("review", "review of {}"), ("review
 
 
 def wait_what(note) -> str | None:
-    """A Waiting item's note as the short line the label shows: parenthetical parts dropped, cut at the first `;`,
-    `Automation 'X' runs …` read as X, then the plain-line rule, without a closing full stop, at most WHAT_MAX
-    characters on a word."""
+    """A Waiting item's note as the label shows it, whole (loopboard#133): a note often starts with what is finished
+    ("The fix is live; the count is ready on Monday"), so cutting it at the first part hid what it waits for. Cleaned
+    as a plain line is (links, hashes and tokens out), `Automation 'X' runs …` read as X, without a closing full stop;
+    one longer than WHAT_MAX characters ends on a word with `…`."""
     if not isinstance(note, str):
         return None
     m = _AUTOMATION_NOTE.match(note)
-    s = m.group(1) if m else _PAREN.sub("", note).split(";", 1)[0]
-    s = plain_line(s)
-    s = s[:-1].rstrip() if s and s.endswith(".") else s  # one clause, not a sentence: no full stop
+    s = plain_text(m.group(1) if m else _BLANK_LINES.sub("\n", note.strip()))
+    s = s[:-1].rstrip() if s and s.endswith(".") else s  # the label goes on after it: no full stop
     if s and len(s) > WHAT_MAX:
-        s = s[:WHAT_MAX].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+        s = s[:WHAT_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
     return s
 
 
@@ -803,7 +803,7 @@ def read(run_cli: Callable[[list[str]], str], *, cli: str, bot: str, prefix: str
     and its beat.
 
     With `wait`, `automations list` is read once, and only when an item is Waiting; each Waiting item (one with no
-    project too: filed by hand, it has a task) sends its next wake (`item_wait`) and its wait note cut short (`wait_what`) as its next step.
+    project too: filed by hand, it has a task) sends its next wake (`item_wait`) and its wait note (`wait_what`) as its next step.
 
     With `own` (and `progress`; GitHub issue #9), the owner's comments and answers ride beside the bot's lines
     (`own_lines`, newest 5 of their own). A cache kept without them reads each item's history again once.

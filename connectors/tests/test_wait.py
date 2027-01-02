@@ -66,22 +66,26 @@ def iso(s):
 
 @pytest.mark.parametrize("note,want", [
     ("VPS unreachable since 09:30 14 Dec: outage (no reboot); re-check every 2 hours",
-     "VPS unreachable since 09:30 14 Dec: outage"),
+     "VPS unreachable since 09:30 14 Dec: outage (no reboot); re-check every 2 hours"),
     ("Your restart of the gateway (a check every 2 hours switches it on after it), and the read-out on Thu 17 Dec 19:30",
-     "Your restart of the gateway, and the read-out on Thu 17 Dec 19:30"),
+     "Your restart of the gateway (a check every 2 hours switches it on after it), and the read-out on Thu 17 Dec 19:30"),
     ("Automation 'Homepage test one-week check' runs Sun 20 Dec 10:00 WIB", "Homepage test one-week check"),
-    ("2-hourly watch 3be014e6-c654-4224-97e6-88589f75459e (next 23:36 WIB)", "2-hourly watch"),
-    ("Quiet week runs; readout Mon 21 Dec 09:00 WIB", "Quiet week runs"),
-    ("The one-week trial readout. The automation wakes me on 16 Dec 16:00 WIB.", "The one-week trial readout"),
+    ("2-hourly watch 3be014e6-c654-4224-97e6-88589f75459e (next 23:36 WIB)", "2-hourly watch (next 23:36 WIB)"),
+    ("Quiet week runs; readout Mon 21 Dec 09:00 WIB", "Quiet week runs; readout Mon 21 Dec 09:00 WIB"),
+    # What is finished comes first, what it waits for after it: cut there, it read as done (loopboard#133).
+    ("The fix is live; the count of paid orders is ready on Monday.", "The fix is live; the count of paid orders is ready on Monday"),
+    ("Built.\n\nWaits for the checks of #41, https://github.com/acme/app/pull/41", "Built. Waits for the checks of #41,"),
+    ("The one-week trial readout. The automation wakes me on 16 Dec 16:00 WIB.", "The one-week trial readout. The automation wakes me on 16 Dec 16:00 WIB"),
 ])
 def test_wait_what(note, want):
     assert orca.wait_what(note) == want
 
 
-def test_wait_what_is_at_most_90_on_a_word():
-    out = orca.wait_what("word " * 40)
-    assert len(out) <= 90 and out.endswith("…") and " wor…" not in out
-    assert orca.wait_what("") is None and orca.wait_what(None) is None and orca.wait_what("(only this)") is None
+def test_wait_what_is_at_most_200_on_a_word():
+    assert orca.wait_what("word " * 40) == ("word " * 40).strip()  # 199 characters: whole
+    out = orca.wait_what("word " * 41)
+    assert len(out) <= 200 and out.endswith("word…")
+    assert orca.wait_what("") is None and orca.wait_what(None) is None and orca.wait_what(" ; ") is None
 
 
 # --- Orca: the wake ---
@@ -93,7 +97,7 @@ def test_nearest_future_wake_and_no_prompt():
     calls = []
     p = ocollect(fake(items, autos, calls))["helper#96"].to_payload()
     assert p["wait"] == {"until": iso(NOW + H), "event": "checks of #459"}
-    assert p["next_step"] == "VPS unreachable since 09:30 14 Dec: outage"
+    assert p["next_step"] == "VPS unreachable since 09:30 14 Dec: outage (no reboot); re-check every 2 hours"
     assert "secret" not in json.dumps(p) and "Check a-" not in json.dumps(p)
     assert [c for c in calls if c[0] == "automations"] == [["automations", "list", "--json"]]
 

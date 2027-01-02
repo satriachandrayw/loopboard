@@ -112,13 +112,45 @@ it('test_next_order', () => {
   expect(nextOf(task({ waiting_on: 'agent:bot' }), running)).toEqual({ who: 'agent', name: 'bot', text: 'finish the walk' })
   const quiet = [link(1, 'orca', { category: 'in_progress', next_step: null })]
   expect(nextOf(task({ waiting_on: 'agent:bot' }), quiet)).toEqual({ who: 'agent', name: 'bot', text: 'is working on it' })
-  expect(nextOf(task({ waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'holds the next step' })
+  expect(nextOf(task({ status: 'todo', waiting_on: 'agent:bot' }), [])).toEqual({ who: 'agent', name: 'bot', text: 'has it, not started yet' })
   // 5. a source
   expect(nextOf(task({ waiting_on: 'source:CI' }), [])).toEqual({ who: 'source', name: 'CI', text: 'Waiting on CI' })
   // A stored human waiter with nothing to answer is grey: amber needs a question of its own.
   expect(nextOf(task({ waiting_on: 'human:owner' }), [])).toEqual({ who: 'owner', name: 'You', text: 'nothing to answer' })
   // 6. nobody
   expect(nextOf(task({ waiting_on: null }), [])).toEqual({ who: 'nobody', name: 'Nobody', text: '' })
+})
+
+// loopboard#133: a task that only waits says so whoever its waiter is, and "is working on it" needs something that runs.
+it('test_next_of_a_task_that_waits', () => {
+  const now = Date.UTC(2027, 0, 2, 5) / 1000 // Sat 2 Jan, 12:00 WIB
+  const wait = { what: 'The fix is live; the count is ready on Monday', until: Date.UTC(2027, 0, 4, 2) / 1000, event: null, state: 'booked' as const, agent: 'bot' }
+  const parked = [link(1, 'orca', { category: 'in_progress', waiting_on: 'source:orca', next_step: wait.what })]
+  const next = (extra: Record<string, unknown>, links = parked) => nextOf(task(extra as never), links, null, now)
+  for (const waiting_on of ['agent:bot', 'source:orca', 'human:owner', null]) {
+    expect(next({ waiting_on, wait })).toEqual({ who: 'waiting', name: 'Waiting', text: 'next check Mon 09:00, then Bot picks it up' })
+  }
+  // an older server names no agent: the task's own waiter stands in
+  expect(next({ waiting_on: 'agent:coder', wait: { ...wait, agent: undefined } }).text).toBe('next check Mon 09:00, then Coder picks it up')
+  expect(next({ waiting_on: 'agent:bot', wait: { ...wait, until: now - 9 * 3600, state: 'overdue' } }).text)
+    .toBe('check was due 03:00 today, Bot has not picked it up yet')
+  expect(next({ waiting_on: 'agent:bot', wait: { ...wait, until: null, state: 'none' } }).text).toBe('nothing scheduled, Bot has it')
+  // his question, the release and a PR to merge go first, as before
+  const ask = { ask_kind: 'decide', question: 'Q?', answer_how: null, reply_code: 'D-7', auto: false, missing_question: false }
+  expect(next({ waiting_on: 'agent:bot', wait, ask }).text).toBe('answer D-7 below')
+  expect(next({ waiting_on: 'agent:bot', wait, flags: ['merged_not_live'] }).who).toBe('release')
+  // a parked item whose wait never came is no run either
+  expect(next({ waiting_on: 'agent:bot' }).text).toBe('has it, but nothing runs now')
+})
+
+it('test_next_says_whether_the_agent_has_started', () => {
+  const has = (status: TaskDetailResponse['status'], links: ReturnType<typeof link>[]) => nextOf(task({ status, waiting_on: 'agent:bot' }), links).text
+  expect(has('todo', [link(1, 'kanban', { category: 'todo' })])).toBe('has it, not started yet')
+  expect(has('in_progress', [])).toBe('has it, but nothing runs now')
+  expect(has('todo', [link(1, 'orca', { category: 'done' })])).toBe('has it, but nothing runs now')
+  expect(has('in_progress', [link(1, 'kanban', { category: 'blocked' })])).toBe('has it, but it is blocked')
+  // a source that never shows whether its agents run
+  expect(has('in_progress', [link(1, 'paperclip', { category: 'in_progress' })])).toBe('has started it')
 })
 
 it('test_next_names_every_open_ask_when_there_are_several', () => {

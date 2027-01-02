@@ -10,6 +10,7 @@ The epic's stored `next_step` (written by agents and the daily triage) stays in 
 epic page and the task page show.
 """
 from .derive import effective_category, live_links, moved_at
+from .waits import task_wait
 
 _NO_WORDS = (" needs your input",)  # derive._input_text's fallback: only a source id, nothing to read
 
@@ -37,12 +38,13 @@ def _ask(a: dict) -> dict:
     return {"kind": a["kind"], "text": text, "url": a.get("url"), "ref": a.get("ref"), "source": a.get("source")}
 
 
-def epic_next(rows: list[dict], *, skip_sent: bool = False) -> dict | None:
+def epic_next(rows: list[dict], *, skip_sent: bool = False, now: int | None = None) -> dict | None:
     """`{kind: ask|in_progress|todo, task_key, title, ask}` for an epic's load_tasks rows (in the epic's task order),
     or None. `title` is the task's goal, else its summary; `ask` is set for kind `ask` only. `skip_sent` (the Next
     step the pages show, loopboard#57): a task whose Merge, Close or Send back is still with its agent asks nothing
     more, since the owner answered its review (rows loaded `with_notes` carry `pending_flight`). The derived epic
-    waiter (epic_state) leaves it off, so the stored and the shown waiter stay one rule."""
+    waiter (epic_state) leaves it off, so the stored and the shown waiter stay one rule. `now` (the pages): a task that
+    only waits also carries its `wait` (waits.task_wait, loopboard#133)."""
     rows = [r for r in rows if not r["derived"].optional]  # a question he may leave is nobody's next step
     asking = [r for r in rows if r["derived"].asks and not (skip_sent and r["task"].get("pending_flight"))]
     if asking:
@@ -52,7 +54,9 @@ def epic_next(rows: list[dict], *, skip_sent: bool = False) -> dict | None:
     running = [r for r in rows if r["derived"].status == "in_progress"]
     if running:
         r = max(running, key=lambda r: (_moved(r), r["task"]["id"]))
-        return {"kind": "in_progress", "task_key": r["task"]["key"], "title": _title(r["task"]), "ask": None}
+        wait = task_wait(r["items"], now) if now is not None else None
+        return {"kind": "in_progress", "task_key": r["task"]["key"], "title": _title(r["task"]), "ask": None,
+                **({"wait": wait} if wait else {})}
     todo = [r for r in rows if r["derived"].status == "todo"]
     if todo:
         r = todo[0]

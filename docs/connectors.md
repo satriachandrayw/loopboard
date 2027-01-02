@@ -151,9 +151,9 @@ payloads are byte-for-byte what they were. The summary line adds `waits`, the nu
   out) is `until`, and that automation's event trigger is `event` as a short phrase (`checks of #459`, `review of
   #12`, `merge of #12`, `a comment on #12`). With only past due times (an automation that has not run yet) the
   newest one is sent, so the Worker can call it overdue. An automation's `prompt` and `name` are never sent. The
-  item's `next_step` becomes its wait note cut to a short line: parenthetical parts dropped, cut at the first `;`,
-  `Automation 'X' runs …` read as X, through the plain-line rule, without a closing full stop, at most 90
-  characters.
+  item's `next_step` becomes its wait note, whole (loopboard#133): cleaned as a plain line is (links, hashes and
+  tokens out) but with every sentence, `Automation 'X' runs …` read as X, without a closing full stop. One longer
+  than 200 characters ends on a word with `…`.
 - **Kanban:** a `scheduled` card sends its `scheduled_until` (already in `hermes kanban list`, no extra read) as
   `until`; other cards send no wait.
 

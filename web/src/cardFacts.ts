@@ -46,7 +46,12 @@ function askNext(t: CardTask): CardNext {
   return you('answer its question')
 }
 
-// Who holds the next step and what it is. The card draws a scheduled wait and a send or note in flight itself.
+// The card's links as nextOf reads them: a board view carries only each source's states (reads.links_summary).
+const CATEGORY: Record<string, string> = { running: 'in_progress', open: 'review', merged: 'review', live: 'done', needs_you: 'blocked' }
+const asLinks = (t: CardTask): TaskLink[] => Object.values(t.links_summary ?? {}).flatMap((l) => (l.states ?? [l]).map(({ state }) => ({
+  kind: l.kind, agent: l.agent, category: CATEGORY[state] ?? state, last_activity_at: 0 }) as TaskLink))
+
+// Who has the next step and what it is. The card draws a scheduled wait and a send or note in flight itself.
 export function cardNext(t: CardTask, now: number): CardNext {
   const quiet = (text: string, who: string | null = null): CardNext => ({ who, text, tone: 'quiet' })
   if (onYou(t) && !sentToAgent(t) && (t.status !== 'done' || t.flags.includes('awaiting_confirmation'))) return askNext(t)
@@ -56,7 +61,7 @@ export function cardNext(t: CardTask, now: number): CardNext {
   // nextOf reads the running link's own words from the links; a board view carries them as `next_hint`.
   const running = marker?.state === 'working' || marker?.state === 'quiet' || marker?.state === 'running'
   const run = { agent: true, category: 'in_progress', next_step: t.next_hint ?? null, last_activity_at: 0 } as TaskLink
-  const next = nextOf({ ask: null, flags: t.flags, waiting_on: t.waiting_on, not_started: t.not_started, pr_need: t.pr_need, waits_for: t.waits_for, optional: t.optional }, running || t.next_hint ? [run] : [])
+  const next = nextOf({ ask: null, status: t.status, flags: t.flags, waiting_on: t.waiting_on, not_started: t.not_started, pr_need: t.pr_need, waits_for: t.waits_for, optional: t.optional }, running || t.next_hint ? [run] : asLinks(t))
   if (next.who === 'agent') return { who: personName(t.waiting_on), text: beatWords(marker, next, now)?.next ?? next.text, tone: 'agent' }
   if (next.who === 'source') return quiet(next.text)
   if (next.who === 'owner') return quiet(next.text)

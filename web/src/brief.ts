@@ -8,7 +8,7 @@ import { isNudge } from './nudge'
 import { formatAge, NOBODY_TOOK, NOT_STARTED, nowSeconds } from './format'
 import { followUpOf, pendingNext, runnerName, SENT_TAG } from './pendingSend'
 import type { ActivityRow, AgentState, TaskDetailResponse, TaskLink, TaskPending, TaskWait } from './types'
-import { waitBooked, waitTail } from './waitLabel'
+import { waitBooked, waitWhen } from './waitLabel'
 
 const STAGE: Record<string, string> = {
   todo: 'Todo', in_progress: 'In progress', blocked: 'In progress', review: 'Review', done: 'Done', canceled: 'Canceled',
@@ -87,7 +87,7 @@ export function nowOf(t: Pick<TaskDetailResponse, 'reason'>, links: TaskLink[]):
   return own ? own.next_step!.trim() : t.reason
 }
 
-export type NextWho = 'you' | 'owner' | 'agent' | 'source' | 'release' | 'nobody'
+export type NextWho = 'you' | 'owner' | 'agent' | 'waiting' | 'source' | 'release' | 'nobody'
 export interface Next { who: NextWho; name: string; text: string }
 
 const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
@@ -97,9 +97,19 @@ const afterColon = (w: string) => w.slice(w.indexOf(':') + 1)
 export const pendingHoldsNext = (t: Pick<TaskDetailResponse, 'ask'>, pending: TaskPending | null): pending is TaskPending =>
   !!pending && !!t.ask?.auto && t.ask.ask_kind === 'review'
 
-// Who holds the next step and what it is, first match wins (design § Pinned copy, Next).
-export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started' | 'pr_need' | 'waits_for' | 'optional'>,
-  links: TaskLink[], pending: TaskPending | null = null): Next {
+// What an agent that has the task did with it so far, when nothing shows it running (loopboard#133): whether it has
+// started, from the links alone. Work of a source that never shows its agents (no `agent`) is only known as started.
+function agentHas(t: { status?: string }, links: TaskLink[]): string {
+  const open = links.filter(isOpen)
+  if (open.some((l) => isAgentLink(l) && l.category === 'blocked')) return 'has it, but it is blocked'
+  if (open.some((l) => l.kind === 'work' && !isAgentLink(l) && l.category === 'in_progress')) return 'has started it'
+  const started = links.some((l) => l.kind !== 'request' && l.kind !== 'question' && l.category !== 'todo' && l.category !== 'backlog' && l.category !== 'canceled')
+  return started || (t.status !== undefined && t.status !== 'todo') ? 'has it, but nothing runs now' : 'has it, not started yet'
+}
+
+// Who has the next step and what it is, first match wins (design § Pinned copy, Next).
+export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on' | 'decision_ask' | 'open_asks' | 'not_started' | 'pr_need' | 'waits_for' | 'optional'> & { status?: string; wait?: TaskWait | null },
+  links: TaskLink[], pending: TaskPending | null = null, now = nowSeconds()): Next {
   const ask = t.ask
   // Several open asks, each with its own card below (loopboard#58): name them all, oldest first, not only the newest.
   const open = (t.open_asks ?? []).filter((a) => !a.optional)
@@ -132,11 +142,13 @@ export function nextOf(t: Pick<TaskDetailResponse, 'ask' | 'flags' | 'waiting_on
     return { who: 'release', name: 'Waits for the release', text: '' }
   }
   const w = t.waiting_on ?? ''
+  // Nothing runs and its work waits (#7, loopboard#133): whoever its waiter is, the wait is what comes next.
+  if (t.wait) return { who: 'waiting', name: 'Waiting', text: waitWhen(t.wait, now, w.startsWith('agent:') ? afterColon(w) : null) }
   if (w.startsWith('agent:')) {
-    // "is working on it" only when a link shows a run; with none, it claims no work.
-    const runs = links.filter((l) => isAgentLink(l) && l.category === 'in_progress').sort(newestFirst)
+    // "is working on it" only when a link shows a run; with none, it claims no work. An item parked on its source is no run.
+    const runs = links.filter((l) => isAgentLink(l) && l.category === 'in_progress' && !/^(source|human):/.test(l.waiting_on ?? '')).sort(newestFirst)
     const said = runs.find((l) => l.next_step?.trim())
-    const text = said ? said.next_step!.trim() : runs.length ? 'is working on it' : 'holds the next step'
+    const text = said ? said.next_step!.trim() : runs.length ? 'is working on it' : agentHas(t, links)
     return { who: 'agent', name: afterColon(w), text }
   }
   if (w.startsWith('source:') && t.pr_need) return { who: 'source', name: afterColon(w), text: t.pr_need }
@@ -311,8 +323,5 @@ export function waitMarker(marker: Marker | null, wait: TaskWait | undefined | n
   return { state: 'waiting', agent: marker?.agent ?? null, at: wait.until ?? null }
 }
 
-// Next for a source wait (#7): when the next check is, with what it waits on unless Now already says it.
-export function waitNext(wait: TaskWait, nowText: string, now = nowSeconds()): string {
-  const tail = waitTail(wait, now)
-  return wait.what === nowText ? tail : `${wait.what} · ${tail}`
-}
+// Now of a task that waits: Next says what it waits for.
+export const NOTHING_RUNS = 'Nothing is running'

@@ -61,6 +61,6 @@ it('test_blocked_on_something_else_stays_blocked_and_red', () => {
 
 it('test_answered_the_card_reads_as_before', () => {
   const { container } = show({ waits_on_you: false, decisions_open: 1 })
-  expect(next(container).textContent).toBe('Builder holds the next step')
+  expect(next(container).textContent).toBe('Builder has it, but nothing runs now')
   expect(container.querySelector('.you-chip')).toBeNull()
 })

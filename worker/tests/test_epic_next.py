@@ -123,3 +123,14 @@ async def test_the_board_does_not_carry_the_next_step(repo):
     await mk_task(repo, epic_id=e, summary="the run", status="in_progress")
     b = await reads.board(repo, now=NOW)
     assert all("next_up" not in c for col in b["columns"] for c in col["cards"])
+
+
+async def test_a_next_task_that_only_waits_carries_its_wait(repo):
+    """loopboard#133: the epic's Next says that its task waits, for what, until when and who goes on then."""
+    e = await mk_epic(repo)
+    t = await mk_task(repo, epic_id=e, summary="Count the orders", status="in_progress", waiting_on="agent:bot", last=NOW)
+    i = await mk_item(repo, "bot#1", source="orca", filing="standalone", waiting_on="source:orca", task_id=t, last=NOW - 60)
+    await repo.execute("update items set next_step = 'Live; counted on Monday', owner = 'agent:bot', wait_known = 1, wait_until = ? where id = ?", (NOW + 9000, i))
+    up = await epic_next(repo)
+    assert up["task_key"] == "DEMO-1"
+    assert up["wait"] == {"what": "Live; counted on Monday", "until": NOW + 9000, "event": None, "state": "booked", "agent": "bot"}

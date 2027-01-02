@@ -1,6 +1,7 @@
-import { taskHref } from './format'
+import { nowSeconds, taskHref } from './format'
 import { answerWhere } from './sourceWords'
 import type { NextUp } from './types'
+import { waitTail } from './waitLabel'
 
 // `owner/app#238` -> `app#238`.
 const shortRef = (ref: string) => {
@@ -14,10 +15,11 @@ export interface NextUpLine { text: string; href: string; external: boolean }
 // asked), and where it links: the task (its answer box), the PR, or the item that asks.
 // `said`: the questions the page already shows (the epic page, loopboard#57: under its task's row, in the Decisions
 // panel or in the brief's list): Next then names the task and where to answer, not the question again.
-export function nextUpLine(n: NextUp, said?: Set<string>): NextUpLine {
+export function nextUpLine(n: NextUp, said?: Set<string>, now = nowSeconds()): NextUpLine {
   const task = taskHref(n.task_key)
   const go = (text: string, url?: string | null): NextUpLine =>
     url ? { text, href: url, external: true } : { text, href: task, external: false }
+  if (n.wait) return go(`${n.task_key} waits, ${waitTail(n.wait, now)}: ${n.title}`)
   if (n.kind === 'in_progress') return go(`${n.task_key} in progress: ${n.title}`)
   if (n.kind === 'todo') return go(`${n.task_key} is next to do: ${n.title}`)
   const a = n.ask

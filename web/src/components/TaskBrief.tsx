@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Bot, Package, User } from 'lucide-react'
+import { Bot, Hourglass, Package, User } from 'lucide-react'
 import { prRepos } from '../activityRow'
-import { agentMarker, beatWords, lastOf, markerNote, nextOf, nowOf, pendingHoldsNext, prBar, shortTime, stageWord,
-  waitMarker, waitNext, whatOf } from '../brief'
+import { agentMarker, beatWords, lastOf, markerNote, nextOf, NOTHING_RUNS, nowOf, pendingHoldsNext, prBar, shortTime, stageWord,
+  waitMarker, whatOf } from '../brief'
 import { nowSeconds } from '../format'
+import { waitWhen } from '../waitLabel'
 import { agentName } from '../nudge'
 import type { TaskDetailResponse, TaskPending } from '../types'
 import AgentMarker from './AgentMarker'
@@ -46,15 +47,17 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
   // A booked check (#7) shows Waiting in place of Not working.
   const marker = waitMarker(agentMarker(links, t.agent_state, now), t.wait, now)
   const bar = prBar(links, sent)
-  const next = nextOf(t, links, pending)
+  const next = nextOf(t, links, pending, now)
   // An idle or quiet agent (the heartbeat) words Now and Next itself, so the page never says it is working (#28).
   // Not over a review action in flight: Next then names the runner that has it, not the agent's run.
   const beat = pendingHoldsNext(t, pending) ? null : beatWords(marker, next, now)
-  const nowText = beat?.now ?? nowOf(t, links)
+  const nowText = beat?.now ?? (next.who === 'waiting' ? NOTHING_RUNS : nowOf(t, links))
   // The agent's one next-step note already reads as Now: Next does not say it twice.
   const nextText = (beat?.next ?? (next.who === 'agent' && next.text === nowText ? 'is working on it' : next.text))?.replace(/ below$/, ` ${asked}`)
-  // A scheduled wait (#7): the source pill reads Waiting, and the text says when the next check is.
-  const waitText = next.who === 'source' && t.wait ? waitNext(t.wait, nowText, now)
+  // A scheduled wait (#7, loopboard#133): when the next check is, then all of what it waits for. A release keeps its
+  // own words and the wait stands beside them.
+  const wait = next.who === 'waiting' || next.who === 'release' ? t.wait : null
+  const waitText = wait ? waitWhen(wait, now, t.waiting_on?.startsWith('agent:') ? t.waiting_on.slice(6) : null)
     : next.who === 'source' && (t.waits_for?.length || t.pr_need) ? next.text : null
   const last = lastOf(t.last, t.created_at, prRepos(links), agentName(marker), now)
   const note = markerNote(marker, now)
@@ -73,11 +76,13 @@ export default function TaskBrief({ task: t, narrow = false, now = nowSeconds(),
               <span className={`npill tone-${next.who}`}>
                 {next.who === 'you' || next.who === 'owner' ? <User aria-hidden="true" />
                   : next.who === 'agent' ? <Bot aria-hidden="true" />
-                  : next.who === 'release' ? <Package aria-hidden="true" /> : null}
+                  : next.who === 'release' ? <Package aria-hidden="true" />
+                  : next.who === 'waiting' ? <Hourglass aria-hidden="true" /> : null}
                 {next.who === 'source' ? (waitText ? 'Waiting' : next.text) : next.name}
               </span>
-              {next.who !== 'source' && nextText && <>{' '}<span className="next-text">{nextText}</span></>}
+              {next.who !== 'source' && !waitText && nextText && <>{' '}<span className="next-text">{nextText}</span></>}
               {waitText && <>{' '}<span className="next-text">{waitText}</span></>}
+              {wait && <span className="next-for"><b>Waits for:</b> {wait.what}</span>}
               {next.who === 'release' && <span className="brief-sub">Asked once in Needs you, for all merged work</span>}
             </>
           )}

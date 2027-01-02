@@ -16,7 +16,7 @@ import history
 from cli import Failed, Gone
 from history import DCODE, cut, iso, part
 from memory import Memory
-from plainline import plain_line
+from plainline import plain_line, plain_text
 from settings import route
 from talk import SourceFailed
 
@@ -157,7 +157,7 @@ def _task_page(raw, board: str | None, aliases) -> str | None:
 _EVENTS = (("ci_finished", "checks of {}"), ("review", "review of {}"), ("review_comment", "review of {}"), ("pr_merged", "merge of {}"),
            ("comment", "a comment on {}"))
 _NOTE = re.compile(r"^\s*automation\s+'([^']{1,200})'", re.I)
-_PAREN = re.compile(r"\s*\([^()]*\)")
+_BLANK_LINES = re.compile(r"\n\s*\n")
 
 
 def _due(a: dict) -> int | None:
@@ -196,13 +196,13 @@ def wait(raw: dict, automations: dict, now: int) -> dict:
 
 
 def wait_words(note) -> str | None:
-    """What it waits for, in one short line."""
+    """What it waits for, in its own words, whole: a note often starts with what is finished. At most 200 characters."""
     if not isinstance(note, str):
         return None
     m = _NOTE.match(note)
-    s = plain_line(m[1] if m else _PAREN.sub("", note).split(";", 1)[0])
+    s = plain_text(m[1] if m else _BLANK_LINES.sub("\n", note.strip()))
     s = s[:-1].rstrip() if s and s.endswith(".") else s
-    return s[:90].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…" if s and len(s) > 90 else s
+    return s[:199].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…" if s and len(s) > 200 else s
 
 
 # --- signs of life ---

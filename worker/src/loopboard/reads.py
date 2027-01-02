@@ -1732,7 +1732,7 @@ async def epic_detail(repo, *, key, now, since=None, fsince=None):
     card = _card(e, row["items"], row["tasks"], d, now, th, dc, epic_docs.get(e["id"], []), fsince)
     card.update({k: e[k] for k in ("next_step", "home_url", "spec_url", "plan_url")})
     # what the page shows as Next step (#10; past a review action in flight, #57); next_step stays for agents
-    card["next_up"] = epic_next(row["tasks"], skip_sent=True)
+    card["next_up"] = epic_next(row["tasks"], skip_sent=True, now=now)
     # Since when it is stalled (#40): the time the stall pass stored, shown only while the epic reads as stalled.
     card["stalled_since"] = e["stalled_since"] if card["stalled"] else None
     # An agent's follow-up question on a merge he sent folds into that task's row (loopboard#57 part 2, design A).
@@ -1907,7 +1907,7 @@ async def task_detail(repo, *, key, now, activity_limit=10, activity_offset=0, s
     out["epic_next_up"] = None
     if t["epic_id"]:
         epic_rows = await load_tasks(repo, epic_ids=[t["epic_id"]], with_parked=False, with_notes=True)
-        up = {"next_up": epic_next(epic_rows, skip_sent=True), "progress": {"done": 0, "total": 0}}
+        up = {"next_up": epic_next(epic_rows, skip_sent=True, now=now), "progress": {"done": 0, "total": 0}}
         out["epic_next_up"] = fold_card(up, epic_rows, folded_asks(epic_rows))["next_up"]
     # The questions an agent asked after his Merge, Close or Send back (loopboard#57 part 2, design A): the task page
     # asks them in its Merge panel, each as its decision view (options, pick, context) with its own question task.

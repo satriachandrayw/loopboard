@@ -99,8 +99,8 @@ it('test_the_board_card_says_the_same_thing_once', () => {
     return out
   }
   const none = { sign: null, marker: null, you: null, flags: [] }
-  expect(card(0)).toEqual({ ...none, next: 'Coder holds the next step' })
-  expect(card(1)).toEqual({ ...none, next: 'Coder holds the next step', flags: ['Stalled'] })
+  expect(card(0)).toEqual({ ...none, next: 'Coder has it, not started yet' })
+  expect(card(1)).toEqual({ ...none, next: 'Coder has it, not started yet', flags: ['Stalled'] })
   expect(card(2)).toEqual({ ...none, next: 'You answer its question', you: 'needs you' })
   expect(card(3)).toEqual({ ...none, next: 'Coder is working on it', marker: 'Working' })
   expect(card(4)).toEqual({ ...none, next: expect.stringMatching(/^Waiting: the nightly build · next check/), marker: 'Waiting' })

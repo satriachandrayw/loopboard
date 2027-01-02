@@ -258,7 +258,7 @@ right:
 | amber `You` + `answer <code> below` | the task has an open question (`ask` with a reply code) |
 | amber `You` + the ask's question | another `human:` ask |
 | grey `Waits for the release` | the task's only open work is merged, not live |
-| grey agent name + the newest running link's `next_step` (or `is working on it`); with no running link, `not started` (todo) or `no run linked` | `waiting_on` is an `agent:` |
+| grey agent name + the newest running link's `next_step` (or `is working on it`); with no running link, whether it has started ([design-waiting-label.md](design-waiting-label.md), Next) | `waiting_on` is an `agent:` |
 | grey `Waiting on <source>` | `waiting_on` is a `source:` |
 | `Nobody` | none of the above |
 
